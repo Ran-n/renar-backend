@@ -125,6 +125,7 @@
   "POST /admin/premium/toggle",
   "POST /admin/reported-reviews/{review_id}/delete",
   "POST /admin/reported-reviews/{review_id}/dismiss",
+  "POST /admin/reported-users/{user_id}/dismiss",
   "POST /admin/settings",
   "POST /admin/update",
   "POST /admin/users/{user_id}/ban",

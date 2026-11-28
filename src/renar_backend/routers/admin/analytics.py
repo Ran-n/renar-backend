@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/07/17 00:00:00.000000
+Revised: 2026/11/25 09:29:24.397142
 
 Admin usage & analytics: site-wide API usage overview and per-endpoint
 caller breakdown.
@@ -35,6 +35,8 @@ from ._html import (
 router = APIRouter()
 _log = logging.getLogger(__name__)
 
+_SHOWN_ENDPOINTS = 25
+
 
 def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list, signup_series: list) -> str:
     tiles = "".join([
@@ -44,7 +46,10 @@ def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list,
         _stat_tile("Active today", totals["active_today"]),
         _stat_tile("Active (7d)", totals["active_7d"]),
     ])
-    endpoint_card = _render_endpoint_bars(endpoint_items)
+    summary = f"{totals['requests']} requests across {totals['endpoints']} endpoints"
+    if totals["endpoints"] > len(endpoint_items):
+        summary += f", the busiest {len(endpoint_items)} shown"
+    endpoint_card = _render_endpoint_bars(endpoint_items, summary=summary)
     charts = _render_daily_chart("Connections per day", login_series, "logins") + _render_daily_chart(
         "New signups per day", signup_series, "signups"
     )
@@ -81,9 +86,10 @@ def usage_overview(
         .all()
     )
     endpoint_rows = sorted(endpoint_rows, key=lambda r: r[2] or 0, reverse=True)
-    endpoint_items = [_endpoint_item(m, p, t) for m, p, t in endpoint_rows[:25]]
+    endpoint_items = [_endpoint_item(m, p, t) for m, p, t in endpoint_rows[:_SHOWN_ENDPOINTS]]
     totals = {
         "requests": int(db.query(func.sum(EndpointStat.count)).scalar() or 0),
+        "endpoints": len(endpoint_rows),
         "logins": db.query(func.count(LoginEvent.id)).scalar() or 0,
         "users": db.query(func.count(User.id)).scalar() or 0,
         "active_today": db.query(func.count(User.id)).filter(User.last_active_at >= now - timedelta(days=1)).scalar()

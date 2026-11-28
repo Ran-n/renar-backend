@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/11/14 16:40:50.586421 )
-[//]: # (+ Revised: 	2026/11/24 10:57:01.417644 )
+[//]: # (+ Revised: 	2026/11/28 18:14:20.578131 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Backlog
@@ -14,16 +14,15 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **17** | **32** |
+| **31** | **33** |
 
-Next backlog number: 36
+Next backlog number: 38
 
 ## Index
 
 - [B1. Set up WSL on the dev machine and actually run mutmut](#b1-set-up-wsl-on-the-dev-machine-and-actually-run-mutmut)
 - [B2. Planned: "watched on" (streaming source) import mapping](#b2-planned-watched-on-streaming-source-import-mapping)
 - [B3. Additional external rating sources (IMDb, Rotten Tomatoes, Metacritic) alongside TMDB's `vote_average`](#b3-additional-external-rating-sources-imdb-rotten-tomatoes-metacritic-alongside-tmdbs-vote_average)
-- [B4. Watched-on / streaming source tracking — user priority (2026-07-21)](#b4-watched-on--streaming-source-tracking--user-priority-2026-07-21)
 - [B5. Ranking only covers total overall watch time; no badges/achievements exist yet](#b5-ranking-only-covers-total-overall-watch-time-no-badgesachievements-exist-yet)
 - [B6. Registration-flow-around-the-toggle: two open product-policy questions remain, neither blocking](#b6-registration-flow-around-the-toggle-two-open-product-policy-questions-remain-neither-blocking)
 - [B7. Real phone number confirmation on registration](#b7-real-phone-number-confirmation-on-registration)
@@ -37,7 +36,7 @@ Next backlog number: 36
 - [B16. Community average for season grades](#b16-community-average-for-season-grades)
 - [B17. Streaming availability: country, subscribed services and a library filter](#b17-streaming-availability-country-subscribed-services-and-a-library-filter)
 - [B19. Stop the worker threads and close the HTTP clients cleanly on shutdown](#b19-stop-the-worker-threads-and-close-the-http-clients-cleanly-on-shutdown)
-- [B20. Keep confirmation codes, invite codes and e-mail addresses out of the logs, and make the log level configurable](#b20-keep-confirmation-codes-invite-codes-and-e-mail-addresses-out-of-the-logs-and-make-the-log-level-configurable)
+- [B20. Log through a `renar_backend` logger that doesn't propagate to the root](#b20-log-through-a-renar_backend-logger-that-doesnt-propagate-to-the-root)
 - [B21. Test the migrations down to base and through every revision with data](#b21-test-the-migrations-down-to-base-and-through-every-revision-with-data)
 - [B22. Add live tests against TMDB, TheTVDB, Brevo and Turnstile](#b22-add-live-tests-against-tmdb-thetvdb-brevo-and-turnstile)
 - [B23. Add rendered browser tests for the admin panel](#b23-add-rendered-browser-tests-for-the-admin-panel)
@@ -52,6 +51,8 @@ Next backlog number: 36
 - [B32. Rename the default branch from `master` to `main` on every forge](#b32-rename-the-default-branch-from-master-to-main-on-every-forge)
 - [B33. Rewrite the README as a landing page](#b33-rewrite-the-readme-as-a-landing-page)
 - [B35. Warn when the server's own address is listed as a Turnstile dev hostname](#b35-warn-when-the-servers-own-address-is-listed-as-a-turnstile-dev-hostname)
+- [B36. Count only recent episodes as new on Home](#b36-count-only-recent-episodes-as-new-on-home)
+- [B37. Mark test accounts and keep them apart from real users](#b37-mark-test-accounts-and-keep-them-apart-from-real-users)
 
 ## Using the backlog
 
@@ -117,8 +118,7 @@ Why and Goal when the item is promoted.
 
 ### Notes
 
-Once the "Watched-on / streaming source tracking" feature (Features
-below) exists, this importer needs matching read-and-map logic:
+Once recording where a watch happened (`TODO.md` item 66) exists, this importer needs matching read-and-map logic:
 `watched_on_episode.csv`/`followed_tv_show_source.csv` (source id per
 episode/show watch — both files are confirmed present in a real GDPR
 export carrying `watched_on_source_id`; the field exists, only the enum
@@ -155,25 +155,6 @@ folds into the existing weighted-mean blend (see `docs/design-
 decisions.md`'s rating-scale entry), and whether RT/Metacritic scores
 (no vote count) should even enter that weighted blend or just display
 alongside it.
-
-## B4. Watched-on / streaming source tracking — user priority (2026-07-21)
-
-**Added:** 2026-11-14 · Area: Features
-**Why / Goal:** free-form text carried over from `TODO.md`, kept whole under Notes; split it into
-Why and Goal when the item is promoted.
-
-### Notes
-
-Record which platform/service an episode or movie was watched on (TV Time
-has `watched_on_source_id` per episode watch, and a per-show
-followed-source too). No field for this exists on
-`EpisodeWatch`/`WatchEvent`/`LibraryEntry` yet. Not scoped in detail yet —
-open questions: free-text vs. a fixed enum/picker of streaming services,
-per-watch or per-show granularity, and whether it's shown/filterable in
-the UI or just recorded. The TV Time importer would need
-`watched_on_source_id`'s meaning reverse-engineered first (see the TV Time
-import section above) before it can map source ids to whatever this ends
-up being.
 
 ## B5. Ranking only covers total overall watch time; no badges/achievements exist yet
 
@@ -700,7 +681,7 @@ half is renar-frontend's backlog item B22.
 
 - Showing "where to watch" on a title page for services the user does not
   have, rent/buy prices and deep links into the services' apps.
-- Recording where something was watched (backlog item B4) and its import mapping
+- Recording where something was watched (`TODO.md` item 66) and its import mapping
   (backlog item B2).
 - Detecting the country from GPS or the device locale.
 
@@ -784,34 +765,23 @@ every HTTP client and disposes the engine, and logs each step.
   `~/.claude/memory/feedback_tests.md` (each quit path, assert the thread
   ended and the clients are closed).
 
-## B20. Keep confirmation codes, invite codes and e-mail addresses out of the logs, and make the log level configurable
+## B20. Log through a `renar_backend` logger that doesn't propagate to the root
 
-**Added:** 2026-11-21 · Area: Logging / Security
-**Why:** `~/.claude/memory/feedback_logging.md` says never to log secrets,
-raw tokens or PII, and that the log level comes from `LOG_LEVEL`
-(default `INFO`). Today `users/email_confirmation.py` line 135 logs, at
-INFO, the full e-mail address and the confirmation code whenever
-`BREVO_API_KEY` is unset; `routers/admin/invites.py` lines 754, 771, 816
-and 833 log the invite code itself on revoke, restore, reset and delete.
-The level is hard-coded: `main.py` calls `logging.basicConfig(level=
-logging.INFO, …)` at import time and `__main__.py::_log_config` sets the
-root logger to `"INFO"`; there is no `LOG_LEVEL` setting in `config.py` or
-`docs/environment-variables.md`. App modules log through the root logger
-(64 `getLogger(__name__)` calls) instead of a `renar_backend` logger with
-`propagate = False`.
-**Goal:** the logs name the account (user id) and the invite's id, never a
-code or an address; `LOG_LEVEL=DEBUG` in `.env` makes the server verbose
-without a code change.
+**Added:** 2026-11-21 · Area: Logging
+**Why:** `~/.claude/memory/feedback_logging.md` wants every record under one
+app logger with `propagate = False`. The app's modules log through
+`logging.getLogger(__name__)`, so their records propagate to the root
+logger, whose handlers (`__main__.py::_log_config`) also take the records
+of every library. The rest of the original item (no codes or addresses in
+the logs, `LOG_LEVEL`) is done.
+**Goal:** the app's records and the libraries' have their own levels and
+handlers.
 
 ### Notes
 - Found by the standards audit (former item 38).
-- With Brevo unset (the dev PC) the code is still needed to test
-  registration: decide how a developer gets it (for example only when
-  `LOG_LEVEL=DEBUG` and the address masked), and write the choice in
-  `docs/design-decisions.md`.
 - `tests/test_logging_config.py` and `tests/test_main_logging.py` pin the
-  current config and must change with it; add `caplog` tests asserting no
-  code or address reaches any record.
+  current config and must change with it. pytest's `caplog` listens on the
+  root logger, so every test using it needs the handler on `renar_backend`.
 
 ## B21. Test the migrations down to base and through every revision with data
 
@@ -1001,11 +971,11 @@ each under 500 lines, and every import site updated.
 **Why:** `~/.claude/memory/feedback_clean_code.md` hard stop of 500 lines
 per file, 40 per function. Besides B26-B28: `routers/media.py` 1504 lines
 (`list_media` 101), `routers/auth.py` 781 (`register` 136),
-`update_check.py` 616, `users/security.py` 603, `social/notifier.py` 557,
+`update_check.py` 616, `users/security.py` 603, `social/notifier.py` 608,
 `users/renar_import.py` 550 (`_import_library` 101), `routers/tmdb.py`
 509. Also over 40 lines: `_test_server.py::main` 171,
 `routers/upcoming.py::get_upcoming_history` 126,
-`catalog/titles.py::merge_titles` 117, `routers/stats.py::get_stats` 114.
+`routers/stats.py::get_stats` 114.
 **Goal:** each of these files is split by responsibility, under 500 lines,
 and each listed function under 40, with behaviour unchanged.
 
@@ -1122,3 +1092,43 @@ showed it.
 - A warning, not a refusal: the dev server lists its own address on purpose. Compare with the request's host, and
   warn only when both key pairs are set.
 - An uptime check on `/auth/registration-status` can't see it; only the widget in a browser can.
+
+## B36. Count only recent episodes as new on Home
+
+**Added:** 2026-11-24 · Area: Home order
+**Why:** Home shows the last watched title first, then every show with an unwatched episode that aired after its last
+watch, however long ago. For the account it was checked on that is about 40 of 137 shows, so a show just watched drops
+below all of them on the next watch. Counting only episodes of the last 14 days was offered and never answered.
+**Goal:** the owner has chosen, and only shows with recently aired episodes move up if that is the choice.
+
+### Notes
+- `catalog/watch_next.py`: `newest_new_episode_aired()` and `rank_watch_next()`; a lower limit on `air_date` is enough.
+- `docs/design-decisions.md` "Order: last watched, then new episodes, then recency"; `tests/test_watch_next.py`.
+- Which shows qualify (status "watching") was also an interpretation: confirm both at once.
+
+## B37. Mark test accounts and keep them apart from real users
+
+**Added:** 2026-11-26 · Area: accounts, admin
+**Why:** prod (dump of 2026-11-26) holds 11 accounts, nearly all throwaway test sign-ups on made-up domains (`a.com`,
+`w.com`, `aaa.com`, ...). Nothing marks them as tests, so they count in the admin user and activity stats, and every
+confirmation or reset mail to them bounces or reaches a stranger, which hurts the Brevo sender reputation. Keeping a
+few test accounts on prod is normal (smoke checks after a deploy, a login for app-store review, reproducing bugs);
+unmarked ones on unowned domains are not.
+**Goal:** after the 1.0 wipe, prod has 2-3 named test accounts on addresses the owner receives (such as a
+`qa+1` plus-address on the renar.app domain), flagged as tests, left out of the admin stats, and clearly labelled in the admin user list. In
+the app, a "Test account" badge next to the username tells other users it isn't a real person.
+
+### Notes
+- `models.py` `User`: a boolean column (e.g. `is_test`, default false) plus an Alembic migration; set from the admin
+  user page, never by the user.
+- Stats to filter: `routers/admin/analytics.py` (`users`, `active_today`, `active_7d`) and `routers/admin/users.py`
+  (`total_users`, `active_today`); grep other `func.count(User.id)` callers at promotion time.
+- The badge: `User.badge` (`models.py`) today returns `"verified"`, `"premium"` or nothing. A test account should
+  return `"test"` first, whatever its premium state, so it's never mistaken for a verified person. The frontend draws
+  each badge value, so it needs a look for `"test"` (neutral grey, visible in light and dark) and its tooltip text.
+- A role field (`role`: user / test / admin) instead of a boolean was considered. Decide at promotion: only worth it
+  if more roles are coming, since admin is a separate login today.
+- Admin labels and the badge text go in all 5 locales.
+- Do it together with the 1.0 database wipe (project memory "Wipe the DB at 1.0"): the test accounts are created
+  fresh afterwards, not carried over.
+- Related: B22 (live tests against Brevo) should send only to these owned addresses.

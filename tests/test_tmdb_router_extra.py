@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/09/07 16:47:43.657819
+Revised: 2026/11/25 09:46:49.142461
 
 routers/tmdb.py coverage gaps: _map_results/skip, _map_local_titles with
 poster_overrides, search/trending/popular success and fallback paths,
@@ -450,3 +450,11 @@ def test_credits_film_untracked_title_still_works(client, alice, monkeypatch):
     r = client.get("/tmdb/credits", params={"media_type": "film", "tmdb_id": 999}, headers=headers)
     assert r.status_code == 200
     assert r.json()["director_role"] == "Directed by"
+
+
+@pytest.mark.parametrize("filename", ["a%01b.jpg", "x.jpg%3Fn=1.jpg", "x%23y.jpg", "a%5Cb.jpg", "a..b.jpg", ".jpg"])
+def test_image_proxy_refuses_odd_filenames_without_asking_tmdb(client, monkeypatch, filename):
+    """A `?` made every query a new cached copy of the same image, and a
+    control character made httpx raise (500)."""
+    monkeypatch.setattr(tmdb_http.image_http_client, "get", lambda url, **kw: pytest.fail(f"asked TMDB for {url}"))
+    assert client.get(f"/tmdb/image/w342/{filename}").status_code == 404

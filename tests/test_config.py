@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:24.134855
-Revised: 2026/11/15 11:56:20.502382
+Revised: 2026/11/28 18:14:19.302407
 
 Settings validation that must fail at boot rather than at first use.
 
@@ -85,3 +85,28 @@ def test_hash_from_a_dotenv_file_keeps_its_dollar_signs(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     env.write_text(f"ADMIN_PASSWORD_HASH='{_HASH}'\n", encoding="utf-8")
     assert Settings(_env_file=str(env)).admin_password_hash == _HASH
+
+
+def test_log_level_accepts_any_case_and_rejects_an_unknown_one():
+    assert Settings().log_level == "INFO"
+    assert Settings(log_level=" debug ").log_level == "DEBUG"
+    for bad in ("loud", 10):
+        with pytest.raises(ValidationError, match="log_level"):
+            Settings(log_level=bad)
+
+
+def test_settings_repr_prints_no_secret():
+    """A failing assertion once printed the whole Settings object, keys included."""
+    secrets = {
+        name: f"SENTINEL-{name}"
+        for name in Settings.model_fields
+        if name.endswith(("_key", "_token", "_secret", "_password")) and not name.endswith("site_key")
+    } | {
+        "database_url": "postgresql+psycopg://u:{}@h/d".format("SENTINEL-db"),
+        "admin_password": "",
+        "admin_totp_secret": "",
+    }
+    settings = Settings.model_construct(**secrets)
+    assert len(secrets) >= 10
+    assert "SENTINEL" not in repr(settings)
+    assert "SENTINEL" not in str(settings)

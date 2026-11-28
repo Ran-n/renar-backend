@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 13:30:00.000000
-Revised: 2026/11/23 12:58:39.285805
+Revised: 2026/11/25 10:25:56.034148
 
 Runtime-tunable site settings backed by the `site_settings` singleton row.
 
@@ -97,6 +97,12 @@ def get_site_settings(db: Session) -> SiteSettings:
     return row
 
 
+def is_fresh() -> bool:
+    """True while current() answers from memory. Event-loop code checks this
+    first and calls current() in a thread when it would read the database."""
+    return _cached is not None and time.time() - _cache_ts < _CACHE_TTL
+
+
 def current() -> SiteSettings:
     """Return site settings, refreshing from DB at most once every 5 seconds.
 
@@ -106,7 +112,7 @@ def current() -> SiteSettings:
     """
     global _cached, _cache_ts
     now = time.time()
-    if _cached is not None and now - _cache_ts < _CACHE_TTL:
+    if is_fresh():
         return _cached
     try:
         with SessionLocal() as db:

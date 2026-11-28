@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:13.871671
-Revised: 2026/11/22 01:52:22.054099
+Revised: 2026/11/25 10:25:55.873833
 """
 
 import logging
@@ -15,6 +15,7 @@ from uvicorn.config import LOGGING_CONFIG
 
 from renar_backend import update_check
 from renar_backend._devserver import ensure_port_free
+from renar_backend.config import settings
 
 # Absolute, not "src": a relative reload dir resolves against wherever `be`
 # was launched from, and uvicorn watches a nonexistent path without
@@ -113,7 +114,7 @@ def _log_config() -> dict:
     # Root logger: this is what every renar_backend.* module logger propagates to.
     # basicConfig() in main.py becomes a no-op once this runs, since it only acts when
     # the root logger has no handlers yet — so this replaces it, not duplicates it.
-    config["root"] = {"handlers": ["app_console", "file", "errors_file"], "level": "INFO"}
+    config["root"] = {"handlers": ["app_console", "file", "errors_file"], "level": settings.log_level}
     return config
 
 

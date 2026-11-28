@@ -2,25 +2,28 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/11/13 15:35:10.542093
+Revised: 2026/11/25 10:50:20.606407
 
 Image store and APK store fallbacks: concurrent inserts of the same image
-row or external-image mapping, a failed commit after an APK was moved into
+row or external-image mapping, an upload racing the collection of the same
+image, a failed commit after an APK was moved into
 place, and shard-directory pruning that has to stop at a non-empty folder.
 """
 
 import io
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import delete, update
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from renar_backend import app_releases
-from renar_backend.database import SessionLocal
-from renar_backend.media import storage
+from renar_backend.database import SessionLocal, engine
+from renar_backend.media import image_service, storage
 from renar_backend.media.image_cache import store_external_image
-from renar_backend.media.image_service import image_row_for
-from renar_backend.models import AppRelease, ExternalImage, Image
+from renar_backend.media.image_service import gc_image, image_row_for
+from renar_backend.models import AppRelease, ExternalImage, Image, User
 
 
 @pytest.fixture
@@ -73,6 +76,108 @@ def test_image_row_for_reraises_when_the_raced_row_cannot_be_found(db):
 
     with pytest.raises(IntegrityError):
         image_row_for(data, db)
+
+
+# ---------------------------------------------------------------------------
+# collecting an image while somebody uploads the same bytes
+# ---------------------------------------------------------------------------
+
+
+def _dropped_avatar(db, user_id: int, data: bytes) -> Image:
+    """An image whose only reference `db` has dropped but not committed."""
+    image = image_row_for(data, db)
+    user = db.get(User, user_id)
+    user.avatar_id = image.id
+    db.commit()
+    user.avatar_id = None
+    gc_image(image.id, db)
+    return image
+
+
+def _upload_avatar(user_id: int, data: bytes) -> None:
+    with SessionLocal() as other:
+        other.get(User, user_id).avatar_id = image_row_for(data, other).id
+        other.commit()
+
+
+def _avatar_path(user_id: int):
+    with SessionLocal() as other:
+        user = other.get(User, user_id)
+        return storage.image_path(other.get(Image, user.avatar_id).hash)
+
+
+def test_collection_sees_an_upload_that_found_the_row_before_the_commit(db, alice, bob):
+    data = b"attached just before the commit"
+    _dropped_avatar(db, alice[0]["id"], data)
+    with SessionLocal() as other, ThreadPoolExecutor(1) as pool:
+        image_id = image_row_for(data, other).id
+        commit = pool.submit(db.commit)  # its collection waits for `other`
+        wait([commit], timeout=1)
+        other.get(User, bob[0]["id"]).avatar_id = image_id
+        other.commit()
+        commit.result(timeout=20)
+
+    assert _avatar_path(bob[0]["id"]).is_file()
+
+
+def test_upload_during_the_collection_stores_the_file_again(db, alice, bob, monkeypatch):
+    """The row was gone and the file not yet: an upload adopted the file,
+    which was then deleted under its new row."""
+    data = b"uploaded while being collected"
+    image = _dropped_avatar(db, alice[0]["id"], data)
+    real = image_service.delete_image
+    with ThreadPoolExecutor(1) as pool:
+        uploads = []
+
+        def delete_during_an_upload(hash_: str) -> None:
+            uploads.append(pool.submit(_upload_avatar, bob[0]["id"], data))
+            wait(uploads, timeout=1)
+            real(hash_)
+
+        monkeypatch.setattr(image_service, "delete_image", delete_during_an_upload)
+        db.commit()
+        uploads[0].result(timeout=20)
+
+    path = _avatar_path(bob[0]["id"])
+    assert path == storage.image_path(image.hash)
+    assert path.read_bytes() == data
+
+
+def test_collection_finding_the_image_already_collected_does_nothing(db, alice, monkeypatch):
+    image = _dropped_avatar(db, alice[0]["id"], b"collected twice")
+    real = image_service._lock_key
+
+    def collected_meanwhile(hash_: str) -> int:
+        with SessionLocal() as other:
+            other.execute(update(User).values(avatar_id=None))
+            other.execute(delete(Image).where(Image.hash == hash_))
+            other.commit()
+        return real(hash_)
+
+    monkeypatch.setattr(image_service, "_lock_key", collected_meanwhile)
+    monkeypatch.setattr(image_service, "delete_image", lambda hash_: pytest.fail("not ours to delete"))
+    db.commit()
+
+    assert storage.image_path(image.hash).is_file()
+
+
+def test_failed_collection_is_logged_and_spares_the_request(db, alice, monkeypatch, caplog):
+    image = _dropped_avatar(db, alice[0]["id"], b"collection fails")
+    busy = []
+
+    def fail(image_id, session):
+        busy.append(engine.pool.checkedout())
+        raise OperationalError("SELECT ...", {}, Exception("lock timeout"))
+
+    monkeypatch.setattr(image_service, "_is_referenced", fail)
+    db.commit()
+
+    assert busy == [1]  # the committing session gave its connection back first
+    assert f"image id={image.id} was not collected" in caplog.text
+    assert storage.image_path(image.hash).is_file()
+    with SessionLocal() as other:
+        assert other.get(Image, image.id) is not None
+        assert other.get(User, alice[0]["id"]).avatar_id is None
 
 
 # ---------------------------------------------------------------------------

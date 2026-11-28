@@ -2,3 +2,4 @@
 
 # .env.example: PROD_TURNSTILE_SITE_KEY= is an empty placeholder; gitleaks matches across the newline.
 .env.example:generic-api-key:22
+.env.example:generic-api-key:25

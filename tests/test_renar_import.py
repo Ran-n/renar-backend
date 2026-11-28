@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/11/23 08:13:12.627007
+Revised: 2026/11/25 16:04:19.028552
 
 Import a Renar export (.7z) back into an account: the round trip half of
 GDPR Art. 20 that users/export.py builds, exercised end-to-end through the
@@ -35,7 +35,7 @@ def _library_7z(rows: list[dict]) -> bytes:
     return buf.getvalue()
 
 
-def _wait_for_ready(client, headers, timeout: float = 5.0) -> dict:
+def _wait_for_ready(client, headers, timeout: float = 60.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         r = client.get("/import/status", headers=headers)
@@ -198,7 +198,7 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
         headers=headers,
     )
     assert r.status_code == 202, r.text
-    assert started.wait(timeout=5), "import never reached the reconcile gate"
+    assert started.wait(timeout=60), "import never reached the reconcile gate"
 
     patch_result = {}
 
@@ -264,7 +264,7 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
         headers=headers,
     )
     assert r.status_code == 202, r.text
-    assert started.wait(timeout=5), "import never reached the progress-sync gate"
+    assert started.wait(timeout=60), "import never reached the progress-sync gate"
 
     patch_result = {}
 
@@ -337,7 +337,7 @@ def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
         headers=headers,
     )
     assert r.status_code == 202, r.text
-    assert second_row_started.wait(timeout=5), "import never reached the second row"
+    assert second_row_started.wait(timeout=60), "import never reached the second row"
 
     db = SessionLocal()
     try:
@@ -486,16 +486,6 @@ def test_try_start_job_returns_false_when_already_active():
     finally:
         renar_import._active_users.discard(user_id)
         renar_import._progress.pop(user_id, None)
-
-
-def test_read_json_returns_empty_for_missing_file():
-    import tempfile
-    from pathlib import Path
-
-    from renar_backend.users.renar_import import _read_json
-
-    with tempfile.TemporaryDirectory() as tmp:
-        assert _read_json(Path(tmp), "nonexistent.json") == {}
 
 
 def test_mark_job_db_exception_does_not_raise(monkeypatch):

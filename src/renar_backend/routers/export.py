@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/09/03 08:54:41.314533
+Revised: 2026/11/25 10:25:54.608359
 
 Personal-data export (GDPR Art. 20): request a build, poll its status,
 download the result once ready. Available to every authenticated user
@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..database import SessionLocal, get_db
@@ -69,7 +70,11 @@ def request_export(user: User = Depends(get_current_user), db: Session = Depends
     job.error = None
     job.completed_at = None
     job.queued_at = utcnow()
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # a concurrent request created the row first
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export is already in progress") from None
     export_queue.enqueue(user.id, is_premium=user.is_premium)
     return {"status": "queued"}
 

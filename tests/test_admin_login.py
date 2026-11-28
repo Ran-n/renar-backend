@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/11/15 11:56:19.946314
+Revised: 2026/11/25 10:25:58.590585
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
@@ -471,3 +471,15 @@ def test_plain_password_setting_alone_does_not_configure_the_panel(client, monke
     monkeypatch.setattr(settings, "admin_totp_secret", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
     assert admin_session.admin_configured() is False
     assert client.get("/admin/login").status_code == 503
+
+
+def test_unicode_digits_are_an_ordinary_wrong_code(client, admin_enabled, frozen_now):
+    """str.isdigit() accepts them and compare_digest refuses them: that was a
+    500, and no strike."""
+    r = login(client, code="\u0661\u0662\u0663\u0664\u0665\u0666")
+    assert (r.status_code, strike_count()) == (401, 1)
+
+
+def test_non_ascii_api_token_is_an_ordinary_wrong_one(client, admin_enabled):
+    r = client.post("/admin/app-releases/999/delete", headers={b"Authorization": "Bearer tökén".encode("latin-1")})
+    assert r.status_code == 401

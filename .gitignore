@@ -10,6 +10,7 @@ venv/
 /certs/
 t3.py
 .coverage
+.coverage.*
 .pytest_cache/
 htmlcov/
 dist/

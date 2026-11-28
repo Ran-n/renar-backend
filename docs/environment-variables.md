@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/07/09 08:05:52.275749 )
-[//]: # (+ Revised: 	2026/11/15 11:56:16.052839 )
+[//]: # (+ Revised: 	2026/11/25 10:26:00.017018 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Environment variables
@@ -19,6 +19,7 @@ into that file, so `.env` only needs to override what you care about;
 | `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `CORS_ORIGINS` | `["http://localhost:8550", "http://127.0.0.1:8550"]` | Browser origins allowed to call the API (JSON list). Add your deployed frontend's URL here; the mobile/desktop app isn't a browser so it isn't affected by CORS. |
+| `LOG_LEVEL` | `INFO` | Lowest level that reaches the console and the log files: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (any case; anything else stops the server). `DEBUG` also prints confirmation codes while `BREVO_API_KEY` is empty, so use it on a development machine only. **Stays in `.env`**. |
 
 ## External metadata sources
 
@@ -42,7 +43,7 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `PROD_TURNSTILE_SITE_KEY` / `PROD_TURNSTILE_SECRET_KEY` | empty | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) keys, checked on `/auth/register`. Leaving both empty skips the check entirely (dev default). The on/off switch itself is `SiteSettings.turnstile_enabled` (admin panel, seeded from this same `TURNSTILE_*`-adjacent config), not an env var — disabling it falls back to IP rate-limiting only, no keys needed. **Stays in `.env`** (real secrets). |
+| `PROD_TURNSTILE_SITE_KEY` / `PROD_TURNSTILE_SECRET_KEY` | empty | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) keys, checked on `/auth/register`. Leaving both empty skips the check entirely (dev default). The on/off switch itself is `SiteSettings.turnstile_enabled` (admin panel, seeded from `TURNSTILE_ENABLED`, default `true`) — disabling it falls back to IP rate-limiting only, no keys needed. **Stays in `.env`** (real secrets). |
 | `DEV_TURNSTILE_SITE_KEY` / `DEV_TURNSTILE_SECRET_KEY` | empty | Second Turnstile widget, used instead of the `PROD_TURNSTILE_*` pair for any request whose `Host` header matches the admin panel's "Turnstile dev hostnames" field (`SiteSettings.turnstile_dev_hostnames`, Registration section — **seeded** from `TURNSTILE_DEV_HOSTNAMES` here, live value owned by the admin panel from first read onward, same as `exempt_ips`). Decided purely from the incoming request (`Settings.turnstile_site_key_for`/`turnstile_secret_key_for` in `config.py`) — no client-sent flag, nothing to remember to flip; a request to any other hostname always gets the prod pair. **Stays in `.env`**. |
 | `TURNSTILE_DEV_HOSTNAMES` | `[]` | **Seed default only.** Live value in `site_settings.turnstile_dev_hostnames`, editable from `{ADMIN_PATH}/settings` (a tag-input, like Exempt IPs) — JSON list here, comma-separated there. Hostnames must exactly match the request's `Host` header, no scheme/port — e.g. `["api.dev.renar.app"]`. |
 
@@ -50,13 +51,21 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `BREVO_API_KEY` | empty | API key for [Brevo](https://www.brevo.com) transactional email, used to send registration/email-change confirmation codes. Empty means the code is logged to the server console instead of sent — safe to leave unset until a verified sending domain is ready. **Stays in `.env`** (a real secret, not runtime-tunable). |
+| `BREVO_API_KEY` | empty | API key for [Brevo](https://www.brevo.com) transactional email, used to send registration/email-change confirmation codes. Empty means no mail is sent; the code is then only readable in the log at `LOG_LEVEL=DEBUG` — safe to leave unset until a verified sending domain is ready. **Stays in `.env`** (a real secret, not runtime-tunable). |
 
 Sender name/address, confirmation-code lifetime, the login grace period, and
 the unconfirmed-account cleanup age are **seed defaults only** — see
 [anti-abuse.md — DB-backed settings](anti-abuse.md#db-backed-runtime-settings)
-for how that seeding works. All four live in `site_settings` from first boot
+for how that seeding works. All five live in `site_settings` from first boot
 onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `EMAIL_SENDER_ADDRESS` | `noreply@renar.app` | **Seed default only.** `From` address. |
+| `EMAIL_SENDER_NAME` | `Renar` | **Seed default only.** `From` name. |
+| `CONFIRMATION_CODE_TTL_MINUTES` | `15` | **Seed default only.** How long a code stays valid. |
+| `EMAIL_CONFIRMATION_GRACE_DAYS` | `7` | **Seed default only.** Days before an unconfirmed account is blocked at login. |
+| `UNCONFIRMED_ACCOUNT_CLEANUP_DAYS` | `14` | **Seed default only.** Days before an unconfirmed account is deleted. |
 
 ## Admin panel
 

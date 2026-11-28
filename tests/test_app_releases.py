@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:15.571378
-Revised: 2026/11/10 11:04:47.880009
+Revised: 2026/11/25 09:29:34.933195
 
 App-release hosting for in-app updates: admin upload rules (idempotency,
 conflicts, validation, size cap), the public latest/download routes, the
@@ -15,6 +15,7 @@ import logging
 
 import blake3
 import pytest
+from _race_helpers import hide_selects
 from conftest import admin_headers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -103,6 +104,31 @@ def test_upload_same_bytes_under_another_version_conflicts(client, admin_enabled
     assert len(stored_files()) == 1
 
 
+@pytest.mark.parametrize(("version", "status"), [("0.23.0", 200), ("0.24.0", 409)])
+def test_losing_the_race_for_the_same_bytes_keeps_the_winners_file(client, admin_enabled, version, status):
+    data = apk()
+    first = upload(client, data).json()
+    remove = hide_selects(SessionLocal, AppRelease, times=2)  # neither check saw the winner yet
+    try:
+        second = upload(client, data, version=version)
+    finally:
+        remove()
+    assert second.status_code == status
+    assert client.get(first["download_url"]).content == data
+    assert stored_files() == [f"{first['blake3']}.apk"]
+
+
+def test_losing_the_race_for_a_version_removes_the_losers_file(client, admin_enabled):
+    first = upload(client, apk("a")).json()
+    remove = hide_selects(SessionLocal, AppRelease, times=2)
+    try:
+        second = upload(client, apk("b"))
+    finally:
+        remove()
+    assert second.status_code == 409
+    assert stored_files() == [f"{first['blake3']}.apk"]
+
+
 def test_upload_rejects_non_zip(client, admin_enabled):
     r = upload(client, b"not a zip at all")
     assert r.status_code == 422
@@ -142,6 +168,12 @@ def test_upload_too_large_is_413_and_cleans_part_file(client, admin_enabled, mon
 def test_upload_requires_admin(client, admin_enabled):
     assert client.post("/admin/app-releases", data={"platform": ARM, "version": "1.0.0"}).status_code == 401
     assert upload(client, apk(), headers={"Authorization": "Bearer wrong"}).status_code == 401
+    assert stored_files() == []
+
+
+def test_upload_with_a_non_ascii_token_is_refused(client, admin_enabled):
+    """It used to be a 500: compare_digest only takes ASCII text."""
+    assert upload(client, apk(), headers={"Authorization": "Bearer contraseña".encode()}).status_code == 401
     assert stored_files() == []
 
 

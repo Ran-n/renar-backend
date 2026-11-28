@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.981313
-Revised: 2026/09/02 10:57:50.951539
+Revised: 2026/11/25 09:46:46.207139
 
 Custom lists: create/rename/delete a list, add/remove/reorder items,
 ownership, and normalization.
@@ -304,3 +304,15 @@ def test_delete_account_removes_lists(client, alice):
         assert db.query(ListItem).count() == 0
     finally:
         db.close()
+
+
+def test_blank_list_name_rejected_and_padding_trimmed(client, alice):
+    _, headers = alice
+    assert client.post("/lists", json={"name": "   "}, headers=headers).status_code == 422
+    created = _create_list(client, headers, name="  Best  ")
+    assert created["name"] == "Best"
+    url = f"/lists/{created['id']}"
+    assert client.patch(url, json={"name": " \t"}, headers=headers).status_code == 422
+    assert client.patch(url, json={"name": " Top "}, headers=headers).json()["name"] == "Top"
+    # the limit applies to what is stored
+    assert _create_list(client, headers, name=" " + "x" * 100 + " ")["name"] == "x" * 100

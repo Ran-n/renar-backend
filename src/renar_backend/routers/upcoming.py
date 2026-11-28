@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/09/30 09:38:45.119542
+Revised: 2026/11/25 09:46:43.825321
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
@@ -120,6 +120,16 @@ def get_upcoming(
     return out
 
 
+def _whole_days(entries: list[dict], limit: int) -> list[dict]:
+    """The first `limit` entries, plus the rest of the last one's day: the
+    next page starts before that day, so anything cut from it (a season
+    released at once) would never be shown."""
+    if len(entries) <= limit:
+        return entries
+    last_day = entries[limit - 1]["date"]
+    return entries[:limit] + [e for e in entries[limit:] if e["date"] == last_day]
+
+
 def _sync_episodes_background(title_id: int) -> None:
     """Runs after the response is sent (see get_upcoming_history's
     background_tasks.add_task below) — its own DB session, since the
@@ -146,7 +156,8 @@ def get_upcoming_history(
 ):
     """Past releases: aired TV episodes and released films for tracked
     titles, most recent first. `before` (an ISO date from a previous
-    page's oldest entry) pages further into the past."""
+    page's oldest entry) pages further into the past. A page never ends
+    mid-day, so it can hold more than `limit` entries."""
     today = date.today()
     if before is not None:
         try:
@@ -199,10 +210,11 @@ def get_upcoming_history(
         if entry_by_title_id:
             # One query for every tracked show instead of a per-title
             # round trip: a window function caps each title's contribution
-            # at `limit` rows (matching the old per-title .limit(limit)),
-            # since the global top-`limit` by date can never draw more than
-            # `limit` rows from a single title anyway.
-            rank = func.row_number().over(partition_by=Episode.title_id, order_by=Episode.air_date.desc()).label("rank")
+            # at `limit` rows, since the global top-`limit` by date can never
+            # draw more than that from a single title. rank(), not
+            # row_number(): episodes sharing the last date all come along
+            # (see _whole_days).
+            rank = func.rank().over(partition_by=Episode.title_id, order_by=Episode.air_date.desc()).label("rank")
             ranked = (
                 db.query(Episode, rank)
                 .filter(
@@ -260,4 +272,4 @@ def get_upcoming_history(
             })
 
     out.sort(key=lambda e: e["date"], reverse=True)
-    return out[:limit]
+    return _whole_days(out, limit)

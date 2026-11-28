@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.866780
-Revised: 2026/11/22 03:03:52.376147
+Revised: 2026/11/25 09:29:31.797126
 
 Records moderation decisions and sends their e-mails.
 
@@ -11,10 +11,14 @@ writes one ModerationDecision row, then (as a background task, so a slow
 mail server never blocks the admin page) e-mails the statement of reasons
 to the affected user and the outcome to everyone who reported the content.
 The send result is stored on the row and shown on the admin Decisions page;
-a failure is logged by users/mailer.py, never dropped.
+a failure is logged by users/mailer.py, never dropped. A row still `pending`
+with no send running in this process (``sending``) lost its e-mail to a
+restart or a crash, and the Decisions page offers to send it again.
 """
 
 import logging
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -43,6 +47,15 @@ EXCERPT_CHARS = 300
 # How long a decision is kept after its measure ends (privacy policy,
 # Retention: "up to 6 months after", the window to contest it).
 RETENTION_DAYS = 183
+
+# A claim older than this belongs to a send that never ran (its request
+# failed after recording the decision).
+SEND_CLAIM_SECONDS = 15 * 60
+
+# Decisions whose e-mails are queued or going out: id -> time of the claim.
+# Process-local like the background tasks themselves (one uvicorn worker).
+_claims: dict[int, float] = {}
+_claims_lock = threading.Lock()
 
 # Measures that last until lifted; every other action ends when it's taken.
 LASTING_ACTIONS = frozenset({ModerationAction.account_suspended, ModerationAction.review_rights_withdrawn})
@@ -74,6 +87,23 @@ class Measure:
     content: str | None = None
     reporters: tuple[Recipient, ...] = field(default_factory=tuple)
     new_username: str = ""
+    # The name the decision records, for the measure that changes it.
+    old_username: str = ""
+
+
+def sending(decision_id: int) -> bool:
+    """Whether this process is about to send (or sending) the decision's e-mails."""
+    claimed = _claims.get(decision_id)
+    return claimed is not None and time.monotonic() - claimed < SEND_CLAIM_SECONDS
+
+
+def claim_send(decision_id: int) -> bool:
+    """Reserve the decision's e-mails; False when a send already has them."""
+    with _claims_lock:
+        if sending(decision_id):
+            return False
+        _claims[decision_id] = time.monotonic()
+        return True
 
 
 def _excerpt(content: str | None) -> str | None:
@@ -94,7 +124,7 @@ def record_and_notify(db: Session, measure: Measure, background_tasks) -> Modera
         note=(measure.details or "").strip() or None,
         moderator=measure.moderator,
         user_id=measure.user.id,
-        username=measure.user.username,
+        username=measure.old_username or measure.user.username,
         target_id=measure.target_id,
         content_excerpt=_excerpt(measure.content),
         from_report=bool(measure.reporters),
@@ -104,6 +134,8 @@ def record_and_notify(db: Session, measure: Measure, background_tasks) -> Modera
         reporters_notified=0,
     )
     db.add(decision)
+    db.flush()  # assigns the id: the claim must exist before the row is visible
+    claim_send(decision.id)
     db.commit()
     _log.info(
         "moderation decision id=%s action=%s reason=%s user_id=%s by admin=%s reporters=%d",
@@ -122,18 +154,21 @@ def record_and_notify(db: Session, measure: Measure, background_tasks) -> Modera
 def send_statements(
     decision_id: int, user: Recipient | None, reporters: tuple[Recipient, ...], new_username: str = ""
 ) -> None:
-    """Send the decision's e-mails and store the results on its row."""
-    db = SessionLocal()
+    """Send the decision's e-mails and store the results on its row, the
+    user's one as soon as it's known. The claim ends either way, so a send
+    that crashed can be started again."""
     try:
-        decision = db.get(ModerationDecision, decision_id)
-        if user is not None:
-            mail = user_statement(decision, user.language, new_username)
-            decision.email_status = mailer.deliver(user.address, mail.subject, html=mail.html, text=mail.text)
-        if reporters and has_reporter_statement(decision.action):
-            decision.reporters_notified = sum(_notify_reporter(decision, r) for r in reporters)
-        db.commit()
+        with SessionLocal() as db:
+            decision = db.get(ModerationDecision, decision_id)
+            if user is not None:
+                mail = user_statement(decision, user.language, new_username)
+                decision.email_status = mailer.deliver(user.address, mail.subject, html=mail.html, text=mail.text)
+                db.commit()
+            if reporters and has_reporter_statement(decision.action):
+                decision.reporters_notified = sum(_notify_reporter(decision, r) for r in reporters)
+                db.commit()
     finally:
-        db.close()
+        _claims.pop(decision_id, None)
 
 
 def _notify_reporter(decision: ModerationDecision, reporter: Recipient) -> bool:

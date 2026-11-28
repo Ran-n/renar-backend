@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.560391
-Revised: 2026/11/11 11:11:07.066719
+Revised: 2026/11/25 09:29:30.390816
 
 Admin Server Update: shows the running version and what's newer (the
 incoming commits on origin/master for a git checkout, the latest release
@@ -51,15 +51,15 @@ _UPDATE_CSS = """
                     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem;
                     color: var(--text-2); }
     .update-reason { color: var(--orange); margin-bottom: .75rem; }
-    .pill-ok { background: rgba(184,187,38,.15); color: #b8bb26; }
-    .pill-new { background: rgba(250,189,47,.15); color: #fabd2f; }
-    .pill-blocked { background: rgba(254,128,25,.15); color: #fe8019; }
+    .pill-ok { background: var(--green-bg); color: var(--green); }
+    .pill-new { background: var(--accent-bg); color: var(--accent); }
+    .pill-blocked { background: var(--orange-bg); color: var(--orange); }
     .update-actions { padding: 0 1.5rem 1.25rem; display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
     .btn-update {
-      background: #fabd2f; color: #282828; border-radius: 8px; padding: .55rem 1.2rem;
+      background: var(--accent); color: var(--bg); border-radius: 8px; padding: .55rem 1.2rem;
       font-size: .88rem; font-weight: 600;
     }
-    .btn-update:hover:not(:disabled) { background: #fbf1c7; }
+    .btn-update:hover:not(:disabled) { opacity: .85; }
     .btn-update:disabled { opacity: .4; cursor: not-allowed; }
     .btn-check {
       background: transparent; color: var(--text-2); border: 1px solid var(--border); border-radius: 8px;
@@ -70,15 +70,15 @@ _UPDATE_CSS = """
     .banner { border-radius: 10px; padding: .8rem 1.1rem; margin-bottom: 1.25rem; font-size: .85rem;
               border: 1px solid; }
     .banner code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
-    .banner-ok { background: rgba(184,187,38,.1); border-color: rgba(184,187,38,.4); color: #b8bb26; }
-    .banner-warn { background: rgba(254,128,25,.1); border-color: rgba(254,128,25,.4); color: #fe8019; }
-    .banner-bad { background: rgba(251,73,52,.1); border-color: rgba(251,73,52,.4); color: #fb4934; }
-    .banner-info { background: rgba(131,165,152,.1); border-color: rgba(131,165,152,.4); color: #83a598; }
+    .banner-ok { background: var(--green-bg); border-color: var(--green-line); color: var(--green); }
+    .banner-warn { background: var(--orange-bg); border-color: var(--orange-line); color: var(--orange); }
+    .banner-bad { background: var(--red-bg); border-color: var(--red-line); color: var(--red); }
+    .banner-info { background: var(--blue-bg); border-color: var(--blue-line); color: var(--blue); }
     .updating { display: none; align-items: center; gap: .75rem; color: var(--text-2); font-size: .85rem; }
     .updating.on { display: flex; }
     .update-spinner {
       width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0;
-      border: 2px solid rgba(250,189,47,.25); border-top-color: #fabd2f;
+      border: 2px solid var(--accent-bg-hi); border-top-color: var(--accent);
       animation: spin .8s linear infinite;
     }
 """

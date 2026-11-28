@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.786086
-Revised: 2026/11/13 15:35:11.786086
+Revised: 2026/11/25 09:29:35.715964
 
 self_update.py's failure handling, piece by piece on throwaway trees: file
 moves and restores that fail half way, a release adding a file the old one
@@ -16,12 +16,15 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
+import time
 import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from renar_backend import self_update
+from renar_backend import self_update, update_check
 from renar_backend.self_update import GitSource, StepFailed, TarballSource, Updater
 
 
@@ -165,12 +168,71 @@ def test_a_command_that_cannot_run_is_a_failed_step(updater, monkeypatch, error)
     def _boom(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr(self_update.subprocess, "run", _boom)
+    monkeypatch.setattr(self_update.subprocess, "Popen", _boom)
 
     with pytest.raises(StepFailed) as exc:
         updater.run(["uv", "sync"], "sync")
 
     assert exc.value.step == "sync"
+
+
+_PARENT = """\
+import subprocess, sys
+subprocess.Popen([sys.executable, "-c", "import time, pathlib; time.sleep(3); pathlib.Path(sys.argv[1]).touch()"
+                  .replace("pathlib;", "pathlib, sys;"), sys.argv[1]]).wait()
+"""
+
+
+def test_a_step_that_times_out_takes_its_children_with_it(updater, monkeypatch, tmp_path):
+    """The migration that `uv run` started must not finish after the rollback."""
+    done = tmp_path / "grandchild-finished"
+    script = tmp_path / "parent.py"
+    script.write_text(_PARENT, encoding="utf-8")
+    monkeypatch.setattr(self_update, "STEP_TIMEOUT_SECONDS", 1.5)
+
+    with pytest.raises(StepFailed) as exc:
+        updater.run([sys.executable, str(script), str(done)], "migrate")
+
+    assert "timed out" in exc.value.detail
+    time.sleep(3)
+    assert not done.exists()
+
+
+@pytest.mark.parametrize("name", ["nt", "posix"])
+def test_kill_tree_per_platform(monkeypatch, name):
+    calls = []
+    monkeypatch.setattr(self_update, "os", SimpleNamespace(name=name, killpg=lambda *a: calls.append(a)))
+    monkeypatch.setattr(self_update, "signal", SimpleNamespace(SIGKILL=9))
+    monkeypatch.setattr(self_update.subprocess, "run", lambda cmd, **kw: calls.append(tuple(cmd)))
+
+    self_update._kill_tree(SimpleNamespace(pid=77))
+
+    assert calls == [("taskkill", "/F", "/T", "/PID", "77") if name == "nt" else (77, 9)]
+
+
+def test_every_step_renews_the_lock(updater, monkeypatch):
+    lock = updater.logs / self_update.LOCK_FILE
+    lock.write_text("{}", encoding="utf-8")
+    os.utime(lock, (1, 1))
+    updater.run([sys.executable, "-c", ""], "sync")
+    assert time.time() - lock.stat().st_mtime < 60
+
+    os.utime(lock, (1, 1))
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _Response({"version": "0.2.0"}))
+    monkeypatch.setattr(updater, "_worker_started_at", lambda: 1.0)
+    updater.wait_healthy("0.2.0", 0.0, "verify")
+    assert time.time() - lock.stat().st_mtime < 60
+
+
+def test_a_step_is_shorter_than_the_lock():
+    assert self_update.STEP_TIMEOUT_SECONDS + self_update.KILL_TIMEOUT_SECONDS < update_check.STALE_LOCK_SECONDS
+
+
+def test_renewing_a_missing_lock_is_logged(updater, caplog):
+    with caplog.at_level(logging.WARNING, logger=self_update.__name__):
+        updater.renew_lock()
+
+    assert "nothing stops a second update" in caplog.text
 
 
 def test_release_lock_tolerates_a_missing_lock(updater, caplog):

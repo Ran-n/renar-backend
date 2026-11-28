@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/11/15 11:56:18.332605
+Revised: 2026/11/25 09:29:26.893145
 
 Admin sign-in page: username, password and the 6-digit authenticator code
 (TOTP). A correct triple sets the ``renar_admin`` session cookie (see
@@ -36,7 +36,7 @@ _LOGIN_CSS = """
     .login-card input { background: var(--bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 8px; padding: .55rem .7rem; font-size: .9rem; font-family: inherit; }
     .login-card input:focus { outline: none; border-color: var(--accent); }
-    .login-error { background: rgba(251,73,52,.1); border: 1px solid rgba(251,73,52,.3); color: #fb4934;
+    .login-error { background: var(--red-bg); border: 1px solid var(--red-line); color: var(--red);
       border-radius: 8px; padding: .5rem .7rem; font-size: .8rem; }
     .login-btn { background: var(--accent); color: var(--bg); border: none; border-radius: 8px;
       padding: .6rem; font-size: .88rem; font-weight: 650; cursor: pointer; font-family: inherit; }
@@ -145,7 +145,8 @@ def login_submit(
     ip = security.client_ip(request)
     target = safe_next(next)
     if not admin_session.verify_login(username, password, code):
-        _log.warning("admin login failed ip=%s username=%r", ip, username)
+        # not the typed username: a password lands in that field now and then
+        _log.warning("admin login failed ip=%s", ip)
         _strike(ip)
         return HTMLResponse(
             _page(username=username, next_path=target, error="Wrong username, password or code."), status_code=401

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/18 22:40:40.143841
-Revised: 2026/09/02 10:58:25.351344
+Revised: 2026/11/25 09:46:48.923385
 
 resync_tmdb_metadata is the only background job that revisits a tracked
 title regardless of watch status — check_new_episodes/check_upcoming_films
@@ -14,6 +14,7 @@ from fastapi import HTTPException
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import Title
+from renar_backend.social import notifier
 from renar_backend.social.notifier import resync_tmdb_metadata
 
 
@@ -134,3 +135,22 @@ def test_resync_sleeps_between_titles_when_pace_nonzero(client, alice, monkeypat
         assert slept == [0.05]
     finally:
         db.close()
+
+
+def test_resync_goes_on_after_a_failing_title(client, alice, monkeypatch):
+    _, headers = alice
+    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523)
+    _add(client, headers, media_type="film", title="Heat", tmdb_id=949)
+    real, seen = notifier.store_details, []
+
+    def first_fails(db, title, data):
+        seen.append(title.id)
+        if len(seen) == 1:
+            raise ValueError("malformed payload")
+        return real(db, title, data)
+
+    monkeypatch.setattr(notifier, "store_details", first_fails)
+    with SessionLocal() as db:
+        fetch = _fake_fetch("/p.jpg")
+        assert resync_tmdb_metadata(db, fetch_show=fetch, fetch_film=fetch, pace_seconds=0) == 1
+    assert len(seen) == 2

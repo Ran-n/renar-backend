@@ -2,18 +2,20 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.529415
-Revised: 2026/09/02 10:58:00.022795
+Revised: 2026/11/25 09:46:47.080356
 
 Notification center + the new-episode checker (with an injected TMDB fetch).
 """
 
 from datetime import date, timedelta
 
+from _events_helpers import InlineLoop
 from fastapi import HTTPException
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry, Notification, Title, WatchStatus
-from renar_backend.social.notifier import check_new_episodes
+from renar_backend.social import notifier
+from renar_backend.social.notifier import check_new_episodes, check_upcoming_films
 
 
 def _seed_notification(user_id: int, **overrides) -> int:
@@ -145,7 +147,7 @@ def test_checker_notifies_about_recent_episode(client, alice):
     user, headers = alice
     _tracked_show(client, headers)
     aired = (date.today() - timedelta(days=1)).isoformat()
-    queue = events.subscribe(user["id"])
+    queue = events.subscribe(user["id"], InlineLoop())
     try:
         db = SessionLocal()
         try:
@@ -271,3 +273,104 @@ def test_checker_reactivates_completed_show_on_new_episode(client, alice):
         assert entry.status == WatchStatus.watching
     finally:
         db.close()
+
+
+# ---------- one title's trouble stays its own ----------
+
+
+def _second_show(client, headers) -> None:
+    body = {"media_type": "tv_show", "title": "Fargo", "tmdb_id": 60622, "status": "watching"}
+    assert client.post("/media", json=body, headers=headers).status_code == 201
+
+
+def _delete_title(tmdb_id: int) -> None:
+    with SessionLocal() as other:
+        title = other.query(Title).filter_by(tmdb_id=tmdb_id).one()
+        other.query(LibraryEntry).filter_by(title_id=title.id).delete()
+        other.delete(title)
+        other.commit()
+
+
+def test_checker_goes_on_after_a_title_that_cannot_be_stored(client, alice, monkeypatch):
+    """A payload store_details chokes on (or a failed flush) used to end the
+    whole scan, so every show after it went unchecked."""
+    _, headers = alice
+    _tracked_show(client, headers)
+    _second_show(client, headers)
+    aired = (date.today() - timedelta(days=1)).isoformat()
+    real, seen = notifier.store_details, []
+
+    def first_fails(db, title, data):
+        seen.append(title.id)
+        if len(seen) == 1:
+            db.add(Notification(user_id=-1, kind="new_episode", title="x", body="x"))
+            db.flush()  # foreign key violation: the session is unusable until rolled back
+        return real(db, title, data)
+
+    monkeypatch.setattr(notifier, "store_details", first_fails)
+    with SessionLocal() as db:
+        assert check_new_episodes(db, fetch=_fake_fetch(aired)) == 1
+    assert len(seen) == 2
+
+
+def test_checker_skips_a_title_deleted_while_it_was_fetched(client, alice):
+    _, headers = alice
+    _tracked_show(client, headers)
+    _second_show(client, headers)
+    aired = (date.today() - timedelta(days=1)).isoformat()
+
+    def fetch(tmdb_id: int) -> dict:
+        if tmdb_id == 70523:
+            _delete_title(70523)
+        return _fake_fetch(aired)(tmdb_id)
+
+    with SessionLocal() as db:
+        assert check_new_episodes(db, fetch=fetch) == 1
+    assert len(client.get("/notifications", headers=headers).json()) == 1
+
+
+def test_checker_skips_a_failed_fetch_of_a_title_deleted_meanwhile(client, alice, caplog):
+    _, headers = alice
+    _tracked_show(client, headers)
+
+    def fetch(tmdb_id: int) -> dict:
+        _delete_title(tmdb_id)
+        raise HTTPException(status_code=404, detail="Not found")
+
+    with SessionLocal() as db:
+        assert check_new_episodes(db, fetch=fetch) == 0
+    assert "new-episode check failed" not in caplog.text
+
+
+def test_checker_does_not_store_details_under_a_relinked_title(client, alice):
+    _, headers = alice
+    _tracked_show(client, headers)
+    aired = (date.today() - timedelta(days=1)).isoformat()
+
+    def fetch(tmdb_id: int) -> dict:
+        with SessionLocal() as other:
+            other.query(Title).filter_by(tmdb_id=tmdb_id).update({"tmdb_id": 999})
+            other.commit()
+        return _fake_fetch(aired)(tmdb_id) | {"overview": "the old show's"}
+
+    with SessionLocal() as db:
+        assert check_new_episodes(db, fetch=fetch) == 0
+        assert db.query(Title).filter_by(tmdb_id=999).one().overview is None
+
+
+def test_film_check_goes_on_after_a_failing_title(client, alice, monkeypatch):
+    _, headers = alice
+    for tmdb_id in (1, 2):
+        body = {"media_type": "film", "title": f"Film {tmdb_id}", "tmdb_id": tmdb_id, "status": "want_to_watch"}
+        assert client.post("/media", json=body, headers=headers).status_code == 201
+    seen = []
+
+    def first_fails(db, title, data):
+        seen.append(title.tmdb_id)
+        if len(seen) == 1:
+            raise ValueError("malformed payload")
+
+    monkeypatch.setattr(notifier, "store_details", first_fails)
+    with SessionLocal() as db:
+        assert check_upcoming_films(db, fetch=lambda tmdb_id: {}) == 1
+    assert sorted(seen) == [1, 2]

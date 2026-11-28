@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.427427
-Revised: 2026/11/13 14:25:45.978392
+Revised: 2026/11/25 10:25:54.922485
 
 Premium account features: the color palette, the profile style (avatar ring
 + username colors) and the verified-badge request flow.
@@ -33,6 +33,19 @@ def palette(user: User = Depends(get_current_user)):
     return {"colors": list(PALETTE)}
 
 
+# Color dicts patched one key at a time.
+_PER_KEY_COLORS = ("status_colors", "countdown_colors")
+
+
+def _merged_colors(stored: dict[str, str] | None, patch: dict[str, str | None] | None) -> dict[str, str] | None:
+    """A null patch clears every override; inside it, a null color clears
+    that key and the others keep their value."""
+    if patch is None:
+        return None
+    merged = {**(stored or {}), **patch}
+    return {key: color for key, color in merged.items() if color is not None} or None
+
+
 @router.patch("/style", response_model=UserOut)
 def update_style(
     data: PremiumStyleUpdate,
@@ -42,30 +55,10 @@ def update_style(
     if not feature_enabled("style"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Profile style is currently disabled")
     changes = data.model_dump(exclude_unset=True)  # explicit null clears a color
-    status_color_changes = changes.pop("status_colors", None)
-    countdown_color_changes = changes.pop("countdown_colors", None)
     for field, value in changes.items():
+        if field in _PER_KEY_COLORS:
+            value = _merged_colors(getattr(user, field), value)
         setattr(user, field, value)
-    if status_color_changes is not None:
-        # per-key patch: null clears that one status, others keep their value
-        merged = dict(user.status_colors or {})
-        for watch_status, color in status_color_changes.items():
-            if color is None:
-                merged.pop(watch_status, None)
-            else:
-                merged[watch_status] = color
-        user.status_colors = merged or None
-        changes["status_colors"] = status_color_changes
-    if countdown_color_changes is not None:
-        # per-key patch: null clears that one tier, others keep their value
-        merged = dict(user.countdown_colors or {})
-        for tier, color in countdown_color_changes.items():
-            if color is None:
-                merged.pop(tier, None)
-            else:
-                merged[tier] = color
-        user.countdown_colors = merged or None
-        changes["countdown_colors"] = countdown_color_changes
     db.commit()
     db.refresh(user)
     _log.info("user id=%s updated premium style %s", user.id, changes)
@@ -88,7 +81,7 @@ def request_verification(
     user.verification_requested = True
     db.commit()
     db.refresh(user)
-    _log.info("user id=%s username=%s requested verification", user.id, user.username)
+    _log.info("user id=%s requested verification", user.id)
     return user
 
 
@@ -101,5 +94,5 @@ def withdraw_verification_request(
     user.verification_requested = False
     db.commit()
     db.refresh(user)
-    _log.info("user id=%s username=%s withdrew verification request", user.id, user.username)
+    _log.info("user id=%s withdrew verification request", user.id)
     return user

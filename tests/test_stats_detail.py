@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:00:36.004449
-Revised: 2026/11/13 15:35:12.523138
+Revised: 2026/11/25 09:46:48.200429
 
 GET /stats aggregation details (favourites, completed shows, streaks, time
 windows, most-watched) and the ranking endpoints' less-travelled paths.
@@ -68,25 +68,25 @@ def test_streaks_empty():
 
 
 def test_streaks_current_run_ending_today():
-    today = date.today()
+    today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (9, 8, 2, 1, 0)]
     assert _streaks(days) == (3, 3)
 
 
 def test_streaks_alive_as_of_yesterday():
-    today = date.today()
+    today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (3, 2, 1)]
     assert _streaks(days) == (3, 3)
 
 
 def test_streaks_longest_run_in_the_past_and_none_current():
-    today = date.today()
+    today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (20, 19, 18, 17, 5)]
     assert _streaks(days) == (0, 4)
 
 
 def test_streaks_current_run_stops_at_a_gap():
-    today = date.today()
+    today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (4, 3, 1, 0)]
     assert _streaks(days) == (2, 2)
 
@@ -237,3 +237,22 @@ def test_ranking_endpoints_403_when_the_feature_is_off(client, alice, monkeypatc
     r = client.get(path, headers=headers)
 
     assert r.status_code == 403
+
+
+def test_streaks_count_utc_days(monkeypatch):
+    """The watch days are UTC days; on a server ahead of UTC, the local date
+    is already tomorrow for part of the day and broke a live streak."""
+
+    class LateEvening(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 5, 10, 23, 30, tzinfo=tz)
+
+    class LocalDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 5, 12)
+
+    monkeypatch.setattr(stats, "datetime", LateEvening)
+    monkeypatch.setattr(stats, "date", LocalDate)
+    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)]) == (2, 2)

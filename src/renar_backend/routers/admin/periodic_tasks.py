@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/09 23:36:40.296797
+Revised: 2026/11/25 09:29:29.055616
 
 Admin periodic-tasks page: cards grouped by media type (TV Shows, Films,
 Security), one card per background task, each with its own enable toggle,
@@ -15,13 +15,23 @@ import itertools
 import logging
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ... import task_runs
 from ...models import PeriodicTaskRun
 from ...users.auth import require_admin as _require_admin
-from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _fmt_ts, _logout_button
+from ._html import (
+    _BASE_CSS,
+    _FAVICON,
+    _P,
+    _PAGE_CSS,
+    _RESPONSIVE_CSS,
+    _SWITCH_CSS,
+    _fmt_ts,
+    _logout_button,
+    toggle_switch,
+)
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -44,24 +54,10 @@ _TASKS_CSS = """
       border-radius: 12px; padding: 1.1rem 1.25rem;
       display: flex; flex-direction: column; gap: .7rem;
     }
-    .task-card.disabled { opacity: .6; }
+    .task-card.disabled .task-label { color: var(--text-2); }
     .task-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
     .task-label { font-size: .88rem; font-weight: 600; color: var(--text); }
     .task-desc { font-size: .74rem; color: var(--text-3); margin-top: .2rem; line-height: 1.4; }
-
-    .switch { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; margin-top: .1rem; }
-    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-    .switch-slider {
-      position: absolute; inset: 0; background: var(--border-sub); border: 1px solid var(--border);
-      border-radius: 999px; transition: background .15s, border-color .15s; pointer-events: none;
-    }
-    .switch-slider::before {
-      content: ""; position: absolute; height: 15px; width: 15px; left: 2px; top: 2px;
-      background: var(--text-2); border-radius: 50%; transition: transform .15s, background .15s;
-    }
-    .switch input:checked + .switch-slider { background: rgba(250,189,47,.22); border-color: var(--accent); }
-    .switch input:checked + .switch-slider::before { transform: translateX(17px); background: var(--accent); }
-    .switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .task-card-sep { height: 1px; background: var(--border-sub); }
     .task-status-row { display: flex; align-items: center; gap: .45rem; font-size: .82rem; font-weight: 600; }
@@ -85,7 +81,7 @@ _TASKS_CSS = """
     .task-btn-save:hover { background: var(--border); border-color: var(--text-3); }
 """
 
-_STATUS_DOT = {"ok": "#b8bb26", "error": "#fb4934", "skipped": "#928374"}
+_STATUS_DOT = {"ok": "var(--green)", "error": "var(--red)", "skipped": "var(--off)"}
 _STATUS_LABEL = {"ok": "OK", "error": "Error", "skipped": "Skipped"}
 
 
@@ -94,12 +90,12 @@ def _task_card(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> str:
     interval = run.interval_minutes if run is not None and run.interval_minutes is not None else spec.interval_minutes
 
     if not enabled:
-        status, dot, ts, detail = "Disabled", "#928374", "&mdash;", ""
+        status, dot, ts, detail = "Disabled", "var(--off)", "&mdash;", ""
     elif run is None or run.last_finished_at is None:
-        status, dot, ts, detail = "Never run", "#928374", "&mdash;", ""
+        status, dot, ts, detail = "Never run", "var(--off)", "&mdash;", ""
     else:
         status = _STATUS_LABEL.get(run.last_status, (run.last_status or "").title())
-        dot = _STATUS_DOT.get(run.last_status, "#928374")
+        dot = _STATUS_DOT.get(run.last_status, "var(--off)")
         ts = _fmt_ts(run.last_finished_at)
         detail = html.escape(run.last_detail or "")
         if run.last_status == "ok":
@@ -117,10 +113,7 @@ def _task_card(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> str:
           <form method="post" action="{_P}/periodic-tasks/toggle" style="display:contents">
             <input type="hidden" name="task_key" value="{html.escape(spec.key)}">
             <input type="hidden" name="value" value="{0 if enabled else 1}">
-            <label class="switch">
-              <input type="checkbox"{" checked" if enabled else ""} onchange="this.form.requestSubmit()">
-              <span class="switch-slider"></span>
-            </label>
+            {toggle_switch(f'{"checked" if enabled else ""} onchange="this.form.requestSubmit()"', spec.label)}
           </form>
         </div>
         <div class="task-card-sep"></div>
@@ -156,7 +149,7 @@ def _render_periodic_tasks(runs: dict) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Periodic Tasks &middot; renar</title>
   <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_TASKS_CSS}{_RESPONSIVE_CSS}</style>
+  <style>{_BASE_CSS}{_PAGE_CSS}{_SWITCH_CSS}{_TASKS_CSS}{_RESPONSIVE_CSS}</style>
 </head>
 <body>
 
@@ -186,15 +179,18 @@ def admin_periodic_tasks(_: str = Depends(_require_admin)):
     return _render_periodic_tasks(task_runs.list_runs())
 
 
+def _require_known_task(task_key: str) -> None:
+    if task_key not in {spec.key for spec in task_runs.TASKS}:
+        raise HTTPException(status_code=422, detail="Unknown periodic task")
+
+
 @router.post("/periodic-tasks/toggle", include_in_schema=False)
 def toggle_periodic_task(
     task_key: str = Form(...),
     value: str = Form(...),
     admin_user: str = Depends(_require_admin),
 ):
-    allowed = {spec.key for spec in task_runs.TASKS}
-    if task_key not in allowed:
-        return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)
+    _require_known_task(task_key)
     task_runs.set_enabled(task_key, value == "1")
     _log.info("admin=%s set periodic task %s enabled=%s", admin_user, task_key, value == "1")
     return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)
@@ -203,12 +199,10 @@ def toggle_periodic_task(
 @router.post("/periodic-tasks/interval", include_in_schema=False)
 def set_periodic_task_interval(
     task_key: str = Form(...),
-    minutes: int = Form(...),
+    minutes: int = Form(..., ge=_MIN_INTERVAL, le=_MAX_INTERVAL),
     admin_user: str = Depends(_require_admin),
 ):
-    allowed = {spec.key for spec in task_runs.TASKS}
-    if task_key not in allowed or not (_MIN_INTERVAL <= minutes <= _MAX_INTERVAL):
-        return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)
+    _require_known_task(task_key)
     task_runs.set_interval_minutes(task_key, minutes)
     _log.info("admin=%s set periodic task %s interval=%d min", admin_user, task_key, minutes)
     return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)

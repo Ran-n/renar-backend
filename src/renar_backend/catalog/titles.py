@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/09/17 10:04:39.850028
+Revised: 2026/11/25 09:46:39.348374
 
 Shared Title resolution: every place that addresses a global title by
 (media_type, tmdb_id-or-title text) — library adds, imports, comments,
@@ -16,17 +16,8 @@ from sqlalchemy import func as db_func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import (
-    Comment,
-    Episode,
-    EpisodeRatingAggregate,
-    Genre,
-    LibraryEntry,
-    MediaType,
-    Title,
-    TmdbCache,
-    normalize_title_key,
-)
+from ..models import Genre, LibraryEntry, MediaType, Title, normalize_title_key
+from .title_merge import merge_titles
 
 _log = logging.getLogger(__name__)
 
@@ -242,125 +233,6 @@ def backfill_title_tvdb_id(
                 winner.id,
                 title_row.title,
             )
-
-
-def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
-    """Fold a duplicate, still-unmatched Title into the Title that already
-    holds the identity (tmdb_id/tvdb_id) it was just about to claim.
-
-    Happens when a transient TMDB/TVDB outage let an import create a fresh
-    unmatched row for a show that's already tracked under a different Title
-    (see backfill_title_tmdb_id/backfill_title_tvdb_id's IntegrityError
-    branch) — without this, the two rows stay permanently split and every
-    caller resolving `winner` never sees `loser`'s library entries, watches,
-    ratings, or comments.
-
-    Every row referencing `loser` by title_id is repointed onto `winner`;
-    where that collides with something `winner` already has (same user's
-    LibraryEntry, a synced Episode, a cached TmdbCache entry), `winner`'s
-    own copy wins — it carries the actually-resolved identity — and the
-    loser's counterpart is dropped rather than reconciled field-by-field.
-    Per-episode rating aggregates are the one exception: those are real
-    summed user ratings, so on collision the two sides are added together
-    instead of one being discarded. `loser` is deleted once nothing
-    references it anymore. Caller must run this inside a still-open
-    transaction/savepoint (it's meant to be called from the `except
-    IntegrityError` branch of a failed backfill, itself inside one).
-    """
-    if loser.id == winner.id:
-        return
-
-    winner_users = {uid for (uid,) in db.query(LibraryEntry.user_id).filter(LibraryEntry.title_id == winner.id)}
-    for entry in db.query(LibraryEntry).filter(LibraryEntry.title_id == loser.id):
-        if entry.user_id in winner_users:
-            _log.warning(
-                "merge_titles: user_id=%s tracks both title_id=%s and title_id=%s; dropping the duplicate entry",
-                entry.user_id,
-                loser.id,
-                winner.id,
-            )
-            db.delete(entry)
-        else:
-            entry.title_id = winner.id
-            if entry.rating is not None:
-                winner.rating_sum += entry.rating
-                winner.rating_count += 1
-    db.flush()
-
-    winner_episodes = {
-        (season, num)
-        for season, num in db.query(Episode.season, Episode.episode_number).filter(Episode.title_id == winner.id)
-    }
-    for episode in db.query(Episode).filter(Episode.title_id == loser.id):
-        if (episode.season, episode.episode_number) in winner_episodes:
-            db.delete(episode)
-        else:
-            episode.title_id = winner.id
-    db.flush()
-
-    winner_aggregates = {
-        (agg.season, agg.episode): agg
-        for agg in db.query(EpisodeRatingAggregate).filter(EpisodeRatingAggregate.title_id == winner.id)
-    }
-    for agg in db.query(EpisodeRatingAggregate).filter(EpisodeRatingAggregate.title_id == loser.id):
-        existing = winner_aggregates.get((agg.season, agg.episode))
-        if existing is not None:
-            existing.rating_sum += agg.rating_sum
-            existing.rating_count += agg.rating_count
-            db.delete(agg)
-        else:
-            agg.title_id = winner.id
-    db.flush()
-
-    winner_cache_keys = {
-        (cache.kind, cache.season, cache.language)
-        for cache in db.query(TmdbCache).filter(TmdbCache.title_id == winner.id)
-    }
-    for cache in db.query(TmdbCache).filter(TmdbCache.title_id == loser.id):
-        if (cache.kind, cache.season, cache.language) in winner_cache_keys:
-            db.delete(cache)
-        else:
-            cache.title_id = winner.id
-    db.flush()
-
-    db.query(Comment).filter(Comment.title_id == loser.id).update({"title_id": winner.id})
-
-    # Via the ORM relationship, not a raw Core statement on title_genres:
-    # `loser` is about to be db.delete()'d, and the ORM independently manages
-    # its own secondary-table rows for that delete — a Core-level DELETE here
-    # would race it and blow up with StaleDataError when the ORM's cleanup
-    # finds nothing left to remove.
-    winner_genre_names = {g.name for g in winner.genre_rows}
-    for genre in list(loser.genre_rows):
-        if genre.name not in winner_genre_names:
-            winner.genre_rows.append(genre)
-            winner_genre_names.add(genre.name)
-    loser.genre_rows = []
-
-    for field in (
-        "poster_url",
-        "backdrop_url",
-        "runtime_minutes",
-        "total_episodes",
-        "total_seasons",
-        "overview",
-        "tagline",
-        "imdb_id",
-        "wikidata_id",
-    ):
-        if getattr(winner, field) is None and getattr(loser, field) is not None:
-            setattr(winner, field, getattr(loser, field))
-
-    db.flush()
-    db.delete(loser)
-    db.flush()
-    _log.info(
-        "merge_titles: merged duplicate title_id=%s (%r) into title_id=%s (%r)",
-        loser.id,
-        loser.title,
-        winner.id,
-        winner.title,
-    )
 
 
 def find_or_create_title(

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:55:31.503656
-Revised: 2026/11/09 23:36:42.821328
+Revised: 2026/11/25 09:46:47.535078
 
 Watch-time leaderboard (/stats/ranking): the users.total_watch_minutes
 column maintained by a Postgres trigger (migration a7c2e9f4b816, mirrored
@@ -17,7 +17,18 @@ from sqlalchemy.exc import IntegrityError
 
 from renar_backend import site_settings
 from renar_backend.database import SessionLocal
-from renar_backend.models import AppCounters, LibraryEntry, MediaType, SiteSettings, Title, User, WatchStatus, utcnow
+from renar_backend.models import (
+    AppCounters,
+    EpisodeRatingAggregate,
+    EpisodeWatch,
+    LibraryEntry,
+    MediaType,
+    SiteSettings,
+    Title,
+    User,
+    WatchStatus,
+    utcnow,
+)
 from renar_backend.routers.stats import _total_watch_minutes_by_user
 
 
@@ -502,38 +513,51 @@ def test_trigger_handles_user_id_reassignment(client, alice, bob):
         db.close()
 
 
-def test_title_id_reassignment_is_a_known_gap(client, alice):
-    """Documents a real, deliberate limitation rather than leaving it as a
-    silent absence: the media_items trigger's WHEN clause only watches
-    status/episodes_watched/user_id, not title_id. Reassigning an entry to a
-    different title without touching those three fields in the same UPDATE
-    does NOT recompute total_watch_minutes. This is unreachable through the
-    API today (LibraryEntryUpdate has no title_id field) — if that ever
-    changes, this test should start failing and prompt widening the WHEN
-    clause, rather than the gap staying invisible."""
-    user, headers = alice
-    _set_premium(user["id"])
+def test_title_id_reassignment_moves_minutes_and_ratings(client, alice):
+    """PATCH /media/{id} with tmdb_id and a title merge both repoint an entry
+    at another title, touching none of status/episodes_watched/rating. The
+    triggers must still move its minutes and its ratings, and deleting the
+    entry afterwards must leave nothing behind (it left negative counts)."""
+    user, _ = alice
+
+    def totals(title_id: int) -> tuple[int, int]:
+        title = db.get(Title, title_id, populate_existing=True)
+        return title.rating_sum, title.rating_count
+
+    def episode_totals() -> dict[int, tuple[int, int]]:
+        rows = db.query(EpisodeRatingAggregate).populate_existing()
+        return {r.title_id: (r.rating_sum, r.rating_count) for r in rows}
 
     db = SessionLocal()
     try:
-        title_a = Title(media_type=MediaType.film, title="Title A", runtime_minutes=90, title_key="title-a-gap")
-        title_b = Title(media_type=MediaType.film, title="Title B", runtime_minutes=200, title_key="title-b-gap")
-        db.add_all([title_a, title_b])
+        old = Title(media_type=MediaType.tv_show, title="Old", runtime_minutes=10, title_key="old-title")
+        new = Title(media_type=MediaType.tv_show, title="New", runtime_minutes=50, title_key="new-title")
+        db.add_all([old, new])
         db.commit()
-        entry = LibraryEntry(user_id=user["id"], title_id=title_a.id, status=WatchStatus.completed)
+        entry = LibraryEntry(
+            user_id=user["id"], title_id=old.id, status=WatchStatus.watching, episodes_watched=2, rating=80
+        )
         db.add(entry)
+        db.flush()
+        db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=1, rating=60))
         db.commit()
-        assert _watch_minutes(user["id"]) == 90
+        assert _watch_minutes(user["id"]) == 20
 
-        entry.title_id = title_b.id  # status/episodes_watched/user_id all unchanged
+        entry.title_id = new.id
         db.commit()
-        # known gap: still 90, not 200 — the trigger didn't fire for this change
-        assert _watch_minutes(user["id"]) == 90
+        assert _watch_minutes(user["id"]) == 100
+        assert (totals(old.id), totals(new.id)) == ((0, 0), (80, 1))
+        assert episode_totals() == {old.id: (0, 0), new.id: (60, 1)}
+
+        entry.title_id, entry.rating, entry.status = old.id, None, WatchStatus.paused  # all at once
+        db.commit()
+        assert _watch_minutes(user["id"]) == 20
+        assert (totals(old.id), totals(new.id)) == ((0, 0), (0, 0))
 
         db.delete(entry)
-        db.delete(title_a)
-        db.delete(title_b)
         db.commit()
+        assert _watch_minutes(user["id"]) == 0
+        assert episode_totals() == {old.id: (0, 0), new.id: (0, 0)}
     finally:
         db.close()
 

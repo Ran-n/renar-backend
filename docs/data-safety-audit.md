@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/08/27 09:52:03.159327 )
-[//]: # (+ Revised: 	2026/11/15 11:56:15.375751 )
+[//]: # (+ Revised: 	2026/11/25 10:34:19.474866 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Data Safety Audit
@@ -21,7 +21,7 @@ catalog data (titles, episodes, genres) isn't user data and is out of scope.
 | `username` | Public display identity, login | Until account deletion (see Account deletion below) |
 | `email` | Login, transactional email (confirmation codes, password reset) | Until account deletion |
 | `password_hash` | Authentication (bcrypt, never the plaintext) | Until account deletion |
-| `pending_email` | In-flight email-change confirmation | Cleared once confirmed or account deleted |
+| `pending_email` | In-flight email-change confirmation | Cleared once confirmed, cancelled (saving the current address alone) or account deleted |
 | `avatar_id` / `background_id` | User-uploaded profile images | Until replaced or account deletion |
 | `language`, `show_original_titles`, `theme`, `home_*`, `episode_label_style`, `*_color`, `countdown_colors`, `status_colors`, `has_seen_welcome` | Display/UX preferences, synced across the user's own devices | Until account deletion |
 | `premium_until`, `verified`, `verification_requested` | Premium/verification entitlement state | Until account deletion |

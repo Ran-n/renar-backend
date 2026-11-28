@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/11/15 11:56:18.003553
+Revised: 2026/11/25 14:41:21.530324
 """
 
 import asyncio
@@ -49,19 +49,24 @@ from .routers import (
 from .routers.admin import login as admin_login
 from .schemas import HealthOut, RootOut
 from .social import notifier
+from .users import archive_reader
 from .users.auth import AdminLoginRequired
 from .users.cf_access import CloudflareAccessMiddleware
+from .users.request_limits import BodyLimitMiddleware
 from .users.security import AbuseGuardMiddleware, OriginCheckMiddleware, SecurityHeadersMiddleware
 from .users.usage import UsageTrackingMiddleware
 
 # Schema is managed by Alembic — run `alembic upgrade head` before starting.
 
 logging.basicConfig(
-    level=logging.INFO,
+    level=settings.log_level,
     format="%(asctime)s [%(levelname)-8s] %(name)s: %(message)s",
     datefmt="%Y-%m-%d %H:%M:%S",
 )
-logging.getLogger("httpx").setLevel(logging.WARNING)
+# httpx and its transport log request URLs, and TMDB's carries the API key;
+# py7zr and Pillow log their parsing step by step at DEBUG.
+for _noisy in ("httpx", "httpcore", "py7zr", "PIL"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 _log = logging.getLogger(__name__)
 
 # Read once at import: a missing icon is a packaging bug and should fail
@@ -106,8 +111,10 @@ async def lifespan(app: FastAPI):
             "SECRET_KEY is the built-in dev default — tokens are forgeable. "
             "Set SECRET_KEY in .env before exposing this server."
         )
+    archive_reader.allow()
     checkers = notifier.start_periodic_tasks()
     yield
+    archive_reader.stop()  # nothing else would: an upload being read would hold the shutdown up
     for checker in checkers:
         checker.cancel()
     for checker in checkers:
@@ -137,7 +144,12 @@ def install_middleware(target: FastAPI, *, abuse_guard: bool) -> None:
 
     CloudflareAccessMiddleware is added before AbuseGuard too, so bans
     apply first; its 404 never counts as a probe, because AbuseGuard
-    only counts paths that match no route."""
+    only counts paths that match no route.
+
+    BodyLimitMiddleware is innermost: a banned or throttled caller is turned
+    away before it, and its refusal inside a body read reaches the route's
+    own exception handling."""
+    target.add_middleware(BodyLimitMiddleware)
     target.add_middleware(UsageTrackingMiddleware)
     target.add_middleware(CloudflareAccessMiddleware)
     if abuse_guard:

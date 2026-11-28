@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/07/27 15:58:17.429981
+Revised: 2026/11/25 10:25:53.348733
 
 Priority queue for building personal-data exports (see users/export.py).
 
@@ -24,7 +24,7 @@ import threading
 
 from ..database import SessionLocal
 from ..models import ExportJob, User, utcnow
-from .export import build_export, write_export
+from .export import build_export, delete_export, write_export
 
 _log = logging.getLogger(__name__)
 
@@ -88,34 +88,59 @@ def _worker_loop() -> None:
         _run(user_id)
 
 
+# The real exception goes to the log only: callers see this, via
+# GET /export/data/status.
+_GENERIC_ERROR = "Export failed due to an internal error. Please try again or contact support."
+
+
 def _run(user_id: int) -> None:
+    """Build one export. Never raises: the worker thread runs every later
+    export too, so one failure (an unreachable database included) must not
+    end it."""
     _progress[user_id] = {"state": "processing"}
-    db = SessionLocal()
     try:
-        user = db.get(User, user_id)
-        if user is None:
-            _progress.pop(user_id, None)
-            return  # account deleted while queued
-        content = build_export(user, db)
-        write_export(user_id, content)
-        job = db.get(ExportJob, user_id)
-        if job is not None:
-            job.finished = True
-            job.error = None
-            job.completed_at = utcnow()
-            db.commit()
-        _progress[user_id] = {"state": "ready"}
+        built = _build(user_id)
     except Exception:
         _log.warning("export failed for user_id=%s", user_id, exc_info=True)
-        db.rollback()
-        # The real exception goes to the log above only — callers only ever
-        # see a generic message via GET /export/data/status.
-        generic_error = "Export failed due to an internal error. Please try again or contact support."
+        _record_failure(user_id)
+        _progress[user_id] = {"state": "failed", "error": _GENERIC_ERROR}
+        return
+    if built:
+        _progress[user_id] = {"state": "ready"}
+    else:
+        _progress.pop(user_id, None)
+
+
+def _build(user_id: int) -> bool:
+    """Write the archive and mark the job done; False if the account was
+    deleted while queued or while this ran."""
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        if user is None:
+            return False
+        write_export(user_id, build_export(user, db))
         job = db.get(ExportJob, user_id)
-        if job is not None:
+        if job is None:
+            # Purged meanwhile, after delete_account removed the file: with
+            # no row left, nothing else would ever remove this one.
+            delete_export(user_id)
+            return False
+        job.finished = True
+        job.error = None
+        job.completed_at = utcnow()
+        db.commit()
+        return True
+
+
+def _record_failure(user_id: int) -> None:
+    try:
+        with SessionLocal() as db:
+            job = db.get(ExportJob, user_id)
+            if job is None:
+                delete_export(user_id)
+                return
             job.finished = True
-            job.error = generic_error
+            job.error = _GENERIC_ERROR
             db.commit()
-        _progress[user_id] = {"state": "failed", "error": generic_error}
-    finally:
-        db.close()
+    except Exception:
+        _log.exception("could not record the failed export of user_id=%s", user_id)

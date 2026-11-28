@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:16:06.552872
-Revised: 2026/11/09 16:20:37.574737
+Revised: 2026/11/25 10:25:59.370248
 
 Property-based tests (hypothesis) for pure validation/normalization
 functions: instead of a handful of hand-picked examples, these assert an
@@ -19,8 +19,8 @@ from hypothesis import strategies as st
 
 from renar_backend.app_releases import version_key
 from renar_backend.models import normalize_title_key
-from renar_backend.routers.auth import _normalize_email
 from renar_backend.schemas import _HEX_COLOR_RE, BCRYPT_MAX_PASSWORD_BYTES, _password_fits_bcrypt
+from renar_backend.users.credentials import normalize_email
 
 pytestmark = pytest.mark.property
 
@@ -82,18 +82,18 @@ def test_normalize_title_key_ignores_surrounding_whitespace(title: str, leading:
     assert normalize_title_key(padded) == normalize_title_key(title)
 
 
-# ---------- _normalize_email ----------
+# ---------- normalize_email ----------
 
 
 @given(st.emails())
 def test_normalize_email_is_idempotent(email: str):
-    once = _normalize_email(email)
-    assert _normalize_email(once) == once
+    once = normalize_email(email)
+    assert normalize_email(once) == once
 
 
 @given(st.emails())
 def test_normalize_email_is_always_lowercase_and_stripped(email: str):
-    normalized = _normalize_email(email)
+    normalized = normalize_email(email)
     assert normalized == normalized.lower()
     assert normalized == normalized.strip()
 

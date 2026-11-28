@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/11/23 11:49:59.956712
+Revised: 2026/11/25 09:46:49.364981
 
 tmdb_store.py coverage gaps: _parse_date ValueError, localized_titles,
 warm_title_translations, sync_title_details edge paths (original_title,
@@ -534,3 +534,19 @@ def test_cached_tmdb_stale_fallback_when_tmdb_down(client, alice, monkeypatch, d
     # Must return the stale payload rather than raising.
     result = tmdb_store.cached_tmdb(db, title.media_type, title.tmdb_id, "details", f"/tv/{title.tmdb_id}")
     assert result.get("name") == "The Show"  # stale payload from RAW_TV
+
+
+def test_warm_title_translations_ignores_a_language_the_app_does_not_have(client, alice, monkeypatch):
+    """`lang` is any string a client sends: each one would cache a copy of every title."""
+    _, headers = alice
+    add_show(client, headers, monkeypatch)
+    with SessionLocal() as db:
+        title_id = db.query(Title).one().id
+        before = db.query(TmdbCache).count()
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda *a, **kw: pytest.fail("asked TMDB"))
+
+    for language in ("xx", "en", "es-ES", ""):
+        tmdb_store.warm_title_translations([title_id], language)
+
+    with SessionLocal() as db:
+        assert db.query(TmdbCache).count() == before

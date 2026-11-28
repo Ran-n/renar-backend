@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/07/09 08:05:52.135465 )
-[//]: # (+ Revised: 	2026/11/22 01:52:21.174843 )
+[//]: # (+ Revised: 	2026/11/25 11:01:04.765473 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Anti-abuse system
@@ -28,9 +28,12 @@ similar so all workers see the same counters.
 `HONEYPOT_PATHS` / `HONEYPOT_PREFIXES` in `security.py` list URLs no real
 client of this API would ever request: `/.env`, `/wp-login.php`,
 `/.aws/credentials`, `/phpmyadmin`, `/.git/config`, etc. Requesting one of
-these is a scanner fingerprinting the server, full stop — zero false-positive
-risk. One hit permabans the IP (`permaban()`), persisted to the `banned_ips`
-table, and returns a plain `404` so the scanner doesn't learn it hit a trap.
+these is a scanner fingerprinting the server. One hit permabans the IP
+(`permaban()`), persisted to the `banned_ips` table, and returns a plain
+`404` so the scanner doesn't learn it hit a trap. The one exception: a
+request a browser marks `Sec-Fetch-Site: cross-site` (an image or link on
+another site's page) gets the same `404` but no ban, or any web page could
+ban its visitors from the API.
 Review or lift these bans at `<ADMIN_PATH>/bans`.
 
 `robots.txt` advertises `Disallow: /internal/` specifically as bait: well-
@@ -70,9 +73,12 @@ window:
 - Over `FLOOD_BAN_PER_MINUTE` (default 2000): an unambiguous flood — nothing
   legitimate sends 2000 req/min from one IP — earns a temporary ban.
 
-`/auth/login` and `/auth/register` get an additional, tighter per-IP budget
-(`AUTH_RATE_LIMIT_PER_MINUTE`, default 30/min) since each request there is a
-credential guess or account creation. Registration also has an hourly cap
+Every endpoint that takes a password or a code (`_AUTH_PATHS`: login,
+register, both confirm-email endpoints, resend-confirmation,
+change-unconfirmed-email, change_password and the web account-deletion form)
+gets an additional, tighter per-IP budget (`AUTH_RATE_LIMIT_PER_MINUTE`,
+default 30/min) since each request there is a credential guess or account
+creation. Registration also has an hourly cap
 per IP (`REGISTER_PER_HOUR_PER_IP`, default 20/hour) to blunt bulk
 signups.
 
@@ -84,9 +90,18 @@ scanner gets progressively longer bans automatically.
 ### 4. Per-account login backoff
 
 This one lives in `check_login_allowed()` / `note_login_failure()`, called
-directly from the `/auth/login` endpoint rather than the middleware, because
-only the endpoint knows which *account* was targeted and whether the attempt
-succeeded. Two independent trackers:
+from `users/credentials.py` rather than the middleware, because only the
+endpoint knows which *account* was targeted and whether the attempt
+succeeded. Login, the credential-based confirmation endpoints and the web
+account-deletion form share one budget, counted both against what was typed
+and against the account's id, so its username and its e-mail address are not
+two budgets and a rename doesn't start a new one. A typed identifier out of
+budget answers `429`, whether or not an account has it; an account out of
+budget answers like a wrong password (`401`, password untested), since a
+`429` would tell which address belongs to which username.
+`/auth/change_password` counts its own wrong guesses separately, so failed
+sign-ins by strangers can't keep the owner from changing the password. Two
+independent trackers:
 
 - **Per (account, IP)**: `LOGIN_BACKOFF_THRESHOLD` (default 5) failures locks
   that specific account+IP combination out for `LOGIN_BACKOFF_MINUTES`
@@ -97,7 +112,8 @@ succeeded. Two independent trackers:
   letting a griefer lock a victim out by spraying a handful of failures from
   one IP.
 
-A successful login clears both trackers for that account immediately.
+A successful login clears both trackers for that account immediately; so
+does "Reset sign-in rate limit" in the admin panel, for every budget of the account.
 
 ### 5. Repeat-offender strikes — persisted escalation to a permaban
 
@@ -113,7 +129,8 @@ reaches `STRIKE_BAN_THRESHOLD` (default 5), the next offense converts the
 temporary ban into a permanent one (same mechanism as the honeypot bans in
 layer 1). Rows untouched for 30 days are pruned automatically so the table
 doesn't grow unbounded from one-off offenders. Manage strikes/permabans
-from `<ADMIN_PATH>/bans`.
+from `<ADMIN_PATH>/bans`; lifting a ban there also deletes the IP's strikes,
+so the next offense counts as a first one.
 
 A failed admin sign-in (`POST <ADMIN_PATH>/login`: wrong username, password
 or authenticator code) records a strike too, through the same escalation,
@@ -194,8 +211,8 @@ in `routers/svc.py` — the frontend has no persistence of its own at all:
   targets the API directly.
 - `POST /svc/strikes` — the frontend calls this for everything else (floods),
   going through the exact same `strike_and_maybe_ban()` escalation logic used
-  for this server's own offenders: first offense is a short temp ban, repeat
-  offenses double it (capped at 24h), and hitting `STRIKE_BAN_THRESHOLD`
+  for this server's own offenders, and enforced here from the next request:
+  first offense is a short temp ban, repeat offenses double it (capped at 24h), and hitting `STRIKE_BAN_THRESHOLD`
   converts it to a permaban — automatically, via the same `strikes` row an
   API-side offense against the same IP would use.
 
@@ -308,14 +325,17 @@ records a decision and e-mails the reasons"):
   the Terms' acceptable-use rules plus an optional note for the user;
   "Dismiss reports" keeps the content, clears its reports and tells the
   reporters no rule was broken.
+- **Reported Users**: "Dismiss reports" clears a profile's reports and tells
+  the reporters no rule was broken.
 - **User detail**: "Ban" needs a reason; "Delete account", "Remove from
   reviewer whitelist" and a username change offer "Not a moderation
   measure" for routine work, which records nothing. Unban and re-whitelist
   end the decision's measure.
 - **Moderation Decisions** lists every decision with its reason, the
   removed text (cut to 300 characters), whether it followed a report, and
-  whether the e-mail reached the user; a failed or unsent one has "Send
-  again". Decisions are deleted 6 months after their measure ends.
+  whether the e-mail reached the user; a failed, unsent or lost one ("Not
+  confirmed": a restart took it) has "Send again". Decisions are deleted 6
+  months after their measure ends.
 
 The user gets a statement of reasons in their app language: what was done,
 to which content, why, whether it followed a report, that no automated means

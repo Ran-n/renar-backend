@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/11/15 02:45:09.088076
+Revised: 2026/11/25 09:46:41.735023
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -225,7 +225,7 @@ def create_comment(
         parent_id=data.parent_id,
         season=data.season if data.parent_id is None else None,
         episode=data.episode if data.parent_id is None else None,
-        text=data.text.strip(),
+        text=data.text,
     )
     db.add(comment)
     db.commit()
@@ -256,8 +256,10 @@ def delete_comment(
 
 def _set_reaction(db: Session, comment_id: int, me: User, value: int) -> None:
     """Set the caller's reaction (see social/reactions.py) on a comment that
-    must exist, and tell the caller's other sessions when it changed."""
-    if db.get(Comment, comment_id) is None:
+    must exist, and tell the caller's other sessions when it changed. A
+    comment hidden by a block answers like a missing one."""
+    comment = db.get(Comment, comment_id)
+    if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if set_reaction(db, CommentLike, CommentLike.comment_id, comment_id, me.id, value):
         publish_event(me.id, "comment_changed")

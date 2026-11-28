@@ -23,6 +23,7 @@
   "is_reviewer",
   "language",
   "name_color",
+  "pending_email",
   "premium_until",
   "ring_color",
   "show_original_titles",

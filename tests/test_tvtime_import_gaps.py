@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/09/02 10:58:47.693516
+Revised: 2026/11/25 15:23:16.916760
 
 Targeted gap-fill tests for tvtime_import.py — covering every uncovered
 line/branch range not already exercised by test_imports.py and test_tvdb_fallback.py.
@@ -252,7 +252,7 @@ def test_acquire_and_release_slot():
 
 
 # ---------------------------------------------------------------------------
-# 4. _read_csv() missing file — line 195
+# 4. read_csv() missing file — line 195
 # ---------------------------------------------------------------------------
 
 
@@ -261,7 +261,7 @@ def test_read_csv_returns_empty_list_for_missing_file():
     with zipfile.ZipFile(buf, "w") as zf:
         zf.writestr("gdpr-data/something_else.csv", "col\nval")
     zf_obj = zipfile.ZipFile(io.BytesIO(buf.getvalue()))
-    result = imports_mod._read_csv(zf_obj, "user_tv_show_data.csv")
+    result = imports_mod.read_csv(zf_obj, "user_tv_show_data.csv")
     assert result == []
 
 

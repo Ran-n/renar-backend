@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 02:43:36.690692
-Revised: 2026/08/24 08:04:25.714566
+Revised: 2026/11/25 09:29:33.877884
 
 Guards against the two failure modes of running uvicorn with reload=True
 on Windows, both learned the hard way (an orphaned worker from a previous
@@ -56,7 +56,8 @@ def _find_listening_pid(port: int) -> int | None:
             ).stdout
             pids = [int(p) for p in out.split()]
             return pids[0] if pids else None
-    except (OSError, ValueError):
+    except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        _log.warning("could not look up what listens on port %d: %s", port, exc)
         return None
     return None
 
@@ -67,9 +68,19 @@ def _kill_pid(pid: int) -> bool:
             subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, check=False, timeout=5)
         else:
             os.kill(pid, signal.SIGKILL)
-    except OSError:
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _log.warning("could not kill pid %d: %s", pid, exc)
         return False
     return True
+
+
+def _probe_option() -> int:
+    """The option that makes the probe fail on a live listener and only on
+    that. Windows' SO_REUSEADDR would share the port with it, so the probe
+    asks for exclusivity there. POSIX SO_REUSEADDR still refuses a listener,
+    but not the TIME_WAIT leftovers of the server just stopped, which would
+    fail a restart for a minute."""
+    return socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32" else socket.SO_REUSEADDR
 
 
 def ensure_port_free(host: str, port: int) -> None:
@@ -91,8 +102,7 @@ def ensure_port_free(host: str, port: int) -> None:
     while True:
         probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
-            if sys.platform == "win32":
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            probe.setsockopt(socket.SOL_SOCKET, _probe_option(), 1)
             probe.bind((host, port))
             return
         except OSError as exc:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.854054
-Revised: 2026/11/22 03:03:52.676738
+Revised: 2026/11/25 09:29:35.549829
 
 Moderation decisions (moderation/decisions.py and the admin pages that call
 it): every moderation action records one decision and e-mails the statement
@@ -197,6 +197,27 @@ def test_deleting_and_dismissing_reported_reviews(client, admin_enabled, alice, 
     assert "a review by alice" in sent["mails"][2][2]
 
 
+# ---------- profiles ----------
+
+
+def test_dismissing_profile_reports_tells_the_reporters(client, admin_enabled, alice, bob, sent):
+    alice_user, _ = alice
+    path = f"/reported-users/{alice_user['id']}/dismiss"
+    assert _post(client, admin_enabled, path, reason="no_breach").status_code == 404
+    assert _post(client, admin_enabled, "/reported-users/9999/dismiss", reason="no_breach").status_code == 404
+    client.post(f"/users/{alice_user['id']}/report", json={"reason": "rude name"}, headers=bob[1])
+    assert f'action="/admin{path}"' in client.get("/admin/reported-users", headers=admin_enabled).text
+    assert _post(client, admin_enabled, path, reason="spam").status_code == 422
+
+    assert _post(client, admin_enabled, path, reason="no_breach", details="just a nickname").status_code == 303
+
+    [d] = _decisions()
+    assert d.action is ModerationAction.profile_report_dismissed and d.email_status is MailStatus.not_needed
+    assert d.reporters_notified == 1 and _count(UserReport) == 0
+    [(to, _, text)] = sent["mails"]
+    assert to == "bob@example.com" and "the profile of alice" in text and "took no action" in text
+
+
 # ---------- accounts ----------
 
 
@@ -296,13 +317,61 @@ def test_statement_for_a_deleted_account_cant_be_resent(client, admin_enabled, a
     assert _post(client, admin_enabled, f"/decisions/{d.id}/resend").status_code == 409
 
 
+def _lose_the_mail(client, admin, headers, monkeypatch) -> ModerationDecision:
+    """A comment removal whose process died before its e-mail went out."""
+    comment = _comment(client, headers)
+    with monkeypatch.context() as m:
+        m.setattr(decisions, "send_statements", lambda *a: None)
+        _post(client, admin, f"/comments/{comment['id']}/delete", reason="spam")
+    [d] = _decisions()
+    return d
+
+
+def test_a_statement_lost_to_a_restart_can_be_sent_again(client, admin_enabled, alice, sent, monkeypatch):
+    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch)
+    # this process still holds the claim: the e-mail may be on its way
+    page = client.get("/admin/decisions", headers=admin_enabled).text
+    assert "Sending" in page and "Send again" not in page
+    assert _post(client, admin_enabled, f"/decisions/{d.id}/resend").status_code == 409
+
+    decisions._claims.clear()  # what a restart does
+    page = client.get("/admin/decisions", headers=admin_enabled).text
+    assert "Not confirmed" in page and "Send again" in page
+    assert _post(client, admin_enabled, f"/decisions/{d.id}/resend").status_code == 303
+    [d] = _decisions()
+    assert d.email_status is MailStatus.sent and len(sent["mails"]) == 1
+
+
+def test_a_claim_that_never_ran_expires(client, admin_enabled, alice, sent, monkeypatch):
+    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch)
+    assert decisions.sending(d.id) and not decisions.claim_send(d.id)
+    monkeypatch.setattr(decisions, "SEND_CLAIM_SECONDS", -1)
+    assert not decisions.sending(d.id) and decisions.claim_send(d.id)
+    decisions._claims.clear()
+
+
+def test_a_crash_while_telling_reporters_keeps_the_users_result(client, admin_enabled, alice, bob, sent, monkeypatch):
+    comment = _comment(client, alice[1])
+    client.post(f"/comments/{comment['id']}/report", headers=bob[1])
+
+    def _crash(*args):
+        raise RuntimeError("no wording")
+
+    monkeypatch.setattr(decisions, "reporter_statement", _crash)
+    with pytest.raises(RuntimeError, match="no wording"):
+        _post(client, admin_enabled, f"/comments/{comment['id']}/delete", reason="spam")
+    [d] = _decisions()
+    assert d.email_status is MailStatus.sent
+    assert not decisions.sending(d.id)
+
+
 def test_decisions_page_empty_and_pickers_on_admin_pages(client, admin_enabled, alice, bob):
     alice_user, alice_headers = alice
     assert "No decisions yet" in client.get("/admin/decisions", headers=admin_enabled).text
     comment = _comment(client, alice_headers)
     client.post(f"/comments/{comment['id']}/report", headers=bob[1])
     comments = client.get("/admin/comments", headers=admin_enabled).text
-    assert 'name="reason" required' in comments and 'value="harassment"' in comments
+    assert 'name="reason" aria-label="Reason" required' in comments and 'value="harassment"' in comments
     assert "Dismiss reports" in comments and 'value="no_breach"' in comments
     user_page = client.get(f"/admin/users/{alice_user['id']}", headers=admin_enabled).text
     assert "Not a moderation measure" in user_page

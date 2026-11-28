@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 00:00:00.000000
-Revised: 2026/11/09 23:36:40.464070
+Revised: 2026/11/25 09:29:29.468249
 
 Admin premium-features page: one card per premium perk, each with its own
 instant on/off switch (SiteSettings.premium_<feature>_enabled). Independent
@@ -13,7 +13,7 @@ back here.
 import html
 import logging
 
-from fastapi import APIRouter, Depends, Form
+from fastapi import APIRouter, Depends, Form, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -23,7 +23,7 @@ from ...models import SiteSettings
 from ...site_settings import get_site_settings
 from ...users.auth import require_admin as _require_admin
 from ...users.premium import PREMIUM_FEATURES
-from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _logout_button
+from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _SWITCH_CSS, _logout_button, toggle_switch
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -136,34 +136,20 @@ _PREMIUM_CSS = """
       background: var(--surface); border: 1px solid var(--border);
       border-radius: 12px; padding: 1.1rem 1.25rem;
       display: flex; flex-direction: column; gap: .8rem;
-      transition: border-color .15s, opacity .15s;
+      transition: border-color .15s;
     }
-    .feature-card.disabled { opacity: .55; }
+    .feature-card.disabled .feature-label { color: var(--text-2); }
     .feature-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; }
     .feature-icon {
       width: 36px; height: 36px; border-radius: 9px; flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
-      background: rgba(250,189,47,.12); color: var(--accent);
+      background: var(--accent-bg); color: var(--accent);
       transition: background .15s, color .15s;
     }
     .feature-card.disabled .feature-icon { background: var(--border-sub); color: var(--text-3); }
     .feature-copy { display: flex; flex-direction: column; gap: .3rem; }
     .feature-label { font-size: .88rem; font-weight: 600; color: var(--text); }
     .feature-desc { font-size: .74rem; color: var(--text-3); line-height: 1.4; }
-
-    .switch { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; margin-top: .1rem; }
-    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-    .switch-slider {
-      position: absolute; inset: 0; background: var(--border-sub); border: 1px solid var(--border);
-      border-radius: 999px; transition: background .15s, border-color .15s; pointer-events: none;
-    }
-    .switch-slider::before {
-      content: ""; position: absolute; height: 15px; width: 15px; left: 2px; top: 2px;
-      background: var(--text-2); border-radius: 50%; transition: transform .15s, background .15s;
-    }
-    .switch input:checked + .switch-slider { background: rgba(250,189,47,.22); border-color: var(--accent); }
-    .switch input:checked + .switch-slider::before { transform: translateX(17px); background: var(--accent); }
-    .switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 """
 
 
@@ -175,10 +161,7 @@ def _feature_card(key: str, label: str, desc: str, icon_paths: str, enabled: boo
           <form method="post" action="{_P}/premium/toggle" style="display:contents">
             <input type="hidden" name="feature" value="{key}">
             <input type="hidden" name="value" value="{0 if enabled else 1}">
-            <label class="switch">
-              <input type="checkbox"{" checked" if enabled else ""} onchange="this.form.requestSubmit()">
-              <span class="switch-slider"></span>
-            </label>
+            {toggle_switch(f'{"checked" if enabled else ""} onchange="this.form.requestSubmit()"', label)}
           </form>
         </div>
         <div class="feature-copy">
@@ -203,7 +186,7 @@ def _render_premium_page(ss: SiteSettings) -> str:
     all_features = _PROFILE_FEATURES + _APPEARANCE_FEATURES + _STATS_FEATURES
     on_count = sum(getattr(ss, f"premium_{key}_enabled") for key, *_ in all_features)
     total = len(all_features)
-    status_dot = "#b8bb26" if on_count == total else "#fabd2f" if on_count else "#fb4934"
+    status_dot = "var(--green)" if on_count == total else "var(--accent)" if on_count else "var(--red)"
 
     sections = (
         _feature_section("Profile & identity", _PROFILE_FEATURES, ss)
@@ -218,7 +201,7 @@ def _render_premium_page(ss: SiteSettings) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Premium Features &middot; renar</title>
   <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_PREMIUM_CSS}{_RESPONSIVE_CSS}</style>
+  <style>{_BASE_CSS}{_PAGE_CSS}{_SWITCH_CSS}{_PREMIUM_CSS}{_RESPONSIVE_CSS}</style>
 </head>
 <body>
 
@@ -269,7 +252,7 @@ def toggle_premium_feature(
     db: Session = Depends(get_db),
 ):
     if feature not in PREMIUM_FEATURES:
-        return RedirectResponse(f"{_P}/premium", status_code=303)
+        raise HTTPException(status_code=422, detail="Unknown premium feature")
     ss = get_site_settings(db)
     enabled = value == "1"
     setattr(ss, f"premium_{feature}_enabled", enabled)

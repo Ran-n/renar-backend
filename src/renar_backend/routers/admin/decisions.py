@@ -2,11 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.152510
-Revised: 2026/11/22 03:03:52.580112
+Revised: 2026/11/25 09:29:25.304785
 
 Admin Decisions page: every recorded moderation decision, newest first,
-with whether its statement of reasons reached the user. A failed or unsent
-statement can be sent again while the account still exists.
+with whether its statement of reasons reached the user. A failed, unsent or
+lost statement can be sent again while the account still exists.
 """
 
 import html
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ...database import get_db
 from ...models import MailStatus, ModerationDecision, User
-from ...moderation.decisions import Recipient, send_statements
+from ...moderation.decisions import Recipient, claim_send, send_statements, sending
 from ...moderation.reasons import ACTION_LABELS, REASON_LABELS
 from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, _usage_page
@@ -29,11 +29,11 @@ _log = logging.getLogger(__name__)
 _PAGE_LIMIT = 500
 _RESENDABLE = frozenset({MailStatus.failed, MailStatus.not_configured})
 _MAIL_LABELS = {
-    MailStatus.pending: ("Sending", "#fabd2f"),
-    MailStatus.sent: ("Sent", "#b8bb26"),
-    MailStatus.failed: ("Failed", "#fb4934"),
-    MailStatus.not_configured: ("Not sent (no mail key)", "#fb4934"),
-    MailStatus.not_needed: ("Not needed", "#a89984"),
+    MailStatus.pending: ("Sending", "var(--accent)"),
+    MailStatus.sent: ("Sent", "var(--green)"),
+    MailStatus.failed: ("Failed", "var(--red)"),
+    MailStatus.not_configured: ("Not sent (no mail key)", "var(--red)"),
+    MailStatus.not_needed: ("Not needed", "var(--text-2)"),
 }
 _ICON = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"'
@@ -43,17 +43,30 @@ _ICON = (
 )
 
 
+_LOST_LABEL = ("Not confirmed", "var(--red)")
+
+
+def _lost(d: ModerationDecision) -> bool:
+    """Still pending, but nothing in this process is sending it: a restart
+    or a crash took the e-mail with it."""
+    return d.email_status is MailStatus.pending and not sending(d.id)
+
+
+def _resendable(d: ModerationDecision) -> bool:
+    return d.user_id is not None and (d.email_status in _RESENDABLE or _lost(d))
+
+
 def _user_cell(d: ModerationDecision) -> str:
     name = html.escape(d.username)
     if d.user_id is None:
-        return f'{name} <span style="color:#a89984">(deleted)</span>'
+        return f'{name} <span style="color:var(--text-2)">(deleted)</span>'
     return f'<a class="td-link" href="{_P}/users/{d.user_id}">{name}</a>'
 
 
 def _mail_cell(d: ModerationDecision) -> str:
-    label, color = _MAIL_LABELS[d.email_status]
+    label, color = _LOST_LABEL if _lost(d) else _MAIL_LABELS[d.email_status]
     cell = f'<span style="color:{color};font-weight:600">{label}</span>'
-    if d.email_status in _RESENDABLE and d.user_id is not None:
+    if _resendable(d):
         cell += (
             f'<form method="post" action="{_P}/decisions/{d.id}/resend" style="display:contents">'
             '<button class="btn-sm" type="submit">Send again</button></form>'
@@ -133,14 +146,14 @@ def resend_statement(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Send a failed or unsent statement of reasons again, to the user's
-    current address. Reporters aren't e-mailed twice."""
+    """Send a failed, unsent or lost statement of reasons again, to the
+    user's current address. Reporters aren't e-mailed twice."""
     decision = db.get(ModerationDecision, decision_id)
     if decision is None:
         raise HTTPException(status_code=404, detail="Decision not found")
-    user = db.get(User, decision.user_id) if decision.user_id is not None else None
-    if user is None or decision.email_status not in _RESENDABLE:
+    if not _resendable(decision) or not claim_send(decision.id):
         raise HTTPException(status_code=409, detail="This statement can't be sent again")
+    user = db.get(User, decision.user_id)
     decision.email_status = MailStatus.pending
     db.commit()
     background_tasks.add_task(send_statements, decision.id, Recipient.of(user), (), user.username)

@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.125706
-Revised: 2026/11/14 00:22:50.355354
+Revised: 2026/11/25 09:46:45.155577
 
 Comments on titles: create, list, like/unlike, delete, replies, reports.
 """
+
+from _events_helpers import InlineLoop
 
 
 def _post_comment(client, headers, **overrides) -> dict:
@@ -180,7 +182,7 @@ def test_create_like_dislike_delete_publish_comment_changed(client, alice):
     from renar_backend import events
 
     user, headers = alice
-    queue = events.subscribe(user["id"])
+    queue = events.subscribe(user["id"], InlineLoop())
     try:
         comment = _post_comment(client, headers)
         assert queue.get_nowait() == "comment_changed"
@@ -533,3 +535,11 @@ def test_list_sort_invalid_rejected(client, alice):
     _, headers = alice
     r = client.get("/comments", params={"media_type": "film", "tmdb_id": 949, "sort": "random"}, headers=headers)
     assert r.status_code == 422
+
+
+def test_blank_comment_rejected_and_padding_trimmed(client, alice):
+    _, headers = alice
+    body = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
+    assert client.post("/comments", json=body | {"text": " \n "}, headers=headers).status_code == 422
+    r = client.post("/comments", json=body | {"text": "  Classic \n"}, headers=headers)
+    assert (r.status_code, r.json()["text"]) == (201, "Classic")

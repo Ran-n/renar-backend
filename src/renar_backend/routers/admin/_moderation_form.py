@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.963653
-Revised: 2026/11/22 01:51:02.963653
+Revised: 2026/11/25 09:29:23.939480
 
 The reason picker every moderation action in the admin panel carries, and
 the check of what it submits (moderation/reasons.py has the lists).
@@ -25,9 +25,9 @@ _NOT_MODERATION_LABEL = "Not a moderation measure"
 def _reason_select(first_option: str, required: str) -> str:
     options = "".join(f'<option value="{r}">{html.escape(REASON_LABELS[r])}</option>' for r in BREACH_REASONS)
     return (
-        f'<select class="action-input reason-select" name="reason"{required}>{first_option}{options}</select>'
+        f'<select class="action-input" name="reason" aria-label="Reason"{required}>{first_option}{options}</select>'
         '<input class="action-input" type="text" name="details" maxlength="1000"'
-        ' placeholder="Facts for the user (optional)">'
+        ' aria-label="Facts for the user" placeholder="Facts for the user (optional)">'
     )
 
 
@@ -49,7 +49,7 @@ def dismissal_fields() -> str:
     return (
         f'<input type="hidden" name="reason" value="{ModerationReason.no_breach}">'
         '<input class="action-input" type="text" name="details" maxlength="1000"'
-        ' placeholder="Why it breaks no rule (optional)">'
+        ' aria-label="Why it breaks no rule" placeholder="Why it breaks no rule (optional)">'
     )
 
 

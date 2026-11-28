@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/09 23:36:40.630390
+Revised: 2026/11/25 13:46:41.673766
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
@@ -12,6 +12,7 @@ page too (routers/admin/premium.py).
 
 import html
 import logging
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, Form, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -29,7 +30,18 @@ from ._html import (
     _P,
     _PAGE_CSS,
     _RESPONSIVE_CSS,
+    _SWITCH_CSS,
     _logout_button,
+    toggle_switch,
+)
+from ._settings_form import (
+    BOUNDS,
+    SENDER_ADDRESS_MAX,
+    SENDER_NAME_MAX,
+    SiteSettingsForm,
+    apply_changes,
+    checked_ips,
+    tags,
 )
 
 router = APIRouter()
@@ -38,7 +50,7 @@ _log = logging.getLogger(__name__)
 _SETTINGS_CSS = """
     .flash-banner {
       display: flex; align-items: center; gap: .5rem;
-      background: rgba(184,187,38,.12); border: 1px solid rgba(184,187,38,.35); color: #b8bb26;
+      background: var(--green-bg); border: 1px solid var(--green-line); color: var(--green);
       border-radius: 10px; padding: .65rem 1rem; margin-bottom: 1.25rem;
       font-size: .82rem; font-weight: 500;
     }
@@ -70,20 +82,6 @@ _SETTINGS_CSS = """
     .toggle-label { font-size: .84rem; color: var(--text); font-weight: 500; }
     .toggle-desc { font-size: .72rem; color: var(--text-3); }
 
-    .switch { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; margin-top: .1rem; }
-    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
-    .switch-slider {
-      position: absolute; inset: 0; background: var(--border-sub); border: 1px solid var(--border);
-      border-radius: 999px; transition: background .15s, border-color .15s; pointer-events: none;
-    }
-    .switch-slider::before {
-      content: ""; position: absolute; height: 15px; width: 15px; left: 2px; top: 2px;
-      background: var(--text-2); border-radius: 50%; transition: transform .15s, background .15s;
-    }
-    .switch input:checked + .switch-slider { background: rgba(250,189,47,.22); border-color: var(--accent); }
-    .switch input:checked + .switch-slider::before { transform: translateX(17px); background: var(--accent); }
-    .switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
-
     .settings-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: .5rem .75rem; margin-bottom: .9rem;
@@ -99,14 +97,18 @@ _SETTINGS_CSS = """
       width: 100%;
     }
     .settings-field input[type=number]:focus { outline: none; border-color: var(--accent); }
-    .settings-field input[type=text] {
+    .settings-field input[type=text], .settings-field input[type=email] {
       background: var(--bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 7px; padding: .35rem .6rem; font-size: .82rem; font-family: inherit;
       width: 100%;
     }
-    .settings-field input[type=text]:focus { outline: none; border-color: var(--accent); }
+    .settings-field input[type=text]:focus, .settings-field input[type=email]:focus {
+      outline: none; border-color: var(--accent);
+    }
+    .settings-hint { font-size: .76rem; color: var(--text-2); margin-top: .5rem; line-height: 1.5; }
+    .settings-hint a { color: var(--accent); }
     .settings-warning {
-      font-size: .72rem; color: #fb4934; margin-top: .5rem;
+      font-size: .72rem; color: var(--red); margin-top: .5rem;
     }
     .settings-save {
       background: var(--accent); border: 1px solid var(--accent); color: var(--bg);
@@ -125,15 +127,15 @@ _SETTINGS_CSS = """
     .tag-input:focus-within { border-color: var(--accent); }
     .tag-pill {
       display: inline-flex; align-items: center; gap: .3rem;
-      background: rgba(250,189,47,.14); border: 1px solid var(--accent); color: var(--accent);
+      background: var(--accent-bg); border: 1px solid var(--accent); color: var(--accent);
       border-radius: 9999px; padding: .15rem .4rem .15rem .65rem; font-size: .78rem; font-weight: 600;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: nowrap;
     }
     .tag-remove {
       background: transparent; border: none; color: inherit; cursor: pointer;
-      font-size: .95rem; line-height: 1; padding: 0 .15rem; font-family: inherit; opacity: .7;
+      font-size: .95rem; line-height: 1; padding: 0 .15rem; font-family: inherit;
     }
-    .tag-remove:hover { opacity: 1; }
+    .tag-remove:hover { color: var(--text); }
     .tag-input input[type=text] {
       flex: 1 1 140px; min-width: 140px; background: transparent; border: none; color: var(--text);
       font-size: .82rem; font-family: inherit; padding: .25rem 0;
@@ -142,38 +144,40 @@ _SETTINGS_CSS = """
 """
 
 
-def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
-    def checked(val: bool) -> str:
-        return " checked" if val else ""
+def _number_field(ss: SiteSettings, name: str, label: str) -> str:
+    low, high = BOUNDS[name]
+    return (
+        f'<div class="settings-field"><label for="{name}">{label}</label>'
+        f'<input type="number" id="{name}" name="{name}" value="{getattr(ss, name)}"'
+        f' min="{low}" max="{high}" required></div>'
+    )
 
-    def nv(val: int) -> str:
-        return html.escape(str(val))
 
-    def sv(val: str) -> str:
-        return html.escape(val)
-
-    def toggle(name: str, field_id: str, value: bool, label: str, desc: str) -> str:
-        return f"""
+def _toggle(ss: SiteSettings, name: str, label: str, desc: str) -> str:
+    checked = "checked" if getattr(ss, name) else ""
+    return f"""
         <div class="toggle-row">
-          <label class="switch">
-            <input type="checkbox" name="{name}" id="{field_id}" value="1"{checked(value)}>
-            <span class="switch-slider"></span>
-          </label>
+          {toggle_switch(f'name="{name}" id="{name}" value="1" aria-describedby="{name}_desc" {checked}', label)}
           <div class="toggle-copy">
             <span class="toggle-label">{label}</span>
-            <span class="toggle-desc">{desc}</span>
+            <span class="toggle-desc" id="{name}_desc">{desc}</span>
           </div>
         </div>"""
+
+
+def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
+    def sv(val: str) -> str:
+        return html.escape(val)
 
     flash = (
         '<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>'
         if saved
         else ""
     )
-    reg_dot = "#b8bb26" if ss.registration_open else "#fb4934"
-    invite_dot = "#fabd2f" if ss.invite_only else "#928374"
-    turnstile_dot = "#b8bb26" if ss.turnstile_enabled else "#928374"
-    email_confirm_dot = "#b8bb26" if ss.email_confirmation_enabled else "#928374"
+    reg_dot = "var(--green)" if ss.registration_open else "var(--red)"
+    invite_dot = "var(--accent)" if ss.invite_only else "var(--off)"
+    turnstile_dot = "var(--green)" if ss.turnstile_enabled else "var(--off)"
+    email_confirm_dot = "var(--green)" if ss.email_confirmation_enabled else "var(--off)"
 
     def tag_pills(values: list[str]) -> str:
         return "".join(
@@ -192,7 +196,7 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Site Settings &middot; renar</title>
   <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_SETTINGS_CSS}{_RESPONSIVE_CSS}</style>
+  <style>{_BASE_CSS}{_PAGE_CSS}{_SWITCH_CSS}{_SETTINGS_CSS}{_RESPONSIVE_CSS}</style>
 </head>
 <body>
 
@@ -235,41 +239,37 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       </div>
     </div>
 
-    <form method="post" action="{_P}/settings">
+    <form method="post" action="{_P}/settings" id="settings-form">
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
         {
-        toggle(
+        _toggle(
+            ss,
             "registration_open",
-            "reg_open",
-            ss.registration_open,
             "Registration open",
             "New accounts can be created at all. Off closes signups completely.",
         )
     }
         {
-        toggle(
+        _toggle(
+            ss,
             "invite_only",
-            "invite_only",
-            ss.invite_only,
             "Invite only",
             "Require a valid invite code to register (see the Invite Codes page).",
         )
     }
         {
-        toggle(
+        _toggle(
+            ss,
             "turnstile_enabled",
-            "turnstile_enabled",
-            ss.turnstile_enabled,
             "Turnstile captcha",
             "Require a passed Cloudflare Turnstile check to register. Off falls back to IP rate-limiting only.",
         )
     }
         {
-        toggle(
+        _toggle(
+            ss,
             "email_confirmation_enabled",
-            "email_confirmation_enabled",
-            ss.email_confirmation_enabled,
             "Email confirmation",
             "Require a confirmation code before an account counts toward /stats/ranking, and before login "
             "past the grace period. Turning this off immediately confirms every currently-unconfirmed account.",
@@ -322,83 +322,38 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F30A;</span>Rate limits &amp; flood protection</div>
         <div class="settings-grid">
-          <div class="settings-field">
-            <label for="rate_lpm">General req / IP / min (soft throttle)</label>
-            <input type="number" id="rate_lpm" name="rate_limit_per_minute"
-                   value="{nv(ss.rate_limit_per_minute)}" min="1" max="100000" required>
-          </div>
-          <div class="settings-field">
-            <label for="flood_lpm">Flood ban threshold / IP / min</label>
-            <input type="number" id="flood_lpm" name="flood_ban_per_minute"
-                   value="{nv(ss.flood_ban_per_minute)}" min="1" max="100000" required>
-          </div>
-          <div class="settings-field">
-            <label for="auth_lpm">Auth req / IP / min (login + register)</label>
-            <input type="number" id="auth_lpm" name="auth_rate_limit_per_minute"
-                   value="{nv(ss.auth_rate_limit_per_minute)}" min="1" max="10000" required>
-          </div>
-          <div class="settings-field">
-            <label for="reg_lph">New accounts / IP / hour</label>
-            <input type="number" id="reg_lph" name="register_per_hour_per_ip"
-                   value="{nv(ss.register_per_hour_per_ip)}" min="1" max="10000" required>
-          </div>
+          {_number_field(ss, "rate_limit_per_minute", "General req / IP / min (soft throttle)")}
+          {_number_field(ss, "flood_ban_per_minute", "Flood ban threshold / IP / min")}
+          {_number_field(ss, "auth_rate_limit_per_minute", "Auth req / IP / min (login + register)")}
+          {_number_field(ss, "register_per_hour_per_ip", "New accounts / IP / hour")}
         </div>
       </div>
 
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x23F3;</span>Login backoff</div>
         <div class="settings-grid">
-          <div class="settings-field">
-            <label for="bo_thresh">Failures per (account, IP) before backoff</label>
-            <input type="number" id="bo_thresh" name="login_backoff_threshold"
-                   value="{nv(ss.login_backoff_threshold)}" min="1" max="1000" required>
-          </div>
-          <div class="settings-field">
-            <label for="bo_acct">Failures per account (all IPs) before backoff</label>
-            <input type="number" id="bo_acct" name="login_backoff_account_threshold"
-                   value="{nv(ss.login_backoff_account_threshold)}" min="1" max="10000" required>
-          </div>
-          <div class="settings-field">
-            <label for="bo_min">Backoff duration (minutes)</label>
-            <input type="number" id="bo_min" name="login_backoff_minutes"
-                   value="{nv(ss.login_backoff_minutes)}" min="1" max="10080" required>
-          </div>
+          {_number_field(ss, "login_backoff_threshold", "Failures per (account, IP) before backoff")}
+          {_number_field(ss, "login_backoff_account_threshold", "Failures per account (all IPs) before backoff")}
+          {_number_field(ss, "login_backoff_minutes", "Backoff duration (minutes)")}
         </div>
       </div>
 
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F50D;</span>Probe detection &amp; temp bans</div>
         <div class="settings-grid">
-          <div class="settings-field">
-            <label for="probe_thresh">Unknown paths before temp ban</label>
-            <input type="number" id="probe_thresh" name="probe_ban_threshold"
-                   value="{nv(ss.probe_ban_threshold)}" min="1" max="1000" required>
-          </div>
-          <div class="settings-field">
-            <label for="probe_win">Probe detection window (minutes)</label>
-            <input type="number" id="probe_win" name="probe_window_minutes"
-                   value="{nv(ss.probe_window_minutes)}" min="1" max="1440" required>
-          </div>
-          <div class="settings-field">
-            <label for="ban_min">First-offense ban duration (minutes)</label>
-            <input type="number" id="ban_min" name="ban_minutes"
-                   value="{nv(ss.ban_minutes)}" min="1" max="1440" required>
-          </div>
-          <div class="settings-field">
-            <label for="strike_thresh">Offenses before permanent ban</label>
-            <input type="number" id="strike_thresh" name="strike_ban_threshold"
-                   value="{nv(ss.strike_ban_threshold)}" min="1" max="100" required>
-          </div>
+          {_number_field(ss, "probe_ban_threshold", "Unknown paths before temp ban")}
+          {_number_field(ss, "probe_window_minutes", "Probe detection window (minutes)")}
+          {_number_field(ss, "ban_minutes", "First-offense ban duration (minutes)")}
+          {_number_field(ss, "strike_ban_threshold", "Offenses before permanent ban")}
         </div>
       </div>
 
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F310;</span>Network &amp; exemptions</div>
         {
-        toggle(
+        _toggle(
+            ss,
             "trust_proxy_headers",
-            "trust_proxy",
-            ss.trust_proxy_headers,
             "Trust X-Forwarded-For",
             "Only turn this on when there's an actual reverse proxy/CDN in front of this server.",
         )
@@ -427,11 +382,7 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F3AC;</span>TMDB cache</div>
         <div class="settings-grid">
-          <div class="settings-field">
-            <label for="tmdb_hours">Cache freshness (hours)</label>
-            <input type="number" id="tmdb_hours" name="tmdb_db_cache_hours"
-                   value="{nv(ss.tmdb_db_cache_hours)}" min="1" max="8760" required>
-          </div>
+          {_number_field(ss, "tmdb_db_cache_hours", "Cache freshness (hours)")}
         </div>
         <p class="settings-hint">
           How long a persisted TMDB payload (details/season/credits of a tracked
@@ -446,28 +397,16 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           <div class="settings-field">
             <label for="email_sender_name">Sender name</label>
             <input type="text" id="email_sender_name" name="email_sender_name"
-                   value="{sv(ss.email_sender_name)}" maxlength="100" required>
+                   value="{sv(ss.email_sender_name)}" maxlength="{SENDER_NAME_MAX}" required>
           </div>
           <div class="settings-field">
             <label for="email_sender_address">Sender address</label>
-            <input type="text" id="email_sender_address" name="email_sender_address"
-                   value="{sv(ss.email_sender_address)}" maxlength="200" required>
+            <input type="email" id="email_sender_address" name="email_sender_address"
+                   value="{sv(ss.email_sender_address)}" maxlength="{SENDER_ADDRESS_MAX}" required>
           </div>
-          <div class="settings-field">
-            <label for="confirmation_code_ttl">Confirmation code lifetime (minutes)</label>
-            <input type="number" id="confirmation_code_ttl" name="confirmation_code_ttl_minutes"
-                   value="{nv(ss.confirmation_code_ttl_minutes)}" min="1" max="1440" required>
-          </div>
-          <div class="settings-field">
-            <label for="email_confirmation_grace_days">Login grace period (days)</label>
-            <input type="number" id="email_confirmation_grace_days" name="email_confirmation_grace_days"
-                   value="{nv(ss.email_confirmation_grace_days)}" min="1" max="365" required>
-          </div>
-          <div class="settings-field">
-            <label for="unconfirmed_account_cleanup_days">Unconfirmed account cleanup (days)</label>
-            <input type="number" id="unconfirmed_account_cleanup_days" name="unconfirmed_account_cleanup_days"
-                   value="{nv(ss.unconfirmed_account_cleanup_days)}" min="1" max="365" required>
-          </div>
+          {_number_field(ss, "confirmation_code_ttl_minutes", "Confirmation code lifetime (minutes)")}
+          {_number_field(ss, "email_confirmation_grace_days", "Login grace period (days)")}
+          {_number_field(ss, "unconfirmed_account_cleanup_days", "Unconfirmed account cleanup (days)")}
         </div>
         <p class="settings-hint">
           Grace period: how long an unconfirmed account can still log in before being blocked.
@@ -492,16 +431,8 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F464;</span>Accounts</div>
         <div class="settings-grid">
-          <div class="settings-field">
-            <label for="username_cooldown_days">Username cooldown (days)</label>
-            <input type="number" id="username_cooldown_days" name="username_cooldown_days"
-                   value="{nv(ss.username_cooldown_days)}" min="0" max="365" required>
-          </div>
-          <div class="settings-field">
-            <label for="deletion_grace_days">Deletion grace period (days)</label>
-            <input type="number" id="deletion_grace_days" name="deletion_grace_days"
-                   value="{nv(ss.deletion_grace_days)}" min="1" max="365" required>
-          </div>
+          {_number_field(ss, "username_cooldown_days", "Username cooldown (days)")}
+          {_number_field(ss, "deletion_grace_days", "Deletion grace period (days)")}
         </div>
         <p class="settings-hint">
           Cooldown: how long a released username stays blocked from re-registration after its
@@ -514,8 +445,7 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x23F1;</span>Periodic background tasks</div>
         <p class="settings-hint">
-          Episode check, episode history sync, film release check, and strike
-          cleanup each have their own enable switch and poll interval on the
+          Every background task has its own enable switch and poll interval on the
           <a href="{_P}/periodic-tasks">Periodic Tasks</a> page.
         </p>
       </div>
@@ -523,8 +453,7 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x2728;</span>Premium features</div>
         <p class="settings-hint">
-          Profile style, verification requests, background image, themes, progress
-          styles, and episode label styles each have their own on/off switch on the
+          Every premium feature has its own on/off switch on the
           <a href="{_P}/premium">Premium Features</a> page.
         </p>
       </div>
@@ -607,6 +536,16 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
       }});
     }}
 
+    // Turning e-mail confirmation off confirms every account at once and
+    // can't be undone: ask first.
+    var confirmationToggle = document.getElementById('email_confirmation_enabled');
+    document.getElementById('settings-form').addEventListener('submit', function (e) {{
+      if (confirmationToggle.defaultChecked && !confirmationToggle.checked
+          && !confirm('Turn e-mail confirmation off? Every unconfirmed account becomes confirmed now, for good.')) {{
+        e.preventDefault();
+      }}
+    }});
+
     bindTagInput('exempt_ips');
     bindTagInput('turnstile_dev_hostnames');
   </script>
@@ -623,88 +562,35 @@ def admin_settings(
     return _render_site_settings(get_site_settings(db), saved=saved)
 
 
+def _confirm_all_accounts(db: Session, admin_user: str) -> None:
+    """Turning e-mail confirmation off means the concept stops mattering
+    entirely, not that whoever hadn't confirmed yet stays silently excluded
+    from /stats/ranking or blocked at login forever (see the field's docstring
+    in models.py). Fires the trigger per row (a bulk UPDATE is still row-level
+    at the Postgres level), so app_counters.total_users comes out correct
+    without a separate resync step."""
+    confirmed = (
+        db.query(User)
+        .filter(User.email_confirmed.is_(False))
+        .update({User.email_confirmed: True, User.email_confirmation_bypassed: True}, synchronize_session=False)
+    )
+    if confirmed:
+        _log.info("admin=%s disabled email confirmation: bulk-confirmed %d accounts", admin_user, confirmed)
+
+
 @router.post("/settings", include_in_schema=False)
 def save_settings(
-    registration_open: str | None = Form(default=None),
-    invite_only: str | None = Form(default=None),
-    turnstile_enabled: str | None = Form(default=None),
-    turnstile_dev_hostnames: str = Form(default=""),
-    email_confirmation_enabled: str | None = Form(default=None),
-    rate_limit_per_minute: int = Form(...),
-    flood_ban_per_minute: int = Form(...),
-    auth_rate_limit_per_minute: int = Form(...),
-    register_per_hour_per_ip: int = Form(...),
-    login_backoff_threshold: int = Form(...),
-    login_backoff_account_threshold: int = Form(...),
-    login_backoff_minutes: int = Form(...),
-    probe_ban_threshold: int = Form(...),
-    probe_window_minutes: int = Form(...),
-    ban_minutes: int = Form(...),
-    strike_ban_threshold: int = Form(...),
-    trust_proxy_headers: str | None = Form(default=None),
-    exempt_ips: str = Form(default=""),
-    tmdb_db_cache_hours: int = Form(...),
-    email_sender_name: str = Form(...),
-    email_sender_address: str = Form(...),
-    confirmation_code_ttl_minutes: int = Form(...),
-    email_confirmation_grace_days: int = Form(...),
-    unconfirmed_account_cleanup_days: int = Form(...),
-    username_cooldown_days: int = Form(...),
-    deletion_grace_days: int = Form(...),
+    form: Annotated[SiteSettingsForm, Form()],
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
     ss = get_site_settings(db)
-    ss.registration_open = registration_open == "1"
-    ss.invite_only = invite_only == "1"
-    ss.turnstile_enabled = turnstile_enabled == "1"
-    ss.turnstile_dev_hostnames = [h.strip() for h in turnstile_dev_hostnames.split(",") if h.strip()]
-    was_email_confirmation_enabled = ss.email_confirmation_enabled
-    ss.email_confirmation_enabled = email_confirmation_enabled == "1"
-    if was_email_confirmation_enabled and not ss.email_confirmation_enabled:
-        # "off" means the concept stops mattering entirely, not that
-        # whoever hadn't confirmed yet stays silently excluded from
-        # /stats/ranking or blocked at login forever — see the field's
-        # docstring in models.py. Fires the trigger per row (a bulk UPDATE
-        # is still row-level at the Postgres level), so app_counters.total_users
-        # comes out correct without a separate resync step.
-        confirmed_count = (
-            db.query(User)
-            .filter(User.email_confirmed.is_(False))
-            .update(
-                {User.email_confirmed: True, User.email_confirmation_bypassed: True},
-                synchronize_session=False,
-            )
-        )
-        if confirmed_count:
-            _log.info("admin disabled email confirmation: bulk-confirmed %d accounts", confirmed_count)
-    ss.rate_limit_per_minute = rate_limit_per_minute
-    ss.flood_ban_per_minute = flood_ban_per_minute
-    ss.auth_rate_limit_per_minute = auth_rate_limit_per_minute
-    ss.register_per_hour_per_ip = register_per_hour_per_ip
-    ss.login_backoff_threshold = login_backoff_threshold
-    ss.login_backoff_account_threshold = login_backoff_account_threshold
-    ss.login_backoff_minutes = login_backoff_minutes
-    ss.probe_ban_threshold = probe_ban_threshold
-    ss.probe_window_minutes = probe_window_minutes
-    ss.ban_minutes = ban_minutes
-    ss.strike_ban_threshold = strike_ban_threshold
-    ss.trust_proxy_headers = trust_proxy_headers == "1"
-    ss.exempt_ips = [ip.strip() for ip in exempt_ips.split(",") if ip.strip()]
-    ss.tmdb_db_cache_hours = tmdb_db_cache_hours
-    ss.email_sender_name = email_sender_name.strip()
-    ss.email_sender_address = email_sender_address.strip()
-    ss.confirmation_code_ttl_minutes = confirmation_code_ttl_minutes
-    ss.email_confirmation_grace_days = email_confirmation_grace_days
-    ss.unconfirmed_account_cleanup_days = unconfirmed_account_cleanup_days
-    ss.username_cooldown_days = username_cooldown_days
-    ss.deletion_grace_days = deletion_grace_days
+    values = form.model_dump()
+    values["turnstile_dev_hostnames"] = tags(form.turnstile_dev_hostnames)
+    values["exempt_ips"] = checked_ips(tags(form.exempt_ips), ss.exempt_ips)
+    if ss.email_confirmation_enabled and not form.email_confirmation_enabled:
+        _confirm_all_accounts(db, admin_user)
+    apply_changes(ss, values, admin_user)
     db.commit()
     _site_settings_mod.invalidate()
-    _log.info(
-        "admin=%s updated site settings (invite_only=%s registration_open=%s)",
-        admin_user,
-        ss.invite_only,
-        ss.registration_open,
-    )
     return RedirectResponse(f"{_P}/settings?saved=1", status_code=303)

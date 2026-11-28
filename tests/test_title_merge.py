@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/19 19:11:30.977386
-Revised: 2026/11/09 11:50:00.811079
+Revised: 2026/11/25 09:46:48.462571
 
 merge_titles folds a duplicate, still-unmatched Title into the Title that
 already holds the tmdb_id/tvdb_id it was about to claim (see
@@ -18,14 +18,24 @@ from sqlalchemy import inspect
 
 from renar_backend.catalog.titles import merge_titles
 from renar_backend.database import SessionLocal
+from renar_backend.media.image_service import image_row_for
+from renar_backend.media.storage import image_path
 from renar_backend.models import (
     Comment,
     Episode,
+    EpisodeCustomStill,
     EpisodeRatingAggregate,
+    EpisodeWatch,
+    Image,
     LibraryEntry,
+    List,
+    ListItem,
     MediaType,
+    Review,
+    ReviewLike,
     Title,
     TmdbCache,
+    User,
     WatchStatus,
 )
 
@@ -55,6 +65,7 @@ def test_merge_moves_a_solo_library_entry_and_updates_rating_totals(client, alic
         db.flush()
 
         db.refresh(entry)
+        db.refresh(winner)  # the totals are the triggers' work
         assert entry.title_id == winner.id
         assert winner.rating_sum == 80
         assert winner.rating_count == 1
@@ -81,6 +92,7 @@ def test_merge_drops_the_duplicate_entry_when_the_same_user_tracks_both(client, 
 
         assert db.get(LibraryEntry, dropped_id) is None
         db.refresh(kept)
+        db.refresh(winner)
         assert kept.title_id == winner.id
         # dropped entry's rating must NOT be folded in: winner keeps its own
         assert winner.rating_sum == 90
@@ -116,26 +128,144 @@ def test_merge_episodes_winner_wins_on_collision_moves_the_rest(client):
         db.close()
 
 
-def test_merge_sums_episode_rating_aggregates_on_collision(client):
+def _rated_episode(db, user_id: int, title_id: int, rating: int, episode: int = 1) -> LibraryEntry:
+    entry = LibraryEntry(user_id=user_id, title_id=title_id, status=WatchStatus.watching)
+    db.add(entry)
+    db.flush()
+    db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=episode, rating=rating))
+    db.flush()
+    return entry
+
+
+def _aggregates(db, title_id: int) -> dict[int, tuple[int, int]]:
+    rows = db.query(EpisodeRatingAggregate).filter(EpisodeRatingAggregate.title_id == title_id).populate_existing()
+    return {r.episode: (r.rating_sum, r.rating_count) for r in rows}
+
+
+def test_merge_moves_episode_ratings_into_the_winners_aggregates(client, alice, bob):
     db = SessionLocal()
     try:
         winner, loser = _make_titles(db)
-        db.add(EpisodeRatingAggregate(title_id=winner.id, season=1, episode=1, rating_sum=100, rating_count=2))
-        db.add(EpisodeRatingAggregate(title_id=loser.id, season=1, episode=1, rating_sum=70, rating_count=1))
+        _rated_episode(db, alice[0]["id"], winner.id, 100)
+        moved = _rated_episode(db, bob[0]["id"], loser.id, 70)
+        db.add(EpisodeWatch(media_item_id=moved.id, season=1, episode=2, rating=40))
+        db.add(EpisodeWatch(media_item_id=moved.id, season=1, episode=3))  # unrated
         db.flush()
 
         merge_titles(db, loser=loser, winner=winner)
-        db.flush()
 
-        agg = (
-            db.query(EpisodeRatingAggregate)
-            .filter(EpisodeRatingAggregate.title_id == winner.id, EpisodeRatingAggregate.season == 1)
-            .one()
-        )
-        assert agg.rating_sum == 170
-        assert agg.rating_count == 3
+        assert _aggregates(db, winner.id) == {1: (170, 2), 2: (40, 1)}
     finally:
         db.rollback()
+        db.close()
+
+
+def test_merge_drops_a_duplicate_entrys_episode_ratings(client, alice):
+    """The same user rated the episode under both titles: only the kept
+    entry's rating counts."""
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db)
+        _rated_episode(db, alice[0]["id"], winner.id, 90)
+        _rated_episode(db, alice[0]["id"], loser.id, 10)
+
+        merge_titles(db, loser=loser, winner=winner)
+
+        assert _aggregates(db, winner.id) == {1: (90, 1)}
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_merge_recounts_watch_minutes_with_the_winners_runtime(client, alice):
+    user, _ = alice
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db, runtime_minutes=90)
+        winner.runtime_minutes = 200
+        db.add(LibraryEntry(user_id=user["id"], title_id=loser.id, status=WatchStatus.completed))
+        db.flush()
+
+        merge_titles(db, loser=loser, winner=winner)
+
+        assert db.get(User, user["id"], populate_existing=True).total_watch_minutes == 200
+    finally:
+        db.rollback()
+        db.close()
+
+
+def _list_with(db, user_id: int, *titles: Title) -> List:
+    lst = List(user_id=user_id, name="Best")
+    lst.items = [ListItem(title_id=t.id, position=i) for i, t in enumerate(titles)]
+    db.add(lst)
+    db.flush()
+    return lst
+
+
+def test_merge_repoints_list_items_and_keeps_one_per_list(client, alice):
+    """List items and reviews weren't repointed, so deleting the loser hit
+    their foreign keys and the merge failed for good."""
+    user, _ = alice
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db)
+        only_loser = _list_with(db, user["id"], loser)
+        both = _list_with(db, user["id"], winner, loser)
+
+        merge_titles(db, loser=loser, winner=winner)
+
+        assert inspect(loser).deleted
+        for lst in (only_loser, both):
+            items = db.query(ListItem).filter(ListItem.list_id == lst.id).all()
+            assert [i.title_id for i in items] == [winner.id]
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_merge_repoints_reviews_and_keeps_the_winners(client, alice, bob):
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db)
+        moved = Review(user_id=alice[0]["id"], title_id=loser.id, text="moved", rating=80)
+        kept = Review(user_id=bob[0]["id"], title_id=winner.id, text="kept", rating=70)
+        dropped = Review(user_id=bob[0]["id"], title_id=loser.id, text="dropped", rating=10)
+        dropped.likes = [ReviewLike(user_id=alice[0]["id"])]
+        db.add_all([moved, kept, dropped])
+        db.flush()
+
+        merge_titles(db, loser=loser, winner=winner)
+
+        assert {r.text for r in db.query(Review).filter(Review.title_id == winner.id)} == {"moved", "kept"}
+        assert db.query(Review).count() == 2
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_merge_collects_the_dropped_entrys_images_once_committed(client, alice):
+    """Inside a savepoint (how the backfill calls it), the file must outlive
+    the savepoint's release: only the final commit makes the delete real."""
+    user, _ = alice
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db)
+        image = image_row_for(b"poster of the dropped entry", db)
+        still = image_row_for(b"still of the dropped entry", db)
+        dropped = LibraryEntry(user_id=user["id"], title_id=loser.id, custom_poster_image_id=image.id)
+        dropped.episode_custom_stills = [EpisodeCustomStill(season=1, episode=1, still_image_id=still.id)]
+        db.add_all([LibraryEntry(user_id=user["id"], title_id=winner.id), dropped])
+        db.commit()
+        paths = [image_path(image.hash), image_path(still.hash)]
+
+        with db.begin_nested():
+            merge_titles(db, loser=loser, winner=winner)
+        assert all(p.is_file() for p in paths)
+        db.commit()
+
+        assert not any(p.exists() for p in paths)
+        assert db.query(Image).count() == 0
+    finally:
         db.close()
 
 

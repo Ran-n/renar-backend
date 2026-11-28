@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/22 01:52:25.732663
+Revised: 2026/11/25 09:29:33.009643
 
 Periodic-task tracking: each background task (see TASKS) is independently
 enabled, independently scheduled, and reports its own run status — one
@@ -20,7 +20,8 @@ Public surface:
   — admin writes; invalidate the cache.
 - `record_run(task_key, started_at, status, detail)` — upsert the outcome of
   a run. Never raises — a tracking failure must not take down the task loop.
-- `list_runs()` — every task's current row, for the admin page.
+- `list_runs()` — every task's current row, for the admin page; raises when
+  the table can't be read.
 """
 
 import logging
@@ -77,7 +78,7 @@ TASKS: list[TaskSpec] = [
     TaskSpec(
         "email_confirmation_cleanup",
         "Email confirmation cleanup",
-        "Delete accounts that never confirmed their email within 14 days.",
+        "Delete accounts that never confirmed their email within the days set on Site Settings.",
         "Security",
         360,
     ),
@@ -225,12 +226,10 @@ def record_run(task_key: str, started_at: datetime, status: str, detail: str) ->
 
 def list_runs() -> dict[str, PeriodicTaskRun]:
     """All recorded task rows, keyed by task_key. A missing key means the
-    task has never been toggled or run — treat it as enabled with defaults."""
-    try:
-        with SessionLocal() as db:
-            rows = db.query(PeriodicTaskRun).all()
-            db.expunge_all()
-            return {r.task_key: r for r in rows}
-    except Exception:
-        _log.exception("could not load periodic task runs")
-        return {}
+    task has never been toggled or run — treat it as enabled with defaults. A
+    failed read raises: an empty answer would show every task as enabled and
+    never run."""
+    with SessionLocal() as db:
+        rows = db.query(PeriodicTaskRun).all()
+        db.expunge_all()
+        return {r.task_key: r for r in rows}

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/11/22 03:03:52.171398
+Revised: 2026/11/25 09:46:41.439557
 """
 
 import enum
@@ -563,6 +563,7 @@ class ModerationAction(enum.StrEnum):
     review_rights_withdrawn = "review_rights_withdrawn"
     comment_report_dismissed = "comment_report_dismissed"
     review_report_dismissed = "review_report_dismissed"
+    profile_report_dismissed = "profile_report_dismissed"
 
 
 class ModerationReason(enum.StrEnum):
@@ -909,6 +910,7 @@ class LibraryEntry(Base):
     __tablename__ = "media_items"
     __table_args__ = (
         UniqueConstraint("user_id", "title_id", name="uq_user_title"),
+        CheckConstraint("rating BETWEEN 1 AND 100", name="ck_media_item_rating_range"),
         Index("ix_media_items_user_id_status", "user_id", "status"),
         Index("ix_media_items_user_id_updated_at", "user_id", "updated_at"),
         Index("ix_media_items_user_id_last_watched_at", "user_id", "last_watched_at"),
@@ -1152,7 +1154,10 @@ class EpisodeWatch(Base):
     """One row = this episode of this (user-owned) show was watched."""
 
     __tablename__ = "episode_watches"
-    __table_args__ = (UniqueConstraint("media_item_id", "season", "episode", name="uq_item_episode"),)
+    __table_args__ = (
+        UniqueConstraint("media_item_id", "season", "episode", name="uq_item_episode"),
+        CheckConstraint("rating BETWEEN 1 AND 100", name="ck_episode_watch_rating_range"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
@@ -1227,6 +1232,7 @@ class WatchEvent(Base):
     """
 
     __tablename__ = "watch_events"
+    __table_args__ = (CheckConstraint("rating BETWEEN 1 AND 100", name="ck_watch_event_rating_range"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
@@ -1239,7 +1245,10 @@ class WatchEvent(Base):
 
 class Follow(Base):
     __tablename__ = "follows"
-    __table_args__ = (UniqueConstraint("follower_id", "followed_id", name="uq_follow_pair"),)
+    __table_args__ = (
+        UniqueConstraint("follower_id", "followed_id", name="uq_follow_pair"),
+        CheckConstraint("follower_id <> followed_id", name="ck_follow_not_self"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -1336,7 +1345,10 @@ class Review(Base):
     """
 
     __tablename__ = "reviews"
-    __table_args__ = (UniqueConstraint("user_id", "title_id", name="uq_review_user_title"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "title_id", name="uq_review_user_title"),
+        CheckConstraint("rating BETWEEN 1 AND 100", name="ck_review_rating_range"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -1492,7 +1504,10 @@ class CommentLike(Base):
     """
 
     __tablename__ = "comment_likes"
-    __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_comment_like"),)
+    __table_args__ = (
+        UniqueConstraint("comment_id", "user_id", name="uq_comment_like"),
+        CheckConstraint("value IN (-1, 1)", name="ck_comment_like_value"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"), index=True)

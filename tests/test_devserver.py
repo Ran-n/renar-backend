@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 02:43:36.784037
-Revised: 2026/11/13 14:25:46.213801
+Revised: 2026/11/25 09:29:35.299686
 
 Dev-server guards (_devserver.py): the port-in-use probe and the
 orphaned-reload-worker watchdog, plus the repo-root anchoring of
@@ -47,6 +47,17 @@ def test_port_guard_skips_exclusive_bind_off_windows(monkeypatch):
         port = s.getsockname()[1]
     monkeypatch.setattr(_devserver.sys, "platform", "linux")
     ensure_port_free("127.0.0.1", port)
+
+
+def test_probe_option_per_platform(monkeypatch):
+    """POSIX: without SO_REUSEADDR the stopped server's TIME_WAIT sockets
+    would fail a restart for a minute. Windows: SO_REUSEADDR would share the
+    port with a live listener."""
+    monkeypatch.setattr(_devserver.sys, "platform", "linux")
+    assert _devserver._probe_option() == socket.SO_REUSEADDR
+    monkeypatch.setattr(_devserver.sys, "platform", "win32")
+    monkeypatch.setattr(_devserver.socket, "SO_EXCLUSIVEADDRUSE", -5, raising=False)
+    assert _devserver._probe_option() == -5
 
 
 def test_port_guard_rejects_zombie_style_listener():
@@ -163,7 +174,9 @@ def test_find_listening_pid_none_when_lsof_finds_nothing(monkeypatch):
     assert _devserver._find_listening_pid(8000) is None
 
 
-@pytest.mark.parametrize("error", [FileNotFoundError("lsof"), ValueError("bad pid")])
+@pytest.mark.parametrize(
+    "error", [FileNotFoundError("lsof"), ValueError("bad pid"), subprocess.TimeoutExpired("lsof", 5)]
+)
 def test_find_listening_pid_none_when_lookup_fails(monkeypatch, error):
     """A missing tool or unparsable output degrades to "unknown occupant"
     (the caller then just fails with the manual-lookup hint)."""
@@ -182,6 +195,16 @@ def test_kill_pid_uses_taskkill_on_windows(monkeypatch):
     monkeypatch.setattr(_devserver.subprocess, "run", lambda args, **kw: calls.append(args) or _Completed())
     assert _devserver._kill_pid(4242) is True
     assert calls == [["taskkill", "/F", "/PID", "4242"]]
+
+
+def test_kill_pid_false_when_taskkill_hangs(monkeypatch, caplog):
+    def _hang(args, **kw):
+        raise subprocess.TimeoutExpired("taskkill", 5)
+
+    monkeypatch.setattr(_devserver.sys, "platform", "win32")
+    monkeypatch.setattr(_devserver.subprocess, "run", _hang)
+    assert _devserver._kill_pid(4242) is False
+    assert "could not kill pid 4242" in caplog.text
 
 
 def test_kill_pid_sends_sigkill_elsewhere(monkeypatch):

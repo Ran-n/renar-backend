@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 14:33:20.294880
-Revised: 2026/11/23 15:09:10.729986
+Revised: 2026/11/25 10:25:56.192472
 
 Opt-in server for integration tests that need the real app reachable over
 real HTTP, not the in-process ASGI transport TestClient uses: this repo's
@@ -79,6 +79,7 @@ def main() -> None:
     # throwaway ITEST_ADMIN_API_TOKEN (tests of the app-release upload
     # renar-frontend's build command uses). Never the real ADMIN_* values
     # from a developer's shell or .env.
+    os.environ["BREVO_API_KEY"] = ""  # every registration mails a code; the .env key would send it
     os.environ["ADMIN_USERNAME"] = ""
     os.environ["ADMIN_PASSWORD_HASH"] = ""  # nosec B105 -- empty, disables the panel sign-in
     os.environ["ADMIN_PASSWORD"] = ""  # nosec B105 -- a leftover plain one in .env would stop the boot

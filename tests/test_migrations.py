@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:00:47.855143
-Revised: 2026/11/15 11:01:41.278520
+Revised: 2026/11/25 09:50:27.270372
 
 Alembic history guard: the migrations must build, on an empty database,
 the same schema the models describe.
@@ -21,6 +21,7 @@ What this file pins down:
 - Its trigger functions and triggers are the ones ``create_all()`` installs
   from ``db_triggers.py``: changing that module without a migration fails.
 - No migration imports application code, the root cause of the above.
+- The newest enum value can be taken back: e9b27d5a1c48 rebuilds the type.
 
 Downgrading to base is deliberately not covered: ``a3f8c1e97b52`` (remove
 book and youtube media types) deleted rows and enum values and is declared
@@ -28,12 +29,14 @@ irreversible, so the history only replays forwards.
 """
 
 import ast
+import importlib.util
 import os
 import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -145,6 +148,34 @@ def test_migrated_triggers_match_create_all(migrated_engine: Engine, migrated_sc
         "db_triggers.py changed without a migration that applies the new SQL "
         "(or a migration's frozen copy differs from it)"
     )
+
+
+_ADD_DECISION = text(
+    """
+    INSERT INTO moderation_decisions
+        (action, reason, moderator, username, from_report, created_at, email_status, reporters_notified)
+    VALUES (CAST(:action AS moderationaction), 'spam', 'ana', 'bo', true, now(), 'sent', 0)
+    """
+)
+_ACTIONS_SQL = text("SELECT unnest(enum_range(NULL::moderationaction))::text")
+
+
+def test_profile_report_dismissed_can_be_downgraded(migrated_engine: Engine):
+    """Postgres can't drop an enum value, so the downgrade rebuilds the type:
+    only the decisions that use the value go. Rolled back at the end."""
+    path = next(_VERSIONS.glob("e9b27d5a1c48_*.py"))
+    spec = importlib.util.spec_from_file_location("profile_report_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with migrated_engine.connect() as conn:
+        for action in ("comment_removed", "profile_report_dismissed"):
+            conn.execute(_ADD_DECISION, {"action": action})
+        migration.op = SimpleNamespace(execute=lambda sql: conn.execute(text(sql)))
+        migration.downgrade()
+        kept = conn.execute(text("SELECT action::text FROM moderation_decisions")).scalars().all()
+        values = conn.execute(_ACTIONS_SQL).scalars().all()
+    assert kept == ["comment_removed"]
+    assert values == list(migration._OLD_ACTIONS)
 
 
 def _app_imports(path: Path) -> list[str]:

@@ -2,15 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.482192
-Revised: 2026/11/14 22:43:28.405501
+Revised: 2026/11/25 09:46:42.022597
 
 Diary: the caller's watch log, newest first — every watched episode and
 every watched film, each with the date it was watched and its rating.
 
 One row per watched episode (`episode_watches`) and one per watched film
-(`media_items.last_watched_at`), so a rewatch moves an entry to its latest
-date instead of adding a second one. A show as a whole has no entry of its
-own: finishing it is already the entry of its last episode.
+(`media_items.last_watched_at`). A rewatch never adds a second one: a film
+moves to its latest date, an episode keeps the date it was first watched. A
+show as a whole has no entry of its own: finishing it is already the entry
+of its last episode.
 """
 
 import logging
@@ -101,7 +102,7 @@ def _watch_rows(
     query = select(rows)
     if since is not None:
         query = query.where(rows.c.watched_at >= _day_start(since, utc_offset_minutes))
-    if until is not None:
+    if until is not None and until < date.max:  # date.max has no day after it, and nothing to cut off
         query = query.where(rows.c.watched_at < _day_start(until + timedelta(days=1), end_utc_offset_minutes))
     # kind and row_id only break ties between watches stamped in the same
     # instant (a bulk "mark season watched"), so paging never skips or

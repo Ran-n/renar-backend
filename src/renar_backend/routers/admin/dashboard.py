@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/22 01:52:22.368394
+Revised: 2026/11/25 09:29:25.005627
 
 Admin dashboard: the tile-grid landing page at /admin (or the configured
 admin path).
@@ -39,10 +39,10 @@ _DASHBOARD_CSS = """
       padding: 1.5rem 1.25rem; text-decoration: none; color: inherit;
       transition: border-color .15s, background .15s, transform .1s; cursor: pointer;
     }
-    .tile:hover { background: var(--surface-hi); border-color: rgba(250,189,47,.4); transform: translateY(-2px); }
-    .tile:hover .tile-icon { background: rgba(250,189,47,.18); color: #fbf1c7; }
+    .tile:hover { background: var(--surface-hi); border-color: var(--accent-line); transform: translateY(-2px); }
+    .tile:hover .tile-icon { background: var(--accent-bg); }
     .tile-icon {
-      width: 52px; height: 52px; background: rgba(250,189,47,.12); border-radius: 12px;
+      width: 52px; height: 52px; background: var(--accent-bg); border-radius: 12px;
       display: flex; align-items: center; justify-content: center;
       color: var(--accent); transition: background .15s, color .15s; flex-shrink: 0;
     }

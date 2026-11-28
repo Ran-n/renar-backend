@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.713668
-Revised: 2026/11/13 15:35:12.612656
+Revised: 2026/11/25 09:46:43.404015
 
 Watch-time and library statistics for the current user.
 """
@@ -50,7 +50,7 @@ def _streaks(days: list[date]) -> tuple[int, int]:
     for prev, cur in zip(days, days[1:], strict=False):
         run = run + 1 if (cur - prev).days == 1 else 1
         longest = max(longest, run)
-    today = date.today()
+    today = datetime.now(UTC).date()  # the watch days are UTC days
     current = 0
     if (today - days[-1]).days <= 1:  # streak still alive today or as of yesterday
         current = 1

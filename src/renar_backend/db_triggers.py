@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:54:55.646441
-Revised: 2026/11/15 11:01:42.220573
+Revised: 2026/11/25 10:34:18.734679
 
 Postgres functions/triggers that keep denormalized aggregate columns in sync
 at the database level — see docs/design-decisions.md, "users.total_watch_minutes:
@@ -83,36 +83,30 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Incremental: looks up the row's title once, computes old/new contribution
--- from OLD/NEW directly, and applies just the difference — O(1), not a scan
--- of the user's library.
+-- Incremental: computes the old/new contribution from OLD/NEW and their
+-- titles, and applies just the difference — O(1), not a scan of the user's
+-- library.
 CREATE OR REPLACE FUNCTION trg_media_items_watch_minutes() RETURNS trigger AS $$
 DECLARE
-    v_title_id integer;
-    t_media_type text;
-    t_runtime integer;
-    t_total_episodes integer;
+    old_title record;
+    new_title record;
     old_contribution integer := 0;
     new_contribution integer := 0;
 BEGIN
-    IF TG_OP = 'DELETE' THEN
-        v_title_id := OLD.title_id;
-    ELSE
-        v_title_id := NEW.title_id;
-    END IF;
-
-    SELECT media_type::text, runtime_minutes, total_episodes
-    INTO t_media_type, t_runtime, t_total_episodes
-    FROM titles WHERE id = v_title_id;
-
+    -- each side uses its own title: a relink or a title merge moves the row
+    -- to a title with a different runtime
     IF TG_OP IN ('UPDATE', 'DELETE') THEN
+        SELECT media_type, runtime_minutes, total_episodes INTO old_title FROM titles WHERE id = OLD.title_id;
         old_contribution := _watch_minutes_contribution(
-            OLD.status::text, OLD.episodes_watched, t_media_type, t_runtime, t_total_episodes
+            OLD.status::text, OLD.episodes_watched, old_title.media_type::text,
+            old_title.runtime_minutes, old_title.total_episodes
         );
     END IF;
     IF TG_OP IN ('UPDATE', 'INSERT') THEN
+        SELECT media_type, runtime_minutes, total_episodes INTO new_title FROM titles WHERE id = NEW.title_id;
         new_contribution := _watch_minutes_contribution(
-            NEW.status::text, NEW.episodes_watched, t_media_type, t_runtime, t_total_episodes
+            NEW.status::text, NEW.episodes_watched, new_title.media_type::text,
+            new_title.runtime_minutes, new_title.total_episodes
         );
     END IF;
 
@@ -148,6 +142,7 @@ WHEN (
     OLD.status IS DISTINCT FROM NEW.status
     OR OLD.episodes_watched IS DISTINCT FROM NEW.episodes_watched
     OR OLD.user_id IS DISTINCT FROM NEW.user_id
+    OR OLD.title_id IS DISTINCT FROM NEW.title_id
 )
 EXECUTE FUNCTION trg_media_items_watch_minutes();
 
@@ -217,8 +212,7 @@ DROP FUNCTION IF EXISTS _watch_minutes_contribution(text, integer, text, integer
 # Two triggers, not one: INSERT/DELETE (trg_users_count) only ever sees a
 # confirmed row on DELETE (a brand-new user is always email_confirmed=false),
 # so a second trigger (trg_users_email_confirmed) watches the UPDATE that
-# flips the flag — in either direction, since the email-change flow can flip
-# a confirmed user back to unconfirmed until the new address is verified.
+# flips the flag, in either direction.
 #
 # The (id=1) row is seeded here rather than assumed present, so this stays
 # safe to run against a database that hasn't been through the seeding
@@ -312,6 +306,26 @@ BEGIN
             WHERE id = NEW.title_id;
         END IF;
         RETURN NEW;
+    ELSIF OLD.title_id IS DISTINCT FROM NEW.title_id THEN
+        -- a relink or a title merge moved the entry: its overall rating and
+        -- its episode ratings leave the old title and join the new one
+        IF OLD.rating IS NOT NULL THEN
+            UPDATE titles SET rating_sum = rating_sum - OLD.rating, rating_count = rating_count - 1
+            WHERE id = OLD.title_id;
+        END IF;
+        IF NEW.rating IS NOT NULL THEN
+            UPDATE titles SET rating_sum = rating_sum + NEW.rating, rating_count = rating_count + 1
+            WHERE id = NEW.title_id;
+        END IF;
+        INSERT INTO episode_rating_aggregates (title_id, season, episode, rating_sum, rating_count)
+        SELECT moved.title_id, ew.season, ew.episode, moved.sign * ew.rating, moved.sign
+        FROM episode_watches ew
+        CROSS JOIN (VALUES (OLD.title_id, -1), (NEW.title_id, 1)) AS moved(title_id, sign)
+        WHERE ew.media_item_id = NEW.id AND ew.rating IS NOT NULL
+        ON CONFLICT (title_id, season, episode) DO UPDATE
+        SET rating_sum = episode_rating_aggregates.rating_sum + EXCLUDED.rating_sum,
+            rating_count = episode_rating_aggregates.rating_count + EXCLUDED.rating_count;
+        RETURN NEW;
     ELSE -- UPDATE, rating changed (guarded by the trigger's own WHEN clause)
         UPDATE titles
         SET rating_sum = rating_sum + COALESCE(NEW.rating, 0) - COALESCE(OLD.rating, 0),
@@ -333,7 +347,7 @@ DROP TRIGGER IF EXISTS media_items_rating_update ON media_items;
 CREATE TRIGGER media_items_rating_update
 AFTER UPDATE ON media_items
 FOR EACH ROW
-WHEN (OLD.rating IS DISTINCT FROM NEW.rating)
+WHEN (OLD.rating IS DISTINCT FROM NEW.rating OR OLD.title_id IS DISTINCT FROM NEW.title_id)
 EXECUTE FUNCTION trg_media_items_rating();
 
 CREATE OR REPLACE FUNCTION trg_episode_watches_rating() RETURNS trigger AS $$

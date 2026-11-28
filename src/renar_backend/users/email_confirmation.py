@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/11/22 01:52:26.029896
+Revised: 2026/11/25 10:25:53.036437
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -28,6 +28,7 @@ from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from .. import site_settings
@@ -39,6 +40,8 @@ _log = logging.getLogger(__name__)
 
 CODE_LENGTH = 6
 MAX_ATTEMPTS = 8  # past this, a code is treated as burned regardless of expires_at
+# The two steps of changing a confirmed address (see User.pending_email).
+CHANGE_PURPOSES = ("change_authorize", "change_confirm")
 # Grace period (routers/auth.py's login) and cleanup age (cleanup_unconfirmed_accounts
 # below) are both admin-tunable now — see site_settings.py's email_confirmation_grace_days
 # / unconfirmed_account_cleanup_days. Grace should stay shorter than cleanup so nobody
@@ -124,18 +127,13 @@ def verify_code(code: str, code_hash: str) -> bool:
         return False
 
 
-def send_confirmation_email(to_address: str, code: str, language: str, purpose: str) -> None:
-    """If BREVO_API_KEY is unset, log the would-be email instead of sending —
-    safe default until a verified sending domain exists (see backlog). This
-    is the only wiring needed to flip real sending on later."""
+def send_confirmation_email(to_address: str, code: str, purpose: str, user_id: int) -> None:
+    """Without BREVO_API_KEY nothing is sent; the code is then only readable
+    in the log at LOG_LEVEL=DEBUG (a development machine), never with the
+    address it belongs to."""
     if not settings.brevo_api_key:
-        _log.info(
-            "email confirmation code for %s (purpose=%s, lang=%s, not sent — BREVO_API_KEY unset): %s",
-            to_address,
-            purpose,
-            language,
-            code,
-        )
+        _log.info("confirmation code for user id=%s (%s) not sent: BREVO_API_KEY unset", user_id, purpose)
+        _log.debug("confirmation code for user id=%s (%s): %s", user_id, purpose, code)
         return
     ss = site_settings.current()
     intro = _INTROS.get(purpose, _DEFAULT_INTRO)
@@ -148,16 +146,27 @@ def send_confirmation_email(to_address: str, code: str, language: str, purpose: 
     )
 
 
+def consume_codes(db: Session, user: User, *purposes: str) -> None:
+    """Void the user's unused codes of these purposes. No commit."""
+    db.query(EmailConfirmationCode).filter(
+        EmailConfirmationCode.user_id == user.id,
+        EmailConfirmationCode.purpose.in_(purposes),
+        EmailConfirmationCode.consumed_at.is_(None),
+    ).update({EmailConfirmationCode.consumed_at: utcnow()}, synchronize_session=False)
+
+
+def cancel_email_change(db: Session, user: User) -> None:
+    """Forget a pending address and void the codes that could complete it. No commit."""
+    user.pending_email = None
+    consume_codes(db, user, *CHANGE_PURPOSES)
+
+
 def create_and_send_code(db: Session, user: User, purpose: str, target_email: str, background_tasks) -> None:
     """Invalidates any prior un-consumed code of this purpose for `user`,
     inserts a new one, commits, and schedules the send. Synchronous DB write
     (the caller/tests can rely on the row existing immediately after this
     returns) — only the network call to Brevo is backgrounded."""
-    db.query(EmailConfirmationCode).filter(
-        EmailConfirmationCode.user_id == user.id,
-        EmailConfirmationCode.purpose == purpose,
-        EmailConfirmationCode.consumed_at.is_(None),
-    ).update({EmailConfirmationCode.consumed_at: utcnow()}, synchronize_session=False)
+    consume_codes(db, user, purpose)
 
     code = generate_code()
     db.add(
@@ -169,19 +178,55 @@ def create_and_send_code(db: Session, user: User, purpose: str, target_email: st
         )
     )
     db.commit()
-    background_tasks.add_task(send_confirmation_email, target_email, code, user.language, purpose)
+    background_tasks.add_task(send_confirmation_email, target_email, code, purpose, user.id)
+
+
+def _rejected(detail: str) -> HTTPException:
+    return HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=detail)
+
+
+def claim_code(db: Session, user: User, code: str) -> EmailConfirmationCode:
+    """The user's newest unused code, marked used (no commit) because `code`
+    matches it; 400 otherwise. The row stays locked while the guess is
+    checked, so parallel guesses each count against MAX_ATTEMPTS."""
+    row = (
+        db.query(EmailConfirmationCode)
+        .filter(EmailConfirmationCode.user_id == user.id, EmailConfirmationCode.consumed_at.is_(None))
+        .order_by(EmailConfirmationCode.created_at.desc())
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    if row is None:
+        raise _rejected("No confirmation is pending")
+    if row.expires_at < utcnow():
+        raise _rejected("Code has expired — request a new one")
+    if row.attempts >= MAX_ATTEMPTS:
+        row.consumed_at = utcnow()
+        db.commit()
+        raise _rejected("Too many attempts — request a new code")
+    if not verify_code(code, row.code_hash):
+        row.attempts += 1
+        db.commit()
+        raise _rejected("Incorrect code")
+    row.consumed_at = utcnow()
+    return row
 
 
 # ---------------------------------------------------------------------------
-# Resend throttle — same sliding-window deque pattern as
+# Send throttle — every way to have a code mailed on request (resending it,
+# fixing an unconfirmed address, starting an address change) draws on one
+# budget per account: each send is an e-mail to an address the caller picked
+# and a fresh MAX_ATTEMPTS guesses. Same sliding-window deque pattern as
 # users/security.py::check_login_allowed, gated by the same admin toggle.
+# Keyed by user id, so renaming the account doesn't buy a new budget.
 # ---------------------------------------------------------------------------
 
 _MINUTE = 60.0
 RESEND_WINDOW_MINUTES = 5
 RESEND_LIMIT = 3
 
-_resend_attempts: dict[str, deque[float]] = defaultdict(deque)
+_resend_attempts: dict[int, deque[float]] = defaultdict(deque)
 
 
 def _prune(dq: deque[float], cutoff: float) -> None:
@@ -189,23 +234,21 @@ def _prune(dq: deque[float], cutoff: float) -> None:
         dq.popleft()
 
 
-def check_resend_allowed(username: str) -> int | None:
-    """Returns seconds to wait if this account is over the resend limit, else None."""
-    if not settings.abuse_guard_enabled:
-        return None
-    now = time.time()
-    key = username.strip().lower()
-    dq = _resend_attempts[key]
-    _prune(dq, now - RESEND_WINDOW_MINUTES * _MINUTE)
-    if len(dq) >= RESEND_LIMIT:
-        return int(dq[0] + RESEND_WINDOW_MINUTES * _MINUTE - now) + 1
-    return None
-
-
-def note_resend(username: str) -> None:
+def claim_send_slot(user_id: int) -> None:
+    """Count one code e-mail against this account's budget, or raise 429."""
     if not settings.abuse_guard_enabled:
         return
-    _resend_attempts[username.strip().lower()].append(time.time())
+    now = time.time()
+    dq = _resend_attempts[user_id]
+    _prune(dq, now - RESEND_WINDOW_MINUTES * _MINUTE)
+    if len(dq) >= RESEND_LIMIT:
+        retry_after = int(dq[0] + RESEND_WINDOW_MINUTES * _MINUTE - now) + 1
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many resend requests. Please wait before trying again.",
+            headers={"Retry-After": str(retry_after)},
+        )
+    dq.append(now)
 
 
 # ---------------------------------------------------------------------------
@@ -217,21 +260,10 @@ def cleanup_unconfirmed_accounts(db: Session) -> int:
     """Delete email_confirmed=False users older than unconfirmed_account_cleanup_days, so a
     never-confirmed signup doesn't squat a username/email forever (uniqueness
     is checked at registration regardless of confirmation status). Returns
-    the number of rows deleted. Reuses accounts.delete_account — a plain
+    the number of rows deleted. Reuses accounts.delete_due_accounts — a plain
     db.delete(user) would trip over the FK-safe ordering that helper already
     handles (comments, notifications, etc. don't cascade at the DB level)."""
     from . import accounts  # local import: avoids a cycle at module load
 
     cutoff = datetime.now(UTC) - timedelta(days=site_settings.current().unconfirmed_account_cleanup_days)
-    stale = (
-        db.query(User)
-        .filter(
-            User.email_confirmed.is_(False),
-            User.created_at < cutoff,
-        )
-        .all()
-    )
-    count = len(stale)
-    for user in stale:
-        accounts.delete_account(user, db)
-    return count
+    return accounts.delete_due_accounts(db, User.email_confirmed.is_(False), User.created_at < cutoff)

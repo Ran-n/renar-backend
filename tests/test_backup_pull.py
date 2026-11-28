@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.261688
-Revised: 2026/11/22 01:52:31.999033
+Revised: 2026/11/26 05:24:55.619996
 
 ``backup-pull``: copying prod's nightly dumps (BLAKE3-verified) and
 mirroring its images onto the PC, pruning old copies, and the SSH transport's
@@ -142,6 +142,54 @@ def test_prune_without_set_aside_folder(dest):
     assert backup_pull.prune(dest / "dumps", dest / "media-deleted", TODAY) == 0
 
 
+def test_dumps_that_stopped_fail_the_pull_and_keep_the_old_ones(remote, dest):
+    dumps = dest / "dumps"
+    dumps.mkdir(parents=True)
+    for day in ("2026-11-01", "2026-11-02"):
+        (dumps / f"renar-{day}.dump").write_bytes(b"x")
+    with pytest.raises(BackupError, match="newest dump is from 2026-11-02"):
+        backup_pull.pull(remote, dest, TODAY)
+    assert len(list(dumps.glob("*.dump"))) == 2
+
+
+def test_no_dump_at_all_fails_the_pull(remote, dest):
+    with pytest.raises(BackupError, match="never"):
+        backup_pull.pull(remote, dest, TODAY)
+
+
+def test_a_dump_two_days_old_is_still_fresh(dest):
+    (dest / "dumps").mkdir(parents=True)
+    (dest / "dumps" / "renar-2026-11-19.dump").write_bytes(b"x")
+    (dest / "dumps" / "renar-manual.dump").write_bytes(b"x")  # no date in its name
+    backup_pull.check_fresh(dest / "dumps", TODAY)
+
+
+def test_an_emptied_media_folder_sets_nothing_aside(remote, dest):
+    for i in range(backup_pull.MIN_GUARDED_IMAGES):
+        remote.add_image(f"p/{i}.webp", b"x")
+    backup_pull.sync_media(remote, dest / "media", dest / "gone")
+    for path in (remote.media / "p").iterdir():
+        path.unlink()
+    with pytest.raises(BackupError, match="10 of 10 images are gone"):
+        backup_pull.sync_media(remote, dest / "media", dest / "gone")
+    assert len(list((dest / "media" / "p").iterdir())) == 10
+
+
+def test_an_empty_checksum_file_is_a_backup_error(remote, dest):
+    remote.add_dump("renar-2026-11-21.dump", b"db")
+    (remote.dumps / "renar-2026-11-21.dump.b3").write_text("")
+    with pytest.raises(BackupError, match="b3 on prod is empty"):
+        backup_pull.pull_dumps(remote, dest / "dumps")
+
+
+def test_ssh_gives_up_on_a_link_that_went_silent(monkeypatch):
+    calls = []
+    monkeypatch.setattr(backup_remote.subprocess, "run", lambda cmd, **_k: calls.append(cmd) or _completed())
+    SshRemote("h").list_dumps()
+    SshRemote("h").copy("/x", Path("y"))
+    assert all({"ServerAliveInterval=15", "ServerAliveCountMax=4"} <= set(cmd) for cmd in calls)
+
+
 def test_full_pull_lays_out_dumps_media_and_deleted(remote, dest, caplog):
     remote.add_dump("renar-2026-11-21.dump", b"db")
     remote.add_image("p/x.webp", b"x")
@@ -156,11 +204,49 @@ def test_main_logs_failure_and_exits_1(dest, monkeypatch, caplog):
     def broken(_self):
         raise BackupError("ssh renar-prod failed (255): host unreachable")
 
+    waits = []
+    monkeypatch.setattr(backup_pull.time, "sleep", waits.append)
     monkeypatch.setattr(SshRemote, "list_dumps", broken)
     assert backup_pull.main(["--host", "renar-prod", "--dest", str(dest)]) == 1
     assert "host unreachable" in caplog.text
+    assert waits == [backup_pull.RETRY_SECONDS]  # tried twice
     assert (dest / "backup-pull.log").exists()
     logging.getLogger().handlers[-1].close()
+
+
+@pytest.mark.regression
+def test_a_failed_attempt_is_tried_once_more(remote, dest, monkeypatch, caplog):
+    """A stalled SSH call cost two daily pulls in a row (2026-11-24 and 25)."""
+    remote.add_dump(f"renar-{dt.date.today().isoformat()}.dump", b"db")
+    lists = remote.list_dumps
+    calls = []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) == 1:
+            raise BackupError("scp x gave no answer in 1800 s")
+        return lists()
+
+    monkeypatch.setattr(remote, "list_dumps", flaky)
+    monkeypatch.setattr(backup_pull, "SshRemote", lambda _host: remote)
+    monkeypatch.setattr(backup_pull.time, "sleep", lambda _s: None)
+    assert backup_pull.main(["--dest", str(dest)]) == 0
+    logging.getLogger().handlers[-1].close()
+    assert "attempt 1 failed, trying again" in caplog.text
+    assert "backup-pull failed" not in caplog.text
+
+
+@pytest.mark.regression
+def test_a_call_that_never_finishes_is_ended(monkeypatch):
+    def stalled(argv, **kwargs):
+        assert kwargs["stdin"] is subprocess.DEVNULL  # never the task's console
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(backup_remote.subprocess, "run", stalled)
+    with pytest.raises(BackupError, match=r"cat /x' gave no answer in 300 s"):
+        SshRemote("h").read_text("/x")
+    with pytest.raises(BackupError, match="scp /x gave no answer in 1800 s"):
+        SshRemote("h").copy("/x", Path("y"))
 
 
 def test_parse_listing_line():
@@ -248,6 +334,7 @@ def test_ssh_remote_fetch_media_failure_raises(monkeypatch, tmp_path):
 
 
 def test_main_success_and_run_exit_code(remote, dest, monkeypatch):
+    remote.add_dump(f"renar-{dt.date.today().isoformat()}.dump", b"db")
     monkeypatch.setattr(backup_pull, "SshRemote", lambda _host: remote)
     assert backup_pull.main(["--dest", str(dest)]) == 0
     logging.getLogger().handlers[-1].close()

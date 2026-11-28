@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 00:00:00.000000
-Revised: 2026/07/17 00:00:00.000000
+Revised: 2026/11/25 09:46:40.888252
 
 Shared image-normalization helpers used by routers/auth.py and routers/media.py.
 
@@ -17,10 +17,27 @@ import logging
 
 from fastapi import HTTPException, status
 from PIL import Image as PILImage
+from PIL import ImageOps
 
 from ..schemas import CropBox
 
 _log = logging.getLogger(__name__)
+
+# What phones, browsers and TMDB produce; everything else Pillow can open
+# (PSD, EPS, TIFF, ...) is refused before any of its decoders runs.
+_FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
+# A tiny file can declare a huge canvas (a 13000x13000 PNG is ~20 KB), and
+# decoding allocates for the canvas. 50 Mpx fits the largest phone photos.
+_MAX_PIXELS = 50_000_000
+
+
+def _open_upright(raw: bytes) -> PILImage.Image:
+    """Open `raw` as RGB, turned the way its EXIF orientation says: the saved
+    JPEG carries no EXIF, so a phone photo would otherwise stay sideways."""
+    img = PILImage.open(io.BytesIO(raw), formats=_FORMATS)
+    if img.width * img.height > _MAX_PIXELS:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That image is too large")
+    return ImageOps.exif_transpose(img).convert("RGB")
 
 
 def normalize_jpeg(
@@ -31,11 +48,11 @@ def normalize_jpeg(
     """Open `raw` as an image, optionally crop to the fractional region `crop`,
     downscale to fit within `max_size`, and return normalized JPEG bytes.
 
-    Raises HTTP 422 if the bytes are not a valid image.
+    Raises HTTP 422 if the bytes are not a valid image, or one of more than
+    50 million pixels. `crop` is relative to the upright image.
     """
     try:
-        img = PILImage.open(io.BytesIO(raw))
-        img = img.convert("RGB")
+        img = _open_upright(raw)
         if crop is not None:
             w, h = img.size
             box = (

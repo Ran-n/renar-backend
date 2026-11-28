@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/11/14 00:43:56.793813
+Revised: 2026/11/25 10:25:58.437746
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -354,6 +354,27 @@ def test_admin_post_rejects_allowlisted_origin():
     able to post to the panel."""
     r = make_admin_origin_client().post(f"{settings.admin_path}/things", headers={"Origin": settings.cors_origins[0]})
     assert r.status_code == 403
+
+
+def test_admin_path_with_a_trailing_slash_rejects_allowlisted_origin(monkeypatch):
+    """ADMIN_PATH=/x/ serves the panel at /x/...: just as protected."""
+    client = make_admin_origin_client()
+    path = f"{settings.admin_path}/things"
+    monkeypatch.setattr(settings, "admin_path", f"{settings.admin_path}/")
+    assert client.post(path, headers={"Origin": settings.cors_origins[0]}).status_code == 403
+    assert client.post(path, headers={"Origin": "http://testserver"}).status_code == 200
+
+
+def test_sibling_of_the_admin_path_gets_the_strict_csp():
+    r = make_headers_client().get(f"{settings.admin_path}things")
+    assert r.headers["Content-Security-Policy"].startswith("default-src 'none'")
+
+
+def test_admin_path_of_only_a_slash_is_the_default(monkeypatch):
+    """The panel falls back to /admin then, so /admin is no trap."""
+    monkeypatch.setattr(settings, "admin_path", "/")
+    assert security.is_admin_path("/admin/users")
+    assert not security._is_honeypot("/admin/users")
 
 
 def test_admin_post_accepts_own_origin():
@@ -863,3 +884,71 @@ def test_missing_favicon_file_fails_at_import(tmp_path, monkeypatch):
     finally:
         monkeypatch.undo()
         importlib.reload(_html)
+
+
+# --- bans that must persist, and ones that must not happen -------------------
+
+
+@pytest.mark.parametrize("tail", ["x" * 400, "a%00b"])
+def test_honeypot_ban_persists_whatever_the_path(tail):
+    assert make_client().get(f"/wp-admin/{tail}").status_code == 404
+    with SessionLocal() as db:
+        assert db.query(BannedIP).filter(BannedIP.ip == "testclient").count() == 1
+
+
+def test_probe_strike_escalates_whatever_the_path():
+    from renar_backend.models import Strike
+
+    client = make_client()
+    for n in range(4):
+        client.get(f"/{n}{'x' * 400}")
+    with SessionLocal() as db:
+        assert db.query(Strike).filter(Strike.ip == "testclient").one().count == 1
+
+
+def test_honeypot_embedded_by_another_site_is_404_without_a_ban():
+    client = make_client()
+    r = client.get("/.env", headers={"Sec-Fetch-Site": "cross-site"})
+    assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
+    assert client.get("/").status_code == 200
+    assert "testclient" not in security._permabanned
+
+
+@pytest.mark.parametrize("site", ["none", "same-origin", "same-site"])
+def test_honeypot_opened_any_other_way_still_bans(site):
+    client = make_client()
+    client.get("/.env", headers={"Sec-Fetch-Site": site})
+    assert client.get("/").status_code == 403
+
+
+@pytest.mark.parametrize("path", sorted(security._AUTH_PATHS - {"/auth/register"}))
+def test_every_credential_endpoint_has_the_tight_budget(path):
+    client = make_client()
+    codes = [client.post(path).status_code for _ in range(6)]
+    assert codes[-1] == 429
+
+
+def test_guard_never_reads_the_database_on_the_event_loop(monkeypatch):
+    import asyncio
+
+    from renar_backend import site_settings, task_runs
+
+    def _off_loop(function):
+        def _checked(*args):
+            with pytest.raises(RuntimeError):
+                asyncio.get_running_loop()
+            calls.append(function.__name__)
+            return function(*args)
+
+        return _checked
+
+    calls = []
+    for name in ("_load_permabans", "load_active_temp_bans", "_cleanup_old_strikes", "strike_and_maybe_ban"):
+        monkeypatch.setattr(security, name, _off_loop(getattr(security, name)))
+    monkeypatch.setattr(site_settings, "get_site_settings", _off_loop(site_settings.get_site_settings))
+    monkeypatch.setattr(task_runs, "_load_state", _off_loop(task_runs._load_state))
+    site_settings.invalidate()
+    client = make_client()
+    for _ in range(41):
+        client.get("/")
+    assert {"get_site_settings", "_load_permabans", "load_active_temp_bans", "strike_and_maybe_ban"} <= set(calls)

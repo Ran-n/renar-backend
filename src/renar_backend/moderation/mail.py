@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.773957
-Revised: 2026/11/22 03:03:52.484987
+Revised: 2026/11/25 09:29:31.991197
 
 Builds the moderation e-mails from a ModerationDecision: the statement of
 reasons to the affected user (DSA art. 17) and the outcome to each person
@@ -23,6 +23,7 @@ _REPORT_KIND = {
     ModerationAction.review_report_dismissed: "review",
     ModerationAction.account_suspended: "profile",
     ModerationAction.account_closed: "profile",
+    ModerationAction.profile_report_dismissed: "profile",
 }
 _OUTCOME = {
     ModerationAction.comment_removed: "removed",
@@ -31,6 +32,7 @@ _OUTCOME = {
     ModerationAction.account_closed: "restricted",
     ModerationAction.comment_report_dismissed: "none",
     ModerationAction.review_report_dismissed: "none",
+    ModerationAction.profile_report_dismissed: "none",
 }
 
 # Same Gruvbox dark palette as the confirmation e-mail; inline styles and a

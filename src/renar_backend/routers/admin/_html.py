@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/14 00:22:47.239626
+Revised: 2026/11/25 13:46:41.201611
 
 Shared HTML/CSS primitives for the admin control panel.
 
@@ -12,6 +12,7 @@ on their domain logic.
 """
 
 import html
+import json
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -19,6 +20,7 @@ from urllib.parse import quote
 
 from ...config import settings
 from ...models import utcnow
+from ._theme import THEME_CSS
 
 # Configurable so the panel can hide somewhere unguessable while the
 # default /admin becomes a honeypot (see security.py).
@@ -37,28 +39,11 @@ _FAVICON = "/favicon.ico"
 _STATIC = Path(__file__).resolve().parents[2] / "static"
 _LOGO_MARK_SVG = (_STATIC / "renar-mark-dark.svg").read_text(encoding="utf-8")
 
-_BASE_CSS = """
+_BASE_CSS = (
+    THEME_CSS
+    + """
     @keyframes spin { to { transform: rotate(360deg); } }
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
-    /* Gruvbox, same ramp as the app theme (frontend themes.py GRUVBOX):
-       bg0..bg3 ladder, fg/fg_dim text, bright yellow/orange accents. */
-    :root {
-      /* native form chrome (date/time picker popups, number spinners,
-         scrollbars) follows the OS dark palette instead of defaulting to
-         a jarring white popup against this dark theme */
-      color-scheme: dark;
-      --bg: #282828;
-      --surface: #3c3836;
-      --surface-hi: #504945;
-      --border: #665c54;
-      --border-sub: #504945;
-      --text: #ebdbb2;
-      --text-2: #a89984;
-      --text-3: #928374;
-      --accent: #fabd2f;
-      --orange: #fe8019;
-    }
 
     body {
       font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -82,10 +67,10 @@ _BASE_CSS = """
       font-size: 15px; flex-shrink: 0;
     }
     .logo svg { width: 16px; height: 16px; stroke: var(--bg); }
-    /* the renar mark: no gradient tile behind it (it has its own rings), and
+    /* the renar mark: the icon's dark tile instead of the gradient one, and
        no CSS stroke (it would outline the filled spiral; the rings keep the
        stroke attribute they carry themselves) */
-    .logo.mark { background: none; }
+    .logo.mark { background: #17191a; }  /* the app icon's own tile, in both schemes */
     .logo.mark svg { width: 30px; height: 30px; stroke: none; }
     .brand { display: flex; flex-direction: column; gap: 1px; }
     .brand-name {
@@ -96,11 +81,11 @@ _BASE_CSS = """
     .topbar-fill { flex: 1; }
     .admin-pill {
       font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
-      color: var(--text-3); background: var(--border-sub); border: 1px solid var(--border);
+      color: var(--text-2); background: var(--border-sub); border: 1px solid var(--border);
       border-radius: 5px; padding: 3px 9px; text-decoration: none;
       transition: color .15s, border-color .15s;
     }
-    .admin-pill:hover { color: var(--text-2); border-color: var(--text-3); }
+    .admin-pill:hover { color: var(--text); border-color: var(--text-3); }
     .logout-form { display: contents; }
     .logout-form button { cursor: pointer; font-family: inherit; margin-left: .5rem; }
     .topbar-brand-link {
@@ -111,6 +96,7 @@ _BASE_CSS = """
     }
     .topbar-brand-link:hover { opacity: .75; }
 """
+)
 
 # Appended last in every page's <style> tag so these overrides win the
 # cascade at matching widths regardless of how the page-specific CSS above
@@ -208,12 +194,13 @@ _PAGE_CSS = """
     tr:last-child td { border-bottom: none; }
     tbody tr { transition: background .1s; }
     tbody tr:hover td { background: var(--surface-hi); }
+    tbody tr:hover .td-ts { color: var(--text-2); }
 
     .td-label { font-weight: 500; color: var(--text); }
     .td-count { color: var(--text-2); font-variant-numeric: tabular-nums; font-size: .88rem; }
     .td-ts { color: var(--text-3); font-size: .78rem; line-height: 1.35; }
     .td-email { color: var(--text-2); font-size: .82rem; }
-    .email-confirmed { color: #b8bb26; }
+    .email-confirmed { color: var(--green); }
     .email-unconfirmed { color: var(--orange); }
     .empty { color: var(--text-3); text-align: center; padding: 3rem; font-size: .85rem; }
     .td-actions { display: flex; align-items: center; gap: .35rem; white-space: nowrap; }
@@ -245,18 +232,20 @@ _PAGE_CSS = """
 
     button { cursor: pointer; font-family: inherit; border: none; transition: opacity .15s, background .15s; }
     .btn-sm { border-radius: 6px; padding: .2rem .7rem; font-size: .75rem; font-weight: 500; }
+    a.btn-sm { text-decoration: none; }
+    .refresh-error { color: var(--red); font-size: .75rem; }
     .btn-purge {
-      background: rgba(251,73,52,.1); border: 1px solid rgba(251,73,52,.28); color: #fb4934;
+      background: var(--red-bg); border: 1px solid var(--red-line); color: var(--red);
     }
-    .btn-purge:hover { background: rgba(251,73,52,.2); border-color: rgba(251,73,52,.5); }
+    .btn-purge:hover { background: var(--red-bg-hi); border-color: var(--red-line); }
     .btn-warn {
-      background: rgba(254,128,25,.1); border: 1px solid rgba(254,128,25,.3); color: #fe8019;
+      background: var(--orange-bg); border: 1px solid var(--orange-line); color: var(--orange);
     }
-    .btn-warn:hover { background: rgba(254,128,25,.2); border-color: rgba(254,128,25,.5); }
+    .btn-warn:hover { background: var(--orange-bg-hi); border-color: var(--orange-line); }
     .btn-good {
-      background: rgba(184,187,38,.1); border: 1px solid rgba(184,187,38,.3); color: #b8bb26;
+      background: var(--green-bg); border: 1px solid var(--green-line); color: var(--green);
     }
-    .btn-good:hover { background: rgba(184,187,38,.2); border-color: rgba(184,187,38,.5); }
+    .btn-good:hover { background: var(--green-bg-hi); border-color: var(--green-line); }
 
     .td-link { color: var(--accent); text-decoration: none; }
     .td-link:hover { text-decoration: underline; }
@@ -269,6 +258,22 @@ _PAGE_CSS = """
       color: var(--text-2); background: var(--border-sub); border: 1px solid var(--border);
       border-radius: 5px; padding: 1px 6px; white-space: nowrap;
     }
+"""
+
+_SWITCH_CSS = """
+    .switch { position: relative; display: inline-block; width: 38px; height: 21px; flex-shrink: 0; margin-top: .1rem; }
+    .switch input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+    .switch-slider {
+      position: absolute; inset: 0; background: var(--border-sub); border: 1px solid var(--border);
+      border-radius: 999px; transition: background .15s, border-color .15s; pointer-events: none;
+    }
+    .switch-slider::before {
+      content: ""; position: absolute; height: 15px; width: 15px; left: 2px; top: 2px;
+      background: var(--text-2); border-radius: 50%; transition: transform .15s, background .15s;
+    }
+    .switch input:checked + .switch-slider { background: var(--accent-bg-hi); border-color: var(--accent); }
+    .switch input:checked + .switch-slider::before { transform: translateX(17px); background: var(--accent); }
+    .switch input:focus-visible + .switch-slider { outline: 2px solid var(--accent); outline-offset: 2px; }
 """
 
 _DETAIL_CSS = """
@@ -338,12 +343,12 @@ _DETAIL_CSS = """
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: .62rem; font-weight: 700; letter-spacing: .03em;
       padding: 1px 5px; border-radius: 4px; flex-shrink: 0;
-      background: var(--border-sub); border: 1px solid var(--border); color: var(--text-2);
+      background: var(--bg); border: 1px solid var(--border); color: var(--text-2);
     }
-    .ep-get { color: #83a598; }
-    .ep-post { color: #b8bb26; }
-    .ep-put, .ep-patch { color: #fabd2f; }
-    .ep-delete { color: #fb4934; }
+    .ep-get { color: var(--blue); }
+    .ep-post { color: var(--green); }
+    .ep-put, .ep-patch { color: var(--accent); }
+    .ep-delete { color: var(--red); }
     .ep-path {
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-size: .78rem; color: var(--text); flex: 1; min-width: 0; word-break: break-all;
@@ -382,7 +387,7 @@ _DETAIL_CSS = """
     }
     .actions-title { font-size: .82rem; font-weight: 600; color: var(--text); margin-bottom: .9rem; }
     .action-row { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .6rem; }
-    .action-row label { font-size: .72rem; color: var(--text-2); width: 92px; flex-shrink: 0; }
+    .action-row label, .action-label { font-size: .72rem; color: var(--text-2); width: 92px; flex-shrink: 0; }
     .action-input {
       background: var(--bg); border: 1px solid var(--border); color: var(--text);
       border-radius: 7px; padding: .35rem .6rem; font-size: .82rem; font-family: inherit;
@@ -399,6 +404,29 @@ _DETAIL_CSS = """
 """
 
 
+def confirm_attr(message: str) -> str:
+    """An ``onsubmit`` attribute that asks ``message`` first. The message
+    is a JS string inside an HTML attribute: JSON-quoted for the JS parser,
+    then HTML-escaped for the attribute. Escaping it for HTML alone isn't
+    enough, the browser decodes ``&#x27;`` back to a quote before running it."""
+    return f'onsubmit="{html.escape(f"return confirm({json.dumps(message)})")}"'
+
+
+def avatar_letter(name: str) -> str:
+    """The placeholder letter for a user without an avatar, escaped last:
+    the first character of an escaped ``<`` would be a bare ``&``."""
+    return html.escape(name[:1].upper())
+
+
+def toggle_switch(attrs: str, label: str) -> str:
+    """A styled checkbox; ``attrs`` are its HTML attributes and ``label`` its
+    accessible name (the visible text beside it isn't a <label>)."""
+    return (
+        f'<label class="switch"><input type="checkbox" aria-label="{html.escape(label)}" {attrs}>'
+        '<span class="switch-slider"></span></label>'
+    )
+
+
 def _fmt_ts(ts) -> str:
     """Day-month-year, e.g. "16 Jul 2026" — not the ISO year-first order
     str(datetime) gives, which reads ambiguously at a glance."""
@@ -406,13 +434,13 @@ def _fmt_ts(ts) -> str:
         return "&mdash;"
     date = html.escape(f"{ts.day} {ts:%b %Y}")
     time = html.escape(f"{ts:%H:%M}")
-    return f"{date} <span style='opacity:.75'>{time}</span>"
+    return f"{date} {time}"
 
 
 # ---- usage charts (self-contained inline SVG, no chart library) ----
 
 _CHART_DAYS = 30
-_CHART_ACCENT = "#fabd2f"  # gruvbox bright yellow (app accent); single-series so identity is the title, not the hue
+_CHART_ACCENT = "var(--accent)"  # single-series, so identity is the title, not the hue
 
 
 def _fmt_day(d) -> str:
@@ -477,7 +505,7 @@ def _render_daily_chart(
         x = i * slot + (slot - bw) / 2
         y = top + ph - bh
         label = html.escape(f"{_fmt_day(d)}: {c} {unit}".strip())
-        bars += f'<path class="bar" d="{_bar_path(x, y, bw, bh, 3)}" fill="{color}" data-tip="{label}"></path>'
+        bars += f'<path class="bar" d="{_bar_path(x, y, bw, bh, 3)}" style="fill:{color}" data-tip="{label}"></path>'
     baseline = f'<line class="baseline" x1="0" y1="{top + ph:.1f}" x2="{width:.1f}" y2="{top + ph:.1f}"/>'
     return (
         f'<div class="chart-card"><div class="chart-title">{html.escape(title)}</div>'
@@ -564,12 +592,14 @@ def _ep_list_html(items: list[tuple], scale_max: int | None = None) -> str:
     return body + "</div>"
 
 
-def _render_endpoint_bars(items: list[tuple], title: str = "Requests by endpoint") -> str:
-    """Full requests-by-endpoint card (every item given)."""
+def _render_endpoint_bars(items: list[tuple], title: str = "Requests by endpoint", summary: str = "") -> str:
+    """Requests-by-endpoint card. ``summary`` replaces the totals line when
+    ``items`` is only part of the list."""
     total = sum(c for _, _, c, _ in items)
+    summary = summary or f"{total} requests across {len(items)} endpoints"
     return (
         f'<div class="chart-card"><div class="chart-title">{html.escape(title)}</div>'
-        f'<div class="chart-sub">{total} requests across {len(items)} endpoints</div>'
+        f'<div class="chart-sub">{html.escape(summary)}</div>'
         f"{_ep_list_html(items)}</div>"
     )
 

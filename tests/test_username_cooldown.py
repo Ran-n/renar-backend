@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:50.236908
-Revised: 2026/11/22 01:52:30.201812
+Revised: 2026/11/25 10:34:19.155624
 
 Anti username-squatter cooldown: a username freed by account deletion stays
 blocked from re-registration for SiteSettings.username_cooldown_days.
@@ -15,6 +15,7 @@ or an admin hard delete. These tests are about the release/cooldown
 mechanism itself, not the grace-period flow.
 """
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -140,8 +141,6 @@ def test_purge_forgets_released_usernames_past_the_cooldown(client):
 
 def test_account_purge_run_records_forgotten_usernames(monkeypatch):
     """The account_purge run's task_runs message carries both counts."""
-    import asyncio
-
     from renar_backend import task_runs
     from renar_backend.social import notifier
 
@@ -166,3 +165,37 @@ def test_account_purge_run_records_forgotten_usernames(monkeypatch):
     with pytest.raises(_Stop):
         asyncio.run(notifier._account_purge_loop())
     assert recorded == ["2 accounts removed, 4 released usernames forgotten, 1 moderation decisions deleted"]
+
+
+@pytest.mark.regression
+def test_one_failing_purge_never_skips_the_next(monkeypatch, caplog):
+    from renar_backend import task_runs
+    from renar_backend.social import notifier
+
+    def fail() -> int:
+        raise RuntimeError("no database")
+
+    ran = []
+    monkeypatch.setattr(task_runs, "is_enabled", lambda key: True)
+    monkeypatch.setattr(task_runs, "get_interval_minutes", lambda key: 5)
+    monkeypatch.setattr(notifier, "purge_expired_deletions_once", fail)
+    monkeypatch.setattr(notifier, "purge_released_usernames_once", lambda: ran.append("names") or 0)
+    monkeypatch.setattr(notifier, "purge_expired_decisions_once", lambda: ran.append("decisions") or 0)
+    recorded = []
+    monkeypatch.setattr(task_runs, "record_run", lambda key, started, status, detail: recorded.append(status))
+    sleeps = []
+
+    class _Stop(Exception):
+        pass
+
+    async def fake_sleep(seconds):
+        sleeps.append(seconds)
+        if len(sleeps) >= 2:
+            raise _Stop
+
+    monkeypatch.setattr(notifier.asyncio, "sleep", fake_sleep)
+    with pytest.raises(_Stop):
+        asyncio.run(notifier._account_purge_loop())
+    assert ran == ["names", "decisions"]
+    assert recorded == ["error"]
+    assert "account purge: fail failed" in caplog.text

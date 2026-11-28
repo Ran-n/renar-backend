@@ -2,15 +2,25 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.263995
-Revised: 2026/11/22 01:52:25.504086
+Revised: 2026/11/25 11:01:02.834642
 """
 
 import re
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
+from .constants import COMMENT_TEXT_MAX, USERNAME_NO_AT
 from .models import COUNTDOWN_TIERS, MediaType, WatchStatus
 from .users.premium import EPISODE_LABEL_STYLES, PROGRESS_STYLES, THEME_NAMES
 
@@ -51,12 +61,33 @@ def _no_nul_bytes(value: str) -> str:
 # `SafeStr | None` is safe — None values skip the check correctly.
 SafeStr = Annotated[str, AfterValidator(_no_nul_bytes)]
 
+# SafeStr with the surrounding whitespace removed before the length limits
+# are checked, so a blank value fails min_length instead of being stored empty.
+TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True), AfterValidator(_no_nul_bytes)]
+
+# Where a shared Title's poster may live. It is shown to every user of that
+# title, so a client can't point it at a server of its own.
+_POSTER_HOSTS = ("https://image.tmdb.org/t/p/", "https://artworks.thetvdb.com/")
+
+
+def _not_an_email(value: str) -> str:
+    # Sign-in takes a username or an e-mail address in one field: a username
+    # that can look like an address could shadow somebody else's. An older
+    # username with "@" keeps working: a rename is checked where it happens
+    # (routers/auth.py's _rename), since the app sends the unchanged name too.
+    if "@" in value:
+        raise ValueError(USERNAME_NO_AT)
+    return value
+
+
+Username = Annotated[SafeStr, AfterValidator(_not_an_email)]
+
 
 # ---------- auth ----------
 
 
 class UserCreate(BaseModel):
-    username: SafeStr = Field(min_length=3, max_length=50)
+    username: Username = Field(min_length=3, max_length=50)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     invite_code: str | None = None
@@ -182,7 +213,14 @@ class UserOut(BaseModel):
     # payloads instead go through premium.flair(), which blanks them.
     premium_until: datetime | None = None
     is_premium: bool = False
+    # What the client acts on: False while a confirmation code is awaited,
+    # including for a confirmed account's pending address change (see
+    # pending_email) — the column itself stays True then, so nothing gates
+    # or deletes the account over it.
     email_confirmed: bool = False
+    # The address a two-step change is moving to, None when none is pending.
+    # PATCH /auth/profile with the current address cancels it.
+    pending_email: EmailStr | None = None
     # True when email_confirmed was set without the real code round trip
     # (registered while confirmation wasn't required) — lets the client offer
     # a voluntary, non-blocking "verify your email" action (see
@@ -230,6 +268,12 @@ class UserOut(BaseModel):
     status_colors: dict[str, str] | None = None
     episode_label_style: str = "cross"
     has_seen_welcome: bool = False
+
+    @model_validator(mode="after")
+    def _pending_change_awaits_a_code(self) -> UserOut:
+        if self.pending_email is not None:
+            self.email_confirmed = False
+        return self
 
 
 class Token(BaseModel):
@@ -414,6 +458,12 @@ class LibraryEntryCreate(BaseModel):
     episodes_watched: int = Field(default=0, ge=0)
     is_favorite: bool = False
 
+    @field_validator("poster_url")
+    @classmethod
+    def _known_poster_host(cls, value: str | None) -> str | None:
+        # dropped, not refused: the poster is optional and TMDB fills it in
+        return value if value is not None and value.startswith(_POSTER_HOSTS) else None
+
 
 class LibraryEntryUpdate(BaseModel):
     # relink an unmatched entry (Title.tmdb_id is None) to a TMDB match the
@@ -543,7 +593,7 @@ class EpisodeSet(BaseModel):
 
 class EpisodeBulk(BaseModel):
     season: int = Field(ge=0, le=PG_INT32_MAX)
-    episodes: list[Annotated[int, Field(le=PG_INT32_MAX)]] = Field(min_length=1, max_length=500)
+    episodes: list[Annotated[int, Field(ge=0, le=PG_INT32_MAX)]] = Field(min_length=1, max_length=500)
     watched: bool = True
 
 
@@ -639,11 +689,11 @@ class EpisodeListOut(RatingsSummaryOut):
 
 
 class ListCreate(BaseModel):
-    name: SafeStr = Field(min_length=1, max_length=100)
+    name: TrimmedStr = Field(min_length=1, max_length=100)
 
 
 class ListUpdate(BaseModel):
-    name: SafeStr = Field(min_length=1, max_length=100)
+    name: TrimmedStr = Field(min_length=1, max_length=100)
 
 
 class ListItemCreate(BaseModel):
@@ -877,12 +927,12 @@ class TmdbEpisodeOut(BaseModel):
 
 
 class ReviewCreate(BaseModel):
-    text: SafeStr = Field(min_length=1, max_length=10000)
+    text: TrimmedStr = Field(min_length=1, max_length=10000)
     rating: int = Field(ge=1, le=100)
 
 
 class ReviewUpdate(BaseModel):
-    text: SafeStr = Field(min_length=1, max_length=10000)
+    text: TrimmedStr = Field(min_length=1, max_length=10000)
     rating: int = Field(ge=1, le=100)
 
 
@@ -925,7 +975,7 @@ class CommentCreate(BaseModel):
     season: int | None = Field(default=None, ge=0)
     episode: int | None = Field(default=None, ge=0)
     parent_id: int | None = Field(default=None, ge=1)  # reply target; must be in the same thread
-    text: SafeStr = Field(min_length=1, max_length=2000)
+    text: TrimmedStr = Field(min_length=1, max_length=COMMENT_TEXT_MAX)
 
 
 class ReportCreate(BaseModel):

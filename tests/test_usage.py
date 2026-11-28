@@ -2,16 +2,22 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:40:00.000000
-Revised: 2026/11/09 23:36:43.309348
+Revised: 2026/11/25 10:25:58.270981
 
 Per-endpoint usage tracking middleware and the admin usage dashboard, its
 per-endpoint drill-down, and the per-user library drill-down.
 """
 
+import asyncio
+
 from conftest import hard_delete, register
+from fastapi import FastAPI
+from fastapi.responses import StreamingResponse
+from fastapi.testclient import TestClient
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import EndpointStat, RequestDay
+from renar_backend.users import usage
 
 
 def _stats():
@@ -260,3 +266,60 @@ def test_self_delete_removes_usage_rows(client, alice):
         assert db.query(RequestDay).filter(RequestDay.user_id == user["id"]).count() == 0
     finally:
         db.close()
+
+
+# ---------- where the recording runs ----------
+
+
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
+def test_recording_never_runs_on_the_event_loop(client, monkeypatch):
+    seen = []
+    monkeypatch.setattr(usage, "_record", lambda *args: seen.append((args[1], _on_event_loop())))
+    client.get("/auth/registration-status")
+    assert seen == [("/auth/registration-status", False)]
+
+
+def test_recording_starts_after_the_request_gave_its_connection_back(client, alice, monkeypatch):
+    """Otherwise as many requests as the pool has connections, each holding
+    one and waiting for a second, would wait for each other."""
+    from renar_backend.database import engine
+
+    _, headers = alice
+    held = []
+    monkeypatch.setattr(usage, "_record", lambda *args: held.append(engine.pool.checkedout()))
+    client.get("/auth/me", headers=headers)
+    assert held == [0]
+
+
+def test_event_streams_are_recorded_while_they_run(monkeypatch):
+    app = FastAPI()
+    app.add_middleware(usage.UsageTrackingMiddleware)
+    order = []
+    monkeypatch.setattr(usage, "_record", lambda *args: order.append("recorded"))
+
+    async def _stream():
+        order.append("streamed")
+        yield "data: x\n\n"
+
+    @app.get("/stream")
+    def stream():
+        return StreamingResponse(_stream(), media_type="text/event-stream")
+
+    assert TestClient(app).get("/stream").text == "data: x\n\n"
+    assert sorted(order) == ["recorded", "streamed"]
+
+
+def test_failed_recording_is_logged_and_the_request_still_answers(client, monkeypatch, caplog):
+    def _boom(*args):
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr(usage, "_record", _boom)
+    assert client.get("/auth/registration-status").status_code == 200
+    assert "usage tracking failed for GET /auth/registration-status" in caplog.text

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/13 09:21:11.000000
-Revised: 2026/09/30 09:38:45.364632
+Revised: 2026/11/25 09:46:49.857425
 
 /upcoming/history: past aired episodes and released films for tracked
 titles. Episode data is backfilled lazily (through the same TMDB season
@@ -343,3 +343,48 @@ def test_history_tiny_budget_defers_to_background_then_shows_up_next_call(client
     second = client.get("/upcoming/history", headers=headers).json()
     assert len(second) == 1
     assert second[0]["title"] == "Dark"
+
+
+def _aired(item_id: int, season: int, air_dates: list[date]) -> None:
+    with SessionLocal() as db:
+        title_id = db.get(LibraryEntry, item_id).title_id
+        db.add_all(
+            Episode(title_id=title_id, season=season, episode_number=n, air_date=when)
+            for n, when in enumerate(air_dates, 1)
+        )
+        db.commit()
+
+
+def _page(client, headers, **params) -> list[tuple]:
+    out = client.get("/upcoming/history", params=params, headers=headers).json()
+    return [(e["date"], e["season"], e["episode"]) for e in out]
+
+
+def test_history_shows_a_whole_season_released_at_once(client, alice, monkeypatch):
+    """Paging continues before the last entry's date, so episodes of that
+    day cut off by `limit` were never shown."""
+    _, headers = alice
+    show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523)
+    monkeypatch.setattr(upcoming_router, "sync_show_episodes", lambda db, title, deadline=None: None)
+    drop = date.today() - timedelta(days=10)
+    older = date.today() - timedelta(days=40)
+    _aired(show["id"], 2, [drop] * 5)
+    _aired(show["id"], 1, [older] * 3)
+
+    first = _page(client, headers, limit=2)
+    assert sorted(first) == [(drop.isoformat(), 2, n) for n in range(1, 6)]
+    second = _page(client, headers, limit=2, before=first[-1][0])
+    assert sorted(second) == [(older.isoformat(), 1, n) for n in range(1, 4)]
+    assert _page(client, headers, limit=2, before=second[-1][0]) == []
+
+
+def test_history_page_ends_with_the_last_whole_day(client, alice):
+    _, headers = alice
+    days = [date.today() - timedelta(days=n) for n in (3, 5, 5, 9)]
+    for n, when in enumerate(days):
+        film = _add(client, headers, media_type="film", title=f"Film {n}", tmdb_id=100 + n, status="completed")
+        _set_title_for_entry(client, headers, film["id"], release_date=when)
+
+    assert [e[0] for e in _page(client, headers, limit=1)] == [days[0].isoformat()]
+    assert [e[0] for e in _page(client, headers, limit=2)] == [d.isoformat() for d in days[:3]]
+    assert [e[0] for e in _page(client, headers, limit=4)] == [d.isoformat() for d in days]

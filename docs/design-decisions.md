@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/07/09 08:10:01.809974 )
-[//]: # (+ Revised: 	2026/11/23 11:50:00.334457 )
+[//]: # (+ Revised: 	2026/11/26 23:09:31.063767 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Design decisions
@@ -45,6 +45,12 @@ can't promise. Auto-completing it (formerly labelled "Caught up") dropped
 it out of every "In progress" filter until the notifier happened to catch a
 new episode within 7 days of airing.
 
+Specials (season 0) are counted in `episodes_watched` like any episode, but
+finishing a show neither needs them nor may use them in place of a regular
+episode: TMDB's episode total leaves them out, so three specials used to
+complete a show with three regular episodes left (`regular_episode_count`,
+`aired_episode_total`).
+
 ### Rating scale: 1-100
 
 Ratings on library entries and per-episode watches use a 1-100 integer scale. What would previously have been entered as "8" on a 1-10 scale is now "80"; fractional values like "7.9" that couldn't be expressed before can now be entered as "79".
@@ -87,6 +93,13 @@ row's title is only ever the raw source text, and a newly resolved
 `tmdb_id` means the caller's resolved title is strictly better information,
 not just a fallback. Without this, a reconciled row kept displaying its
 original raw/untranslated name forever even after gaining a `tmdb_id`.
+
+When the `tmdb_id` is already another `Title`'s, `merge_titles`
+(`catalog/title_merge.py`) folds the unmatched row into it: entries,
+comments, reviews, list items, episodes and cached payloads move over, and
+where a user, list or episode already has one on the surviving title, that
+one is kept. The rating totals are left to the triggers, which follow the
+moved entries.
 
 ### Renar-export reconcile locks the row and commits per entry, not once at the end
 
@@ -383,13 +396,19 @@ code was responsible for keeping it in sync and a code path didn't.
 `total_watch_minutes` carries the identical drift risk if it's
 maintained the same way — so it isn't. A Postgres trigger on
 `media_items` (fires on insert/delete, and on update only when
-`status`/`episodes_watched`/`user_id` actually changed) and on `titles`
-(fires when `runtime_minutes`/`total_episodes` changes, fanning out to
+`status`/`episodes_watched`/`user_id`/`title_id` actually changed) and on
+`titles` (fires when `runtime_minutes`/`total_episodes` changes, fanning out to
 every user with that title in their library) recomputes the affected
 user's total atomically, in the same transaction as the write. There is
 no "remember to call the recompute function" step for a future write
 path to omit — the column can't drift from `media_items`/`titles`
 because nothing can change those tables without the trigger running.
+
+`title_id` was missing from that list until migration `c4f1a8d2e6b3`: the
+manual "Link to catalog" and a title merge repoint an entry at another
+title and change nothing else, so its minutes kept the old title's runtime
+and its ratings stayed counted under the old title (below). That migration
+also rebuilt every total once from the rows.
 
 **Trade-off accepted:** the aggregation logic now exists in two forms —
 the SQL inside the trigger functions, and `_total_watch_minutes_by_user`
@@ -518,7 +537,8 @@ total maintained incrementally by a database trigger (migration
 `6eae4e5ba1c0`), so a read is an O(1) indexed point lookup regardless of
 how many ratings feed it, and the total can't drift because nothing can
 change `media_items.rating`/`episode_watches.rating` without the trigger
-running in the same transaction.
+running in the same transaction. An entry repointed at another title takes
+its own rating and its episode ratings along (migration `c4f1a8d2e6b3`).
 
 **Two aggregate homes, not one:** `titles.rating_sum`/`rating_count` sit
 directly on `Title` (a title's row always exists before any
@@ -663,7 +683,8 @@ admin page view), not the hot `GET /comments` read path.
 
 `comment_likes` and `review_likes` have the same shape: one row per
 (target, user) with `value` 1 (like) or -1 (dislike), a unique constraint
-on the pair and a CHECK on the value. `set_reaction`, `clear_reaction` and
+on the pair and a CHECK on the value (`comment_likes` got its CHECK in
+migration `c4f1a8d2e6b3`). `set_reaction`, `clear_reaction` and
 `reaction_counts` in `social/reactions.py` do the work for both; the
 routers only name the model and the target column.
 
@@ -696,8 +717,11 @@ one `comment_reports` row per reporter (repeat reports are no-ops), own
 comments cannot be reported, and the admin comment manager shows a per-
 comment report count. `DELETE /comments/{id}/report` lets the reporter
 retract their own report (a no-op if none exists, mirroring unlike).
-Admin-side, "resolving" a report is deleting the comment (which cascades
-its reports) — there is no dismiss/ack workflow.
+Admin-side, a report is resolved by deleting the comment (which cascades
+its reports) or by "Dismiss reports" (see "Every moderation action records a
+decision and e-mails the reasons"). The Comment Manager lists reported
+comments first, with the reasons given: it shows 500 at a time, and by date
+alone a report on an older comment would never be seen.
 
 **Why:** the report is a moderation *signal*, not a ticket; at this scale a
 count next to the comment in the existing admin table is the whole
@@ -712,8 +736,8 @@ are no-ops, and `ReviewOut` / `PublicUserOut` carry `reported_by_me`. All
 three go through `social/reports.py` (`add_report` / `remove_report`), which
 logs ids only, never the reason text. Reporting your own review or profile
 is a 400. The admin panel lists them on "Reported reviews" (count, latest
-reasons, Delete) and "Reported users" (count, latest reasons, a link to the
-user's admin page, where ban and edit already are).
+reasons, Delete, Dismiss) and "Reported users" (count, latest reasons,
+Dismiss, a link to the user's admin page, where ban and edit already are).
 
 Reports go to the moderators only: nothing is hidden or removed
 automatically after N reports.
@@ -740,8 +764,9 @@ admin pages aren't filtered.
 
 To the other side a block is indistinguishable from an account that doesn't
 exist: `GET /users/{id}`, its `/media`, `/followers`, `/following`,
-`POST .../follow`, `POST .../report` and a reply to their comment all answer
-the same 404 an unknown id gets.
+`POST .../follow`, `POST .../report`, a reply to their comment and a like or
+dislike on their comment or review all answer the same 404 an unknown id
+gets. Taking a like or dislike back stays possible.
 
 **Why:** a one-way hide still lets the blocked person keep reading and
 replying to the person who blocked them, which is the thing a block is
@@ -795,6 +820,46 @@ capabilities changes either way.
 remember to OR it in, and a bug there silently re-admits unverified
 accounts. A single authoritative boolean plus an informational footnote
 can't drift out of sync with itself.
+
+### A pending e-mail change never clears `email_confirmed`
+
+`PATCH /auth/profile` with a new address on a confirmed account stores it in
+`pending_email` and mails a code to the current address
+(`change_authorize`), then to the new one (`change_confirm`); `email` itself
+moves only after the second. The stored `email_confirmed` stays `True`
+throughout. Sending the current address alone cancels a pending change and
+voids its codes (with other fields it doesn't: released apps' "Save changes"
+sends the untouched address too); so does the new address being taken by someone else before
+the last step (409).
+
+`UserOut` reports `email_confirmed: false` while `pending_email` is set. That
+is for the app only: released builds show the "enter the code" prompt from
+that flag.
+
+**Why:** clearing the column made the login block and the unconfirmed-account
+cleanup treat an established account as a fresh, never-confirmed one: start a
+change, forget it, and the account was deleted. Exempting accounts that have
+a `pending_email` would have opened the opposite hole: a throwaway account
+could set one to escape the cleanup forever.
+
+### Confirmation codes: one send budget, guesses counted under a row lock
+
+Every way to have a code mailed on request (resend, fixing an unconfirmed
+address, starting a change) draws on one budget per user id
+(`claim_send_slot`), and a guess is checked while its code row is locked
+(`claim_code`).
+
+**Why:** each send is an e-mail to an address the caller picked plus a fresh
+set of guesses, so a budget per endpoint (or per username, which a rename
+resets) is no budget. Without the lock, parallel guesses all read the same
+attempt count.
+
+### Confirmation codes reach the log only at `LOG_LEVEL=DEBUG`
+
+With `BREVO_API_KEY` unset nothing is mailed, and a developer still needs the
+code. It is logged at DEBUG with the user id, never with the address; the
+default `INFO` says only that no mail was sent. Account and invite log lines
+name ids, never addresses, codes or typed identifiers.
 
 ### Account deletion has exactly one purge path (`accounts.delete_account`)
 
@@ -859,6 +924,31 @@ or a re-uploaded avatar) is stored exactly once. The two-level fan-out keeps
 any single directory from accumulating thousands of entries, which degrades
 listing performance on most filesystems.
 
+**A file is written beside its final path and renamed over it**, so a crash
+or a concurrent reader never sees half an image; a stored file of the wrong
+size is replaced.
+
+**An image is collected after the transaction that dropped its reference,
+in one of its own.** `gc_image` only notes the id; when the session's
+transaction ends, `image_service.py` checks each noted image again and
+deletes its row and file if nothing uses it. Deleting the file earlier and
+then rolling back left a row pointing at nothing. An advisory lock per hash
+covers the other race: `image_row_for` holds it shared until its commit and
+the collection holds it alone, so the same bytes uploaded at that moment
+are either seen by the collection or stored again after it. The collection
+waits for one lock at a time, holding no other, so collections need no
+ordering between them. If it fails, or the server stops in between, an
+unused image stays stored, which is harmless.
+
+### Uploaded images are checked before they are decoded
+
+`media/image_utils.py` opens only JPEG, PNG, WebP and GIF, and refuses more
+than 50 million pixels from the header alone: a PNG of a few KB can declare
+a canvas that takes gigabytes to decode. The picture is then turned the way
+its EXIF orientation says, before cropping, because the stored JPEG carries
+no EXIF. `crop` is therefore relative to the upright picture, and a client
+drawing the crop frame must read the same tag.
+
 ### `images.source_url`: a best-effort provenance hint, not part of the content address
 
 `Image` is otherwise purely content-addressed (identity = hash of the
@@ -915,6 +1005,11 @@ the window elapses; an admin's hard-delete action in the admin panel still
 calls `delete_account` directly, bypassing the grace period entirely — an
 admin removing an account has already made the final call.
 
+Each due account is re-read under a row lock and deleted in its own
+transaction, so signing in between the query and the delete still keeps the
+account, and one account that fails to delete is logged without stopping the
+rest (the run then fails as a whole so the Periodic Tasks page shows it).
+
 **Why a grace period:** an accidental or impulsive self-delete is otherwise
 unrecoverable the instant the request lands. Logging back in during the
 window is itself treated as "I want to keep this" — `routers/auth.py`'s
@@ -958,6 +1053,42 @@ that would otherwise need a DB round-trip per request stay in memory.
 half needs to move to Redis or similar — see the note at the top of
 `security.py`.
 
+### Guard database work runs off the event loop
+
+`AbuseGuardMiddleware` is async, so every database call it needs (loading
+bans, recording a strike, refreshing expired site settings) runs in a
+thread. Usage counters (`users/usage.py`) are written in a thread too, once
+the request is completely over, and a failed write is logged without failing
+the request. The middleware is plain ASGI: a `BaseHTTPMiddleware` background
+task runs while the request still holds its own connection, so enough
+concurrent requests would each wait for the others.
+
+**Why:** a blocking query on the event loop stalls every other request, and
+a flood is exactly when the guard queries most.
+
+Awaiting a thread lets the rest of a flood reach the same line, so only the
+first request strikes (`_banning`); ten at once used to count as ten offenses
+and permaban a first one.
+
+### One credential check for every endpoint that takes a password
+
+`users/credentials.py` resolves a username-or-address, checks the password
+and counts failures for login, the credential-based confirmation endpoints
+and the web account-deletion form. Failures count against the typed
+identifier and, when it resolves, against the account's id. An unknown
+account is checked against a decoy hash, so it costs the same time as a wrong
+password; so is an account out of budget, which gets the same 401 (a 429
+would link an e-mail address to a username). `/auth/change_password` counts
+in a namespace of its own: only someone signed in can run it out.
+
+An e-mail address wins over a username spelled the same, and new usernames
+can't contain `@`; older ones that do keep signing in, and the app can keep
+sending one unchanged (`_rename` checks, not the request schema).
+
+**Why:** separate checks gave each endpoint (and each spelling of the
+account) its own guessing budget, and one left out (`change_password`) gave a
+stolen token unlimited guesses.
+
 ### Per-account login backoff, not just per-IP
 
 Failed-login tracking has two independent trackers: per (account, IP), and
@@ -981,6 +1112,10 @@ here, guarded by `INTERNAL_SERVICE_SECRET` (see
 and `load_active_temp_bans()` in `security.py` had their leading underscore
 dropped specifically so `routers/svc.py` could reuse them rather than
 reimplement the same escalation logic for a second surface.
+
+A temp ban earned through `/svc/strikes` is mirrored into the middleware's
+memory (`note_temp_ban`), so it holds here from the next request, not only
+after a restart reloads the table.
 
 **Why not `/internal/...`:** that prefix is already honeypot bait (see
 `HONEYPOT_PREFIXES`) — a real route there would permaban the frontend the
@@ -1055,8 +1190,19 @@ variants and never off-palette values.
 visually consistent with the app, and pinning to the named values in
 `themes.py` gives a single source of truth to check new admin CSS against.
 
+The panel has a dark and a light palette (`routers/admin/_theme.py`) and
+follows the browser's `prefers-color-scheme`, with no switch of its own:
+every admin browser already has one, and a toggle would need a place to
+remember it. Two departures from the plain Gruvbox values, both for WCAG AA
+contrast (4.5:1) on every surface they appear on, checked by
+`tests/test_admin_theme.py`: muted text is one step stronger than in the
+app, and accents used as text are lightened (dark) or darkened (light). The
+washes behind pills and buttons derive from the accents with `color-mix`, so
+a page never names a color of its own.
+
 The favicon and the mark on the sign-in and session-expired pages are the
-app's dark icon tile (`#17191a`, mark `#e9e5da`, dot `#c99b6c`). The icon is
+app's dark icon tile (`#17191a`, mark `#e9e5da`, dot `#c99b6c`), in both
+palettes. The icon is
 served from `GET /favicon.ico` (`static/favicon.ico`, 16/32/48/64 px) and
 the mark is inlined from `static/renar-mark-dark.svg`; both files are read
 once at import, so a wheel that lacks them fails at startup with the path
@@ -1149,6 +1295,12 @@ starts before its dependencies and schema exist. The helper imports only
 the standard library and runs outside the venv so `uv sync` can replace
 any package while it runs.
 
+The helper renews the lock at every step, since a slow update (two 10-minute
+steps and a rollback) outlives the 15 minutes after which a lock counts as a
+dead helper's. A step that times out is killed with its whole process tree:
+killing only `uv run` would leave alembic migrating while the update rolls
+back.
+
 ### Self-update: git checkouts fast-forward, everything else installs release tarballs
 
 The source is picked by the project directory: with `.git` it fast-forwards
@@ -1220,6 +1372,14 @@ adding a proxy now would be a second thing to operate and keep in sync with
 no corresponding gap it closes. `TRUST_PROXY_HEADERS` stays `false`
 precisely because there's nothing in front to set `X-Forwarded-For`
 correctly (see `security.py`).
+
+Body size is the app's job too: `users/request_limits.py` refuses a body
+over 20 MB with 413, by its declared length or, chunked, as it arrives. Only
+`/import` with a valid token and admin paths with a valid session or API
+token may send up to 210 MB.
+
+**Why before authentication:** FastAPI reads the whole body (JSON into
+memory, uploads onto the disk) before any dependency checks who is sending.
 
 **Revisit when:** scaling to multiple worker processes (the in-memory
 rate-limit counters need Redis or similar at that point regardless — see
@@ -1552,6 +1712,10 @@ principle already applied to the image proxy (see [TMDB image proxy does
 not hold a DB connection across the network
 fetch](#tmdb-image-proxy-does-not-hold-a-db-connection-across-the-network-fetch)).
 
+The language comes straight from the `lang` query parameter, so one the app
+does not have is ignored (and logged): otherwise any string would add a
+cached copy of every title in the caller's library.
+
 ### Ended shows are not polled by the notifier
 
 `titles.show_status` in ("Ended", "Canceled") excludes a show from the
@@ -1581,6 +1745,12 @@ the TMDB API and to ensure the DB row lock isn't held across the sleep or
 across concurrent writes from the other background loops — the same
 per-title commit strategy adopted by `check_new_episodes` and
 `check_upcoming_films` in this release to prevent cross-loop deadlocks.
+
+A title that fails (a malformed payload, a failed flush, a title deleted or
+relinked while TMDB answered) is rolled back, logged with its id and
+skipped (`_one_title`, `_refresh_title`), in every scan of `notifier.py`.
+One exception used to end the whole scan, so every title after the bad one
+went without updates on each run.
 
 **Why:** the image-store proxy caches a poster forever once fetched (the
 upstream path is immutable), so the only way to pick up a TMDB poster
@@ -1630,6 +1800,11 @@ seasons get refetched — so a show's history costs a burst of TMDB calls
 once and indexed DB reads after that. Films need no equivalent: their
 single `release_date` is already a real past-or-future fact once synced,
 `/upcoming/history` just stopped excluding it once it's in the past.
+
+A page holds `limit` entries plus the rest of the last one's day, and
+`before` continues strictly before that day. A season released at once can
+be longer than a page, and cutting the day short would hide its remaining
+episodes for good.
 
 **Why:** a full periodic per-episode sync job (mirroring the notifier's
 show poller) would front-load TMDB cost across every tracked show whether
@@ -1950,6 +2125,17 @@ allow globally — posters simply never request it. It is needed by the
 frontend's tap-to-zoom backdrop dialog, which requires a size larger than
 w780.
 
+The file name must be letters, digits, `_` or `-` plus a known extension
+(`_IMAGE_NAME`). A `?` in it reached TMDB as a query and made every variant
+its own cached copy of the same image.
+
+### A client can't choose where a shared poster is loaded from
+
+`POST /media` keeps `poster_url` only when it points at TMDB's or TheTVDB's
+image server; any other address is dropped and the catalog's own poster is
+used. The value lands on the shared `titles` row, so an arbitrary address
+would be loaded by the app of every user who has that title.
+
 ## API design
 
 ### App updates are served by the backend
@@ -1984,12 +2170,14 @@ change made in one session shows up in every other open session (desktop,
 web tab, phone) within about a second — see renar-frontend's
 `docs/design-decisions.md` ("Account settings sync across open sessions")
 for the client side. `events.py` backs it with a plain in-memory
-`dict[user_id, set[asyncio.Queue]]`: `PATCH /auth/profile` and `PATCH
+`dict[user_id, dict[asyncio.Queue, loop]]`: `PATCH /auth/profile` and `PATCH
 /premium/style` call `publish()` after `db.commit()` when any
 rendering-affecting field actually changed; each open `/events` connection
 holds a `subscribe()`d queue and yields an SSE line whenever something
 lands in it, plus a heartbeat comment every 25s so idle connections/
-proxies don't time it out.
+proxies don't time it out. Requests run in worker threads and an
+`asyncio.Queue` isn't thread-safe, so `publish()` hands each put to the
+reader's own loop (`call_soon_threadsafe`).
 
 **No self-exclusion:** `publish()` fans an event out to *every* subscribed
 queue for `user.id`, including the queue belonging to the very session
@@ -2004,7 +2192,8 @@ section as above) for `page.note_own_settings_change()`, which suppresses
 exactly that.
 
 Auth is resolved with its own short-lived `SessionLocal()` before the
-stream starts, not via the usual `Depends(get_current_user)` — that would
+stream starts (in a worker thread, so a slow database doesn't stall the
+event loop), not via the usual `Depends(get_current_user)` — that would
 hold a pooled DB connection open for as long as the SSE connection stays
 open (potentially hours), and the stream itself never touches the
 database again after that.
@@ -2269,6 +2458,19 @@ wrong caller sends a type-inapplicable field — from silently corrupting
 data again, including once more media types (e.g. books) exist and bring
 their own type-only fields.
 
+The episode endpoints follow the same rule: marking an episode (single or
+bulk) or setting its still answers 422 on a film, and a negative season or
+episode is 422 everywhere. Unmarking stays open on a film, so rows written
+before the check can be removed.
+
+### Writes to one entry's episodes take turns
+
+The episode endpoints lock the library entry's row (`_lock_entry`) before
+they read its watches, after the TMDB sync (which commits). Two requests at
+once (a double tap, two quick toggles) used to insert the same watch twice
+(a 500), or each count the watches without the other's. An entry deleted
+meanwhile answers 404.
+
 ### `GET /diary`: one dated row per watched episode or film, built at read time
 
 The diary is a union of two things that already exist: `episode_watches`
@@ -2291,11 +2493,12 @@ that opens `from`, and `utc_offset_to` the one at the midnight that closes
 would be a second copy to keep in step on every watch, unwatch, import and
 account deletion.
 
-**Rewatches appear once.** A rewatched film or episode shows at its latest
-watch date, because `episode_watches` holds one row per episode and a film
-has one `last_watched_at`. Listing each rewatch as its own entry would
-need the per-event `WatchEvent` rows joined in; that is a follow-up item in
-`TODO.md`, not part of this endpoint.
+**Rewatches appear once.** A rewatched film moves to its latest watch date,
+because a film has one `last_watched_at`. A rewatched episode stays at the
+date it was first watched: `episode_watches` holds one row per episode and
+a rewatch doesn't change it. Listing each rewatch as its own entry would
+need the per-event `WatchEvent` rows joined in, which this endpoint does
+not do.
 
 ### Season grades: only for a fully watched season, stored per season
 
@@ -2371,8 +2574,9 @@ given (item, season, episode); each rewatch was already its own row, the
 count just hadn't been exposed individually. `GET /media/{id}/rewatch-
 events` (`routers/media.py`) lists them newest-first (`id`, `watched_at`)
 and `DELETE /media/{id}/rewatch-events/{event_id}` removes one specific
-row (re-running `_sync_progress` afterward, same as the existing undo-
-latest path). No schema change was needed — this is purely two new read/
+row. Neither it nor a rewatch or its undo re-runs `_sync_progress`: they
+change no watched episode, and on a show with typed-in progress (no
+per-episode rows) the recount reset it to 0. No schema change was needed — this is purely two new read/
 delete views onto data that already existed.
 
 **Why:** the frontend's rewatch control could previously only undo the
@@ -2430,7 +2634,8 @@ null timestamp; no Terms version is stored until there is more than one.
 
 Each admin action that removes content or restricts an account (delete a
 comment or review, ban, close an account, change a username or withdraw
-review rights as a measure) and each dismissed report writes one
+review rights as a measure) and each dismissed report (on a comment, a
+review or a profile) writes one
 `moderation_decisions` row through `moderation/decisions.py`, then e-mails
 the statement of reasons to the user and the outcome to every reporter, in
 their app language (`moderation/texts.py`). The admin must pick a reason
@@ -2438,12 +2643,18 @@ from the Terms' acceptable-use rules; a dismissal's reason is always "no
 breach". Actions that can also be routine work (a username typo, an
 account deleted on request, review rights removed) offer "Not a moderation
 measure", which records nothing. The send result is stored on the row; the
-Decisions page shows it and can send a failed one again.
+Decisions page shows it and can send a failed one again. A row still
+"pending" that this process isn't sending lost its e-mail to a restart or a
+crash: the page says "Not confirmed" and offers the same button. Which ones
+are being sent is kept in memory, like the background tasks themselves; only
+the process that queued a send can finish it.
 
 **Why:** the Terms promise what DSA art. 16(5), 17 and 20 require: a
 statement of reasons, whether it followed a report, that no automated means
 were used, and 6 months to contest. Recording before deleting means the row
-exists even if the e-mail or the deletion fails. The e-mail goes out as a
+exists even if the e-mail or the deletion fails. A rename is the exception:
+it and its decision commit together, after every check, so a refused edit
+leaves no decision about a change that never happened. The e-mail goes out as a
 background task so a slow mail server never blocks the admin page; the
 recipient's address is read before the account can disappear. The row keeps
 only the removed text cut to 300 characters (the statement quotes it) and a
@@ -2491,6 +2702,55 @@ another directory — hot-reload watched a nonexistent `src`, settings fell
 back to defaults, media landed in a stray folder. None of them errored;
 they just behaved differently depending on where the command was typed.
 
+### An import file is hostile input
+
+`users/import_limits.py` caps what an uploaded archive may unpack to (read
+from its headers before extracting), how many rewatches a cell or a file may
+ask for, and season/episode numbers. An archive naming a file twice is
+refused: every copy gets unpacked. One listing over 50,000 entries isn't opened. Only the members an importer reads are
+extracted, and every profile value goes through the schema
+`PATCH /auth/profile` uses: what that would refuse is skipped. A value the
+database's own checks refuse (a rating outside 1-100, a follow of oneself) is
+left out, and so is a row of the wrong shape; each section of the import logs
+how many rows it left out and why, in one line.
+
+**Why:** a few KB can unpack to terabytes or list millions of empty files (each costs
+the parser hundreds of bytes), one CSV cell can ask for billions
+of rows, and a stored value the API would refuse makes every later
+`/auth/me` fail.
+
+### An uploaded 7z is read in a process of its own
+
+`users/archive_reader.py` starts `users/archive_worker.py` for each read, with
+512 MiB of memory and 60 s of CPU (`setrlimit`; on Windows, development only, just
+the 60 s), one at a time. A worker that runs into a limit dies and the upload is
+refused. A shutdown ends the running ones and starts no more, so an upload never
+holds up an update's restart.
+
+**Why:** py7zr trusts what an archive says of itself. Its Deflate decoder
+ignores the size it is asked for (799 bytes took 1.3 GB), a listing may repeat a
+property for hours, and a size may come out negative. Checking each of those from
+outside means parsing the format a second time; a process limit covers them all.
+
+**Why 512 MiB and one at a time:** the prod server has 1 GB of memory, and the
+server process holds the upload too. A worker holds the upload (up to 200 MiB) and
+the files read from it (up to 64 MiB), and writes them out a piece at a time
+rather than building the answer in memory first: 300 MiB was measured for a
+169 MiB upload read for 56 MiB, about 340 MiB at the limits. Two at 1 GB each,
+as before, could have taken the server down.
+
+What comes out is parsed in the server, where each value weighs far more than its
+bytes: the JSON files' values and the CSV files' cells are counted first, and only
+the CSV columns the importer uses are kept (`users/tvtime_export.py`). A zip
+may only be stored or deflated: for bzip2 and LZMA `zipfile` ignores the declared
+size.
+
+### A data export holds everything the owner made
+
+The export is one JSON file per area (profile, library, comments, social,
+lists, reviews, activity) plus the uploaded images' bytes, and no secret.
+The re-import reads only the files it can restore.
+
 ### Finished import progress leaves memory after 10 minutes
 
 Each importer keeps `{user_id: progress}` in memory so a status poll during
@@ -2534,8 +2794,10 @@ hangs; without the silencer, exiting after the timeout floods the log with
 ### Startup port probe + orphan watchdog (`_devserver.py`)
 
 `be` refuses to start when something already listens on the port
-(probing with `SO_EXCLUSIVEADDRUSE` on Windows), and the reload worker
-exits when its reloader parent dies.
+(probing with `SO_EXCLUSIVEADDRUSE` on Windows and `SO_REUSEADDR`
+elsewhere, where a plain bind would also fail on the TIME_WAIT sockets of
+the server just stopped and break a restart), and the reload worker exits
+when its reloader parent dies.
 
 **Why:** uvicorn binds with `SO_REUSEADDR`, which on Windows lets a
 second server bind the same port without an error — and a reload worker
@@ -2629,7 +2891,7 @@ domain subpackages. Files at the root that are cross-cutting
 | `tmdb/` | `tmdb_http.py`, `tmdb_store.py` | TMDB HTTP client + persistent payload cache |
 | `users/` | `auth.py`, `security.py`, `premium.py`, `usage.py`, `accounts.py` | auth, middleware, premium rules, account lifecycle |
 | `social/` | `comment_threads.py`, `notifier.py` | comment tree traversal + background episode checker |
-| `catalog/` | `titles.py` | global Title resolution and genre management |
+| `catalog/` | `titles.py` (since then also `title_merge.py`) | global Title resolution, merging and genre management |
 
 **CCP rationale:** files within each group change together — a change to
 the image store pipeline touches `storage`, `image_service` and
@@ -3295,7 +3557,10 @@ most a day of changes is an acceptable worst case for now; WAL archiving and
 a standby would add moving parts the size doesn't justify. The off-host copy
 goes to the PC because it needs no new account or monthly cost (the user's
 choice, 2026-11-21); the trade-off is that the copy only advances on days the
-PC is on (the task runs at the next start after a missed 09:00). The PC pulls
+PC is on (the task runs at the next start after a missed 09:00). The pull
+fails, deleting nothing, when prod's newest dump is over 2 days old or when
+more than half of the mirrored images vanished at once: pruning by age alone
+would quietly delete the last good copies of a backup that stopped. The PC pulls
 rather than the VPS pushing, so the VPS holds no credential for the PC. Each
 dump is checked against the BLAKE3 sum written on the VPS before it's kept.
 `rsync` isn't on Windows, so images are compared by size and mtime and the

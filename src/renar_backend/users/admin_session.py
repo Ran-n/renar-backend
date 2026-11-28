@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.494179
-Revised: 2026/11/15 11:56:18.661581
+Revised: 2026/11/25 10:25:52.721649
 
 The admin panel's sign-in: username + password + an authenticator-app (TOTP)
 code, held as a stateless session cookie.
@@ -58,6 +58,12 @@ def admin_configured() -> bool:
     return bool(settings.admin_username and settings.admin_password_hash and settings.admin_totp_secret)
 
 
+def same_secret(given: str, expected: str) -> bool:
+    """Constant-time comparison of what a caller sent. Compared as bytes:
+    compare_digest raises TypeError on non-ASCII str, which a caller can send."""
+    return secrets.compare_digest(given.encode(), expected.encode())
+
+
 def _cred_fingerprint() -> str:
     material = "\0".join((settings.admin_username, settings.admin_password_hash, settings.admin_totp_secret))
     return blake3.blake3(material.encode()).hexdigest()[:16]
@@ -90,12 +96,14 @@ def verify_login(username: str, password: str, code: str, now: float | None = No
     global _last_used_step
     if not admin_configured():
         return False
-    user_ok = secrets.compare_digest(username.encode(), settings.admin_username.encode())
+    user_ok = same_secret(username, settings.admin_username)
     # Always verified, also when the username is wrong, so the response
     # time doesn't tell which half failed.
     password_ok = _password_matches(password)
     code = code.replace(" ", "")
-    step = _matching_step(code, time.time() if now is None else now) if code.isdigit() and len(code) == 6 else None
+    step = None
+    if len(code) == 6 and code.isascii() and code.isdigit():
+        step = _matching_step(code, time.time() if now is None else now)
     if not (user_ok and password_ok and step is not None):
         return False
     with _last_step_lock:
@@ -141,4 +149,4 @@ def api_token_ok(authorization: str | None) -> bool:
     if not settings.admin_api_token or not authorization:
         return False
     scheme, _, value = authorization.partition(" ")
-    return scheme.lower() == "bearer" and secrets.compare_digest(value.strip(), settings.admin_api_token)
+    return scheme.lower() == "bearer" and same_secret(value.strip(), settings.admin_api_token)

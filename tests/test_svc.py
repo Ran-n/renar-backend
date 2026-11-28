@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 17:01:06.338846
-Revised: 2026/09/02 10:58:16.587085
+Revised: 2026/11/25 10:25:58.110325
 
 The /svc/bans and /svc/strikes endpoints the frontend's own anti-abuse guard
 uses to share this server's persisted ban/strike state.
@@ -230,3 +230,31 @@ def test_permaban_db_failure_surfaces_as_500(client, monkeypatch):
         )
     # In-memory ban was applied before the DB attempt — enforcement still works.
     assert "10.255.0.1" in security._permabanned
+
+
+def test_non_ascii_secret_is_an_ordinary_wrong_one(client):
+    r = client.get("/svc/bans", headers={b"X-Internal-Secret": "sécret".encode("latin-1")})
+    assert r.status_code == 404
+
+
+def test_strike_from_the_frontend_bans_the_ip_here_at_once(client):
+    body = {"ip": "198.51.100.9", "reason": "frontend flood"}
+    until = client.post("/svc/strikes", json=body, headers={"X-Internal-Secret": SECRET}).json()["banned_until"]
+    assert security._external_temp_bans == {"198.51.100.9": until}
+
+
+def test_guessing_the_secret_bans_the_caller_here_at_once(client):
+    for _ in range(6):
+        client.get("/svc/bans", headers={"X-Internal-Secret": "wrong"})
+    assert security._external_temp_bans["testclient"] > time.time()
+
+
+def test_idle_callers_are_forgotten_once_there_are_many(client, monkeypatch):
+    from renar_backend.routers import svc
+
+    monkeypatch.setattr(svc, "_MAX_TRACKED_CALLERS", 1)
+    svc._auth_failures["idle"].append(time.time() - 120)
+    svc._auth_failures["busy"].append(time.time())
+    assert svc._auth_failures["just arrived"] == svc.deque()
+    client.get("/svc/bans", headers={"X-Internal-Secret": "wrong"})
+    assert set(svc._auth_failures) == {"busy", "testclient"}

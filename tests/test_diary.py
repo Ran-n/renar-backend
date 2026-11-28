@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.927158
-Revised: 2026/11/14 22:43:29.003570
+Revised: 2026/11/25 09:46:45.427579
 
 GET /diary: the caller's watched episodes and films, newest first, with
 type and date filters and paging.
@@ -380,3 +380,12 @@ def test_diary_lang_with_every_title_translated_queues_no_warm_up(client, alice,
     monkeypatch.setattr(diary, "warm_title_translations", lambda ids, lang: warmed.append((ids, lang)))
     assert [e["title"] for e in _diary(client, headers, lang="es")] == ["Fuego contra fuego"]
     assert warmed == []
+
+
+def test_diary_to_the_last_possible_date(client, alice):
+    """The day after 9999-12-31 doesn't exist: this was a 500."""
+    _, headers = alice
+    _film(client, headers)
+    for offset in (-840, 0, 840):
+        params = {"from": "0001-01-01", "to": "9999-12-31", "utc_offset": offset, "utc_offset_to": offset}
+        assert len(_diary(client, headers, **params)) == 1

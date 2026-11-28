@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/11/09 11:43:55.623794 )
-[//]: # (+ Revised: 	2026/11/24 10:57:01.332150 )
+[//]: # (+ Revised: 	2026/11/28 18:14:20.255723 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **17** | **32** |
+| **31** | **33** |
 
-Next item number: 55
+Next item number: 69
 
 ## Index
 
@@ -46,6 +46,20 @@ Next item number: 55
 - [52. Build the Android admin app](#52-build-the-android-admin-app)
 - [53. Release and update the Android admin app](#53-release-and-update-the-android-admin-app)
 - [54. Let the certificate renewal restart the backend](#54-let-the-certificate-renewal-restart-the-backend)
+- [55. Remove old test leftovers and keep new ones from piling up](#55-remove-old-test-leftovers-and-keep-new-ones-from-piling-up)
+- [56. Replace the Cloudflare Global API key with a limited token](#56-replace-the-cloudflare-global-api-key-with-a-limited-token)
+- [57. Tell users about the new legal texts](#57-tell-users-about-the-new-legal-texts)
+- [58. Record when a title's status changed](#58-record-when-a-titles-status-changed)
+- [59. Save the local time of each watch and use it in stats](#59-save-the-local-time-of-each-watch-and-use-it-in-stats)
+- [60. Let a watch date be set and corrected](#60-let-a-watch-date-be-set-and-corrected)
+- [61. Record where each watch date comes from, and stop imports losing dates](#61-record-where-each-watch-date-comes-from-and-stop-imports-losing-dates)
+- [62. Store each episode's runtime](#62-store-each-episodes-runtime)
+- [63. Count watch time with each episode's own runtime](#63-count-watch-time-with-each-episodes-own-runtime)
+- [64. Store countries, original language, studios and networks of each title](#64-store-countries-original-language-studios-and-networks-of-each-title)
+- [65. Store the main cast and crew of each title](#65-store-the-main-cast-and-crew-of-each-title)
+- [66. Record where each watch happened](#66-record-where-each-watch-happened)
+- [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
+- [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 
 ## Adding an item
 
@@ -1088,3 +1102,790 @@ restart the backend every night even when nothing was renewed.
 ### Done when
 - [ ] Both prod checks above, with `systemctl status` output.
 - [ ] The whole suite passes.
+
+## 55. Remove old test leftovers and keep new ones from piling up
+
+**Why:** a test run that is killed skips its clean-up. The dev database has 15 old `renar_test_*` schemas, and the
+Temp folder has about 1,500 `renar-tests-*` and several hundred `renar-itest-*` entries (2026-11-24). A failed start
+of the live test server in `tests/integration/conftest.py` also leaves its log open and on disk.
+**Goal:** the old ones are gone, and each run removes what killed runs left.
+
+### Behaviour
+- Starting the suite drops `renar_test_*` and `renar_itest_*` schemas and removes `renar-tests-*` and `renar-itest-*`
+  Temp entries that belong to no running test process.
+- A run in progress in another window is never touched.
+- No other schema or file is touched. A removal that fails is logged and never fails a test.
+
+### Out of scope
+- `tmp*` entries in Temp, which other programs also make.
+- The frontend's fixtures (frontend item 47).
+
+### Implementation
+1. New `src/renar_backend/_test_leftovers.py` (next to `_test_server.py`, never imported by the app). A run owns a
+   Postgres advisory lock keyed on its schema name, held on one open connection for as long as the process lives;
+   Postgres lets go of it when the process dies, however it dies. `take(schema)` holds it, `sweep()` drops each
+   matching schema whose lock it can get. Names must match `^renar_i?test_[0-9a-f]{8}$`.
+2. Temp folders are swept by age (over a day) and skipped when Windows says they're in use.
+3. `tests/conftest.py` and `_test_server.py`: take the lock before creating the schema, then sweep. Under xdist only
+   one worker sweeps (the lock of the sweep itself, `pg_try_advisory_lock`).
+4. `tests/integration/conftest.py` `live_server`: start, yield and stop in one `try`/`finally`, so a failed start
+   stops the process and deletes its log too.
+5. Run it once: the 15 schemas and the old entries go. Print the list before dropping. Schemas made before this item
+   have no lock, so make sure no test run is open first.
+6. `ruff format` and `ruff check` by hand, `metadata -c` on the new file, `metadata -m` on the rest.
+
+### Tests
+- `tests/test_test_leftovers.py` (new), real database: a schema with no owner goes; one whose owner lives stays; one
+  whose owner process was killed goes; a schema with another name stays; two sweeps at once don't fail; a young or
+  open folder stays, an old one goes.
+- `tests/integration/`: a server that fails to start leaves no process and no log.
+
+### Docs
+- `README.md` tests section: one line. Changelog: none (tests only).
+
+### Done when
+- [ ] `select nspname from pg_namespace where nspname like 'renar_%test_%'` is empty after a run, and after a killed
+      run followed by a normal one.
+- [ ] The whole suite passes.
+
+## 56. Replace the Cloudflare Global API key with a limited token
+
+**Why:** the Cloudflare Global API key was printed in a local chat transcript in November 2026. It opens the whole
+account (domains, Access, Turnstile, Pages), can't be limited, and is used where a small token would do. It left
+nowhere else that is known, but a key that was shown should be replaced.
+**Goal:** the old key no longer works, and deploys and settings changes use tokens that can only do that job.
+
+### Behaviour
+- One token deploys the `renar-site` Pages project. One manages the Turnstile widgets. Access changes (items 30 and
+  31) get theirs when done. DNS keeps the limited token it has.
+- The tokens are only in the sealed memory files, never in a repo, a command line or a log.
+
+### Out of scope
+- Other Cloudflare products and accounts.
+
+### Implementation
+1. The owner creates the tokens in the Cloudflare dashboard (My Profile → API Tokens): "Cloudflare Pages: Edit" and
+   "Turnstile: Edit", on this account only, with an end date a year away.
+2. Save them in `~/.claude/memory/` as a sealed file (`bin/secrets.py seal`), and change the global-key memory to say
+   it is only for what no token can do.
+3. Check each with a harmless call: `GET /user/tokens/verify`, list the Pages projects, list the widgets.
+4. Grep scripts and notes on the PC and on prod for uses of the global key and move them to a token.
+5. Only then, the owner rolls the Global API key in the dashboard, and the sealed file gets the new one or none.
+6. Delete the printed key from the local transcript, or the transcript.
+
+### Tests
+- None: no code. The checks in step 3 stand in.
+
+### Docs
+- `README.md` deploy section, where it names how the legal site is deployed.
+
+### Done when
+- [ ] The old key gets a 4xx from `GET /user`.
+- [ ] A legal-site deploy works with the Pages token.
+- [ ] `gitleaks` finds nothing in either repo.
+
+## 57. Tell users about the new legal texts
+
+**Why:** new Terms and a new privacy policy went live on 2026-11-23 (<https://renar.app/terms/> and `/privacy/`). Both
+say users are told about material changes; the privacy policy says in the app or by e-mail, before they take effect.
+Nobody was told: people who signed up before that day were never asked or informed.
+**Goal:** everyone who had an account before that day has been told in the app and by e-mail, with the links.
+
+### Behaviour
+- One in-app notification per account created before the texts' date, in the account's language: what changed in a
+  sentence, links to both texts, and from when the new texts apply to them. That day is 30 days after the notice,
+  unless the Terms' "Changes to these Terms" section names another period, which then wins.
+- The same by e-mail to confirmed addresses.
+- Each account is told once, also if the task runs again or stops half-way.
+- Accounts asked to be deleted get the e-mail too; banned ones don't get the in-app notice.
+- It is started by hand, never by a deploy.
+
+### Out of scope
+- Asking people to accept again.
+- A general announcements screen.
+
+### Implementation
+1. Read "Changes to these Terms" (`docs/terms-of-service.md`, about line 223) and "Changes to this policy"
+   (`docs/privacy-policy.md`, about line 268), and write the notice to fit them. Show the text to the owner before
+   anything is sent.
+2. A migration: `legal_notices` (user, document date, sent at; unique on user and document date), BCNF.
+3. A service function that picks accounts without a row and sends in batches through the existing notification and
+   e-mail code (`social/`, the Brevo sender), recording each one as it is sent. A failed e-mail is logged and tried
+   again on the next run.
+4. An admin action with the count and a preview, then the send, as the other tasks are (`task_runs.py`).
+5. The notice in every language the backend has.
+6. `ruff format` and `ruff check` by hand, `metadata -m` on each edited file. Deploying it and pressing send need the
+   owner's yes each time.
+
+### Tests
+- Accounts before and after the date; run twice; stopped in the middle; a failing e-mail; unconfirmed, banned and
+  to-be-deleted accounts; every language has the text; the admin action needs an admin; the migration up and down.
+
+### Docs
+- `docs/design-decisions.md`; `docs/privacy-policy.md` if the log of notices isn't covered by its retention list.
+  Changelog (Added): "Users are told in the app and by e-mail when the legal texts change".
+
+### Done when
+- [ ] The owner approved the text.
+- [ ] On prod, accounts created before the date without a row: zero, after the owner's send.
+- [ ] The whole suite passes.
+
+## 58. Record when a title's status changed
+
+**[Blocking for 1.0]** · Area: Watch history
+
+**Why:** `media_items.status` (`want_to_watch`, `watching`, `paused`, `completed`, `dropped`) keeps only its current
+value. When a title was started, paused, dropped or picked up again is overwritten and lost. `updated_at` is no help:
+it moves on every favorite, note or grade. Every day without this is history that can't be recovered.
+**Goal:** every status a title has had is kept with the moment it got it, is returned by
+`GET /media/{id}/status-history`, and is in the data export.
+
+### Behaviour
+- Adding a title records its first status. Each change adds one row; setting the same status again adds none.
+- Changes made by the server count too: `resolve_status` completing a show on its last episode,
+  `refresh_title_entries` after a show ends or returns, a new episode moving a finished show back to `watching`.
+- Entries that exist when the migration runs get one row with their current status and an empty date, meaning "since
+  before this was recorded". `created_at` is not used: it is when the title was added, not when it got that status.
+- An import doesn't invent dates: a status it sets has an empty date, unless the file says when. A Renar export does.
+- Deleting the entry or the account deletes its rows. Merging two titles keeps the surviving entry's rows.
+- `GET /media/{id}/status-history` answers `[{status, changed_at}]`, newest first, the dateless row last. Owner only:
+  another user's entry is a 404, like the other `/media/{id}` routes. At most 200 rows (`limit`, `offset`).
+
+### Out of scope
+- A screen for it, and statistics from it.
+- Editing a status date by hand.
+- Saying whether a person or the server made the change.
+
+### Implementation
+1. `src/renar_backend/models.py`: `StatusChange`, table `status_changes`: `id`, `media_item_id` (foreign key
+   `media_items.id`, `ondelete="CASCADE"`), `status` (the existing `WatchStatus` enum type, reused), `changed_at`
+   (timestamptz, nullable), index on (`media_item_id`, `changed_at`). The previous status isn't stored: it is the row
+   before, and a copy would break BCNF. `LibraryEntry.status_changes` relationship with `cascade="all,
+   delete-orphan"` and `passive_deletes=True`.
+2. `src/renar_backend/db_triggers.py`: `STATUS_HISTORY_TRIGGER_SQL` and its teardown: after INSERT on `media_items`,
+   and after UPDATE when `OLD.status IS DISTINCT FROM NEW.status`, insert a row with `clock_timestamp()`. A trigger
+   and not Python calls, because about ten places write the status and a later one would be forgotten (same reason as
+   `total_watch_minutes`). `clock_timestamp()` and not `now()`, so two changes in one transaction keep their order.
+3. `models.py`, with the other `event.listen(...)` lines: attach it to `StatusChange.__table__`, which is created
+   after `media_items`.
+4. `alembic/versions/`: one revision after the current head with the table, a frozen copy of the trigger SQL
+   (migrations never import the app) and the backfill row per entry; `downgrade` drops the trigger, then the table.
+5. `src/renar_backend/catalog/status_history.py` (new, with header and named logger): `date_latest_status(db, item_id,
+   when)` sets `changed_at` of the entry's newest row (highest `id`); `replace_history(db, item_id, rows)` for the
+   Renar import.
+6. `src/renar_backend/users/tvtime_import.py`: after each flush that creates an entry or changes its status
+   (`_upsert_library_entry`, `_reconcile_movie_entry`'s caller, the two `caught_up_status` writes, the specials
+   fallback), call `date_latest_status(..., None)`.
+7. `src/renar_backend/users/export_library.py` (`_watches`): add `status_history`.
+   `src/renar_backend/users/renar_import.py` (`_import_library`): for a new entry, `replace_history` with the file's
+   rows (unknown statuses and unreadable dates skipped and logged); a file without the key leaves one dateless row.
+   An entry the user already has keeps its own history.
+8. `src/renar_backend/schemas.py`: `StatusChangeOut`. `src/renar_backend/routers/media.py`: the endpoint, with its
+   `response_model`, ordered by `id` descending (the dateless row is always the oldest).
+9. `uv run ruff format` and `uv run ruff check` (by hand, never `--fix`) on the edited files, `metadata -m` on each
+   (`-c` on the new one).
+
+### Tests
+- `tests/test_status_history.py` (new): create; each status to each other; same status twice; show completed by its
+  last episode; show revived; delete; account deletion; title merge; another user's entry (404); unknown entry (404);
+  signed out (401); paging; a bulk SQL `UPDATE` of the status is recorded too.
+- `tests/test_migrations.py` passes (create_all and `upgrade head` end in the same triggers). A migration test with
+  data: existing entries get exactly one dateless row, and down then up again works.
+- `tests/test_tvtime_run_edges.py`, `tests/test_renar_import.py`: no invented dates; round trip of an export with
+  three changes; a file without the key; unreadable rows.
+- `tests/test_export_contents.py`, `tests/test_response_models.py`, `tests/test_normalization.py` (`status_changes.status`
+  has the same name as `media_items.status`: register it as a different fact, the status at a past moment),
+  `tests/test_fuzz.py` (the route's parameters), `tests/test_property.py`: for any sequence of statuses, the history
+  is that sequence without consecutive repeats.
+
+### Docs
+- `README.md` (API list), `docs/design-decisions.md` (why a trigger, why dates can be empty),
+  `docs/data-safety-audit.md`, `docs/privacy-policy.md` and `docs/politica-de-privacidad.es.md` (library data:
+  "and when each status changed"). Changelog (Added): "Every status change of a title is recorded with its date".
+
+### Done when
+- [ ] Watching, dropping and resuming a title gives three dated rows through the API.
+- [ ] A TV Time import of a real export adds no dated row.
+- [ ] An export imported into a fresh account gives the same history.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 59. Save the local time of each watch and use it in stats
+
+**[Blocking for 1.0]** · Area: Watch history
+
+**Why:** a watch is stored as a UTC moment with no trace of the user's clock. `routers/stats.py` counts streaks, the
+most active weekday and "last 7 days" in UTC days (`_as_utc`, `_streaks`), so an episode watched at 00:30 in Spain
+counts for the day before. The diary uses the device's offset of today (`utc_offset`), so a watch made abroad is
+listed under the wrong day. Where the clock stood can't be worked out later.
+**Goal:** each watch remembers the user's offset from UTC, and stats and the diary use the local day of the watch.
+The app half is renar-frontend's item 51, done after this one.
+
+### Behaviour
+- A request that records a watch may carry the header `X-UTC-Offset: <minutes east of UTC>`, a whole number from -840
+  to 840. Missing or invalid means unknown: the watch is recorded without an offset and an invalid value is logged at
+  DEBUG. It never refuses a watch. A header and not a body field, because five endpoints record watches.
+- Rows recorded before this, imported rows and watches from older apps have no offset.
+- `GET /stats` accepts `utc_offset` (same range, default 0, 422 outside it). A watch's local day is its own offset,
+  else `utc_offset`. "Today" for the current streak uses `utc_offset`. Without offsets the answer is what it is today.
+- `GET /diary`: the local day of a row is its own offset, else the `utc_offset`/`utc_offset_to` of the request. The
+  range filter and the order use that local time, so the rows of one day are together. Each row has
+  `utc_offset_minutes` (null when unknown), so the app can group by the same day.
+- A film's offset is that of its newest watch event.
+
+### Out of scope
+- Time zone names: the device's offset is all the app knows on every platform.
+- Guessing the offset of old watches.
+
+### Implementation
+1. `src/renar_backend/models.py`: `utc_offset_minutes` (SmallInteger, nullable, check between -840 and 840) on
+   `EpisodeWatch` and `WatchEvent`. Not on `LibraryEntry`: a film's is its event's.
+2. `alembic/versions/`: one revision with both columns and checks, and a `downgrade`.
+3. `src/renar_backend/routers/_client_clock.py` (new): `client_utc_offset(x_utc_offset: str | None = Header(None)) ->
+   int | None`, used as a dependency; the limits as named constants, shared with `routers/diary.py`.
+4. `src/renar_backend/routers/media.py`: use it in `create_media`, `update_media`, `set_episode`, `bulk_episodes` and
+   `rewatch`, down to `_mark_episode`, `_mark_all_aired_watched` and every `WatchEvent(...)` made for a watch. Pass
+   one `WatchMoment` dataclass (`watched_at`, `utc_offset_minutes`) instead of two loose arguments: items 60, 61 and
+   66 add to it. `_write_rating`'s own event is not a watch and gets no offset.
+5. `src/renar_backend/main.py`: add `X-UTC-Offset` to `allow_headers` of `CORSMiddleware`, for a browser client.
+6. `src/renar_backend/routers/stats.py`: select (`watched_at`, `utc_offset_minutes`), one `_local(ts, offset,
+   fallback)` helper, `_streaks(days, today)`.
+7. `src/renar_backend/routers/diary.py`, `_watch_rows`: both selects give `utc_offset_minutes` (films through a
+   lateral newest film event); filter and order by `watched_at + offset`. Group its offset arguments in one object:
+   it would pass four parameters otherwise.
+8. `src/renar_backend/schemas.py`: `DiaryEntryOut.utc_offset_minutes`, `WatchEventOut.utc_offset_minutes`.
+9. `users/export_library.py`: the field on both lists. `users/renar_import.py`: read it for `episode_watches` (values
+   out of range become null). Watch events are restored by item 61.
+10. Format, lint by hand, headers (`metadata -m`, `-c` on new files).
+
+### Tests
+- `tests/test_client_clock.py` (new): missing, valid, both limits, beyond them, not a number, empty.
+- `tests/test_episodes.py`, `tests/test_media.py`: each of the five endpoints stores the header on every row it makes
+  (one season in bulk, a show set to completed); without it null; an invalid one still records the watch.
+- `tests/test_stats_detail.py`, marked `regression`: 22:30 UTC at +120 counts for the next day, in streak, weekday and
+  7 days; mixed offsets; no offsets gives today's numbers; 422 outside the range.
+- `tests/test_diary.py`: a trip (rows at +120 and -300) stays grouped by day, across a page boundary; ranges; films.
+- `tests/test_property.py`: the local day moves by at most one; offset 0 equals UTC.
+- Migration test with data; `test_export_contents.py`, `test_renar_import.py`, `test_response_models.py`,
+  `test_fuzz.py` (the header).
+
+### Docs
+- `README.md` (header, `GET /stats`), `docs/design-decisions.md` (`GET /diary` section and a new one),
+  `docs/data-safety-audit.md`, both privacy policies: the offset is stored with each watch. Changelog (Fixed): "Stats
+  count streaks and days by the local time of each watch".
+
+### Done when
+- [ ] An episode marked at 00:30 at +120 counts for that day in `/stats` and `/diary`.
+- [ ] An app that sends no header works exactly as before.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 60. Let a watch date be set and corrected
+
+**[Blocking for 1.0]** · Area: Watch history
+
+**Why:** the date saved is the moment "watched" was tapped. Someone who marks on Monday what they saw on Saturday, or
+adds films from years ago, gets wrong dates that can't be corrected. `media_items.last_watched_at` is also wrong on
+its own: `_sync_progress` (`routers/media.py`) sets it to now on every episode write, so unmarking an episode or
+grading an old one moves the show to the top of Home as if it had just been watched.
+**Goal:** the date of any watch can be given or changed through the API, and `last_watched_at` is always the date of
+the newest watch. Done after item 59. The app half is renar-frontend's item 52.
+
+### Behaviour
+- `PUT /media/{id}/episodes/{s}/{e}`, `POST .../episodes/bulk` and `POST .../rewatch` accept an optional `watched_at`
+  with `utc_offset_minutes`; without it, now, as today. On an episode already watched, `PUT` ignores them: grading
+  must never move a date.
+- `PATCH /media/{id}/watch-date` with `{season, episode, watched_at, utc_offset_minutes}` changes the first watch of
+  an episode: its `EpisodeWatch`, and its initial `WatchEvent` when it has one (imported episodes have none). Without
+  season and episode it changes a film's newest watch, creating the event for a completed film that has none. A show
+  without season and episode is a 422, only one of the two is a 422, an episode or film not watched is a 404.
+- `PATCH /media/{id}/rewatch-events/{event_id}/date` changes one event; an initial one also moves its `EpisodeWatch`.
+  It is a route of its own because the existing `PATCH` takes a missing `rating` as "clear it".
+- Refused with a 422: no time zone, before 1900, more than 5 minutes ahead of the server (phone clocks drift), a first
+  watch later than one of its rewatches, or a rewatch before its first watch. Before the air date is allowed
+  (premieres).
+- After an edit the cached grade follows the watch that is now the newest (existing rule), and `last_watched_at` is the
+  newest of the entry's watches, so it can move back. A show started by hand with no watched episode keeps its stamp.
+- Unmarking, grading and undoing a rewatch no longer set `last_watched_at` to now; it becomes the newest watch left.
+- Finishing a film that was `watching` moves its initial event to that moment, so event and `last_watched_at` agree.
+- `last_watched_at` is in `LibraryEntryOut` and `watched_at`, `utc_offset_minutes` in `EpisodeWatchOut`, for the app
+  to show. `last_watched_at` is private: it goes in `OWNER_ONLY_ENTRY_FIELDS`.
+
+### Out of scope
+- Listing each rewatch in the diary (backlog item B15).
+- Editing many dates at once.
+
+### Implementation
+1. `src/renar_backend/catalog/watch_dates.py` (new): `newest_watch(db, item)`, `refresh_last_watched(db, item)`,
+   `set_first_watch`, `set_event_date`, and the order checks. Reuse `restamp_last_watched`'s subqueries
+   (`catalog/watch_next.py`) instead of writing them twice.
+2. `src/renar_backend/routers/media.py`: `_sync_progress` calls `refresh_last_watched` when the entry has watches.
+   `rewatch`, `undo_rewatch`, `delete_rewatch_event` too. `update_media` keeps its stamp for coarse progress and for a
+   status set to watching or completed.
+3. Move "which event is newest, and copy its grade to the cache" out of `undo_rewatch`, `delete_rewatch_event` and
+   `update_rewatch_event_rating` into one `sync_rating_cache(db, item, season, episode)` in `catalog/`, and use it in
+   the two new routes as well. Both new routes lock the entry (`_lock_entry`) and publish `library_changed`.
+4. `src/renar_backend/schemas.py`: `WatchDateSet` (pydantic `AwareDatetime` and the offset), used as a mixin by
+   `EpisodeSet`, `EpisodeBulk` and `RewatchCreate`; the new output fields.
+5. Grep every reader of `last_watched_at` (`catalog/watch_next.py`, `routers/comments.py`, `routers/diary.py`,
+   `routers/media.py`, the two imports, renar-frontend's `title_view.py`) and check each against the new rule.
+6. Format, lint by hand, headers.
+
+### Tests
+- `tests/test_watch_dates.py` (new): each route's success, every refusal above, another user's entry (404), signed out,
+  imported episode without event, film without event, initial event moving its episode, grade following the newest
+  event, `last_watched_at` moving both ways, offset kept.
+- `regression` tests in `tests/test_episodes.py`: unmarking and re-grading leave Home's order alone (seen failing on
+  the old code).
+- `tests/test_watch_next.py`, `tests/test_diary.py`, `tests/test_stats_detail.py`: an edited date is where it shows.
+- `tests/test_media_races.py`: two date edits at once. `tests/test_social.py`: the field is hidden from others.
+- `tests/test_property.py`: after any sequence of marks, edits and unmarks, `last_watched_at` is the newest watch.
+- `test_response_models.py`, `test_fuzz.py`, and the app's contract tests.
+
+### Docs
+- `README.md`, `docs/design-decisions.md` ("watch activity only" and "Per-rewatch ratings"). Changelog (Added): "The
+  date of a watch can be set and corrected"; (Fixed): "Unmarking or grading an episode no longer moves its show to the
+  top of Home".
+
+### Done when
+- [ ] A film can be dated to 2015 and is listed there in the diary.
+- [ ] Unmarking an old episode doesn't move its show on Home.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 61. Record where each watch date comes from, and stop imports losing dates
+
+**[Blocking for 1.0]** · Area: Watch history / Imports
+
+**Why:** three seasons marked with one tap get nearly the same time, an import without dates gets the time of the
+import, and both look like real watches, so a catch-up session becomes a record day in stats. Imports also drop dates
+they have: `users/tvtime_import.py` reads each film's date into `m["watched_at"]` and nothing uses it, so imported
+films have no date and no place in the diary; `users/renar_import.py` restores only `episode_watches`, though the
+export has `watch_events` and `last_watched_at`, so rewatches and film dates are lost.
+**Goal:** every watch says how its date came about, imports keep every date in the file, and activity stats count only
+dates that mean something. Done after items 59 and 60.
+
+### Behaviour
+- `date_origin`: `marked` (one episode or film, tapped), `bulk` (more than one episode in one request, or a show set to
+  completed), `edited` (given or changed by the user, item 60), `imported` (from the file), `assumed` (an import with
+  no date, stamped with the import's time). Empty: recorded before this, unknown.
+- A bulk request with one episode is `marked`.
+- Streaks, weekdays, most active day and the 7 and 30 day counts of `GET /stats` leave out `bulk` and `assumed`, and
+  count everything else, the unknown ones included, as today. Totals and watch time count every watch.
+- TV Time films get their date (first "watch" row), an initial `WatchEvent`, and `last_watched_at`. A film already in
+  the library without a date gets it; one with a date keeps its own.
+- A Renar import restores `watch_events` (grades, first-watch flag, offset, origin) and film dates. Importing the same
+  file twice adds nothing: an event is the same when entry, season, episode and `watched_at` are.
+- Specials matched by name in the TV Time import use the file's date when it has one.
+- The diary and the event list return `date_origin`; the export has it.
+
+### Out of scope
+- Working out the origin of old watches.
+- Showing it in the app.
+
+### Implementation
+1. `src/renar_backend/models.py`: `DateOrigin` enum; `date_origin` (nullable) on `EpisodeWatch` and `WatchEvent`.
+   `alembic/versions/`: one revision with the type and both columns; `downgrade` drops them and the type.
+2. `src/renar_backend/routers/media.py`: `WatchMoment` (item 59) carries the origin; `_mark_all_aired_watched` and
+   `bulk_episodes` pass `bulk`, the rest `marked`. `catalog/watch_dates.py`: edits set `edited`.
+3. `src/renar_backend/routers/stats.py`: the filter, as one named constant of excluded origins.
+4. `src/renar_backend/users/tvtime_import.py`: `_process_movie` puts the date in `entry_fields` for the new-entry
+   branch and hands it to `_reconcile_movie_entry`; one small helper writes the film's event and stamp for both.
+   Each `or datetime.now(UTC)` becomes a (date, origin) pair from one helper. `rewatched_episode.csv` rows are
+   `imported`.
+5. `src/renar_backend/users/renar_import.py`: `_import_watch_events` (new) and film `last_watched_at`, before
+   `restamp_last_watched`. Cap the events per import with `MAX_IMPORT_REWATCHES`, moved to a module both use.
+   Validate every row (`episode_number`, `_valid_rating`, `_parse_iso`); skip and log bad ones.
+6. `schemas.py`, `routers/diary.py`, `users/export_library.py`: the field.
+7. Format, lint by hand, headers.
+
+### Tests
+- `tests/test_episodes.py`, `tests/test_media.py`: the origin of every way to mark.
+- `tests/test_stats_detail.py`: bulk and assumed left out, unknown counted, totals unchanged.
+- `tests/test_tvtime_run_edges.py`, `regression`: a film keeps its date, with and without one in the file, already in
+  the library, rewatched; a special's date. `tests/test_imports.py`: the import twice.
+- `tests/test_renar_import.py`, `regression`: full round trip (film dates, rewatches, grades, offset, origin) into an
+  empty account; twice; bad rows; a file from 0.24.0 without the new keys.
+- A checked-in golden `tests/golden/library-v1.json` from hand-made objects: the export equals it, and it restores.
+- Migration test with data; `test_response_models.py`; `test_import_limits.py` (the cap).
+
+### Docs
+- `README.md`, `docs/design-decisions.md`, `docs/data-safety-audit.md`. Changelog (Added): "Watches record where their
+  date comes from"; (Fixed): "Imports keep film dates and rewatches"; (Changed): "Activity stats leave out watches
+  marked in bulk".
+
+### Done when
+- [ ] A TV Time import of a real export puts the films in the diary on their own dates.
+- [ ] Export, import into a fresh account, export again: the two `library.json` hold the same watches.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 62. Store each episode's runtime
+
+**[Blocking for 1.0]** · Area: Catalog
+
+**Why:** TMDB's season pages give every episode's runtime (`routers/tmdb.py` passes it on), but `episodes` keeps only
+name and air date. Watch time uses one number per show, TMDB's `episode_run_time` or, when empty, the last episode's
+runtime, so a show with a double-length finale is counted wrong throughout.
+**Goal:** `episodes.runtime_minutes` is filled for every episode TMDB has a runtime for. Item 63 uses it.
+
+### Behaviour
+- Filled whenever a season is synced. A runtime TMDB lacks stays empty; a later empty answer never erases a known one.
+- 0 and negative values are stored as empty: an episode can't last 0 minutes, so it means "unknown".
+- Episodes already stored are filled by the migration from the cached season pages (`tmdb_cache`, kind `season`,
+  language `en`). What isn't cached is fetched by the show sync, which today skips a finished season: it now also
+  fetches a season that aired and has no runtime at all, at most once every 30 days, so a season TMDB has none for
+  isn't fetched on every pass.
+- TheTVDB episodes (`sync_tvdb_episodes`) get theirs when the payload has `runtime`.
+
+### Out of scope
+- Using it (item 63). Specials, which `sync_show_episodes` doesn't fetch.
+
+### Implementation
+1. `src/renar_backend/models.py`: `Episode.runtime_minutes` (Integer, nullable, check above 0).
+2. `alembic/versions/`: the column, and the backfill as one `UPDATE ... FROM tmdb_cache,
+   jsonb_array_elements(payload->'episodes')` guarded by `jsonb_typeof`; `downgrade` drops the column.
+3. `src/renar_backend/tmdb/tmdb_store.py`: `sync_episodes` sets it; `sync_show_episodes` fetches a season without
+   runtimes when its cache row is older than 30 days (named constant).
+4. `src/renar_backend/tvdb/tvdb_store.py`: the same for its episodes.
+5. `src/renar_backend/catalog/title_merge.py`: when both titles have an episode the survivor's wins; take the other's
+   runtime when its own is empty.
+6. `uv run ruff format` and `uv run ruff check` (by hand, never `--fix`), `metadata -m` on the edited files.
+
+### Tests
+- `tests/test_tmdb_store_extra.py`: stored, 0, missing, kept on an empty answer, a finished season fetched once and
+  not again within 30 days, `deadline` respected. `tests/test_tvdb_store.py`, `tests/test_title_merge.py`.
+- Migration test with data: cached page, page without `episodes`, episode without runtime, down and up.
+- `tests/test_normalization.py`: if it flags the name as a copy of `titles.runtime_minutes`, register it: the runtime
+  of one episode against the show's typical one, same reasoning as `episode_watches.rating`.
+
+### Docs
+- `docs/design-decisions.md` (TMDB section). Changelog (Added): "Episode runtimes are stored".
+
+### Done when
+- [ ] On a copy of the dev database, the migration fills the episodes of every cached season, and a count says how many
+      are left.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 63. Count watch time with each episode's own runtime
+
+**[Blocking for 1.0]** · Area: Stats
+
+**Why:** after item 62 the runtimes are known but watch time is still episodes times the show's one number, in three
+places that must agree: `routers/stats.py`, `_watch_minutes_expr` in `routers/social.py`, and the trigger behind
+`users.total_watch_minutes` (`db_triggers.py`), which the ranking uses.
+**Goal:** stats, profiles and ranking add up the real runtime of each watched episode, and show the same total.
+
+### Behaviour
+- A watched episode counts its own runtime, else the show's, else `DEFAULT_EPISODE_RUNTIME` (40).
+- Progress typed in without episodes, and a completed show without any, count as today. Films are unchanged.
+- The total follows when TMDB changes or adds a runtime, for everyone who watched the episode.
+- Totals change once, when this ships; the migration recomputes every user.
+
+### Out of scope
+- Counting rewatches as watch time.
+
+### Implementation
+1. `src/renar_backend/db_triggers.py`: keep `_watch_minutes_contribution` and add a correction: for each
+   `episode_watches` row whose episode has a runtime, `episode runtime - COALESCE(show runtime, 40)`. Total = base +
+   corrections, so the existing triggers stay and only these are new or changed: on `episode_watches`
+   (insert, delete, and update of season, episode or media_item_id), on `episodes` (insert, delete, update of runtime,
+   season, number or title_id), on `titles` runtime (the base moves every counted episode, so take it back off the
+   ones with their own runtime), and on `media_items.title_id` (relink or merge: corrections of the old title off, of
+   the new one on). Set-based, like `trg_titles_watch_minutes`. When the entry is already gone in a cascade, its
+   corrections are taken off by the entry's own delete trigger (BEFORE DELETE, while the rows exist) and the
+   `episode_watches` one does nothing.
+2. Update `recompute_user_watch_minutes` to the same definition. The correction is written once, as an SQL function.
+3. `alembic/versions/`: a frozen copy of the SQL, then recompute every user; `downgrade` restores the old functions and
+   recomputes.
+4. `src/renar_backend/routers/stats.py`: `get_stats` and `_total_watch_minutes_by_user` add the corrections from one
+   grouped query; `most_watched_shows.minutes` too. `src/renar_backend/routers/social.py`: the same in SQL.
+5. `constants.py` comment; format, lint by hand, headers.
+
+### Tests
+- `tests/test_ranking.py`, `tests/test_stats_detail.py`: mark, unmark, bulk, runtime added, changed and removed, show
+  runtime changed with a mix of both kinds, relink, title merge, entry deleted, account deleted, import.
+- `tests/test_property.py`: after any sequence of those, the trigger's total equals `_total_watch_minutes_by_user`,
+  `/stats` and the profile.
+- `tests/test_media_races.py`: two marks and a runtime change at once. `tests/test_migrations.py`; a migration test
+  with data both ways. Time a bulk mark of 500 episodes before and after: no more than 20% slower.
+
+### Docs
+- `docs/design-decisions.md` (`users.total_watch_minutes`), `README.md`. Changelog (Changed): "Watch time counts each
+  episode's own runtime".
+
+### Done when
+- [ ] On a copy of the dev database, the three totals agree for every user.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 64. Store countries, original language, studios and networks of each title
+
+**[Blocking for 1.0]** · Area: Catalog
+
+**Why:** TMDB's details page, already fetched and cached for tracked titles, has `production_countries` (and
+`origin_country` for shows), `original_language`, `production_companies` and `networks`. None is in a column, so no
+query, filter or statistic can use them.
+**Goal:** they are stored for every title, filled from what is already cached, and kept current.
+
+### Behaviour
+- Filled by every details sync (`sync_title_details`), without any extra request.
+- Like genres: a non-empty list replaces the stored one, an empty or missing one leaves it.
+- Existing titles are filled by the migration from `tmdb_cache` (kind `details`, language `en`).
+- `GET /media/{id}` and the list don't return them: the list is already heavy. The data export doesn't either: it is
+  catalog data, not the user's.
+
+### Out of scope
+- Statistics and filters that use them. Cast and crew (item 65).
+
+### Implementation
+1. `src/renar_backend/models.py`: `Title.original_language` (String(10), nullable); `Company` (`id`, `tmdb_id` unique,
+   `name`); `Network`, the same; link tables like `title_genres`: `title_companies`, `title_networks` (both columns
+   the key, an index on the second) and `title_countries` (`title_id`, `country_code` String(2), both the key, index
+   on the code). Codes without a countries table: ISO 3166-1 is the key and names belong to the app's languages.
+   For a show the countries are `origin_country`, for a film `production_countries`.
+2. `alembic/versions/`: tables, column and backfill from the cached JSON in SQL, guarded by `jsonb_typeof`;
+   `downgrade`.
+3. `src/renar_backend/tmdb/title_facts.py` (new): `sync_title_facts(db, title, data)`, called by
+   `sync_title_details`. Upserts with `INSERT ... ON CONFLICT` (two syncs at once must not fail), one query per table.
+   Malformed entries are skipped and logged at DEBUG.
+4. `src/renar_backend/catalog/title_merge.py`: the survivor takes the links it lacks, as with genres.
+5. Format, lint by hand, headers (`-c` on the new file).
+
+### Tests
+- `tests/test_title_facts.py` (new): film, show, empty lists, missing keys, malformed entries, a renamed company, a
+  changed list, two syncs at once (`tests/_race_helpers.py`), two titles sharing a company.
+- `tests/test_title_merge.py`, `tests/test_property.py` (any JSON in those keys never raises).
+  `tests/test_normalization.py`: the `*.tmdb_id` columns of the new tables are TMDB's keys, registered like
+  `titles.tmdb_id`; no other allowlist grows. Migration test with data both ways.
+
+### Docs
+- `docs/design-decisions.md`. Changelog (Added): "Titles store their countries, language, studios and networks".
+
+### Done when
+- [ ] On a copy of the dev database, every title with cached details has its language, and counts are reported.
+- [ ] No extra TMDB request is made (asserted in a test).
+- [ ] The whole suite passes, with the coverage gate.
+
+## 65. Store the main cast and crew of each title
+
+**[Blocking for 1.0]** · Area: Catalog
+
+**Why:** credits are fetched for a title's page (`GET /tmdb/credits`) and kept only as raw JSON in `tmdb_cache`, and
+only for pages someone opened. "Everything I've watched with this actor" or "your most watched director" can't be
+asked of the database. Done after item 64.
+**Goal:** every tracked title has its main people stored.
+
+### Behaviour
+- Stored: the first 20 of the cast in TMDB's order with their character, a film's directors, a show's creators. Not the
+  whole crew: it is hundreds of rows per title and nothing needs it; the page keeps showing it from the cache.
+- Filled without extra requests: the details requests also ask for credits (`append_to_response`), and that part is
+  stored as the `credits` cache row the title's page already uses, which saves that request too.
+- A non-empty list replaces the title's people; an empty or missing one leaves them.
+- Titles already tracked are filled from cached credits by the migration, the others by the periodic metadata resync.
+- A person in two roles has two rows. `GET /tmdb/credits` answers as today.
+
+### Out of scope
+- Person pages, filters, statistics. Guest stars of an episode.
+
+### Implementation
+1. `src/renar_backend/models.py`: `Person` (`id`, `tmdb_id` unique, `name`, `profile_path` nullable) and `TitlePerson`
+   (`title_id`, `person_id`, `role` enum `cast`/`director`/`creator`, the three the key; `position`; `character`
+   String(300) nullable; index on `person_id`).
+2. `alembic/versions/`: tables, enum, backfill from `tmdb_cache` kind `credits` (and `created_by` of kind `details`) in
+   SQL; `downgrade`.
+3. `src/renar_backend/tmdb/tmdb_store.py`: one `DETAILS_EXTRAS` constant (`external_ids,credits`) in place of the two
+   literals, and in `social/notifier.py` `fetch_show`/`fetch_film`, which ask for none today. `store_details` and
+   `cached_tmdb` take `credits` out of the payload before caching the details and upsert it as its own row, so the
+   JSON isn't stored twice.
+4. `src/renar_backend/tmdb/title_people.py` (new): `sync_title_people(db, title, details, credits)`, with `ON CONFLICT`
+   upserts; `created_by` of the details gives the creators.
+5. `src/renar_backend/catalog/title_merge.py`: the survivor keeps its people, or takes the other's when it has none.
+6. Format, lint by hand, headers (`-c` on the new file).
+
+### Tests
+- `tests/test_title_people.py` (new): film, show, over 20, duplicates in the payload, one person in two roles, a
+  renamed person, empty, malformed, two syncs at once. `tests/test_tmdb_cache.py`: credits cached by a details fetch
+  and served without a second request; a details row without `credits` in it. `tests/test_tmdb_resync.py`.
+- `tests/test_title_merge.py`, `tests/test_normalization.py`, `tests/test_property.py`; migration test both ways.
+
+### Docs
+- `docs/design-decisions.md`. Changelog (Added): "Titles store their main cast, directors and creators".
+
+### Done when
+- [ ] One details fetch fills the people and the credits cache (asserted).
+- [ ] The size of the new tables on a copy of the dev database is reported; `tmdb_cache` details rows didn't grow.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 66. Record where each watch happened
+
+**[Blocking for 1.0]** · Area: Watch history
+
+**Why:** a user priority since 2026-07-21. Nothing on `EpisodeWatch`, `WatchEvent` or `LibraryEntry` says which service
+or place something was watched on. TV Time had it, so people who move over lose the habit and the data.
+**Goal:** each watch can carry a place, set through the API and included in the diary and the export. The app half is
+renar-frontend's item 53. Done after item 60.
+
+### Behaviour
+- Places: `streaming` (with a service), `cinema`, `tv`, `disc`, `file`, `other`. A fixed list, not free text, so it can
+  be counted. Empty means not said.
+- Per watch, not per show: people change services halfway. To save taps, marking an episode copies the place of that
+  entry's newest watch that has one; a film and a first episode start empty. A bulk mark copies it too.
+- Services come from TMDB: `GET /streaming/providers` answers `[{id, name, logo_url}]`, TMDB's movie and TV lists
+  merged by id, ordered by `display_priority`, kept 24 hours in memory. TMDB down: the stored services, else a 502.
+- `PUT /media/{id}/watch-place` with `{season, episode, place, provider_id}` sets it on an episode's first watch (the
+  initial event too) or, without season and episode, on a film's newest watch. `PUT
+  /media/{id}/rewatch-events/{event_id}/place` sets one event's. `place: null` clears it.
+- 422: `streaming` without a service, a service with another place, an unknown service, a show without an episode.
+  404: not watched, or another user's entry.
+- Returned in `EpisodeWatchOut`, `WatchEventOut` and `DiaryEntryOut`. Private to its owner: no other user sees it.
+- Export and Renar import carry place, service id and name. A service id the server doesn't know is added with the
+  file's name when TMDB lists that id; otherwise the place becomes `other` and it is logged.
+
+### Out of scope
+- Importing TV Time's `watched_on_source_id` (backlog item B2): its numbers aren't documented.
+- What is available where (backlog item B17); it shares the services table made here. Filters and statistics.
+
+### Implementation
+1. `src/renar_backend/models.py`: `StreamingProvider` exactly as B17 describes (`id` = TMDB's provider id, `name`,
+   `logo_path`); `WatchPlace` enum; `place` and `provider_id` (foreign key), both nullable, on `EpisodeWatch` and
+   `WatchEvent`, with a check that `provider_id` is set exactly when `place` is `streaming`.
+2. `alembic/versions/`: one revision, with `downgrade`.
+3. `src/renar_backend/tmdb/watch_providers.py` (new): `all_providers()` and `ensure_provider(db, id)`, named logger,
+   TMDB failures logged at WARNING.
+4. `src/renar_backend/routers/streaming.py` (new, prefix `/streaming`): the list; register it in `main.py`.
+5. `src/renar_backend/catalog/watch_places.py` (new): `last_place(db, item)` and the setters, locking the entry.
+   `src/renar_backend/routers/media.py`: `WatchMoment` (item 59) carries the place; the two routes.
+6. `schemas.py` (`WatchPlaceSet` validates the pair), `routers/diary.py`, `users/export_library.py`,
+   `users/renar_import.py`.
+7. Format, lint by hand, headers (`-c` on new files). B17 in `BACKLOG.md`: say the table now exists.
+
+### Tests
+- `tests/test_watch_places.py` (new): every place, each refusal, copying (next episode, after clearing, bulk, film,
+  first episode, rewatch), deletes, another user, signed out. `tests/test_streaming_providers.py` (new): merge, order,
+  cache, TMDB down with and without stored services.
+- `tests/test_social.py`: hidden from others. `tests/test_export_contents.py`, `tests/test_renar_import.py` (round
+  trip, unknown service, no key), `tests/test_diary.py`, `tests/test_response_models.py`, `tests/test_fuzz.py`,
+  `tests/test_normalization.py`, `tests/test_account_deletion.py`; migration test both ways.
+
+### Docs
+- `README.md`, `docs/design-decisions.md`, `docs/data-safety-audit.md`, both privacy policies (library data: "and, if
+  you say so, where you watched it"). Changelog (Added): "A watch can say where it was watched".
+
+### Done when
+- [ ] Marking S1E2 after setting S1E1 to a service gives S1E2 that service, and it can be changed or cleared.
+- [ ] Export and import keep it.
+- [ ] The whole suite passes, with the coverage gate.
+
+## 67. Rotate the Brevo API key
+
+**Why:** on 2026-11-25 a failing test assertion printed the whole `Settings` object, Brevo key included, into a local
+Claude session transcript. Before that day the test suites also ran with the `.env` key, so registrations in tests
+sent real confirmation mails to `@example.com` addresses through it. Both causes are fixed: `Settings` hides every
+secret from `repr()` (`config.py`, `Field(..., repr=False)`; pinned by `tests/test_config.py::
+test_settings_repr_prints_no_secret`), and `tests/conftest.py` and `_test_server.py` set `BREVO_API_KEY=""`. The
+key itself was shown, though, so it should be replaced.
+**Goal:** the old key no longer sends mail, the dev PC and prod send confirmation codes with a new one, and the stray
+test mails are known.
+
+### Behaviour
+- Registration and e-mail-change codes keep arriving on the dev PC and on prod, sent with the new key.
+- A request with the old key is refused by Brevo.
+- The key lives only in the two `.env` files (dev PC and prod), never in a repo, a command line or a log.
+
+### Out of scope
+- Moving mail to another provider, or the sender settings (`email_sender_address`/`email_sender_name`, admin Site
+  Settings page).
+
+### Implementation
+1. The owner creates a new API key in Brevo (SMTP & API → API Keys), named after its use and date, e.g.
+   `renar-2026-11`.
+2. Dev PC: put it in `renar-backend/.env` as `BREVO_API_KEY=…` (edit the file by hand, so the key never appears in a
+   shell command or its history), then restart the dev server.
+3. Prod: ask before touching it (standing rule). Then do the same in the prod `.env` and restart the service, which
+   is what reads `.env` (`systemctl restart` of the backend unit).
+4. Check both: register a throwaway account with an address the owner reads, and see the code arrive. On prod use
+   the owner's own address and delete the account afterwards.
+5. Only then, the owner deletes the old key in Brevo.
+6. In Brevo's transactional logs, look for mails to `@example.com` addresses before 2026-11-25 and note the count;
+   if Brevo flagged the sender for bounces, clear it there.
+7. Delete the printed key from the local transcript (the session `.jsonl` files under `~/.claude/projects/` for this folder), or the
+   transcript.
+
+### Tests
+- None: no code. Step 4 stands in, and the suite already proves tests can't use the key
+  (`tests/test_config.py::test_settings_repr_prints_no_secret`, `BREVO_API_KEY=""` in `tests/conftest.py`).
+
+### Docs
+- None: `docs/environment-variables.md` already describes `BREVO_API_KEY`.
+
+### Done when
+- [ ] A code sent through the dev PC and one through prod arrive.
+- [ ] The old key is deleted in Brevo (it no longer appears under API Keys).
+- [ ] The count of stray test mails is noted in this item's commit message or the changelog.
+- [ ] `gitleaks` finds nothing in either repo.
+
+## 68. Wipe the prod database for the 1.0 release
+
+**Why:** everything on prod today is pre-release. The dump of 2026-11-26 holds 11 accounts, nearly all throwaway test
+sign-ups on made-up domains (`a.com`, `w.com`, ...), plus their libraries, comments, follows, reports and logs. The
+owner decided (2026-11-26) that the official 1.0 release starts from a clean slate, so none of it carries over.
+**Goal:** when 1.0 ships, prod has no pre-release users or user data, the site settings and app releases the owner
+chose to keep are still there, a full backup of the old data sits on the dev PC, and the pre-release users were told
+beforehand.
+
+### Behaviour
+- Done once, as its own step of the 1.0 release, after the 1.0 backend is deployed and before the 1.0 apps are
+  published (the release gate holds the in-app updater and stores until prod is ready).
+- Users who exist on prod when 1.0 is planned get told at least 7 days before the wipe, by mail and in the app, that
+  their account and data will be removed, and that "Export my data" keeps a copy for them. Why 7 days: enough to see
+  the notice and export; there are only a few, mostly test, accounts.
+- Wiped: every user and everything that hangs off one (`users`, `episode_watches`, `watch_events`, `season_ratings`,
+  `episode_custom_stills`, `follows`, `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`,
+  `review_reports`, `review_whitelist`, `comments`, `comment_likes`, `comment_reports`, `notifications`,
+  `import_jobs`, `export_jobs`, `invite_codes`, `email_confirmation_codes`, `login_events`, `released_usernames`,
+  `moderation_decisions`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
+  stats (`endpoint_stats`, `request_days`), `app_counters` reset, and the uploaded user images and stored exports on
+  disk.
+- Kept: `site_settings` (admin settings and legal texts), `app_releases` (the uploaded apps the updater serves),
+  `periodic_task_runs`, and the catalogue caches (`titles`, `episodes`, `genres`, `media_items`, `tmdb_cache`,
+  `external_images`, and the `images` no user uploaded), with `episode_rating_aggregates` emptied since it sums user
+  ratings. Why keep the catalogue: it would be fetched from TMDB/TheTVDB again anyway, and keeping it spares the first
+  users slow pages.
+- The owner confirms the keep/wipe list above before anything runs: it is their call, and a table added after this
+  item was written must be placed on one side.
+- Right after the wipe, the 2-3 test accounts of BACKLOG B37 are created (if B37 is done by then).
+
+### Out of scope
+- Changing the schema or migrations: the wipe deletes rows only.
+- The dev database: it is the owner's and is never touched.
+
+### Implementation
+1. Ask the owner (AskUserQuestion) to confirm the 1.0 date, the keep/wipe list and the notice wording. Never touch
+   prod without that answer (project memory "Ask before prod").
+2. Send the notice: an admin announcement in the app plus one mail per existing user through Brevo, in each user's
+   language (all 5 locales).
+3. On the wipe day, run `uv run backup-pull` with the `--dest` folder the scheduled task uses (README backup section) and check that the new dump
+   reads with `pg_restore -l`. Also copy the uploaded images folder. Why: the only way back if something kept was
+   wiped by mistake.
+4. Stop the backend service on the VPS (systemd) so no request writes during the wipe.
+5. Write the wipe as one SQL transaction in `docs/release-1.0-wipe.sql` (`TRUNCATE ... RESTART IDENTITY CASCADE` on
+   the wiped tables, then the `app_counters` reset), so it is reviewed before it runs; then run it. Check with row
+   counts that the kept tables still hold their rows. `CASCADE` follows foreign keys, so check that it reaches no
+   kept table (for example an `images` row a user uploaded that a kept row also points at).
+6. Delete the user image and export folders on disk (the paths from `.env` on the VPS), leaving catalogue images.
+7. Start the service again; check `/health`, a sign-up and a sign-in from the 1.0 app.
+
+### Tests
+- Run `docs/release-1.0-wipe.sql` first against a local restore of the latest prod dump into a throwaway database
+  (never the dev DB): every wiped table is empty, every kept table keeps its row count, and the backend starts against
+  it and passes a sign-up and a sign-in.
+- After the prod run: the admin dashboard shows 0 users; the kept settings and app releases are listed.
+
+### Docs
+- `docs/release-1.0-wipe.sql`: the reviewed statement.
+- `README.md` backup section: name the final pre-1.0 dump.
+- Changelog for 1.0: "Removed all pre-release accounts and their data from the production database".
+- Project memory "Wipe the DB at 1.0": mark it done.
+
+### Done when
+- [ ] The owner approved the date, the keep/wipe list and the notice.
+- [ ] The notice went out at least 7 days before.
+- [ ] The final dump is on the dev PC and reads.
+- [ ] The wiped tables are empty on prod and the kept ones are intact.
+- [ ] Sign-up and sign-in work against prod from the 1.0 app.

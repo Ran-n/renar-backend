@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""
+Authors: Ran# <ran.hash@proton.me>
+Created: 2026/11/25 10:12:07.289705
+Revised: 2026/11/28 18:14:19.619218
+
+users/credentials.py: which account a username-or-email opens, that an
+unknown one costs the same as a wrong password, and that every credential
+endpoint draws on one brute-force budget per account.
+"""
+
+import pytest
+from conftest import PASSWORD, login, register
+
+from renar_backend.config import settings
+from renar_backend.database import SessionLocal
+from renar_backend.models import User
+from renar_backend.users import credentials, security
+
+NEW_PASSWORD = "new-password-1"
+
+
+def _login(client, username: str, password: str = PASSWORD):
+    return client.post("/auth/login", data={"username": username, "password": password})
+
+
+def _set(user_id: int, **attrs) -> None:
+    with SessionLocal() as db:
+        user = db.get(User, user_id)
+        for name, value in attrs.items():
+            setattr(user, name, value)
+        db.commit()
+
+
+@pytest.fixture
+def guard_on(monkeypatch):
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    monkeypatch.setattr(settings, "login_backoff_threshold", 3)
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    yield
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+
+
+def test_an_address_opens_its_own_account_not_the_one_named_after_it(client):
+    squatter, victim = register(client, "squatter"), register(client, "victim")
+    _set(squatter["id"], username="victim@example.com", password_hash=credentials.hash_password("other-password"))
+    with SessionLocal() as db:
+        assert credentials.find_account("victim@example.com", db).id == victim["id"]
+    assert _login(client, "victim@example.com").status_code == 200
+
+
+def test_older_username_with_an_at_sign_still_signs_in(client):
+    user = register(client, "oldtimer")
+    _set(user["id"], username="old@timer")
+    assert _login(client, "old@timer").status_code == 200
+
+
+def test_address_signs_in_whatever_its_capitals(client, alice):
+    assert _login(client, "Alice@Example.COM").status_code == 200
+
+
+def test_nul_byte_is_an_ordinary_wrong_credential(client):
+    assert _login(client, "a\x00b").status_code == 401
+    r = client.post("/auth/resend-confirmation", json={"username": "a\x00b", "password": "x"})
+    assert r.status_code == 401
+
+
+def test_unknown_account_costs_a_hash_check_too(client, monkeypatch):
+    checked = []
+    monkeypatch.setattr(credentials, "verify_password", lambda password, hash_: checked.append(hash_) and False)
+    assert _login(client, "nobody").status_code == 401
+    assert checked == [credentials._decoy_hash()]
+
+
+def _fail(client, *identifiers: str) -> list[int]:
+    return [_login(client, identifier, "wrong-password").status_code for identifier in identifiers]
+
+
+def test_typed_name_under_backoff_is_429_whether_or_not_it_exists(guard_on, client, alice):
+    assert _fail(client, *["alice"] * 4) == [401, 401, 401, 429]
+    assert _fail(client, *["nobody"] * 4) == [401, 401, 401, 429]
+
+
+def test_username_and_address_share_one_backoff_without_telling_it(guard_on, client, alice, monkeypatch):
+    """Through the address the spent budget looks like a wrong password, and
+    the password isn't tested: a 429 would tell whose username it is."""
+    _fail(client, "alice", "alice", "alice")
+    checked = []
+    original = credentials.verify_password
+    monkeypatch.setattr(
+        credentials, "verify_password", lambda password, hash_: checked.append(hash_) or original(password, hash_)
+    )
+    r = _login(client, "alice@example.com")
+    assert (r.status_code, r.json()) == (401, {"detail": "Incorrect username or password"})
+    assert checked == [credentials._decoy_hash()]
+
+
+def test_renaming_does_not_give_the_account_a_new_budget(guard_on, client, alice):
+    _fail(client, "alice", "alice", "alice")
+    _set(alice[0]["id"], username="alicia")
+    assert _login(client, "alicia").status_code == 401
+
+
+def test_name_in_another_case_does_not_reset_an_account_budget(guard_on, client):
+    register(client, "bob")
+    other = register(client, "other")
+    _set(other["id"], username="BOB")
+    _fail(client, "BOB", "BOB")
+    assert _login(client, "bob").status_code == 200
+    _fail(client, "BOB")
+    assert _login(client, "other@example.com").status_code == 401  # 3 failures: out of budget
+
+
+def test_signing_in_clears_the_budget(guard_on, client, alice):
+    _fail(client, "alice", "alice")
+    assert _login(client, "alice").status_code == 200
+    assert _fail(client, "alice", "alice") == [401, 401]
+    assert _login(client, "alice@example.com").status_code == 200
+
+
+def test_failed_sign_ins_do_not_keep_the_owner_from_changing_the_password(guard_on, client, alice):
+    _, headers = alice
+    _fail(client, "alice", "alice", "alice")
+    body = {"current_password": PASSWORD, "new_password": NEW_PASSWORD}
+    assert client.post("/auth/change_password", json=body, headers=headers).status_code == 200
+
+
+def test_resetting_the_backoff_clears_every_budget_of_the_account(guard_on, client, alice):
+    user, headers = alice
+    _fail(client, "alice", "alice", "alice")
+    body = {"current_password": "wrong-password", "new_password": NEW_PASSWORD}
+    for _ in range(3):
+        client.post("/auth/change_password", json=body, headers=headers)
+    with SessionLocal() as db:
+        credentials.reset_backoff(db.get(User, user["id"]))
+    assert _login(client, "alice").status_code == 200
+    body["current_password"] = PASSWORD
+    assert client.post("/auth/change_password", json=body, headers=headers).status_code == 200
+
+
+def test_password_guesses_with_a_stolen_token_hit_the_backoff(guard_on, client, alice):
+    _, headers = alice
+    body = {"current_password": "wrong-password", "new_password": NEW_PASSWORD}
+    codes = [client.post("/auth/change_password", json=body, headers=headers).status_code for _ in range(4)]
+    assert codes == [401, 401, 401, 429]
+
+
+def test_right_current_password_clears_the_backoff(guard_on, client, alice):
+    _, headers = alice
+    body = {"current_password": "wrong-password", "new_password": NEW_PASSWORD}
+    client.post("/auth/change_password", json=body, headers=headers)
+    body["current_password"] = PASSWORD
+    assert client.post("/auth/change_password", json=body, headers=headers).status_code == 200
+    body["current_password"] = "wrong-password"
+    headers = login(client, password=NEW_PASSWORD)
+    codes = [client.post("/auth/change_password", json=body, headers=headers).status_code for _ in range(3)]
+    assert codes == [401, 401, 401]
+
+
+def test_new_usernames_cannot_look_like_an_address(client, alice):
+    r = client.post(
+        "/auth/register",
+        json={"accepts_terms": True, "username": "bob@example.com", "email": "b@example.com", "password": PASSWORD},
+    )
+    assert r.status_code == 422
+    _, headers = alice
+    r = client.patch("/auth/profile", json={"username": "bob@example.com"}, headers=headers)
+    assert r.status_code == 422
+
+
+def test_app_can_save_the_profile_of_an_older_username_with_an_at_sign(client, alice):
+    """It sends every field, the unchanged username included."""
+    user, headers = alice
+    _set(user["id"], username="old@timer")
+    r = client.patch("/auth/profile", json={"username": "old@timer", "language": "es"}, headers=headers)
+    assert (r.status_code, r.json()["language"]) == (200, "es")
+    r = client.patch("/auth/profile", json={"username": "older@timer"}, headers=headers)
+    assert (r.status_code, r.json()["detail"]) == (422, "Username must not contain @")

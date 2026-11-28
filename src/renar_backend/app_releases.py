@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.056305
-Revised: 2026/11/09 16:20:40.172000
+Revised: 2026/11/25 09:29:33.180101
 
 Android APK hosting for in-app updates.
 
@@ -22,6 +22,7 @@ from typing import BinaryIO
 
 import blake3
 from fastapi import HTTPException, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import constants
@@ -121,18 +122,37 @@ def store_upload(
             platform=platform, version=version, blake3=digest, sha256=sha, size_bytes=size, changelog=notes
         )
         os.replace(part, file_path(release))
-        db.add(release)
-        try:
-            db.commit()
-        except Exception:
-            db.rollback()
-            file_path(release).unlink(missing_ok=True)
-            raise
-        db.refresh(release)
-        _log.info("stored app release %s %s (%d bytes, blake3 %s)", platform, version, size, digest[:12])
-        return release, True
+        return _commit_release(db, release)
     finally:
         part.unlink(missing_ok=True)
+
+
+def _commit_release(db: Session, release: AppRelease) -> tuple[AppRelease, bool]:
+    """Insert the row of a file already in place, which a failure removes.
+    Except when another upload of the same bytes won the race: the file is
+    content-addressed, so it is the winner's too and stays."""
+    path, digest = file_path(release), release.blake3
+    wanted = (release.platform, release.version)
+    db.add(release)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        winner = db.query(AppRelease).filter_by(blake3=digest).first()
+        if winner is None:
+            path.unlink(missing_ok=True)
+        elif (winner.platform, winner.version) == wanted:
+            return winner, False
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, detail="Another upload published this version or file at the same time"
+        ) from exc
+    except Exception:
+        db.rollback()
+        path.unlink(missing_ok=True)
+        raise
+    db.refresh(release)
+    _log.info("stored app release %s %s (%d bytes, blake3 %s)", *wanted, release.size_bytes, digest[:12])
+    return release, True
 
 
 def latest(db: Session, platform: str) -> AppRelease | None:

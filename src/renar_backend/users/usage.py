@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:30:00.000000
-Revised: 2026/09/02 10:57:11.499049
+Revised: 2026/11/25 10:25:54.297094
 
 Per-endpoint usage tracking.
 
@@ -21,16 +21,17 @@ the numbers it shows.
 
 import logging
 
+import anyio
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
-from starlette.middleware.base import BaseHTTPMiddleware
+from starlette.datastructures import Headers
 from starlette.requests import Request
-from starlette.responses import Response
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..config import settings
 from ..database import SessionLocal
 from ..models import EndpointStat, RequestDay, User, utcnow
 from .auth import user_id_from_token
+from .security import is_admin_path
 
 _log = logging.getLogger(__name__)
 
@@ -121,17 +122,57 @@ def _record_request_day(db: Session, user_id: int) -> None:
     db.execute(stmt)
 
 
-class UsageTrackingMiddleware(BaseHTTPMiddleware):
-    async def dispatch(self, request: Request, call_next) -> Response:
-        response = await call_next(request)
-        # Analytics must never break a request — surface failures to the log,
-        # but always return the response.
-        try:
-            route = request.scope.get("route")
-            template = getattr(route, "path", None)
-            admin_prefix = settings.admin_path.rstrip("/") or "/admin"
-            if template and template not in _UNTRACKED_PATHS and not template.startswith(admin_prefix):
-                _record(request.method, template, _bearer_user_id(request))
-        except Exception:
-            _log.exception("usage tracking failed for %s %s", request.method, request.url.path)
-        return response
+def _record_safely(method: str, path: str, user_id: int | None) -> None:
+    """Analytics must never break a request: a failure is logged only."""
+    try:
+        _record(method, path, user_id)
+    except Exception:
+        _log.exception("usage tracking failed for %s %s", method, path)
+
+
+def _tracked_template(request: Request) -> str | None:
+    template = getattr(request.scope.get("route"), "path", None)
+    if not template or template in _UNTRACKED_PATHS or is_admin_path(template):
+        return None
+    return template
+
+
+def _is_event_stream(start: Message) -> bool:
+    return Headers(raw=start["headers"]).get("content-type", "").startswith("text/event-stream")
+
+
+async def _record_request(request: Request) -> None:
+    template = _tracked_template(request)
+    if template is not None:
+        await anyio.to_thread.run_sync(_record_safely, request.method, template, _bearer_user_id(request))
+
+
+class UsageTrackingMiddleware:
+    """Records once the request is over, in a worker thread. Recording needs
+    a pooled connection: taking one on the event loop would stop every other
+    request while it waits, and taking one while the request still holds its
+    own (until after its response is out) would leave enough concurrent
+    requests each waiting for the others. Plain ASGI for that reason: a
+    BaseHTTPMiddleware background task still runs inside the request."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        streamed = False
+
+        async def send_noting_streams(message: Message) -> None:
+            # An event stream ends with the client hanging up or the server
+            # stopping; it holds no connection, so it is recorded as it opens.
+            nonlocal streamed
+            if message["type"] == "http.response.start" and _is_event_stream(message):
+                streamed = True
+                await _record_request(Request(scope))
+            await send(message)
+
+        await self.app(scope, receive, send_noting_streams)
+        if not streamed:
+            await _record_request(Request(scope))

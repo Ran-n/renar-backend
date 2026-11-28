@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:50.106302
-Revised: 2026/11/14 00:22:50.969246
+Revised: 2026/11/25 09:46:47.756209
 
 Reviews: whitelist-gated create, edit/delete own, one-per-title,
 ownership, and the admin whitelist toggle.
@@ -430,3 +430,16 @@ def test_delete_account_removes_review_reactions_both_ways(client, alice, bob):
         assert db.query(Review).count() == 1
     finally:
         db.close()
+
+
+def test_blank_review_text_rejected_and_padding_trimmed(client, alice):
+    user, headers = alice
+    _whitelist(user["id"])
+    params = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
+    blank = client.post("/media/reviews", params=params, json={"text": " \n\t ", "rating": 95}, headers=headers)
+    assert blank.status_code == 422
+    review = client.post("/media/reviews", params=params, json={"text": "  fine \n", "rating": 95}, headers=headers)
+    assert review.json()["text"] == "fine"
+    url = f"/media/reviews/{review.json()['id']}"
+    assert client.patch(url, json={"text": "   ", "rating": 95}, headers=headers).status_code == 422
+    assert client.patch(url, json={"text": " better ", "rating": 95}, headers=headers).json()["text"] == "better"

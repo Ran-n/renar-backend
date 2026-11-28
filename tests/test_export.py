@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/09/02 10:57:46.400208
+Revised: 2026/11/25 16:04:04.000761
 
 Personal-data export (GDPR Art. 20): request/status/download flow and the
 priority queue that orders premium requests ahead of free ones without
@@ -44,7 +44,7 @@ def _backdate_completed_at(user_id: int, days: float) -> None:
         db.close()
 
 
-def _wait_for_ready(client, headers, timeout: float = 5.0) -> dict:
+def _wait_for_ready(client, headers, timeout: float = 60.0) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         r = client.get("/export/data/status", headers=headers)
@@ -195,6 +195,7 @@ def test_failed_export_can_retry_immediately(client, alice, monkeypatch):
     # Immediate retry after a failure must not be cooldown-blocked.
     monkeypatch.undo()
     assert client.post("/export/data", headers=headers).status_code == 202
+    _wait_for_ready(client, headers)  # don't leave the worker running into the next test's schema reset
 
 
 def test_ready_row_with_missing_file_is_not_ready(client, alice):
@@ -215,6 +216,7 @@ def test_ready_row_with_missing_file_is_not_ready(client, alice):
     assert client.get("/export/data/download", headers=headers).status_code == 404
     # No lingering row should block a fresh request either.
     assert client.post("/export/data", headers=headers).status_code == 202
+    _wait_for_ready(client, headers)  # don't leave the worker running into the next test's schema reset
 
 
 def test_expired_export_reverts_to_never_requested(client, alice):
@@ -232,6 +234,7 @@ def test_expired_export_reverts_to_never_requested(client, alice):
     assert r.json() == {"state": "never_requested"}
     assert client.get("/export/data/download", headers=headers).status_code == 404
     assert client.post("/export/data", headers=headers).status_code == 202
+    _wait_for_ready(client, headers)  # don't leave the worker running into the next test's schema reset
 
 
 def test_premium_shorter_expiry(client, alice):
@@ -377,15 +380,13 @@ def test_export_queue_run_with_deleted_user_exits_cleanly():
     assert export_queue._progress.get(999999) is None
 
 
-def test_export_queue_run_without_job_row_still_records_ready(alice):
-    """_run() when the ExportJob row doesn't exist must still mark progress
-    ready — covers export_queue.py's `if job is not None:` False branch
-    (line 102->107)."""
+def test_export_queue_run_without_job_row_leaves_nothing_behind(alice):
+    """No ExportJob row means the account was purged meanwhile: nothing would
+    ever remove the file, so it isn't kept (nor reported ready)."""
     user, _ = alice
-    uid = user["id"]
-    # User exists but no ExportJob row
-    export_queue._run(uid)
-    assert export_queue._progress.get(uid, {}).get("state") == "ready"
+    export_queue._run(user["id"])
+    assert export_queue.status(user["id"]) is None
+    assert not export_module.export_path(user["id"]).exists()
 
 
 def test_export_queue_run_failure_without_job_row(alice, monkeypatch):

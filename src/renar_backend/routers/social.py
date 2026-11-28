@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/11/22 01:52:25.399099
+Revised: 2026/11/25 09:46:43.191470
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from ..catalog.titles import WITH_TITLE_GENRES, escape_like
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
 from ..database import get_db
-from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus
+from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
 from ..social.blocks import blocked_pair_ids
 from ..social.reports import add_report, remove_report
@@ -305,6 +305,7 @@ def user_media(
         .limit(100)
         .all()
     )
+    prefetch_episode_cache(db, (e.title_id for e in entries))
     return [redact_for(me.id, e) for e in entries]
 
 

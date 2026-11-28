@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.395578
-Revised: 2026/09/02 10:57:57.736172
+Revised: 2026/11/25 09:46:46.438003
 
 Media library CRUD, filters, ownership, and community ratings.
 """
@@ -12,6 +12,7 @@ import io
 from datetime import timedelta
 
 import pytest
+from _events_helpers import InlineLoop
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
@@ -449,7 +450,7 @@ def test_create_update_delete_episode_publish_library_changed(client, alice):
     from renar_backend import events
 
     user, headers = alice
-    queue = events.subscribe(user["id"])
+    queue = events.subscribe(user["id"], InlineLoop())
     try:
         item = _create(client, headers, media_type="tv_show", title="Dark")
         assert queue.get_nowait() == "library_changed"
@@ -993,3 +994,36 @@ def test_list_rewatch_events_offset_pagination(client, alice):
     page = client.get(f"/media/{film['id']}/rewatch-events", params={"limit": 2, "offset": 1}, headers=headers).json()
     assert len(page) == 2
     assert page[0]["id"] == all_events[1]["id"]
+
+
+# ---------- poster_url ----------
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://tracker.test/p.jpg",
+        "http://image.tmdb.org/t/p/w500/a.jpg",
+        "https://image.tmdb.org.evil.test/t/p/a.jpg",
+        "https://image.tmdb.org@evil.test/t/p/a.jpg",
+        "javascript:alert(1)",
+    ],
+)
+def test_a_poster_from_elsewhere_is_not_stored(client, alice, bob, url):
+    """The poster lands on the shared Title: every other user's app loads it."""
+    _, headers = alice
+    body = {"media_type": "film", "title": "Heat", "tmdb_id": 949}
+    r = client.post("/media", json=body | {"poster_url": url}, headers=headers)
+    assert r.status_code == 201
+    assert r.json()["poster_url"] is None
+    _, bob_headers = bob
+    assert client.post("/media", json=body, headers=bob_headers).json()["poster_url"] is None
+
+
+@pytest.mark.parametrize(
+    "url", ["https://image.tmdb.org/t/p/w500/a.jpg", "https://artworks.thetvdb.com/banners/a.jpg", None]
+)
+def test_a_catalog_poster_is_stored(client, alice, url):
+    _, headers = alice
+    r = client.post("/media", json={"media_type": "film", "title": "Heat", "poster_url": url}, headers=headers)
+    assert r.json()["poster_url"] == url

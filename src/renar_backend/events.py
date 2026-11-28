@@ -14,17 +14,22 @@ Redis pub/sub if the backend ever runs with more than one.
 """
 
 import asyncio
-import contextlib
+import logging
 import threading
 
+_log = logging.getLogger(__name__)
+
 _lock = threading.Lock()
-_subscribers: dict[int, set[asyncio.Queue]] = {}
+# Each queue with the event loop that reads it: an asyncio.Queue may only be
+# touched from its own loop, and publish() runs in worker threads.
+_subscribers: dict[int, dict[asyncio.Queue, asyncio.AbstractEventLoop]] = {}
 
 
-def subscribe(user_id: int) -> asyncio.Queue:
+def subscribe(user_id: int, loop: asyncio.AbstractEventLoop) -> asyncio.Queue:
+    """Register a session whose reader runs on `loop`; pair with unsubscribe()."""
     queue: asyncio.Queue = asyncio.Queue(maxsize=8)
     with _lock:
-        _subscribers.setdefault(user_id, set()).add(queue)
+        _subscribers.setdefault(user_id, {})[queue] = loop
     return queue
 
 
@@ -32,16 +37,26 @@ def unsubscribe(user_id: int, queue: asyncio.Queue) -> None:
     with _lock:
         queues = _subscribers.get(user_id)
         if queues is not None:
-            queues.discard(queue)
+            queues.pop(queue, None)
             if not queues:
                 del _subscribers[user_id]
 
 
 def publish(user_id: int, event_type: str) -> None:
-    """Fire-and-forget: drop the event for any session whose queue is full
-    rather than block the caller (a profile PATCH request) on a slow reader."""
+    """Fire-and-forget, from any thread: drop the event for any session whose
+    queue is full rather than block the caller (a profile PATCH request) on a
+    slow reader."""
     with _lock:
-        queues = list(_subscribers.get(user_id, ()))
-    for queue in queues:
-        with contextlib.suppress(asyncio.QueueFull):
-            queue.put_nowait(event_type)
+        targets = list(_subscribers.get(user_id, {}).items())
+    for queue, loop in targets:
+        try:
+            loop.call_soon_threadsafe(_offer, queue, event_type)
+        except RuntimeError:
+            _log.info("%s event for user %s dropped: its session's event loop has closed", event_type, user_id)
+
+
+def _offer(queue: asyncio.Queue, event_type: str) -> None:
+    try:
+        queue.put_nowait(event_type)
+    except asyncio.QueueFull:
+        _log.info("%s event dropped: the session's queue is full", event_type)

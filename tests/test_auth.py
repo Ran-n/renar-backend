@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/11/22 01:52:27.211060
+Revised: 2026/11/25 10:25:57.322844
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import PASSWORD, hard_delete, login, register
 from PIL import Image as PILImage
+from sqlalchemy import event, false
 from sqlalchemy.exc import IntegrityError
 
 from renar_backend.database import SessionLocal
@@ -27,6 +28,7 @@ from renar_backend.models import (
     InviteCode,
     LibraryEntry,
     LoginEvent,
+    ReleasedUsername,
     SiteSettings,
     User,
     WatchEvent,
@@ -869,7 +871,7 @@ def test_resend_confirmation_with_pending_email_change_confirm(client, alice):
 
     # Simulate a pending email-change at the change_confirm stage:
     # pending_email is set, latest unconsumed code has purpose=change_confirm.
-    _set_user_attrs(user["id"], pending_email="new@example.com", email_confirmed=False)
+    _set_user_attrs(user["id"], pending_email="new@example.com")
 
     db = SessionLocal()
     try:
@@ -927,7 +929,7 @@ def test_update_profile_email_change_initiates_two_step_flow(client, alice):
     try:
         u = db.get(User, user["id"])
         assert u.pending_email == "newalice@example.com"
-        assert not u.email_confirmed
+        assert u.email_confirmed  # the current address still is
     finally:
         db.close()
 
@@ -1147,3 +1149,60 @@ def test_register_records_when_the_terms_were_accepted(client):
     finally:
         db.close()
     assert accepted is not None and accepted >= before
+
+
+# ---------- update_profile is all or nothing ----------
+
+
+def _auth_row(user_id: int) -> User:
+    db = SessionLocal()
+    try:
+        return db.get(User, user_id)
+    finally:
+        db.close()
+
+
+def test_refused_premium_choice_leaves_the_rest_of_the_request_unapplied(client, alice):
+    user, headers = alice
+    r = client.patch(
+        "/auth/profile", json={"username": "renamed", "email": "n@example.com", "theme": "midnight"}, headers=headers
+    )
+    assert r.status_code == 403
+    row = _auth_row(user["id"])
+    assert (row.username, row.pending_email) == ("alice", None)
+
+
+def test_username_taken_between_check_and_write_is_409(client, alice, bob, monkeypatch):
+    _, headers = alice
+    # the rename's own "is it taken" SELECT is the second one on User (the
+    # first loads the signed-in account)
+    calls = []
+
+    def _blank_username_check(state):
+        if state.is_select and "users.username =" in str(state.statement):
+            calls.append(1)
+            state.statement = state.statement.where(false())
+
+    event.listen(SessionLocal, "do_orm_execute", _blank_username_check)
+    try:
+        r = client.patch("/auth/profile", json={"username": "bob"}, headers=headers)
+    finally:
+        event.remove(SessionLocal, "do_orm_execute", _blank_username_check)
+    assert calls
+    assert (r.status_code, r.json()["detail"]) == (409, "Username already taken")
+
+
+def test_rename_respects_the_released_username_cooldown(client, alice):
+    _, headers = alice
+    with SessionLocal() as db:
+        db.add(ReleasedUsername(username="gone", released_at=utcnow()))
+        db.commit()
+    r = client.patch("/auth/profile", json={"username": "gone"}, headers=headers)
+    assert r.status_code == 409
+
+
+def test_same_avatar_again_keeps_the_image(client, alice):
+    user, headers = alice
+    for _ in range(2):
+        assert client.patch("/auth/profile", json={"avatar_b64": _png_b64_auth()}, headers=headers).status_code == 200
+    assert _auth_row(user["id"]).avatar_id is not None

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.543016
-Revised: 2026/11/23 11:49:59.747288
+Revised: 2026/11/25 09:46:44.523689
 
 Write-through persistence for TMDB data (see TmdbCache in models.py).
 
@@ -36,6 +36,8 @@ NO_SEASON = -1  # TmdbCache.season for the non-season kinds (details/credits)
 # app language code -> TMDB locale; unmapped codes (e.g. "eo", which TMDB
 # doesn't support) fall back to no `language` param, i.e. TMDB's own default
 TMDB_LOCALE = {"gl": "gl-ES", "pt": "pt-PT", "es": "es-ES"}
+# the app's languages other than English, the only ones worth a cached copy
+_TRANSLATED = {*TMDB_LOCALE, "eo"}
 
 
 def _is_fresh(fetched_at: datetime) -> bool:
@@ -113,7 +115,13 @@ def warm_title_translations(title_ids: list[int], language: str) -> None:
     HTTP round-trip for the *next* title, instead of one session held for the
     whole loop's worth of network calls (that starved the pool under load —
     see pool exhaustion incident 2026-07-29).
+
+    `language` comes straight from a query parameter: one the app doesn't
+    have is ignored, or any string would add a cached copy of every title.
     """
+    if language not in _TRANSLATED:
+        _log.info("translation warm-up ignored: unknown language %r", language)
+        return
     from ..database import SessionLocal  # local import: avoids a cycle at module load
 
     with SessionLocal() as db:

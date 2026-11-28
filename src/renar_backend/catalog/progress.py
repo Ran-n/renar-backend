@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 15:59:25.836736
-Revised: 2026/11/14 00:22:46.578278
+Revised: 2026/11/25 09:46:39.073928
 
 Watch-status rules shared by every path that recomputes a library entry's
 progress: per-episode toggles, imports, and a show's production status
@@ -15,6 +15,7 @@ has ended (or a film) can be completed.
 """
 
 import logging
+from collections.abc import Iterable
 from datetime import date
 
 from sqlalchemy import func
@@ -24,6 +25,11 @@ from ..constants import ENDED_STATUSES
 from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchStatus
 
 _log = logging.getLogger(__name__)
+
+# TMDB's and TVDB's season for specials. They are watched and counted like
+# any episode, but finishing a show doesn't take them and they can't stand
+# in for a regular episode: no episode total includes them.
+_SPECIALS_SEASON = 0
 
 
 def show_is_airing(title: Title | None) -> bool:
@@ -43,21 +49,33 @@ def caught_up_status(item: LibraryEntry) -> WatchStatus:
     return WatchStatus.watching if show_is_airing(item.title_ref) else WatchStatus.completed
 
 
+def regular_episode_count(watches: Iterable[EpisodeWatch]) -> int:
+    """How many of `watches` count toward finishing the show (no specials)."""
+    return sum(1 for watch in watches if watch.season > _SPECIALS_SEASON)
+
+
+def _regular_episodes_watched(item: LibraryEntry, db: Session) -> int:
+    """`item.episodes_watched` without the specials among its watch rows; an
+    entry with none (progress typed in by hand) is taken as it is."""
+    specials = (
+        db.query(func.count(EpisodeWatch.id))
+        .filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season <= _SPECIALS_SEASON)
+        .scalar()
+    )
+    return item.episodes_watched - specials
+
+
 def aired_episode_total(title_id: int, db: Session) -> int | None:
-    """How many episodes have actually aired, per the synced Episode
+    """How many regular episodes have actually aired, per the synced Episode
     catalog — None when nothing's synced yet for this title (callers fall
     back to the flat Title.total_episodes count).
 
     Title.total_episodes comes straight from TMDB's number_of_episodes,
     which can already include an announced episode that hasn't aired."""
-    known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id).scalar()
-    if not known:
+    known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id, Episode.season > _SPECIALS_SEASON)
+    if not known.scalar():
         return None
-    return (
-        db.query(func.count(Episode.id))
-        .filter(Episode.title_id == title_id, Episode.air_date.isnot(None), Episode.air_date <= date.today())
-        .scalar()
-    )
+    return known.filter(Episode.air_date.isnot(None), Episode.air_date <= date.today()).scalar()
 
 
 def completed_seasons(db: Session, item: LibraryEntry, season: int | None = None) -> list[int]:
@@ -97,7 +115,7 @@ def resolve_status(item: LibraryEntry, db: Session) -> None:
     total = aired_episode_total(item.title_id, db)
     if total is None:
         total = item.total_episodes
-    if total and item.episodes_watched >= total:
+    if total and _regular_episodes_watched(item, db) >= total:
         if show_is_airing(item.title_ref):
             # up to date on an airing show: in progress, not finished
             if item.status in (WatchStatus.completed, WatchStatus.want_to_watch):

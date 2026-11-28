@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/22 01:52:22.270497
+Revised: 2026/11/25 09:29:23.172280
 
 Admin router package.
 
@@ -26,6 +26,10 @@ premium          — per-feature premium perk toggles
 app_releases     — uploaded Android APKs for in-app updates (upload, list, delete)
 update           — one-click server update (fast-forward, sync, migrate, reload)
 _html            — shared CSS constants, chart helpers, HTML utilities
+_theme           — the panel's dark and light palettes
+_table_js        — the sortable, refreshable table script
+_settings_form   — the site settings form: bounds, parsing, audit lines
+_moderation_form — the reason picker every moderation form shares
 """
 
 from fastapi import APIRouter

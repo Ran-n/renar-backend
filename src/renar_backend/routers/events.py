@@ -15,6 +15,7 @@ no prebuilt wheels for the frontend's Android/iOS build targets).
 import asyncio
 import logging
 
+import anyio
 from fastapi import APIRouter, HTTPException, Request, status
 from starlette.responses import StreamingResponse
 
@@ -36,18 +37,25 @@ def _bearer_token(request: Request) -> str:
     return token
 
 
-@router.get("")
-async def stream(request: Request):
+def _user_id(token: str) -> int:
     # Resolve identity with a short-lived DB session rather than the usual
     # Depends(get_current_user) — that would hold a pooled connection open
     # for as long as this SSE connection stays open (could be hours), and
     # this stream doesn't otherwise touch the database.
     with SessionLocal() as db:
-        user_id = get_current_user(token=_bearer_token(request), db=db).id
+        return get_current_user(token=token, db=db).id
 
-    queue = subscribe(user_id)
+
+@router.get("")
+async def stream(request: Request):
+    # In a worker thread: waiting for a pooled connection here would stop
+    # every other request with it.
+    user_id = await anyio.to_thread.run_sync(_user_id, _bearer_token(request))
 
     async def gen():
+        # subscribed here, not before: a client gone before the first read
+        # never starts this generator, so nothing would unsubscribe it
+        queue = subscribe(user_id, asyncio.get_running_loop())
         try:
             while True:
                 if await request.is_disconnected():

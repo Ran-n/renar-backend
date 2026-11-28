@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:47.874960
-Revised: 2026/11/22 01:52:31.715847
+Revised: 2026/11/26 05:24:55.129091
 
 Pull prod's nightly backups onto this PC: ``uv run backup-pull``.
 
@@ -13,11 +13,14 @@ doesn't have yet (checked against the BLAKE3 ``.b3`` written next to it) and
 mirrors the uploaded images (``/opt/renar-backend/media``), so a lost VPS
 loses at most a day. Images deleted on prod are moved to
 ``media-deleted/<date>/`` here and kept as long as the dumps, so a dump
-restored from that window still finds its files.
+restored from that window still finds its files. A prod that stops dumping,
+or whose image folder comes back empty or mostly gone, fails the pull loudly
+and nothing here is deleted.
 
 The SSH host is an alias from ``~/.ssh/config`` (``--host``, default
 ``$RENAR_BACKUP_HOST`` or ``renar-prod``), so no address lives in the repo.
-Any failure is logged and exits non-zero; nothing is retried silently.
+A failed pull is logged and tried once more a minute later (it only adds what
+is missing, so a second go is safe); a second failure exits non-zero.
 """
 
 import argparse
@@ -27,6 +30,7 @@ import os
 import re
 import shutil
 import tarfile
+import time
 from pathlib import Path, PurePosixPath
 
 import blake3
@@ -38,6 +42,14 @@ _log = logging.getLogger(__name__)
 DEFAULT_HOST = "renar-prod"
 DEFAULT_DEST = Path.home() / "backups" / "renar-prod"
 KEEP_DAYS = 14
+ATTEMPTS = 2
+RETRY_SECONDS = 60
+# A newest dump older than this means prod's nightly dump has stopped.
+MAX_DUMP_AGE_DAYS = 2
+# More of the mirror than this missing on prod at once is a broken or rebuilt
+# media folder, not deleted images.
+MAX_GONE_FRACTION = 0.5
+MIN_GUARDED_IMAGES = 10  # a smaller mirror may well lose half of it
 
 
 def blake3_of(path: Path) -> str:
@@ -50,7 +62,10 @@ def blake3_of(path: Path) -> str:
 
 def pull_dump(remote: Remote, name: str, dumps: Path) -> None:
     """Copy one dump, refuse it unless its BLAKE3 matches prod's ``.b3``."""
-    expected = remote.read_text(f"{REMOTE_DUMP_DIR}/{name}.b3").split()[0]
+    checksum = remote.read_text(f"{REMOTE_DUMP_DIR}/{name}.b3").split()
+    if not checksum:
+        raise BackupError(f"{name}.b3 on prod is empty")
+    expected = checksum[0]
     part = dumps / f"{name}.part"
     remote.copy(f"{REMOTE_DUMP_DIR}/{name}", part)
     actual = blake3_of(part)
@@ -101,6 +116,8 @@ def sync_media(remote: Remote, media: Path, deleted: Path) -> tuple[int, int]:
     have = local_media(media)
     changed = [p for p, f in wanted.items() if have.get(p) != f]
     gone = [p for p in have if p not in wanted]
+    if len(have) >= MIN_GUARDED_IMAGES and len(gone) > len(have) * MAX_GONE_FRACTION:
+        raise BackupError(f"{len(gone)} of {len(have)} images are gone from prod; nothing set aside, check its media")
     if changed:
         remote.fetch_media(changed, media)
     for rel in gone:
@@ -111,6 +128,15 @@ def sync_media(remote: Remote, media: Path, deleted: Path) -> tuple[int, int]:
 def _date_of(path: Path) -> dt.date | None:
     match = DUMP_NAME.match(path.name) or re.match(r"^(\d{4}-\d{2}-\d{2})$", path.name)
     return dt.date.fromisoformat(match.group(1)) if match else None
+
+
+def check_fresh(dumps: Path, today: dt.date) -> None:
+    """Refuse to go on (and prune) when prod has stopped dumping: pruning by
+    age alone would delete the last good dumps one by one."""
+    days = [day for path in dumps.glob("renar-*.dump") if (day := _date_of(path))]
+    newest = max(days, default=None)
+    if newest is None or today - newest > dt.timedelta(days=MAX_DUMP_AGE_DAYS):
+        raise BackupError(f"prod's newest dump is from {newest or 'never'}; nothing pruned, check renar-backup.timer")
 
 
 def prune(dumps: Path, deleted_root: Path, today: dt.date, keep_days: int = KEEP_DAYS) -> int:
@@ -133,6 +159,7 @@ def prune(dumps: Path, deleted_root: Path, today: dt.date, keep_days: int = KEEP
 def pull(remote: Remote, dest: Path, today: dt.date) -> None:
     new = pull_dumps(remote, dest / "dumps")
     fetched, set_aside_count = sync_media(remote, dest / "media", dest / "media-deleted" / today.isoformat())
+    check_fresh(dest / "dumps", today)
     pruned = prune(dest / "dumps", dest / "media-deleted", today)
     _log.info(
         "backup-pull done: %d new dump(s), %d image(s) fetched, %d set aside, %d old entr(ies) pruned",
@@ -158,12 +185,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST)
     args = parser.parse_args(argv)
     _configure_logging(args.dest)
-    try:
-        pull(SshRemote(args.host), args.dest, dt.date.today())
-    except (BackupError, OSError, tarfile.TarError) as exc:
-        _log.error("backup-pull failed: %s", exc)
-        return 1
-    return 0
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            pull(SshRemote(args.host), args.dest, dt.date.today())
+        except (BackupError, OSError, tarfile.TarError) as exc:
+            if attempt == ATTEMPTS:
+                _log.error("backup-pull failed: %s", exc)
+                return 1
+            _log.warning("backup-pull attempt %d failed, trying again in %d s: %s", attempt, RETRY_SECONDS, exc)
+            time.sleep(RETRY_SECONDS)
+        else:
+            return 0
+    return 1  # pragma: no cover -- the loop always returns
 
 
 def run() -> None:

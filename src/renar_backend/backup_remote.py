@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.162516
-Revised: 2026/11/23 16:29:11.046664
+Revised: 2026/11/26 05:24:54.762702
 
 The prod VPS as seen by ``backup-pull``: what it offers (``Remote``) and the
 real thing reached with the system ``ssh``/``scp`` (``SshRemote``). Kept apart
@@ -19,7 +19,21 @@ from typing import Protocol
 REMOTE_DUMP_DIR = "/var/backups/renar"
 REMOTE_MEDIA_DIR = "/opt/renar-backend/media"
 DUMP_NAME = re.compile(r"^renar-(\d{4}-\d{2}-\d{2})\.dump$")
-_SSH_OPTS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=20"]
+# A link that goes silent ends after a minute (4 unanswered probes) instead
+# of hanging the daily task forever; a slow transfer answers the probes.
+_SSH_OPTS = [
+    *("-o", "BatchMode=yes"),
+    *("-o", "ConnectTimeout=20"),
+    *("-o", "ServerAliveInterval=15"),
+    *("-o", "ServerAliveCountMax=4"),
+]
+
+
+# The longest each call may take. A link that stays up but never finishes the
+# command (Windows' own OpenSSH 8.1 has been seen to, run from a scheduled task)
+# would otherwise hold the daily task until Task Scheduler kills it two hours on.
+COMMAND_SECONDS = 300
+COPY_SECONDS = 1800
 
 
 class BackupError(RuntimeError):
@@ -48,12 +62,8 @@ class SshRemote:
         self.host = host
 
     def _ssh(self, command: str) -> str:
-        done = subprocess.run(  # nosec B603 B607 -- argv list, no shell; the system's own ssh
-            ["ssh", *_SSH_OPTS, self.host, command], capture_output=True, text=True, encoding="utf-8", check=False
-        )
-        if done.returncode != 0:
-            raise BackupError(f"ssh {self.host} {command!r} failed ({done.returncode}): {done.stderr.strip()}")
-        return done.stdout
+        what = f"ssh {self.host} {command!r}"
+        return _run(what, ["ssh", *_SSH_OPTS, self.host, command], COMMAND_SECONDS).stdout
 
     def list_dumps(self) -> list[str]:
         return [n for n in self._ssh(f"ls -1 {REMOTE_DUMP_DIR}").split() if DUMP_NAME.match(n)]
@@ -62,11 +72,7 @@ class SshRemote:
         return self._ssh(f"cat {path}")
 
     def copy(self, path: str, local: Path) -> None:
-        done = subprocess.run(  # nosec B603 B607 -- argv list, no shell; the system's own ssh
-            ["scp", "-q", *_SSH_OPTS, f"{self.host}:{path}", str(local)], capture_output=True, text=True, check=False
-        )
-        if done.returncode != 0:
-            raise BackupError(f"scp {path} failed ({done.returncode}): {done.stderr.strip()}")
+        _run(f"scp {path}", ["scp", "-q", *_SSH_OPTS, f"{self.host}:{path}", str(local)], COPY_SECONDS)
 
     def list_media(self) -> list[RemoteFile]:
         out = self._ssh(f"cd {REMOTE_MEDIA_DIR} && find . -type f -printf '%P\\t%s\\t%T@\\n'")
@@ -88,6 +94,26 @@ class SshRemote:
             stderr = proc.stderr.read().decode(errors="replace").strip()
         if proc.returncode != 0:
             raise BackupError(f"fetching {len(paths)} image(s) failed ({proc.returncode}): {stderr}")
+
+
+def _run(what: str, argv: list[str], seconds: int) -> subprocess.CompletedProcess:
+    """`argv`'s output, or a BackupError naming `what` and why. Its stdin is
+    empty, never the console the task may not have."""
+    try:
+        done = subprocess.run(  # nosec B603 B607 -- argv list, no shell; the system's own ssh
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=seconds,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        raise BackupError(f"{what} gave no answer in {seconds} s") from None
+    if done.returncode != 0:
+        raise BackupError(f"{what} failed ({done.returncode}): {done.stderr.strip()}")
+    return done
 
 
 def parse_listing_line(line: str) -> RemoteFile:

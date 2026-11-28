@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/11/15 02:45:09.460360
+Revised: 2026/11/25 09:46:42.988549
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -131,7 +131,7 @@ def create_review(
             status_code=status.HTTP_409_CONFLICT,
             detail="You already reviewed this title — edit your existing review instead",
         )
-    review = Review(user_id=me.id, title_id=target.id, text=data.text.strip(), rating=data.rating)
+    review = Review(user_id=me.id, title_id=target.id, text=data.text, rating=data.rating)
     db.add(review)
     try:
         db.commit()
@@ -158,7 +158,7 @@ def update_review(
     review = db.get(Review, review_id)
     if review is None or review.user_id != me.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    review.text = data.text.strip()
+    review.text = data.text
     review.rating = data.rating
     db.commit()
     db.refresh(review)
@@ -183,8 +183,10 @@ def delete_review(
 def _set_reaction(db: Session, review_id: int, me: User, value: int) -> None:
     """Set the caller's reaction (see social/reactions.py) on a review that
     must exist. Any signed-in user may react, own reviews included, same as
-    comments: reading is open to everyone, so reacting is too."""
-    if db.get(Review, review_id) is None:
+    comments: reading is open to everyone, so reacting is too. A review
+    hidden by a block answers like a missing one."""
+    review = db.get(Review, review_id)
+    if review is None or review.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     set_reaction(db, ReviewLike, ReviewLike.review_id, review_id, me.id, value)
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.618781
-Revised: 2026/11/13 15:35:11.618781
+Revised: 2026/11/25 09:46:46.659038
 
 Media router corners: localized titles in the library list, a concurrent
 add of the same title, deriving the current episode from a watched count,
@@ -262,3 +262,33 @@ def test_rewatch_events_need_season_and_episode_together(client, alice):
 
     assert r.status_code == 422
     assert r.json()["detail"] == "season and episode must be given together"
+
+
+# ---------------------------------------------------------------------------
+# relinking moves the totals
+# ---------------------------------------------------------------------------
+
+
+def test_relinking_moves_the_entrys_rating_and_minutes(client, alice, bob):
+    """The link to an existing catalog title only changes title_id, which the
+    total-keeping triggers ignored."""
+    user, headers = alice
+    _, bob_headers = bob
+    _add(client, bob_headers, media_type="film", title="Heat", tmdb_id=949, runtime_minutes=170, rating=60)
+    mine = _add(client, headers, media_type="film", title="Heatt", status="completed", runtime_minutes=10, rating=80)
+
+    assert client.patch(f"/media/{mine['id']}", json={"tmdb_id": 949}, headers=headers).status_code == 200
+
+    ratings = client.get("/media/ratings", params={"media_type": "film", "tmdb_id": 949}, headers=headers).json()
+    assert ratings == {"average": 70, "count": 2}
+    assert client.get(f"/users/{user['id']}", headers=headers).json()["total_watch_minutes"] == 170
+
+
+def test_still_of_a_film_or_a_negative_episode_rejected(client, alice):
+    user, headers = alice
+    _set_premium(user["id"])
+    film = _add(client, headers, media_type="film", title="Heat")
+    show = _add(client, headers, media_type="tv_show", title="Dark")
+    body = {"tmdb_url": "https://image.tmdb.org/t/p/w500/a.jpg"}
+    for where in (f"{film['id']}/episodes/1/1", f"{show['id']}/episodes/-1/1", f"{show['id']}/episodes/1/-1"):
+        assert client.put(f"/media/{where}/still", json=body, headers=headers).status_code == 422

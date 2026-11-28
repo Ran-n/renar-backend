@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.855061
-Revised: 2026/11/09 23:36:41.793007
+Revised: 2026/11/25 10:25:58.745315
 
 Soft-delete account deletion: DELETE /auth/me starts a grace period instead
 of purging immediately (see users/accounts.py's request_deletion/
@@ -210,3 +210,27 @@ def test_delete_account_gcs_custom_poster_image(client, alice):
     assert _user_row(user["id"]) is None
     with SessionLocal() as db:
         assert db.query(Image).count() == 0
+
+
+def test_purge_removes_the_profile_banner_image_too(client, alice):
+    from renar_backend.media.image_service import image_row_for
+    from renar_backend.media.storage import image_path
+    from renar_backend.models import Image
+
+    user, _ = alice
+    db = SessionLocal()
+    try:
+        image = image_row_for(b"banner bytes", db)
+        db.get(User, user["id"]).background_id = image.id
+        db.commit()
+        hash_ = image.hash
+    finally:
+        db.close()
+    assert image_path(hash_).is_file()
+    hard_delete(user["id"])
+    assert not image_path(hash_).exists()
+    db = SessionLocal()
+    try:
+        assert db.query(Image).count() == 0
+    finally:
+        db.close()

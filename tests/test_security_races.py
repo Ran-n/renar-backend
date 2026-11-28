@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.439510
-Revised: 2026/11/13 15:35:11.439510
+Revised: 2026/11/25 11:01:03.766298
 
 Abuse-guard corners: the first strike for an IP raced by a concurrent
 request (found and not found on re-read), an exempt IP skipping the guard
@@ -10,8 +10,11 @@ entirely, and a temp ban recorded elsewhere (svc / admin sign-in) being
 picked up by the running middleware.
 """
 
+import asyncio
 import time
+from collections import deque
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
 
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
@@ -117,3 +120,70 @@ def test_temp_ban_noted_elsewhere_reaches_the_running_guard(client, monkeypatch)
 
     assert guarded.get("/ping").status_code == 429  # temp ban: Too Many Requests
     assert security._external_temp_bans == {}
+
+
+# ---------- concurrency ----------
+
+
+def _ban_at_once(mw: AbuseGuardMiddleware, times: int) -> None:
+    async def _flood():
+        await asyncio.gather(*(mw._ban("203.0.113.9", "flood") for _ in range(times)))
+
+    asyncio.run(_flood())
+
+
+def test_requests_of_one_flood_count_as_one_offense():
+    """Striking awaits a thread, so the whole flood reaches it together: it
+    used to count each request and permaban a first offense."""
+    mw = AbuseGuardMiddleware(FastAPI())
+    _ban_at_once(mw, 10)
+    with SessionLocal() as db:
+        assert db.query(Strike).one().count == 1
+    assert "203.0.113.9" not in security._permabanned
+    assert "203.0.113.9" in mw.banned_until
+    _ban_at_once(mw, 1)  # a request of the flood that got here after the ban
+    with SessionLocal() as db:
+        assert db.query(Strike).one().count == 1
+
+
+def test_request_arriving_after_the_permaban_does_not_strike():
+    mw = AbuseGuardMiddleware(FastAPI())
+    security._permabanned.add("203.0.113.9")
+    _ban_at_once(mw, 1)
+    with SessionLocal() as db:
+        assert db.query(Strike).count() == 0
+
+
+def test_ip_can_be_struck_again_after_a_strike_that_failed(monkeypatch):
+    mw = AbuseGuardMiddleware(FastAPI())
+    monkeypatch.setattr(security, "strike_and_maybe_ban", MagicMock(side_effect=RuntimeError("no thread")))
+    with pytest.raises(RuntimeError):
+        _ban_at_once(mw, 1)
+    monkeypatch.undo()
+    _ban_at_once(mw, 1)
+    assert "203.0.113.9" in mw.banned_until
+
+
+class _VanishingTracker(dict):
+    """A login tracker whose entries an endpoint thread drops mid-sweep."""
+
+    def __len__(self):
+        return 10_001
+
+    def items(self):
+        entries = list(super().items())
+        self.clear()
+        return entries
+
+
+class _EmptiedDeque(deque):
+    """A deque pruned empty right after it was seen holding something."""
+
+    def __bool__(self):
+        return True
+
+
+def test_sweep_survives_endpoint_threads_emptying_a_tracker(monkeypatch):
+    monkeypatch.setattr(security, "_login_failures_by_key", _VanishingTracker({"gone": deque([1.0])}))
+    monkeypatch.setattr(security, "_login_failures_by_account", _VanishingTracker({"emptied": _EmptiedDeque()}))
+    AbuseGuardMiddleware(FastAPI())._sweep(time.time())

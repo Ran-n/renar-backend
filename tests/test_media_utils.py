@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/09/02 10:58:38.529588
+Revised: 2026/11/25 11:00:18.062090
 
 Unit tests for the media utility modules:
   media/http_cache.py   — TTLCache get/put with eviction
@@ -14,18 +14,22 @@ Unit tests for the media utility modules:
 
 import base64
 import io
+import sys
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import HTTPException
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
+from renar_backend.media import storage
 from renar_backend.media.http_cache import TTLCache
 from renar_backend.media.image_cache import store_external_image, stored_external_image
 from renar_backend.media.image_service import gc_image, image_row_for
 from renar_backend.media.image_utils import decode_b64_image, normalize_jpeg
 from renar_backend.media.storage import delete_image, image_path, store_image
-from renar_backend.models import ExternalImage, Image
+from renar_backend.models import ExternalImage, Image, User
 from renar_backend.schemas import CropBox
 
 # ---------------------------------------------------------------------------
@@ -337,7 +341,7 @@ def test_gc_image_deletes_unreferenced_image(client):
         gc_image(img_id, db)
         db.commit()
 
-        assert db.get(Image, img_id) is None
+        assert db.get(Image, img_id, populate_existing=True) is None
         assert not path.exists()
     finally:
         db.close()
@@ -355,6 +359,178 @@ def test_gc_image_noop_when_image_row_missing(client):
     """image_id is not None but no Image row exists — must exit cleanly."""
     db = SessionLocal()
     try:
-        gc_image(99999, db)  # must not raise
+        with db.begin():
+            gc_image(99999, db)  # must not raise
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# normalize_jpeg — what is refused, and EXIF orientation
+# ---------------------------------------------------------------------------
+
+
+def _encoded(img: PILImage.Image, fmt: str, **kwargs) -> bytes:
+    buf = io.BytesIO()
+    img.save(buf, format=fmt, **kwargs)
+    return buf.getvalue()
+
+
+def test_normalize_jpeg_refuses_a_decompression_bomb():
+    raw = _encoded(PILImage.new("1", (8000, 7000)), "PNG")
+    assert len(raw) < 100_000  # 56 Mpx in a few KB
+    with pytest.raises(HTTPException) as exc_info:
+        normalize_jpeg(raw, (200, 200))
+    assert exc_info.value.status_code == 422
+    assert exc_info.value.detail == "That image is too large"
+
+
+@pytest.mark.parametrize("fmt", ["BMP", "TIFF", "PPM"])
+def test_normalize_jpeg_refuses_other_formats(fmt):
+    with pytest.raises(HTTPException) as exc_info:
+        normalize_jpeg(_encoded(PILImage.new("RGB", (8, 8)), fmt), (200, 200))
+    assert exc_info.value.status_code == 422
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP", "GIF"])
+def test_normalize_jpeg_takes_every_usual_format(fmt):
+    out = normalize_jpeg(_encoded(PILImage.new("RGB", (8, 4)), fmt), (200, 200))
+    assert PILImage.open(io.BytesIO(out)).size == (8, 4)
+
+
+def test_normalize_jpeg_turns_a_photo_upright_before_cropping():
+    """A portrait phone photo is stored sideways with EXIF orientation 6."""
+    sideways = PILImage.new("RGB", (80, 40), (255, 0, 0))
+    sideways.paste((0, 0, 255), (40, 0, 80, 40))  # upright: red on top, blue below
+    exif = PILImage.Exif()
+    exif[0x0112] = 6
+    raw = _encoded(sideways, "JPEG", exif=exif, quality=95)
+
+    upright = PILImage.open(io.BytesIO(normalize_jpeg(raw, (200, 200))))
+    assert upright.size == (40, 80)
+    assert upright.getpixel((20, 10))[0] > 200  # red
+
+    bottom = PILImage.open(io.BytesIO(normalize_jpeg(raw, (200, 200), crop=CropBox(x=0, y=0.5, w=1, h=0.5))))
+    assert bottom.size == (40, 40)
+    assert bottom.getpixel((20, 20))[2] > 200  # blue
+
+
+# ---------------------------------------------------------------------------
+# TTLCache — shared by every worker thread
+# ---------------------------------------------------------------------------
+
+
+def test_ttlcache_survives_threads_evicting_at_once():
+    cache = TTLCache(ttl_seconds=60, max_entries=4)
+    barrier = threading.Barrier(8)
+
+    def hammer(worker: int) -> None:
+        barrier.wait(timeout=10)
+        for n in range(3000):
+            cache.put((worker, n), n)
+            cache.get((worker, n - 1))
+
+    interval = sys.getswitchinterval()
+    sys.setswitchinterval(1e-6)
+    try:
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(hammer, range(8)))
+    finally:
+        sys.setswitchinterval(interval)
+
+
+# ---------------------------------------------------------------------------
+# storage.py — atomic writes
+# ---------------------------------------------------------------------------
+
+
+def test_store_image_replaces_a_truncated_file():
+    raw = b"a whole image"
+    path = image_path(store_image(raw))
+    path.write_bytes(raw[:4])
+    store_image(raw)
+    assert path.read_bytes() == raw
+    assert list(path.parent.iterdir()) == [path]  # no .part left
+
+
+def test_store_image_leaves_nothing_behind_when_the_write_fails(monkeypatch):
+    def disk_full(src, dst):
+        raise OSError("no space left on device")
+
+    monkeypatch.setattr(storage.os, "replace", disk_full)
+    raw = b"never stored"
+    path = image_path(storage.hash_bytes(raw))
+    with pytest.raises(OSError, match="no space"):
+        store_image(raw)
+    assert list(path.parent.iterdir()) == []
+
+
+def test_store_image_accepts_losing_the_rename_to_an_identical_write(monkeypatch):
+    raw = b"stored by a concurrent request"
+    path = image_path(storage.hash_bytes(raw))
+
+    def in_use(src, dst):
+        path.write_bytes(raw)  # the other request's file, being read
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(storage.os, "replace", in_use)
+    assert image_path(store_image(raw)).read_bytes() == raw
+    assert list(path.parent.iterdir()) == [path]
+
+
+def test_store_image_raises_when_it_may_not_write(monkeypatch):
+    def denied(src, dst):
+        raise PermissionError("read-only")
+
+    monkeypatch.setattr(storage.os, "replace", denied)
+    with pytest.raises(PermissionError):
+        store_image(b"read-only store")
+
+
+# ---------------------------------------------------------------------------
+# gc_image — the image goes only after the commit
+# ---------------------------------------------------------------------------
+
+
+def _stored_row(db, raw: bytes) -> Image:
+    image = image_row_for(raw, db)
+    db.commit()
+    return image
+
+
+def test_gc_image_keeps_the_file_until_the_commit(client):
+    with SessionLocal() as db:
+        image = _stored_row(db, b"until commit")
+        path = image_path(image.hash)
+        gc_image(image.id, db)
+        db.flush()
+        assert path.is_file()
+        db.commit()
+        assert not path.exists()
+
+
+def test_gc_image_rollback_keeps_row_and_file(client, alice):
+    with SessionLocal() as db:
+        image = _stored_row(db, b"rolled back")
+        image_id, path = image.id, image_path(image.hash)
+        user = db.get(User, alice[0]["id"])
+        user.avatar_id = image_id
+        db.commit()
+        user.avatar_id = None
+        gc_image(image_id, db)
+        db.flush()
+        db.rollback()
+        db.commit()
+        assert path.is_file()
+        assert db.get(Image, image_id, populate_existing=True) is not None
+
+
+def test_gc_image_waits_for_the_outer_commit_of_a_savepoint(client):
+    with SessionLocal() as db:
+        image = _stored_row(db, b"savepoint")
+        path = image_path(image.hash)
+        with db.begin_nested():
+            gc_image(image.id, db)
+        assert path.is_file()
+        db.commit()
+        assert not path.exists()

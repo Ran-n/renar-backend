@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/11/23 15:09:10.465073
+Revised: 2026/11/26 23:40:37.489590
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -37,6 +37,8 @@ os.environ["PROD_TURNSTILE_SITE_KEY"] = ""
 os.environ["PROD_TURNSTILE_SECRET_KEY"] = ""
 os.environ["DEV_TURNSTILE_SITE_KEY"] = ""
 os.environ["DEV_TURNSTILE_SECRET_KEY"] = ""
+# Every registration mails a code; with the .env key that is live mail.
+os.environ["BREVO_API_KEY"] = ""
 os.environ["ADMIN_USERNAME"] = ""
 os.environ["ADMIN_PASSWORD_HASH"] = ""
 # A developer's .env may still carry the retired plain ADMIN_PASSWORD,
@@ -153,6 +155,11 @@ def _fresh_db():
     security._external_temp_bans.clear()
     security._permabanned.clear()
     security._permabans_loaded = False
+    # A test that runs the app's lifespan ends with its shutdown, which stops
+    # the 7z reader for the whole process; the next startup would allow it again.
+    from renar_backend.users import archive_reader
+
+    archive_reader.allow()
     yield
 
 

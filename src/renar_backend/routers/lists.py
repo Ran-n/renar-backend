@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:14.018888
-Revised: 2026/09/03 08:33:31.134009
+Revised: 2026/11/25 09:46:42.554930
 
 Custom lists: user-made collections of titles, independent of LibraryEntry's
 own tracking status. See models.py's List/ListItem docstrings.
@@ -82,7 +82,7 @@ def list_lists(db: Session = Depends(get_db), me: User = Depends(get_current_use
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ListOut)
 def create_list(data: ListCreate, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    lst = List(user_id=me.id, name=data.name.strip())
+    lst = List(user_id=me.id, name=data.name)
     db.add(lst)
     db.commit()
     db.refresh(lst)
@@ -98,7 +98,7 @@ def get_list(list_id: int, db: Session = Depends(get_db), me: User = Depends(get
 @router.patch("/{list_id}", response_model=ListOut)
 def rename_list(list_id: int, data: ListUpdate, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
     lst = _get_owned_list(db, list_id, me)
-    lst.name = data.name.strip()
+    lst.name = data.name
     db.commit()
     db.refresh(lst)
     return _list_out(lst)

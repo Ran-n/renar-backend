@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""
+Authors: Ran# <ran.hash@proton.me>
+Created: 2026/11/25 10:12:07.128466
+Revised: 2026/11/25 10:25:52.093314
+
+The library part of a personal-data export (users/export.py): the tracked
+titles with their watches, ratings and custom images. See export_data.py for
+the rest and for why the rows are read field by field.
+"""
+
+from collections.abc import Iterable
+
+from sqlalchemy.orm import Session, joinedload, selectinload
+
+from ..models import EpisodeCustomStill, LibraryEntry, User
+from .export_format import image_ref, iso
+
+
+def _watches(item: LibraryEntry) -> dict:
+    return {
+        "episode_watches": [
+            {"season": w.season, "episode": w.episode, "rating": w.rating, "watched_at": iso(w.watched_at)}
+            for w in item.episode_watches
+        ],
+        "watch_events": [
+            {
+                "season": e.season,
+                "episode": e.episode,
+                "rating": e.rating,
+                "watched_at": iso(e.watched_at),
+                "is_first_watch": bool(e.is_initial),
+            }
+            for e in item.watch_events
+        ],
+        "season_ratings": [{"season": r.season, "rating": r.rating} for r in item.season_ratings],
+        "episode_stills": [
+            {"season": s.season, "episode": s.episode, "image": image_ref(s.still_image)}
+            for s in item.episode_custom_stills
+        ],
+    }
+
+
+def _library_entry(item: LibraryEntry) -> dict:
+    return {
+        "title": item.title,
+        "original_title": item.original_title,
+        "year": item.year,
+        "media_type": item.media_type.value,
+        "tmdb_id": item.tmdb_id,
+        "status": item.status.value,
+        "rating": item.rating,
+        "notes": item.notes,
+        "url": item.url,
+        "is_favorite": item.is_favorite,
+        "current_season": item.current_season,
+        "current_episode": item.current_episode,
+        "episodes_watched": item.episodes_watched,
+        "poster": image_ref(item.custom_poster_image),
+        "backdrop": image_ref(item.custom_backdrop_image),
+        "added_at": iso(item.created_at),
+        "updated_at": iso(item.updated_at),
+        "last_watched_at": iso(item.last_watched_at),
+        **_watches(item),
+    }
+
+
+def library_entries(user: User, db: Session) -> list[LibraryEntry]:
+    """Every entry with what the export reads from it, in a fixed number of
+    queries regardless of library size."""
+    return (
+        db.query(LibraryEntry)
+        .options(
+            joinedload(LibraryEntry.title_ref),
+            selectinload(LibraryEntry.episode_watches),
+            selectinload(LibraryEntry.season_ratings),
+            selectinload(LibraryEntry.watch_events),
+            selectinload(LibraryEntry.custom_poster_image),
+            selectinload(LibraryEntry.custom_backdrop_image),
+            selectinload(LibraryEntry.episode_custom_stills).selectinload(EpisodeCustomStill.still_image),
+        )
+        .filter(LibraryEntry.user_id == user.id)
+        .all()
+    )
+
+
+def library(entries: Iterable[LibraryEntry]) -> list[dict]:
+    return [_library_entry(item) for item in entries]
+
+
+def uploaded_images(user: User, entries: Iterable[LibraryEntry]) -> set[str]:
+    """Hashes of the images the user uploaded, for the archive to carry. The
+    ones picked from TMDB's alternates are named by their address instead."""
+    images = [user.avatar_image, user.background_image]
+    for item in entries:
+        images += [item.custom_poster_image, item.custom_backdrop_image]
+        images += [still.still_image for still in item.episode_custom_stills]
+    return {image.hash for image in images if image is not None and image.source_url is None}

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/20 17:00:00.000000
-Revised: 2026/11/22 01:52:27.602159
+Revised: 2026/11/25 10:25:59.060552
 """
 
 import logging
@@ -214,3 +214,10 @@ def test_both_file_handlers_roll_daily_in_utc_and_keep_30_days():
         assert h["utc"] is True
         assert h["backupCount"] == 30
         assert "maxBytes" not in h
+
+
+def test_log_level_setting_reaches_the_root_logger(monkeypatch):
+    from renar_backend.config import settings
+
+    monkeypatch.setattr(settings, "log_level", "DEBUG")
+    assert _log_config()["root"]["level"] == "DEBUG"

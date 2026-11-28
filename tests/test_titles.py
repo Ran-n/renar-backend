@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/09/02 10:58:23.244780
+Revised: 2026/11/25 09:46:48.697229
 
 Shared Title resolution and normalized genres: one Genre row per name,
 linked to titles through title_genres, round-tripped as list[str].
@@ -18,7 +18,7 @@ from renar_backend.catalog.titles import (
     merge_titles,
 )
 from renar_backend.database import SessionLocal
-from renar_backend.models import EpisodeRatingAggregate, Genre, MediaType, Title
+from renar_backend.models import Genre, MediaType, Title
 
 pytestmark = pytest.mark.regression
 
@@ -278,37 +278,6 @@ def test_merge_titles_noop_when_loser_equals_winner(client):
         db.flush()
         # Should not raise and should not touch the DB
         merge_titles(db, loser=t, winner=t)
-    finally:
-        db.rollback()
-        db.close()
-
-
-# ---------------------------------------------------------------------------
-# merge_titles — non-colliding episode rating aggregate moves to winner
-# ---------------------------------------------------------------------------
-
-
-def test_merge_moves_non_colliding_aggregate_to_winner(client):
-    """An EpisodeRatingAggregate on the loser that has no counterpart on the
-    winner must be moved (not deleted)."""
-    db = SessionLocal()
-    try:
-        winner = Title(media_type=MediaType.film, tmdb_id=11, title="Winner", title_key=None)
-        loser = Title(media_type=MediaType.film, tmdb_id=None, title="Loser", title_key="loser")
-        db.add_all([winner, loser])
-        db.flush()
-
-        agg = EpisodeRatingAggregate(title_id=loser.id, season=1, episode=1, rating_sum=50, rating_count=1)
-        db.add(agg)
-        db.flush()
-        agg_id = agg.id
-
-        merge_titles(db, loser=loser, winner=winner)
-        db.flush()
-
-        moved = db.get(EpisodeRatingAggregate, agg_id)
-        assert moved.title_id == winner.id
-        assert moved.rating_sum == 50
     finally:
         db.rollback()
         db.close()

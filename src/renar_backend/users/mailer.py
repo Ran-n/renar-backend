@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.364740
-Revised: 2026/11/22 01:51:02.364740
+Revised: 2026/11/25 10:25:53.502967
 
 Sends transactional e-mail through Brevo: the one place that knows the Brevo
 API, shared by the confirmation codes (users/email_confirmation.py) and the
@@ -28,9 +28,10 @@ http_client = httpx.Client(timeout=10)
 
 def deliver(to_address: str, subject: str, html: str, text: str) -> MailStatus:
     """Send one e-mail. Never raises: every failure is logged and returned
-    as ``MailStatus.failed`` so the caller can record it."""
+    as ``MailStatus.failed`` so the caller can record it. The address is
+    never logged; the caller knows whose it is."""
     if not settings.brevo_api_key:
-        _log.info("e-mail to %s not sent, BREVO_API_KEY unset: %s", to_address, subject)
+        _log.info("e-mail not sent, BREVO_API_KEY unset: %s", subject)
         return MailStatus.not_configured
     ss = site_settings.current()
     payload = {
@@ -48,15 +49,10 @@ def deliver(to_address: str, subject: str, html: str, text: str) -> MailStatus:
         )
         resp.raise_for_status()
     except httpx.HTTPStatusError as exc:
-        _log.error(
-            "could not send e-mail %r to %s via Brevo: %s %s",
-            subject,
-            to_address,
-            exc.response.status_code,
-            exc.response.text,
-        )
+        # The body stays out: Brevo's error text can repeat the address.
+        _log.error("could not send e-mail %r via Brevo: HTTP %s", subject, exc.response.status_code)
         return MailStatus.failed
     except httpx.HTTPError:
-        _log.exception("could not send e-mail %r to %s via Brevo", subject, to_address)
+        _log.exception("could not send e-mail %r via Brevo", subject)
         return MailStatus.failed
     return MailStatus.sent

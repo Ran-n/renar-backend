@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.387223
-Revised: 2026/11/22 01:52:25.833808
+Revised: 2026/11/25 09:29:32.885203
 
 The server's side of the admin panel's one-click update: whether an update
 is available or blocked (``check``), getting it ready (``prepare``),
@@ -446,8 +446,9 @@ def _lock_path(repo: Path | None) -> Path:
 
 
 def lock_active(repo: Path | None = None) -> bool:
-    """A lock younger than 15 min means an update is running; an older one
-    is stale (a helper that died) and is removed, logged at WARNING."""
+    """A lock renewed in the last 15 min means an update is running (the
+    helper renews it at every step); an older one is stale (a helper that
+    died) and is removed, logged at WARNING."""
     path = _lock_path(repo)
     try:
         age = time.time() - path.stat().st_mtime

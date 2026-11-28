@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/11/14 00:43:56.542381
+Revised: 2026/11/25 11:01:01.998604
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
 
 - Honeypot paths (/.env, /wp-login.php, ...) that no real client ever
-  requests: one hit = long ban. Zero false-positive risk.
+  requests: one hit = long ban, except for a browser sent there by another
+  site's page.
 - Probe detection: only requests for paths that match NO registered route
   count (a real client hitting a 404 on an existing endpoint — deleted
   item, stale link — never counts).
@@ -33,10 +34,12 @@ come from the proxy and one bad actor could get the proxy IP throttled.
 """
 
 import logging
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
 
+import anyio
 import jwt
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -55,8 +58,18 @@ _log = logging.getLogger(__name__)
 _MINUTE = 60.0
 _HOUR = 3600.0
 
-# Endpoints where each request is a credential guess.
-_AUTH_PATHS = ("/auth/login", "/auth/register")
+# Endpoints where each request is a credential or confirmation-code guess
+# (and costs a bcrypt check).
+_AUTH_PATHS = frozenset({
+    "/auth/login",
+    "/auth/register",
+    "/auth/confirm-email",
+    "/auth/confirm-email-session",
+    "/auth/resend-confirmation",
+    "/auth/change-unconfirmed-email",
+    "/auth/change_password",
+    "/auth/account-deletion",
+})
 # High-frequency infrastructure endpoints (load balancer health checks)
 # that must never eat into a client's budget, and the browser's automatic
 # favicon fetch.
@@ -96,12 +109,39 @@ HONEYPOT_PREFIXES = (
 _ROBOTS_TXT = "User-agent: *\nDisallow: /internal/\nDisallow: /\n"
 
 
+# BannedIP.reason / Strike.reason column length.
+_REASON_MAX = 255
+
+
+def _storable_reason(reason: str) -> str:
+    """`reason` fitted to its column. It can carry a scanner's request path,
+    and one Postgres refuses (too long, a NUL byte) would make the ban itself
+    fail to persist: a way to dodge the escalation."""
+    return reason.replace("\x00", "")[:_REASON_MAX]
+
+
+def _is_cross_site(request: Request) -> bool:
+    """True when a browser says another site made it send this request. Any
+    page can embed <img src=".../.env">, so such a request says nothing about
+    the visitor whose IP it comes from."""
+    return request.headers.get("sec-fetch-site", "").lower() == "cross-site"
+
+
+def admin_root() -> str:
+    """ADMIN_PATH without a trailing slash, which `.env` may carry."""
+    return settings.admin_path.rstrip("/") or "/admin"
+
+
+def is_admin_path(path: str) -> bool:
+    return path == admin_root() or path.startswith(f"{admin_root()}/")
+
+
 def _is_honeypot(path: str) -> bool:
     if path in HONEYPOT_PATHS or path.startswith(HONEYPOT_PREFIXES):
         return True
     # When the real admin panel is renamed via ADMIN_PATH, the default
     # /admin location becomes bait too — scanners hammer it constantly.
-    if settings.admin_path.rstrip("/") != "/admin":
+    if admin_root() != "/admin":
         return path == "/admin" or path.startswith("/admin/")
     return False
 
@@ -127,6 +167,7 @@ def _load_permabans() -> None:
 
 
 def permaban(ip: str, reason: str) -> None:
+    reason = _storable_reason(reason)
     _permabanned.add(ip)  # effective immediately even if the DB write fails
     try:
         with SessionLocal() as db:
@@ -186,6 +227,7 @@ def strike_and_maybe_ban(ip: str, reason: str) -> tuple[int, float | None]:
     record a strike (e.g. a flood ban) through the same persisted escalation
     used here, instead of duplicating the logic.
     """
+    reason = _storable_reason(reason)
     now_dt = datetime.now(UTC)
     try:
         with SessionLocal() as db:
@@ -275,62 +317,82 @@ def _cleanup_old_strikes(now: float) -> None:
 #   - per account across all IPs, with a much higher ceiling: blunts
 #     distributed credential stuffing without letting one griefer lock a
 #     victim out by spamming failures.
+# What is counted against is either what somebody typed (a string, whether or
+# not an account answers to it) or one thing about one existing account (a
+# purpose and its id): a tuple, which nothing typed can produce, and which a
+# rename or another account's similar name doesn't touch.
 # ---------------------------------------------------------------------------
 
-_login_failures_by_key: dict[str, deque[float]] = defaultdict(deque)
-_login_failures_by_account: dict[str, deque[float]] = defaultdict(deque)
+type Subject = str | tuple[str, int]
+
+_login_failures_by_key: dict[tuple[Subject, str], deque[float]] = defaultdict(deque)
+_login_failures_by_account: dict[Subject, deque[float]] = defaultdict(deque)
+# Endpoints run in threads: pruning and reading one deque must not interleave.
+_failures_lock = threading.Lock()
 
 
-def _account_key(username: str) -> str:
-    return username.strip().lower()
+def _subject_key(subject: Subject) -> Subject:
+    return subject.strip().lower() if isinstance(subject, str) else subject
 
 
-def check_login_allowed(username: str, ip: str) -> None:
-    """Raise 429 (with Retry-After) if this account is under backoff."""
+def _backoff_seconds(subject: Subject, ip: str) -> int:
+    """How long `subject` has to wait, 0 when it may be tried."""
     if not settings.abuse_guard_enabled:
-        return
+        return 0
     now = time.time()
     ss = site_settings.current()
     window = ss.login_backoff_minutes * _MINUTE
-    account = _account_key(username)
-
-    for tracker, key, limit in (
-        (_login_failures_by_key, f"{account}|{ip}", ss.login_backoff_threshold),
-        (_login_failures_by_account, account, ss.login_backoff_account_threshold),
-    ):
-        dq = tracker[key]
-        _prune(dq, now - window)
-        if len(dq) >= limit:
-            retry_after = int(dq[0] + window - now) + 1
-            raise HTTPException(
-                status_code=429,
-                detail="Too many failed sign-in attempts. Please try again later.",
-                headers={"Retry-After": str(retry_after)},
-            )
+    key = _subject_key(subject)
+    with _failures_lock:
+        for dq, limit in (
+            (_login_failures_by_key[key, ip], ss.login_backoff_threshold),
+            (_login_failures_by_account[key], ss.login_backoff_account_threshold),
+        ):
+            _prune(dq, now - window)
+            if len(dq) >= limit:
+                return int(dq[0] + window - now) + 1
+    return 0
 
 
-def note_login_failure(username: str, ip: str) -> None:
+def under_backoff(subject: Subject, ip: str) -> bool:
+    return _backoff_seconds(subject, ip) > 0
+
+
+def check_login_allowed(subject: Subject, ip: str) -> None:
+    """Raise 429 (with Retry-After) if this subject is under backoff."""
+    retry_after = _backoff_seconds(subject, ip)
+    if retry_after:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed sign-in attempts. Please try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def note_login_failure(subject: Subject, ip: str) -> None:
     if not settings.abuse_guard_enabled:
         return
     now = time.time()
-    account = _account_key(username)
-    _login_failures_by_key[f"{account}|{ip}"].append(now)
-    _login_failures_by_account[account].append(now)
+    key = _subject_key(subject)
+    with _failures_lock:
+        _login_failures_by_key[key, ip].append(now)
+        _login_failures_by_account[key].append(now)
 
 
-def note_login_success(username: str, ip: str) -> None:
-    account = _account_key(username)
-    _login_failures_by_key.pop(f"{account}|{ip}", None)
-    _login_failures_by_account.pop(account, None)
+def note_login_success(subject: Subject, ip: str) -> None:
+    key = _subject_key(subject)
+    with _failures_lock:
+        _login_failures_by_key.pop((key, ip), None)
+        _login_failures_by_account.pop(key, None)
 
 
-def reset_login_backoff(username: str) -> None:
-    """Clear all recorded failures for this account, across every IP (admin action)."""
-    account = _account_key(username)
-    _login_failures_by_account.pop(account, None)
-    prefix = f"{account}|"
-    for key in [k for k in _login_failures_by_key if k.startswith(prefix)]:
-        _login_failures_by_key.pop(key, None)
+def reset_login_backoff(subject: Subject) -> None:
+    """Clear all recorded failures of this subject, across every IP (admin action)."""
+    key = _subject_key(subject)
+    with _failures_lock:
+        _login_failures_by_account.pop(key, None)
+        for entry in [entry for entry in _login_failures_by_key if entry[0] == key]:
+            _login_failures_by_key.pop(entry, None)
 
 
 # ---------------------------------------------------------------------------
@@ -341,6 +403,13 @@ def reset_login_backoff(username: str) -> None:
 def _prune(dq: deque[float], cutoff: float) -> None:
     while dq and dq[0] < cutoff:
         dq.popleft()
+
+
+def _note_hit(dq: deque[float], now: float, window: float) -> int:
+    """Record one hit at `now`; returns how many fall inside the window."""
+    _prune(dq, now - window)
+    dq.append(now)
+    return len(dq)
 
 
 def client_ip(request: Request) -> str:
@@ -387,17 +456,31 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
     def __init__(self, app):
         super().__init__(app)
         self.banned_until: dict[str, float] = {}
+        self._banning: set[str] = set()
         self._temp_bans_loaded = False
+        self._last_cleanup_check = 0.0
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.auth_hits: dict[str, deque[float]] = defaultdict(deque)
         self.register_hits: dict[str, deque[float]] = defaultdict(deque)
         self.probe_hits: dict[str, deque[float]] = defaultdict(deque)
 
-    def _ban(self, ip: str, reason: str) -> None:
-        count, until = strike_and_maybe_ban(ip, reason)
+    async def _ban(self, ip: str, reason: str) -> None:
+        """Strike `ip`, then temp-ban or permaban it. The database work runs
+        in a thread; the in-memory state is only touched on the event loop.
+        The requests of one flood arrive together: one of them strikes, or a
+        first offense would count as many and end in a permaban."""
+        if ip in self._banning or ip in self.banned_until or ip in _permabanned:
+            return
+        self._banning.add(ip)
+        try:
+            await self._strike(ip, reason)
+        finally:
+            self._banning.discard(ip)
+
+    async def _strike(self, ip: str, reason: str) -> None:
+        count, until = await anyio.to_thread.run_sync(strike_and_maybe_ban, ip, reason)
         if until is None:
-            permaban(ip, f"{count} repeated offenses: {reason}")
-            self.banned_until.pop(ip, None)
+            await anyio.to_thread.run_sync(permaban, ip, f"{count} repeated offenses: {reason}")
             return
         self.banned_until[ip] = until
         _log.warning("BANNED %s until %d (offense #%d): %s", ip, until, count, reason)
@@ -414,76 +497,106 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
             (_login_failures_by_account, ss.login_backoff_minutes * _MINUTE),
         ):
             if len(tracker) > 10_000:
-                for key in [k for k, dq in tracker.items() if not dq or dq[-1] < now - window]:
-                    del tracker[key]
+                # Snapshots: endpoint threads also write the login trackers
+                for key in [k for k, dq in list(tracker.items()) if max(tuple(dq), default=0.0) < now - window]:
+                    tracker.pop(key, None)
         for ip in [ip for ip, until in self.banned_until.items() if until < now]:
             del self.banned_until[ip]
-        _cleanup_old_strikes(now)
 
-    async def dispatch(self, request: Request, call_next) -> Response:
-        ip = client_ip(request)
-        now = time.time()
-        ss = site_settings.current()
+    async def _housekeeping(self, now: float) -> None:
+        self._sweep(now)
+        if now - self._last_cleanup_check >= _MINUTE:
+            self._last_cleanup_check = now
+            await anyio.to_thread.run_sync(_cleanup_old_strikes, now)
 
-        if ip in ss.exempt_ips:
-            return await call_next(request)
-
+    async def _load_bans(self) -> None:
+        """First requests only: the bans a restart must not forget."""
         if not _permabans_loaded:
-            _load_permabans()
-        if ip in _permabanned:
-            return JSONResponse({"detail": "Forbidden"}, status_code=403)
-
+            await anyio.to_thread.run_sync(_load_permabans)
         if not self._temp_bans_loaded:
-            self.banned_until.update(load_active_temp_bans())
+            self.banned_until.update(await anyio.to_thread.run_sync(load_active_temp_bans))
             self._temp_bans_loaded = True
-
         while _external_temp_bans:
             banned_ip, banned_until = _external_temp_bans.popitem()
             self.banned_until[banned_ip] = max(banned_until, self.banned_until.get(banned_ip, 0.0))
 
+    def _banned_response(self, ip: str, now: float) -> Response | None:
+        if ip in _permabanned:
+            return JSONResponse({"detail": "Forbidden"}, status_code=403)
         until = self.banned_until.get(ip)
-        if until is not None:
-            if now < until:
-                return _too_many(retry_after=int(until - now) + 1)
-            del self.banned_until[ip]
+        if until is None:
+            return None
+        if now < until:
+            return _too_many(retry_after=int(until - now) + 1)
+        del self.banned_until[ip]
+        return None
 
+    async def _bait_response(self, request: Request, ip: str) -> Response | None:
         path = request.url.path
-
         if path == "/robots.txt":
             return PlainTextResponse(_ROBOTS_TXT)
+        if not _is_honeypot(path):
+            return None
+        if _is_cross_site(request):
+            _log.info("honeypot hit embedded by another site, %s not banned: %s", ip, path)
+        else:
+            await anyio.to_thread.run_sync(permaban, ip, f"honeypot hit: {path}")
+        # look like any other missing path; don't reveal the trap
+        return JSONResponse({"detail": "Not Found"}, status_code=404)
 
-        if _is_honeypot(path):
-            permaban(ip, f"honeypot hit: {path}")
-            # look like any other missing path; don't reveal the trap
-            return JSONResponse({"detail": "Not Found"}, status_code=404)
+    async def _rate_limited(self, ip: str, now: float) -> bool:
+        """The per-minute ceiling every counted path shares; a flood far
+        above it also earns a ban."""
+        ss = site_settings.current()
+        hits = _note_hit(self.hits[ip], now, _MINUTE)
+        if hits > ss.flood_ban_per_minute:
+            await self._ban(ip, f"flood: >{ss.flood_ban_per_minute} req/min")
+            return True
+        # over the soft limit: throttle, never ban — this can be a busy
+        # office or CGNAT pool, not necessarily an attack
+        return hits > ss.rate_limit_per_minute
 
-        counted = path not in _UNCOUNTED_PATHS
-        if counted:
-            hits = self.hits[ip]
-            _prune(hits, now - _MINUTE)
-            hits.append(now)
-            if len(hits) > ss.flood_ban_per_minute:
-                self._ban(ip, f"flood: >{ss.flood_ban_per_minute} req/min")
-                return _too_many()
-            if len(hits) > ss.rate_limit_per_minute:
-                # over the soft limit: throttle, never ban — this can be a
-                # busy office or CGNAT pool, not necessarily an attack
-                return _too_many()
-
-        if path in _AUTH_PATHS:
-            auth_hits = self.auth_hits[ip]
-            _prune(auth_hits, now - _MINUTE)
-            auth_hits.append(now)
-            if len(auth_hits) > ss.auth_rate_limit_per_minute:
-                return _too_many()
-
+    async def _throttle_response(self, request: Request, ip: str, now: float) -> Response | None:
+        path = request.url.path
+        ss = site_settings.current()
+        if path not in _UNCOUNTED_PATHS and await self._rate_limited(ip, now):
+            return _too_many()
+        if path in _AUTH_PATHS and _note_hit(self.auth_hits[ip], now, _MINUTE) > ss.auth_rate_limit_per_minute:
+            return _too_many()
         if path == "/auth/register" and request.method == "POST":
             reg_hits = self.register_hits[ip]
-            _prune(reg_hits, now - _HOUR)
-            reg_hits.append(now)
-            if len(reg_hits) > ss.register_per_hour_per_ip:
+            if _note_hit(reg_hits, now, _HOUR) > ss.register_per_hour_per_ip:
                 return _too_many(retry_after=int(reg_hits[0] + _HOUR - now) + 1)
+        return None
 
+    async def _note_probe(self, ip: str, path: str, now: float) -> None:
+        ss = site_settings.current()
+        probes = _note_hit(self.probe_hits[ip], now, ss.probe_window_minutes * _MINUTE)
+        if probes >= ss.probe_ban_threshold:
+            await self._ban(ip, f"probing: {probes} unknown paths in {ss.probe_window_minutes} min (last: {path})")
+
+    async def dispatch(self, request: Request, call_next) -> Response:
+        # Every database read the guard needs happens in a thread: this runs
+        # on the event loop, and a slow or exhausted pool must not stop it.
+        if not site_settings.is_fresh():
+            await anyio.to_thread.run_sync(site_settings.current)
+        ip = client_ip(request)
+        now = time.time()
+        if ip in site_settings.current().exempt_ips:
+            return await call_next(request)
+
+        await self._load_bans()
+        rejection = self._banned_response(ip, now)
+        if rejection is None:
+            rejection = await self._bait_response(request, ip)
+        if rejection is None:
+            rejection = await self._throttle_response(request, ip, now)
+        if rejection is not None:
+            return rejection
+
+        # Before the endpoint, not after it: the request holds a pooled
+        # connection by then, and the cleanup needs one of its own.
+        await self._housekeeping(now)
         response = await call_next(request)
 
         # Scanners map an API by walking paths that don't exist here at all.
@@ -492,16 +605,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         # A valid signed token also exempts: an outdated app calling an
         # endpoint that no longer exists must not get its users banned.
         if response.status_code == 404 and _matches_no_route(request) and not _has_valid_token(request):
-            probes = self.probe_hits[ip]
-            _prune(probes, now - ss.probe_window_minutes * _MINUTE)
-            probes.append(now)
-            if len(probes) >= ss.probe_ban_threshold:
-                self._ban(
-                    ip,
-                    f"probing: {len(probes)} unknown paths in {ss.probe_window_minutes} min (last: {path})",
-                )
-
-        self._sweep(now)
+            await self._note_probe(ip, request.url.path, now)
         return response
 
 
@@ -528,7 +632,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
-        if request.url.path.startswith(settings.admin_path.rstrip("/") or "/admin"):
+        if is_admin_path(request.url.path):
             response.headers["Referrer-Policy"] = "same-origin"
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; "
@@ -583,10 +687,8 @@ class OriginCheckMiddleware(BaseHTTPMiddleware):
             origin = request.headers.get("origin")
             if origin:
                 self_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
-                admin_path = request.url.path == settings.admin_path or request.url.path.startswith(
-                    f"{settings.admin_path}/"
-                )
-                allowed = origin == self_origin or (not admin_path and origin in settings.cors_origins)
+                cors_applies = not is_admin_path(request.url.path)
+                allowed = origin == self_origin or (cors_applies and origin in settings.cors_origins)
                 if not allowed:
                     _log.warning(
                         "blocked %s %s: Origin %r matches neither self (%s) nor CORS_ORIGINS %s",

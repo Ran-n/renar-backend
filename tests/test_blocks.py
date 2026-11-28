@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/11/15 02:45:14.449393
+Revised: 2026/11/25 09:46:44.757822
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -337,3 +337,31 @@ def test_export_lists_my_blocked_users_only(client, alice, bob, carol, tmp_path)
     social = json.loads((tmp_path / "social.json").read_text(encoding="utf-8"))
     assert [b["username"] for b in social["blocked_users"]] == ["bob"]
     assert social["blocked_users"][0]["blocked_at"]
+
+
+# ---------- reactions ----------
+
+
+def _react(client, headers, method: str, base: str) -> set[int]:
+    return {client.request(method, f"{base}/{kind}", headers=headers).status_code for kind in ("like", "dislike")}
+
+
+@pytest.mark.parametrize("blocker_is_author", [True, False])
+def test_no_reactions_across_a_block(client, alice, bob, blocker_is_author):
+    """What a block hides can't be liked by guessing its id, either way
+    round. Taking back a reaction from before the block stays possible."""
+    author, author_headers = alice
+    other, other_headers = bob
+    comment = f"/comments/{_comment(client, author_headers)['id']}"
+    review = f"/media/reviews/{_review(client, author, author_headers)['id']}"
+    for target in (comment, review):
+        assert _react(client, other_headers, "POST", target) == {204}
+
+    if blocker_is_author:
+        _block(client, author_headers, other["id"])
+    else:
+        _block(client, other_headers, author["id"])
+
+    for target in (comment, review):
+        assert _react(client, other_headers, "POST", target) == {404}
+        assert _react(client, other_headers, "DELETE", target) == {204}

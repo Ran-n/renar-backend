@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/09/03 08:54:41.214667
+Revised: 2026/11/25 10:25:54.764311
 
 One upload endpoint, many import origins: POST /import takes whatever file
 the user picked, auto-detects which registered importer it belongs to (by
@@ -47,6 +47,7 @@ specific branches either way.
 import logging
 import threading
 
+import anyio
 from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from sqlalchemy.orm import Session
 
@@ -81,6 +82,24 @@ def _detect(data: bytes):
     return None
 
 
+async def _read_upload(file: UploadFile, claimed_kind: str | None):
+    """The uploaded bytes and the importer they belong to, or the refusal."""
+    if (file.size or 0) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="File too large")
+    data = await file.read()
+    # In a thread: parsing an archive's headers is CPU work on untrusted bytes.
+    importer = await anyio.to_thread.run_sync(_detect, data)
+    if importer is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Unrecognized export file")
+    if claimed_kind and claimed_kind != importer.KIND:
+        claimed_label = next((i.LABEL for i in IMPORTERS if claimed_kind == i.KIND), claimed_kind)
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"This looks like a {importer.LABEL} export, not {claimed_label}.",
+        )
+    return data, importer
+
+
 @router.get("/sources", response_model=list[ImportSourceOut])
 def import_sources():
     return [{"kind": importer.KIND, "label": importer.LABEL} for importer in IMPORTERS]
@@ -100,21 +119,7 @@ async def import_data(
             detail="Too many imports running right now. Please try again shortly.",
         )
     try:
-        data = await file.read()
-        if len(data) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail="File too large")
-        importer = _detect(data)
-        if importer is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Unrecognized export file",
-            )
-        if claimed_kind and claimed_kind != importer.KIND:
-            claimed_label = next((i.LABEL for i in IMPORTERS if claimed_kind == i.KIND), claimed_kind)
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"This looks like a {importer.LABEL} export, not {claimed_label}.",
-            )
+        data, importer = await _read_upload(file, claimed_kind)
     finally:
         _upload_slots.release()
 
@@ -126,7 +131,7 @@ async def import_data(
     # Atomic check-and-set: if a concurrent request for the same user won the
     # race between is_running (above) and here, try_start_job returns False
     # and we release the slot rather than launching a duplicate thread.
-    if not importer.try_start_job(user.id):
+    if not await anyio.to_thread.run_sync(importer.try_start_job, user.id):
         importer.release_slot()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running")
 

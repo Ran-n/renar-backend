@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/11/22 01:52:28.110411
+Revised: 2026/11/28 18:14:19.940548
 
 Cloudflare Turnstile gate on /auth/register. Mocks the siteverify HTTP call
 (no real network dependency in the suite) — verify_turnstile() itself is a
@@ -10,8 +10,16 @@ thin wrapper around that one call, so mocking it is exercising the same
 code path a real Cloudflare response would hit.
 """
 
+from datetime import timedelta
+
+import httpx
+
 from renar_backend.config import settings
+from renar_backend.database import SessionLocal
+from renar_backend.models import TurnstileWidgetSession, utcnow
 from renar_backend.users import turnstile as turnstile_module
+
+_SOLVED = "resolved"  # a widget session's token once the check is passed
 
 PASSWORD = "password123"
 
@@ -290,3 +298,23 @@ def test_widget_html_standalone_renders_branded_card(monkeypatch):
     assert "Verify you" in html
     assert "window.close" in html
     assert "sess123" in html
+
+
+def test_siteverify_answer_that_is_not_json_fails_the_check(monkeypatch, caplog):
+    answer = httpx.Response(200, text="<html>", request=httpx.Request("POST", "https://x"))
+    monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: answer)
+    assert turnstile_module.verify_turnstile("token", None, enabled=True, secret_key="secret") is False
+    assert "isn't JSON" in caplog.text
+
+
+def test_expired_widget_session_is_unknown_before_it_is_purged(client):
+    with SessionLocal() as db:
+        session_id = turnstile_module.new_widget_session(db)
+        assert turnstile_module.widget_session_exists(db, session_id)
+        row = db.get(TurnstileWidgetSession, session_id)
+        row.token = _SOLVED
+        row.created_at = utcnow() - timedelta(seconds=turnstile_module._WIDGET_SESSION_TTL_SECONDS + 1)
+        db.commit()
+        assert not turnstile_module.widget_session_exists(db, session_id)
+        assert turnstile_module.get_widget_token(db, session_id) is None
+        assert turnstile_module.set_widget_token(db, session_id, "late") is False

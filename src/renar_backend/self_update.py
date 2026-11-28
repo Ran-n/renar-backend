@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.223079
-Revised: 2026/11/13 15:35:13.262401
+Revised: 2026/11/25 09:29:32.431054
 
 The admin panel's one-click server update, as a detached helper process.
 
@@ -56,6 +56,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import ssl
 import subprocess  # nosec B404 -- fixed argv lists only, never a shell
 import sys
@@ -78,7 +79,9 @@ CODE_DIR = "src"
 STATUS_FILE = "self-update-last.json"
 LOCK_FILE = "self-update.lock"
 WORKER_MARKER = "be-worker.json"
+# Shorter than update_check.STALE_LOCK_SECONDS: each step renews the lock.
 STEP_TIMEOUT_SECONDS = 600
+KILL_TIMEOUT_SECONDS = 30
 HEALTH_TIMEOUT_SECONDS = 120
 _LOG_FORMAT = "%(asctime)s [%(levelname)-8s] %(name)s: %(message)s"
 
@@ -101,6 +104,41 @@ def _remove(path: Path) -> None:
         shutil.rmtree(path)
     elif path.exists() or path.is_symlink():
         path.unlink()
+
+
+def _kill_tree(proc: subprocess.Popen) -> None:
+    """Kill the command and everything it started: ``uv run alembic`` killed
+    alone leaves alembic migrating while the update rolls back."""
+    if os.name == "nt":
+        subprocess.run(  # nosec B603 B607 -- fixed argv, the system's own taskkill
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            capture_output=True,
+            timeout=KILL_TIMEOUT_SECONDS,
+            check=False,
+        )
+    else:
+        os.killpg(proc.pid, signal.SIGKILL)
+
+
+def _run_command(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
+    """``subprocess.run`` with a timeout that takes the whole process tree."""
+    with subprocess.Popen(  # nosec B603 -- fixed argv, no shell
+        cmd,
+        cwd=cwd,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        start_new_session=os.name != "nt",  # its own group, for killpg
+    ) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=STEP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            _kill_tree(proc)
+            raise
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
 
 
 # ---- sources: where the new files come from ---------------------------------
@@ -233,17 +271,9 @@ class Updater:
         """Run one command in the repo, its output teed to the log; a
         non-zero exit or a timeout raises StepFailed, so no step fails silently."""
         _log.info("[%s] $ %s", step, " ".join(cmd))
+        self.renew_lock()
         try:
-            proc = subprocess.run(  # nosec B603 -- fixed argv, no shell
-                cmd,
-                cwd=self.repo,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=STEP_TIMEOUT_SECONDS,
-                check=False,
-            )
+            proc = _run_command(cmd, self.repo)
         except (OSError, subprocess.TimeoutExpired) as exc:
             _log.error("[%s] could not run: %s", step, exc)
             raise StepFailed(step, str(exc)) from exc
@@ -271,6 +301,14 @@ class Updater:
         tmp = self.logs / f"{STATUS_FILE}.tmp"
         tmp.write_text(json.dumps(record, indent=2), encoding="utf-8")
         os.replace(tmp, self.logs / STATUS_FILE)
+
+    def renew_lock(self) -> None:
+        """Keep the lock from going stale (update_check.STALE_LOCK_SECONDS)
+        while a long update is still at work."""
+        try:
+            os.utime(self.logs / LOCK_FILE)
+        except FileNotFoundError:
+            _log.warning("the lock file is gone; nothing stops a second update from starting")
 
     def release_lock(self) -> None:
         try:
@@ -318,6 +356,7 @@ class Updater:
 
     def wait_healthy(self, expected_version: str, since: float, step: str) -> None:
         """A worker started after ``since`` answers ``GET /`` with ``expected_version``."""
+        self.renew_lock()
         deadline = time.monotonic() + self.health_timeout
         # Loopback liveness check only: the cert (if any) is for the public
         # hostname, never 127.0.0.1, so hostname/chain checks can't apply.

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 03:02:57.798569
-Revised: 2026/11/22 01:52:25.932653
+Revised: 2026/11/25 10:25:52.562777
 
 Account deletion: the one purge path, shared by self-service
 (DELETE /auth/me) and the admin panel's delete-user action.
@@ -51,6 +51,10 @@ from ..models import (
 from .export import delete_export
 
 _log = logging.getLogger(__name__)
+
+
+class AccountPurgeError(RuntimeError):
+    """Some due accounts could not be deleted (each one is logged)."""
 
 
 def delete_account(user: User, db: Session) -> None:
@@ -106,7 +110,7 @@ def delete_account(user: User, db: Session) -> None:
     db.query(Review).filter(Review.user_id == user_id).delete(synchronize_session=False)
     db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user_id).delete(synchronize_session=False)
     delete_export(user_id)  # the zip lives on disk, not in a row this delete() touches
-    old_avatar_id = user.avatar_id
+    profile_image_ids = {user.avatar_id, user.background_id}
     # custom poster/backdrop references die with the cascading library entries
     # — collect them first so their files can be GC'd after the delete
     poster_image_ids = {
@@ -141,11 +145,10 @@ def delete_account(user: User, db: Session) -> None:
     db.add(ReleasedUsername(username=username, released_at=utcnow()))
     db.delete(user)  # cascades media_items -> episode_watches + watch_events + notifications
     db.flush()
-    gc_image(old_avatar_id, db)
-    for pid in poster_image_ids | backdrop_image_ids | still_image_ids:
+    for pid in (profile_image_ids | poster_image_ids | backdrop_image_ids | still_image_ids) - {None}:
         gc_image(pid, db)
     db.commit()
-    _log.info("deleted account id=%s username=%s", user_id, username)
+    _log.info("deleted account id=%s", user_id)
 
 
 def request_deletion(user: User, db: Session) -> None:
@@ -156,7 +159,7 @@ def request_deletion(user: User, db: Session) -> None:
     window cancels it (routers/auth.py's login)."""
     user.deletion_requested_at = utcnow()
     db.commit()
-    _log.info("account deletion requested: id=%s username=%s", user.id, user.username)
+    _log.info("account deletion requested: id=%s", user.id)
 
 
 def cancel_deletion(user: User, db: Session) -> None:
@@ -165,7 +168,38 @@ def cancel_deletion(user: User, db: Session) -> None:
     login during the grace period."""
     user.deletion_requested_at = None
     db.commit()
-    _log.info("account deletion cancelled: id=%s username=%s", user.id, user.username)
+    _log.info("account deletion cancelled: id=%s", user.id)
+
+
+def _delete_if_due(user_id: int, db: Session, *due) -> bool:
+    """Delete one account if it still meets `due`, checked on the locked row:
+    its owner may have confirmed the address or cancelled the deletion since
+    the caller listed it."""
+    user = db.query(User).filter(User.id == user_id, *due).populate_existing().with_for_update(of=User).first()
+    if user is None:
+        db.rollback()  # release the snapshot; nothing to do
+        return False
+    delete_account(user, db)
+    return True
+
+
+def delete_due_accounts(db: Session, *due) -> int:
+    """Permanently delete every account meeting all of `due` (column
+    conditions). One account that can't be deleted doesn't keep the rest from
+    going, but is raised at the end so the task run shows as failed. Returns
+    the number deleted."""
+    user_ids = [user_id for (user_id,) in db.query(User.id).filter(*due)]
+    deleted, failed = 0, []
+    for user_id in user_ids:
+        try:
+            deleted += _delete_if_due(user_id, db, *due)
+        except Exception:
+            db.rollback()
+            _log.exception("could not delete account id=%s", user_id)
+            failed.append(user_id)
+    if failed:
+        raise AccountPurgeError(f"{len(failed)} accounts not deleted (ids {failed}); {deleted} deleted")
+    return deleted
 
 
 def purge_expired_deletions(db: Session) -> int:
@@ -175,11 +209,7 @@ def purge_expired_deletions(db: Session) -> int:
     from ..site_settings import current as site_settings_current
 
     cutoff = utcnow() - timedelta(days=site_settings_current().deletion_grace_days)
-    stale = db.query(User).filter(User.deletion_requested_at.isnot(None), User.deletion_requested_at < cutoff).all()
-    count = len(stale)
-    for user in stale:
-        delete_account(user, db)
-    return count
+    return delete_due_accounts(db, User.deletion_requested_at.isnot(None), User.deletion_requested_at < cutoff)
 
 
 def purge_released_usernames(db: Session, now: datetime) -> int:

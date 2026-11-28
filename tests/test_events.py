@@ -12,12 +12,16 @@ the same subscribe/publish/queue path the live generator reads from.
 """
 
 import asyncio
+import logging
+import threading
+
+from _events_helpers import InlineLoop
 
 from renar_backend import events
 
 
 def test_subscribe_unsubscribe_registers_and_cleans_up():
-    queue = events.subscribe(1)
+    queue = events.subscribe(1, InlineLoop())
     assert 1 in events._subscribers
     assert queue in events._subscribers[1]
     events.unsubscribe(1, queue)
@@ -29,7 +33,7 @@ def test_unsubscribe_unknown_user_is_a_noop():
 
 
 def test_publish_delivers_to_subscribed_queue():
-    queue = events.subscribe(1)
+    queue = events.subscribe(1, InlineLoop())
     events.publish(1, "settings_changed")
     assert queue.get_nowait() == "settings_changed"
 
@@ -39,7 +43,7 @@ def test_publish_noop_for_user_with_no_subscribers():
 
 
 def test_publish_drops_when_queue_full():
-    queue = events.subscribe(1)
+    queue = events.subscribe(1, InlineLoop())
     for _ in range(queue.maxsize):
         queue.put_nowait("settings_changed")
     events.publish(1, "settings_changed")  # must not raise despite QueueFull
@@ -47,8 +51,8 @@ def test_publish_drops_when_queue_full():
 
 
 def test_publish_only_reaches_subscribers_of_that_user():
-    queue_a = events.subscribe(1)
-    queue_b = events.subscribe(2)
+    queue_a = events.subscribe(1, InlineLoop())
+    queue_b = events.subscribe(2, InlineLoop())
     events.publish(1, "settings_changed")
     assert queue_a.get_nowait() == "settings_changed"
     assert queue_b.qsize() == 0
@@ -70,7 +74,7 @@ def test_stream_publish_reaches_subscriber_queue(client, alice):
     the single-threaded TestClient (which would deadlock against the
     still-open stream)."""
     user, _ = alice
-    queue = events.subscribe(user["id"])
+    queue = events.subscribe(user["id"], InlineLoop())
     events.publish(user["id"], "settings_changed")
     assert queue.get_nowait() == "settings_changed"
 
@@ -165,3 +169,48 @@ def test_stream_gen_disconnect_path(client, alice):
 
     chunks = asyncio.run(run())
     assert chunks == []
+
+
+def test_publish_from_a_worker_thread_runs_on_the_readers_loop(monkeypatch):
+    """An asyncio.Queue may only be touched from its own loop; publish() is
+    called from worker threads, where a bare put_nowait also left a sleeping
+    loop asleep."""
+    ran_in = []
+    real_offer = events._offer
+    monkeypatch.setattr(events, "_offer", lambda *args: (ran_in.append(threading.get_ident()), real_offer(*args)))
+
+    async def run() -> str:
+        queue = events.subscribe(7, asyncio.get_running_loop())
+        try:
+            await asyncio.to_thread(events.publish, 7, "library_changed")
+            return await asyncio.wait_for(queue.get(), timeout=5)
+        finally:
+            events.unsubscribe(7, queue)
+
+    assert asyncio.run(run()) == "library_changed"
+    assert ran_in == [threading.get_ident()]
+
+
+def test_publish_to_a_closed_loop_is_dropped_and_logged(caplog):
+    loop = asyncio.new_event_loop()
+    loop.close()
+    queue = events.subscribe(8, loop)
+    try:
+        with caplog.at_level(logging.INFO, logger=events.__name__):
+            events.publish(8, "library_changed")
+    finally:
+        events.unsubscribe(8, queue)
+    assert queue.empty()
+    assert "event loop has closed" in caplog.text
+
+
+def test_stream_never_read_leaves_no_subscriber(client, alice):
+    """A client gone before the first read never starts the generator, so
+    nothing may be registered before that."""
+    import renar_backend.routers.events as events_router
+
+    user, headers = alice
+    events._subscribers.pop(user["id"], None)
+    token = headers["Authorization"].split(" ", 1)[1]
+    asyncio.run(events_router.stream(_make_fake_request(token)))
+    assert user["id"] not in events._subscribers

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.607537
-Revised: 2026/11/09 23:36:42.636280
+Revised: 2026/11/25 10:25:57.795764
 
 Premium accounts: badge derivation, style colors, verification requests,
 custom posters (upload + GC) and the admin grant/revoke/verify actions.
@@ -13,6 +13,7 @@ import io
 from datetime import timedelta
 
 import pytest
+from _events_helpers import InlineLoop
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
@@ -770,7 +771,7 @@ def test_style_update_no_event_when_no_fields_sent(client, alice):
     user, headers = alice
     _set_premium(user["id"])
 
-    queue = events.subscribe(user["id"])
+    queue = events.subscribe(user["id"], InlineLoop())
     try:
         r = client.patch("/premium/style", json={}, headers=headers)
         assert r.status_code == 200
@@ -800,18 +801,38 @@ def test_verification_request_rejected_when_feature_disabled(client, alice):
 
 
 def test_premium_style_countdown_colors_null_clears_all(client, alice):
-    """PATCH with countdown_colors=null passes validator returning None (line 258)."""
+    """An explicit null clears every override (see PremiumStyleUpdate)."""
     user, headers = alice
     _set_premium(user["id"])
     client.patch("/premium/style", json={"countdown_colors": {"urgent": COLOR}}, headers=headers)
     r = client.patch("/premium/style", json={"countdown_colors": None}, headers=headers)
-    assert r.status_code == 200
+    assert (r.status_code, r.json()["countdown_colors"]) == (200, None)
 
 
 def test_premium_style_status_colors_null_clears_all(client, alice):
-    """PATCH with status_colors=null passes validator returning None (line 270 in schemas.py)."""
+    """An explicit null clears every override (see PremiumStyleUpdate)."""
     user, headers = alice
     _set_premium(user["id"])
     client.patch("/premium/style", json={"status_colors": {"watching": COLOR}}, headers=headers)
     r = client.patch("/premium/style", json={"status_colors": None}, headers=headers)
-    assert r.status_code == 200
+    assert (r.status_code, r.json()["status_colors"]) == (200, None)
+
+
+@pytest.mark.parametrize(("off", "shown"), [("style", True), ("background", False)])
+def test_banner_follows_its_own_perk_not_the_style_one(client, alice, bob, off, shown):
+    from renar_backend import site_settings
+    from renar_backend.models import Image
+
+    user, _ = alice
+    _set_premium(user["id"])
+    with SessionLocal() as db:
+        image = Image(hash="a" * 64)
+        db.add(image)
+        db.flush()
+        db.get(User, user["id"]).background_id = image.id
+        setattr(site_settings.get_site_settings(db), f"premium_{off}_enabled", False)
+        db.commit()
+    site_settings.invalidate()
+    _, headers = bob
+    profile = client.get(f"/users/{user['id']}", headers=headers).json()
+    assert (profile["background"] is not None) is shown

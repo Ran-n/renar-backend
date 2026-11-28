@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/11/09 11:50:01.214419
+Revised: 2026/11/25 09:46:49.622847
 
 retry_unmatched_titles is the periodic counterpart to tmdb_get's retry/
 backoff and the raw-name-keyed import reconciliation: it's what heals a
@@ -13,7 +13,8 @@ user to ever re-import or manually relink (see TODO.md).
 import time as _time
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Title
+from renar_backend.models import MediaType, Title
+from renar_backend.social import notifier
 from renar_backend.social.notifier import retry_unmatched_titles
 
 
@@ -211,3 +212,48 @@ def test_retry_merges_into_a_concurrently_claimed_tmdb_id(client, alice, bob):
         assert db.query(Title).filter(Title.tmdb_id == 777).count() == 1
     finally:
         db.close()
+
+
+def test_retry_recovers_from_details_that_cannot_be_stored(client, alice, monkeypatch):
+    """The match is saved; a database failure storing the rest must not
+    poison the session for the next title."""
+    _, headers = alice
+    first = _add_unmatched(client, headers, title="Raw One")
+    second = _add_unmatched(client, headers, title="Raw Two")
+    ids = {"Raw One": 111, "Raw Two": 222}
+    real, seen = notifier.store_details, []
+
+    def first_fails(db, title, data):
+        seen.append(title.tmdb_id)
+        if len(seen) == 1:
+            db.add(Title(media_type=MediaType.film, title="x", tmdb_id=111, title_key="x"))
+            db.flush()  # unique violation
+        return real(db, title, data)
+
+    monkeypatch.setattr(notifier, "store_details", first_fails)
+    with SessionLocal() as db:
+        n = retry_unmatched_titles(
+            db,
+            search_movie=lambda name, year: ({"id": ids[name], "title": name}, False),
+            fetch_film=lambda tmdb_id: {"poster_path": "/p.jpg"},
+            pace_seconds=0,
+        )
+    assert n == 2
+    for item, name in ((first, "Raw One"), (second, "Raw Two")):
+        assert client.get(f"/media/{item['id']}", headers=headers).json()["tmdb_id"] == ids[name]
+
+
+def test_retry_goes_on_after_a_failing_match(client, alice):
+    _, headers = alice
+    _add_unmatched(client, headers, title="Raw One")
+    _add_unmatched(client, headers, title="Raw Two")
+    calls = []
+
+    def search(name, year):
+        calls.append(name)
+        if len(calls) == 1:
+            raise RuntimeError("TMDB down")
+        return {"id": 5, "title": name}, False
+
+    with SessionLocal() as db:
+        assert retry_unmatched_titles(db, search_movie=search, fetch_film=lambda i: {}, pace_seconds=0) == 1

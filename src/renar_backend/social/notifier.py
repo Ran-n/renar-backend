@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:22:54.723786
-Revised: 2026/11/23 12:52:18.295603
+Revised: 2026/11/25 10:34:18.811103
 
 Background checkers: new-episode notifications, film release-date refresh,
 episode history backfill, and periodic TMDB metadata resync for every
@@ -12,6 +12,9 @@ tracked title (see task_runs.py for the shared enable/interval mechanism).
 import asyncio
 import logging
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 from fastapi import HTTPException
@@ -60,11 +63,116 @@ def _delink_if_dead(db: Session, title: Title, tmdb_id: int, exc: Exception) -> 
     return False
 
 
+@contextmanager
+def _one_title(db: Session, job: str, title_id: int) -> Iterator[None]:
+    """Keep one title's failure to itself: a scan takes minutes, and users
+    delete entries and merges delete titles while it runs."""
+    try:
+        yield
+    except Exception:
+        # first: after a failed flush the session refuses everything else
+        db.rollback()
+        _log.exception("%s failed for title %s", job, title_id)
+
+
+def _refresh_title(db: Session, title_id: int, tmdb_id: int, fetch) -> tuple[Title, dict] | None:
+    """Fetch a title's details and store them (tmdb_cache plus the typed Title
+    columns: show_status, next_episode_air_date, ...). None when TMDB gave
+    nothing or the title is gone. Commits per title, not once per scan: a
+    long transaction would hold tmdb_cache row locks for every title it has
+    touched so far, and can deadlock against the other background loops
+    updating the same rows in a different order."""
+    try:
+        data = fetch(tmdb_id)
+    except Exception as exc:
+        title = db.get(Title, title_id, populate_existing=True)
+        if title is not None and not _delink_if_dead(db, title, tmdb_id, exc):
+            _log.warning("TMDB fetch failed for title %s (tmdb %s): %s", title_id, tmdb_id, exc)
+        return None
+    title = db.get(Title, title_id, populate_existing=True)
+    if title is None or title.tmdb_id != tmdb_id:
+        _log.info("title %s was merged or relinked during the scan; skipped", title_id)
+        return None
+    store_details(db, title, data)
+    db.commit()
+    return title, data
+
+
+@dataclass(frozen=True)
+class _AiredEpisode:
+    show_name: str
+    season: int
+    number: int
+    body: str
+
+
+def _recent_episode(title: Title, data: dict) -> _AiredEpisode | None:
+    """The show's last aired episode, when it aired within RECENT_DAYS."""
+    last = data.get("last_episode_to_air") or {}
+    air_str, season, number = last.get("air_date"), last.get("season_number"), last.get("episode_number")
+    if not air_str or season is None or number is None:
+        return None
+    try:
+        air = date.fromisoformat(air_str)
+    except ValueError:
+        _log.warning("malformed air_date %r for title %s", air_str, title.id)
+        return None
+    today = date.today()
+    if air > today or air < today - timedelta(days=RECENT_DAYS):
+        return None
+    name = last.get("name") or f"Episode {number}"
+    body = f"S{season:02d}E{number:02d} · {name} · aired {air_str}"
+    return _AiredEpisode(data.get("name") or title.title, season, number, body)
+
+
+def _notify(db: Session, item: LibraryEntry, aired: _AiredEpisode) -> bool:
+    """Add the notification for `item`'s owner, unless they watched the
+    episode or were told already. Returns whether one was added."""
+    where = {"media_item_id": item.id, "season": aired.season, "episode": aired.number}
+    if db.query(EpisodeWatch).filter_by(**where).first():
+        return False
+    # a show the user finished has a new, unwatched episode now — resurface
+    # it under "watching" so it reappears on Home instead of staying parked
+    # under "completed" forever.
+    if item.status == WatchStatus.completed:
+        item.status = WatchStatus.watching
+    where |= {"user_id": item.user_id, "kind": "new_episode"}
+    if db.query(Notification).filter_by(**where).first():
+        return False
+    db.add(Notification(**where, title=f"New episode: {aired.show_name}", body=aired.body))
+    return True
+
+
+def _check_show(db: Session, title_id: int, tmdb_id: int, fetch) -> int:
+    """Refresh one show and notify whoever tracks it; returns how many
+    notifications it added."""
+    refreshed = _refresh_title(db, title_id, tmdb_id, fetch)
+    if refreshed is None:
+        return 0
+    title, data = refreshed
+    sync_announced_seasons(db, title)
+    aired = _recent_episode(title, data)
+    if aired is None:
+        return 0
+    # read now, not at the start of the scan: entries come and go meanwhile
+    entries = (
+        db.query(LibraryEntry)
+        .filter(LibraryEntry.title_id == title_id, LibraryEntry.status != WatchStatus.dropped)
+        .populate_existing()
+        .all()
+    )
+    notified = [item.user_id for item in entries if _notify(db, item, aired)]
+    db.commit()
+    for user_id in notified:
+        publish_event(user_id, "notification_changed")
+    return len(notified)
+
+
 def check_new_episodes(db: Session, fetch=fetch_show) -> int:
     """Scan all tracked TV shows once; returns number of notifications created."""
-    items = (
-        db.query(LibraryEntry)
-        .join(Title, LibraryEntry.title_id == Title.id)
+    shows = (
+        db.query(Title.id, Title.tmdb_id)
+        .join(LibraryEntry, LibraryEntry.title_id == Title.id)
         .filter(
             Title.media_type == MediaType.tv_show,
             Title.tmdb_id.isnot(None),
@@ -73,91 +181,13 @@ def check_new_episodes(db: Session, fetch=fetch_show) -> int:
             # visit still refreshes show_status, so revivals recover)
             or_(Title.show_status.is_(None), Title.show_status.notin_(ENDED_STATUSES)),
         )
+        .distinct()
         .all()
     )
-    by_tmdb: dict[int, list[LibraryEntry]] = {}
-    for item in items:
-        by_tmdb.setdefault(item.tmdb_id, []).append(item)
-
     created = 0
-    today = date.today()
-    for tmdb_id, group in by_tmdb.items():
-        try:
-            data = fetch(tmdb_id)
-        except Exception as exc:
-            if not _delink_if_dead(db, group[0].title_ref, tmdb_id, exc):
-                _log.warning("TMDB fetch failed for show %s: %s", tmdb_id, exc)
-            continue
-        # the payload is already in hand — persist it (tmdb_cache + typed
-        # Title columns: show_status, next_episode_air_date, ...) for free
-        store_details(db, group[0].title_ref, data)
-        # committed first, so no row lock is held across its TMDB call (see
-        # the per-show commit below)
-        db.commit()
-        sync_announced_seasons(db, group[0].title_ref)
-        last = data.get("last_episode_to_air") or {}
-        air_str = last.get("air_date")
-        season = last.get("season_number")
-        episode = last.get("episode_number")
-        if not air_str or season is None or episode is None:
-            continue
-        try:
-            air = date.fromisoformat(air_str)
-        except ValueError:
-            _log.warning("malformed air_date %r for show %s", air_str, tmdb_id)
-            continue
-        if air > today or air < today - timedelta(days=RECENT_DAYS):
-            continue
-
-        show_name = data.get("name") or group[0].title
-        ep_name = last.get("name") or f"Episode {episode}"
-        notified_user_ids: set[int] = set()
-        for item in group:
-            already_watched = (
-                db.query(EpisodeWatch).filter_by(media_item_id=item.id, season=season, episode=episode).first()
-            )
-            if already_watched:
-                continue
-            # a show the user finished has a new, unwatched episode now —
-            # resurface it under "watching" so it reappears on Home instead
-            # of staying parked under "completed" forever.
-            if item.status == WatchStatus.completed:
-                item.status = WatchStatus.watching
-            already_notified = (
-                db.query(Notification)
-                .filter_by(
-                    user_id=item.user_id,
-                    media_item_id=item.id,
-                    season=season,
-                    episode=episode,
-                    kind="new_episode",
-                )
-                .first()
-            )
-            if already_notified:
-                continue
-            db.add(
-                Notification(
-                    user_id=item.user_id,
-                    media_item_id=item.id,
-                    kind="new_episode",
-                    title=f"New episode: {show_name}",
-                    body=f"S{season:02d}E{episode:02d} · {ep_name} · aired {air_str}",
-                    season=season,
-                    episode=episode,
-                )
-            )
-            notified_user_ids.add(item.user_id)
-            created += 1
-        # commit per show instead of batching the whole scan into one
-        # transaction — otherwise this loop holds tmdb_cache row locks for
-        # every title it has touched so far, and can deadlock against the
-        # other background loops (film_check, tmdb_metadata_resync, ...)
-        # updating the same rows in a different order (see also
-        # resync_tmdb_metadata / check_upcoming_films below).
-        db.commit()
-        for user_id in notified_user_ids:
-            publish_event(user_id, "notification_changed")
+    for title_id, tmdb_id in shows:
+        with _one_title(db, "new-episode check", title_id):
+            created += _check_show(db, title_id, tmdb_id, fetch)
     return created
 
 
@@ -165,8 +195,8 @@ def check_upcoming_films(db: Session, fetch=fetch_film) -> int:
     """Refresh Title.release_date for tracked want-to-watch films whose
     release hasn't happened yet, so /upcoming can read it without hitting
     TMDB on the request path. Returns number of titles refreshed."""
-    titles = (
-        db.query(Title)
+    films = (
+        db.query(Title.id, Title.tmdb_id)
         .join(LibraryEntry, LibraryEntry.title_id == Title.id)
         .filter(
             Title.media_type == MediaType.film,
@@ -180,19 +210,9 @@ def check_upcoming_films(db: Session, fetch=fetch_film) -> int:
         .all()
     )
     refreshed = 0
-    for title in titles:
-        try:
-            data = fetch(title.tmdb_id)
-        except Exception as exc:
-            if not _delink_if_dead(db, title, title.tmdb_id, exc):
-                _log.warning("TMDB fetch failed for film %s: %s", title.tmdb_id, exc)
-            continue
-        store_details(db, title, data)
-        refreshed += 1
-        # commit per title, not once for the whole scan — see the comment
-        # in check_new_episodes on why a long-held transaction here
-        # deadlocks against the other tmdb_cache writers.
-        db.commit()
+    for title_id, tmdb_id in films:
+        with _one_title(db, "film release check", title_id):
+            refreshed += _refresh_title(db, title_id, tmdb_id, fetch) is not None
     return refreshed
 
 
@@ -212,13 +232,9 @@ def sync_episode_history(db: Session) -> int:
         .distinct()
         .all()
     )
-    for title in titles:
-        try:
+    for title_id, title in [(t.id, t) for t in titles]:
+        with _one_title(db, "episode history sync", title_id):
             sync_show_episodes(db, title)
-        except Exception:
-            # first: after a failed flush even reading title.id raises
-            db.rollback()
-            _log.exception("episode history sync failed for title %s", title.id)
     return len(titles)
 
 
@@ -230,30 +246,21 @@ def resync_tmdb_metadata(db: Session, fetch_show=fetch_show, fetch_film=fetch_fi
     pick it up. This is the only job that revisits those too. Returns the
     number of titles successfully refreshed."""
     titles = (
-        db.query(Title)
+        db.query(Title.id, Title.tmdb_id, Title.media_type)
         .join(LibraryEntry, LibraryEntry.title_id == Title.id)
         .filter(Title.tmdb_id.isnot(None))
         .distinct()
         .all()
     )
     refreshed = 0
-    for title in titles:
-        fetch = fetch_show if title.media_type == MediaType.tv_show else fetch_film
-        try:
-            data = fetch(title.tmdb_id)
-        except Exception as exc:
-            if not _delink_if_dead(db, title, title.tmdb_id, exc):
-                _log.warning("TMDB resync fetch failed for title %s (tmdb %s): %s", title.id, title.tmdb_id, exc)
-            continue
-        store_details(db, title, data)
-        refreshed += 1
-        # commit per title, not once for the whole scan — see the comment
-        # in check_new_episodes on why a long-held transaction here
-        # deadlocks against the other tmdb_cache writers. Committing before
-        # the pacing sleep also means the row lock isn't held across it.
-        db.commit()
-        if pace_seconds:
-            time.sleep(pace_seconds)  # spread requests instead of bursting TMDB (no rate limiting in tmdb_http.py)
+    for title_id, tmdb_id, media_type in titles:
+        fetch = fetch_show if media_type == MediaType.tv_show else fetch_film
+        with _one_title(db, "TMDB resync", title_id):
+            if _refresh_title(db, title_id, tmdb_id, fetch) is None:
+                continue
+            refreshed += 1
+            if pace_seconds:  # after the commit, so no row lock is held across the pause
+                time.sleep(pace_seconds)  # spread requests instead of bursting TMDB (no rate limiting in tmdb_http.py)
     return refreshed
 
 
@@ -263,6 +270,64 @@ def resync_tmdb_metadata_once() -> int:
         return resync_tmdb_metadata(db)
     finally:
         db.close()
+
+
+@dataclass(frozen=True)
+class _Matchers:
+    """The TMDB lookups retry_unmatched_titles tries, replaceable in tests.
+
+    When a title already carries a `tvdb_id`, `find_by_tvdb` (TMDB's own
+    `/find` crosswalk by TVDB id) is tried before the plain name search —
+    far more reliable, and already the identity TV Time gave us. A movie
+    that now resolves as a TV show is left alone — a genuine media_type
+    change isn't something this can safely rewrite in place, so it's left
+    for the manual "Link to catalog" relink instead."""
+
+    search_tv: Callable
+    search_movie: Callable
+    find_by_tvdb: Callable
+
+    def match(self, title: Title) -> dict | None:
+        if title.media_type == MediaType.tv_show:
+            found = self.find_by_tvdb(str(title.tvdb_id)) if title.tvdb_id else None
+            return found or self.search_tv(title.title)
+        found, is_tv = self.search_movie(title.title, str(title.year) if title.year else None)
+        return None if is_tv else found
+
+
+def _matchers(search_tv, search_movie, find_by_tvdb) -> _Matchers:
+    """Those given, and for the rest the ones the TV Time importer uses."""
+    from ..users.tvtime_import import _find_tv_by_tvdb, _search_movie, _search_tv  # avoids a load-time cycle
+
+    return _Matchers(search_tv or _search_tv, search_movie or _search_movie, find_by_tvdb or _find_tv_by_tvdb)
+
+
+def _link_match(db: Session, title_row: Title, found: dict) -> Title | None:
+    """Give `title_row` the identity TMDB found and commit. Returns the Title
+    that now carries it: another one when the id was already claimed
+    (merge_titles, inside backfill_title_tmdb_id, folded `title_row` into
+    it), None when the claim was lost to another writer."""
+    tmdb_id, media_type = found["id"], title_row.media_type
+    resolved_title = found.get("name" if media_type == MediaType.tv_show else "title") or title_row.title
+    backfill_title_tmdb_id(db, title_row, tmdb_id, title=resolved_title)
+    resolved = title_row if not inspect(title_row).deleted else find_title(db, media_type, tmdb_id, None)
+    if resolved is None or resolved.tmdb_id != tmdb_id:
+        db.rollback()
+        return None
+    db.commit()
+    return resolved
+
+
+def _store_match_details(db: Session, title: Title, fetch) -> None:
+    """Best-effort: identity (tmdb_id, title) is already saved, only the
+    richer metadata (genres, overview, ...) is missing until the next run."""
+    title_id, tmdb_id = title.id, title.tmdb_id
+    try:
+        store_details(db, title, fetch(tmdb_id))
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        _log.warning("TMDB details fetch failed after relinking title %s (tmdb %s): %s", title_id, tmdb_id, exc)
 
 
 def retry_unmatched_titles(
@@ -285,68 +350,21 @@ def retry_unmatched_titles(
     that keeps failing on all of the above with nobody ever re-importing. A
     Title is shared across every user tracking it, so one successful match
     here fixes every affected library entry at once, not just one
-    account's.
-
-    When a title already carries a `tvdb_id`, `find_by_tvdb` (TMDB's own
-    `/find` crosswalk by TVDB id) is tried before the plain name search —
-    far more reliable, and already the identity TV Time gave us. `search_tv`
-    /`search_movie`/`find_by_tvdb` default to the same matchers the TV Time
-    importer uses (lazy-imported to avoid a load-time cycle); overridable
-    for tests. A movie that now resolves as a TV show is left alone — a
-    genuine media_type change isn't something this can safely rewrite in
-    place, so it's left for the manual "Link to catalog" relink instead.
+    account's. `search_tv`/`search_movie`/`find_by_tvdb` are overridable for
+    tests (see `_Matchers`).
     """
-    if search_tv is None or search_movie is None or find_by_tvdb is None:
-        from ..users.tvtime_import import _find_tv_by_tvdb, _search_movie, _search_tv  # avoids a load-time cycle
-
-        search_tv = search_tv or _search_tv
-        search_movie = search_movie or _search_movie
-        find_by_tvdb = find_by_tvdb or _find_tv_by_tvdb
-
-    titles = db.query(Title).filter(Title.tmdb_id.is_(None)).all()
+    matchers = _matchers(search_tv, search_movie, find_by_tvdb)
     fixed = 0
-    for title_row in titles:
-        try:
-            if title_row.media_type == MediaType.tv_show:
-                found = find_by_tvdb(str(title_row.tvdb_id)) if title_row.tvdb_id else None
-                found = found or search_tv(title_row.title)
-            else:
-                found, is_tv = search_movie(title_row.title, str(title_row.year) if title_row.year else None)
-                if is_tv:
-                    continue
-        except Exception as exc:
-            _log.warning("TMDB retry search failed for title %s (%r): %s", title_row.id, title_row.title, exc)
-            continue
-        if found is None:
-            continue
-
-        tmdb_id = found["id"]
-        media_type = title_row.media_type
-        name_field = "name" if media_type == MediaType.tv_show else "title"
-        resolved_title = found.get(name_field) or title_row.title
-        backfill_title_tmdb_id(db, title_row, tmdb_id, title=resolved_title)
-        # tmdb_id was already claimed by another Title: merge_titles (inside
-        # backfill_title_tmdb_id) folds title_row into that Title and deletes
-        # title_row, so the row now carrying tmdb_id is that other Title, not
-        # title_row itself — re-resolve before checking/using it below.
-        resolved = title_row if not inspect(title_row).deleted else find_title(db, media_type, tmdb_id, None)
-        if resolved is None or resolved.tmdb_id != tmdb_id:
-            db.rollback()  # lost a race to another writer claiming this tmdb_id first
-            continue
-        db.commit()
-
-        try:
-            fetch = fetch_show if media_type == MediaType.tv_show else fetch_film
-            data = fetch(tmdb_id)
-            store_details(db, resolved, data)
-            db.commit()
-        except Exception as exc:
-            # identity (tmdb_id, title) is already saved above; only the
-            # richer metadata (genres, overview, ...) is missing this round
-            _log.warning("TMDB details fetch failed after relinking title %s (tmdb %s): %s", resolved.id, tmdb_id, exc)
-        fixed += 1
-        if pace_seconds:
-            time.sleep(pace_seconds)  # spread requests instead of bursting TMDB
+    for title_id, title_row in [(t.id, t) for t in db.query(Title).filter(Title.tmdb_id.is_(None))]:
+        with _one_title(db, "unmatched title retry", title_id):
+            found = matchers.match(title_row)
+            resolved = _link_match(db, title_row, found) if found is not None else None
+            if resolved is None:
+                continue
+            _store_match_details(db, resolved, fetch_show if resolved.media_type == MediaType.tv_show else fetch_film)
+            fixed += 1
+            if pace_seconds:
+                time.sleep(pace_seconds)  # spread requests instead of bursting TMDB
     return fixed
 
 
@@ -490,6 +508,15 @@ def purge_expired_decisions_once() -> int:
         db.close()
 
 
+async def _try_purge(purge: Callable[[], int]) -> int | None:
+    """Rows purged, None when it failed: one failing purge never skips the next."""
+    try:
+        return await asyncio.to_thread(purge)
+    except Exception:
+        _log.exception("account purge: %s failed", purge.__name__)
+        return None
+
+
 async def _account_purge_loop() -> None:
     await asyncio.sleep(15)
     while True:
@@ -497,19 +524,18 @@ async def _account_purge_loop() -> None:
             _log.info("account purge skipped: disabled")
         else:
             started = utcnow()
-            try:
-                n = await asyncio.to_thread(purge_expired_deletions_once)
-                names = await asyncio.to_thread(purge_released_usernames_once)
-                decisions = await asyncio.to_thread(purge_expired_decisions_once)
+            n = await _try_purge(purge_expired_deletions_once)
+            names = await _try_purge(purge_released_usernames_once)
+            decisions = await _try_purge(purge_expired_decisions_once)
+            if None in (n, names, decisions):
+                task_runs.record_run("account_purge", started, "error", "purge failed, see server logs")
+            else:
                 detail = (
                     f"{n} accounts removed, {names} released usernames forgotten, "
                     f"{decisions} moderation decisions deleted"
                 )
                 _log.info("account purge done: %s", detail)
                 task_runs.record_run("account_purge", started, "ok", detail)
-            except Exception:
-                _log.exception("account purge failed")
-                task_runs.record_run("account_purge", started, "error", "purge failed, see server logs")
         await asyncio.sleep(task_runs.get_interval_minutes("account_purge") * 60)
 
 

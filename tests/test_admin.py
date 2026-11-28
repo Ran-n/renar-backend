@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/11/22 03:03:52.975132
+Revised: 2026/11/25 09:29:34.386764
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -11,6 +11,7 @@ import base64
 import io
 from datetime import timedelta
 
+import pytest
 from conftest import PASSWORD
 
 from renar_backend.database import SessionLocal
@@ -559,7 +560,7 @@ def test_admin_periodic_tasks_toggle_rejects_unknown_task(client, admin_enabled)
         headers=admin_enabled,
         follow_redirects=False,
     )
-    assert r.status_code == 303
+    assert r.status_code == 422
 
     db = SessionLocal()
     try:
@@ -633,7 +634,7 @@ def test_admin_periodic_tasks_interval_rejects_out_of_range(client, admin_enable
         headers=admin_enabled,
         follow_redirects=False,
     )
-    assert r.status_code == 303
+    assert r.status_code == 422
 
     db = SessionLocal()
     try:
@@ -649,7 +650,7 @@ def test_admin_periodic_tasks_interval_rejects_unknown_task(client, admin_enable
         headers=admin_enabled,
         follow_redirects=False,
     )
-    assert r.status_code == 303
+    assert r.status_code == 422
 
     db = SessionLocal()
     try:
@@ -716,9 +717,8 @@ def test_task_runs_record_run_swallows_db_error(admin_enabled, monkeypatch):
     task_runs.record_run("episode_check", utcnow(), "ok", "ignored")
 
 
-def test_task_runs_list_runs_swallows_db_error(admin_enabled, monkeypatch):
-    """list_runs() returns {} instead of raising when the DB read fails —
-    covers task_runs.py lines 232-234."""
+def test_task_runs_list_runs_raises_when_the_table_cant_be_read(admin_enabled, monkeypatch):
+    """An empty answer would show every task as enabled and never run."""
     import renar_backend.task_runs as tr_mod
     from renar_backend import task_runs
 
@@ -726,8 +726,8 @@ def test_task_runs_list_runs_swallows_db_error(admin_enabled, monkeypatch):
         raise RuntimeError("db is down")
 
     monkeypatch.setattr(tr_mod, "SessionLocal", _exploding_session)
-    result = task_runs.list_runs()
-    assert result == {}
+    with pytest.raises(RuntimeError, match="db is down"):
+        task_runs.list_runs()
 
 
 def test_task_runs_state_falls_back_to_defaults_on_load_error(admin_enabled, monkeypatch):
@@ -1594,15 +1594,15 @@ def test_admin_premium_toggle_enables_feature(client, admin_enabled):
         db.close()
 
 
-def test_admin_premium_toggle_unknown_feature_redirects(client, admin_enabled):
-    """Unknown feature hits the early-return branch (line 271) without touching DB."""
+def test_admin_premium_toggle_unknown_feature_is_refused(client, admin_enabled):
+    """An unknown feature is an error, not a redirect that looks like a save."""
     r = client.post(
         "/admin/premium/toggle",
         data={"feature": "not_a_real_feature", "value": "1"},
         headers=admin_enabled,
         follow_redirects=False,
     )
-    assert r.status_code == 303
+    assert r.status_code == 422
 
 
 # ---------- admin comments scoped like/report counts (pass 2 audit) ----------

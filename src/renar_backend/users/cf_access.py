@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:52:55.150739
-Revised: 2026/11/15 11:56:21.200181
+Revised: 2026/11/25 10:25:52.877313
 
 Cloudflare Access check for the admin path.
 
@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from ..config import settings
-from .security import client_ip
+from .security import client_ip, is_admin_path
 
 _log = logging.getLogger(__name__)
 
@@ -116,11 +116,6 @@ def verify_access_jwt(token: str | None) -> None:
         )
     except jwt.InvalidTokenError as exc:
         raise AccessDenied(_reason(exc)) from exc
-
-
-def is_admin_path(path: str) -> bool:
-    admin_path = settings.admin_path.rstrip("/") or "/admin"
-    return path == admin_path or path.startswith(f"{admin_path}/")
 
 
 class CloudflareAccessMiddleware(BaseHTTPMiddleware):

@@ -2,11 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:55.818208
-Revised: 2026/11/22 01:52:22.579162
+Revised: 2026/11/25 09:29:29.936144
 
 Admin moderation of user reports: reported reviews (with delete) and
 reported users (with a link to the user's admin page, where ban and edit
-live). Comment reports are shown on the Comment Manager (moderation.py).
+live). Either kind's reports can be dismissed. Comment reports are shown on
+the Comment Manager (moderation.py).
 """
 
 import html
@@ -19,9 +20,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from ...database import get_db
 from ...models import ModerationAction, Review, ReviewReport, User, UserReport
-from ...moderation.decisions import Measure, record_and_notify, review_reporters
+from ...moderation.decisions import Measure, profile_reporters, record_and_notify, review_reporters
 from ...users.auth import require_admin as _require_admin
-from ._html import _P, _fmt_ts, _usage_page
+from ._html import _P, _fmt_ts, _usage_page, confirm_attr
 from ._moderation_form import dismissal_fields, measure_fields, parse_reason
 
 router = APIRouter()
@@ -40,17 +41,17 @@ _FLAG_ICON = (
 )
 
 
-def _count_cell(count: int) -> str:
-    return f'<span style="color:#fb4934;font-weight:600">&#x2691; {count}</span>'
+def count_cell(count: int) -> str:
+    return f'<span style="color:var(--red);font-weight:600">&#x2691; {count}</span>'
 
 
-def _reasons_cell(reasons: list[str]) -> str:
+def reasons_cell(reasons: list[str]) -> str:
     """The latest non-empty reasons, one per line; a dash when nobody gave one."""
     shown = [html.escape(r) for r in reasons if r][:_LATEST_REASONS]
     return "<br>".join(shown) if shown else "&mdash;"
 
 
-def _latest_reasons(db: Session, model: type, target_column, target_ids: list[int]) -> dict[int, list[str]]:
+def latest_reasons(db: Session, model: type, target_column, target_ids: list[int]) -> dict[int, list[str]]:
     """`{target_id: [reason, ...]}` newest first, for the targets on the page
     (one query, not one per row)."""
     reasons: dict[int, list[str]] = {}
@@ -88,19 +89,19 @@ def _table(title: str, total: int, headers: list[str], rows: str, empty: str) ->
 def _render_reported_reviews(reviews: list[tuple[Review, int]], reasons: dict[int, list[str]]) -> str:
     rows = ""
     for review, count in reviews:
-        name_esc = html.escape(review.author.username) if review.author else "?"
+        name = review.author.username
         title_esc = html.escape(review.title_ref.title) if review.title_ref else "(deleted title)"
         rows += f"""
         <tr>
-          <td class="td-label"><a class="td-link" href="{_P}/users/{review.user_id}">{name_esc}</a></td>
+          <td class="td-label"><a class="td-link" href="{_P}/users/{review.user_id}">{html.escape(name)}</a></td>
           <td class="td-email">{title_esc}</td>
           <td><div class="td-text">{html.escape(review.text)}</div></td>
-          <td class="td-count">{_count_cell(count)}</td>
-          <td><div class="td-text">{_reasons_cell(reasons.get(review.id, []))}</div></td>
+          <td class="td-count">{count_cell(count)}</td>
+          <td><div class="td-text">{reasons_cell(reasons.get(review.id, []))}</div></td>
           <td class="td-ts">{_fmt_ts(review.created_at)}</td>
           <td><div class="td-actions">
             <form method="post" action="{_P}/reported-reviews/{review.id}/delete"
-                  onsubmit="return confirm('Delete this review by [{name_esc}]? They get an e-mail with the reason.')"
+                  {confirm_attr(f"Delete this review by [{name}]? They get an e-mail with the reason.")}
                   style="display:contents">
               {measure_fields()}
               <button class="btn-sm btn-purge" type="submit">Delete</button>
@@ -123,11 +124,17 @@ def _render_reported_users(users: list[tuple[User, int]], reasons: dict[int, lis
         rows += f"""
         <tr>
           <td class="td-label"><a class="td-link" href="{_P}/users/{user.id}">{name_esc}</a></td>
-          <td class="td-count">{_count_cell(count)}</td>
-          <td><div class="td-text">{_reasons_cell(reasons.get(user.id, []))}</div></td>
+          <td class="td-count">{count_cell(count)}</td>
+          <td><div class="td-text">{reasons_cell(reasons.get(user.id, []))}</div></td>
           <td class="td-ts">{_fmt_ts(user.created_at)}</td>
+          <td><div class="td-actions">
+            <form method="post" action="{_P}/reported-users/{user.id}/dismiss" style="display:contents">
+              {dismissal_fields()}
+              <button class="btn-sm" type="submit">Dismiss reports</button>
+            </form>
+          </div></td>
         </tr>"""
-    headers = ["User", "Reports", "Latest reasons", "Joined"]
+    headers = ["User", "Reports", "Latest reasons", "Joined", ""]
     inner = _table("Reported users", len(users), headers, rows, "No reported users")
     return _usage_page("Reported Users", _FLAG_ICON, _P, "Admin", inner)
 
@@ -153,8 +160,9 @@ def list_reported_reviews(
         .filter(Review.id.in_(ids))
         .all()
     }
-    reviews = [(reviews_by_id[review_id], n) for review_id, n in counts]
-    return _render_reported_reviews(reviews, _latest_reasons(db, ReviewReport, ReviewReport.review_id, ids))
+    # one deleted between the two queries is simply gone from the list
+    reviews = [(reviews_by_id[review_id], n) for review_id, n in counts if review_id in reviews_by_id]
+    return _render_reported_reviews(reviews, latest_reasons(db, ReviewReport, ReviewReport.review_id, ids))
 
 
 def _review_or_404(db: Session, review_id: int) -> Review:
@@ -233,5 +241,36 @@ def list_reported_users(
     )
     ids = [user_id for user_id, _n in counts]
     users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_(ids)).all()}
-    users = [(users_by_id[user_id], n) for user_id, n in counts]
-    return _render_reported_users(users, _latest_reasons(db, UserReport, UserReport.reported_user_id, ids))
+    users = [(users_by_id[user_id], n) for user_id, n in counts if user_id in users_by_id]
+    return _render_reported_users(users, latest_reasons(db, UserReport, UserReport.reported_user_id, ids))
+
+
+@router.post("/reported-users/{user_id}/dismiss", include_in_schema=False)
+def dismiss_profile_reports(
+    user_id: int,
+    background_tasks: BackgroundTasks,
+    reason: str = Form(default=""),
+    details: str = Form(default=""),
+    admin_user: str = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    """Clear the profile's reports and tell each reporter no rule was broken
+    (DSA art. 16(5))."""
+    user = db.get(User, user_id)
+    reporters = profile_reporters(db, user_id)
+    if user is None or not reporters:
+        raise HTTPException(status_code=404, detail="This user has no reports")
+    action = ModerationAction.profile_report_dismissed
+    measure = Measure(
+        action=action,
+        reason=parse_reason(action, reason),
+        moderator=admin_user,
+        user=user,
+        details=details,
+        reporters=reporters,
+    )
+    record_and_notify(db, measure, background_tasks)
+    db.query(UserReport).filter(UserReport.reported_user_id == user_id).delete(synchronize_session=False)
+    db.commit()
+    _log.info("admin=%s dismissed %d report(s) on user id=%s", admin_user, len(reporters), user_id)
+    return RedirectResponse(f"{_P}/reported-users", status_code=303)

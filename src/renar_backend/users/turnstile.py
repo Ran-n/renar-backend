@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/08/21 16:27:43.086775
+Revised: 2026/11/25 10:25:54.142207
 
 Cloudflare Turnstile verification for /auth/register. See tmdb/tmdb_http.py
 for the same pooled-client pattern this mirrors.
@@ -22,7 +22,7 @@ was tried first and hit exactly that during 2026-08-20's Turnstile rollout).
 import html
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import httpx
 from sqlalchemy.orm import Session
@@ -60,20 +60,33 @@ def verify_turnstile(token: str, remote_ip: str | None, *, enabled: bool, secret
     try:
         resp = http_client.post(SITEVERIFY_URL, data=data)
         resp.raise_for_status()
+        result = resp.json()
     except httpx.HTTPError:
         _log.warning("could not reach Cloudflare Turnstile siteverify", exc_info=True)
         return False
+    except ValueError:
+        _log.warning("Cloudflare Turnstile siteverify answered something that isn't JSON", exc_info=True)
+        return False
 
-    result = resp.json()
     if not result.get("success"):
         _log.info("turnstile verification failed: %s", result.get("error-codes"))
     return bool(result.get("success"))
 
 
+def _oldest_live_start() -> datetime:
+    return utcnow() - timedelta(seconds=_WIDGET_SESSION_TTL_SECONDS)
+
+
 def _purge_expired_widget_sessions(db: Session) -> None:
-    cutoff = utcnow() - timedelta(seconds=_WIDGET_SESSION_TTL_SECONDS)
-    db.query(TurnstileWidgetSession).filter(TurnstileWidgetSession.created_at < cutoff).delete()
+    db.query(TurnstileWidgetSession).filter(TurnstileWidgetSession.created_at < _oldest_live_start()).delete()
     db.commit()
+
+
+def _live_session(db: Session, session_id: str) -> TurnstileWidgetSession | None:
+    """None for an unknown or expired session: expired rows are only purged
+    when the next session starts."""
+    row = db.get(TurnstileWidgetSession, session_id)
+    return row if row is not None and row.created_at >= _oldest_live_start() else None
 
 
 def new_widget_session(db: Session) -> str:
@@ -85,18 +98,18 @@ def new_widget_session(db: Session) -> str:
 
 
 def widget_session_exists(db: Session, session_id: str) -> bool:
-    return db.get(TurnstileWidgetSession, session_id) is not None
+    return _live_session(db, session_id) is not None
 
 
 def get_widget_token(db: Session, session_id: str) -> str | None:
-    row = db.get(TurnstileWidgetSession, session_id)
+    row = _live_session(db, session_id)
     return row.token if row else None
 
 
 def set_widget_token(db: Session, session_id: str, token: str) -> bool:
     """True if the session existed and was updated; False for an unknown or
     expired session_id, so the caller can 404 instead of silently no-op'ing."""
-    row = db.get(TurnstileWidgetSession, session_id)
+    row = _live_session(db, session_id)
     if row is None:
         return False
     row.token = token

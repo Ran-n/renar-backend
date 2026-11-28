@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/11/22 01:52:27.310369
+Revised: 2026/11/25 10:34:19.235052
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -12,14 +12,20 @@ for the rest of the suite (see conftest._confirm_email) — these tests
 register through the API directly to exercise the unconfirmed path itself.
 """
 
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
 import pytest
+from _race_helpers import integrity_error
 from conftest import PASSWORD, admin_headers, hard_delete
+from fastapi import HTTPException
 
 from renar_backend import site_settings
+from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import AppCounters, EmailConfirmationCode, SiteSettings, User, utcnow
+from renar_backend.users import accounts, mailer
 from renar_backend.users import email_confirmation as ec
 
 CODE = "424242"
@@ -529,7 +535,9 @@ def test_email_change_two_step_flow(client, monkeypatch):
     changed = _get_user(user["id"])
     assert changed.email == "alice@example.com"  # not swapped yet
     assert changed.pending_email == "alice-new@example.com"
-    assert changed.email_confirmed is False  # revoked until the new address re-proves ownership
+    assert changed.email_confirmed is True  # the current address still is confirmed
+    # ...while clients are told a code is awaited, which is how they know to ask for it
+    assert (r.json()["email_confirmed"], r.json()["pending_email"]) == (False, "alice-new@example.com")
 
     # step 1: the OLD address authorizes the change
     r = client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": "222222"})
@@ -537,7 +545,6 @@ def test_email_change_two_step_flow(client, monkeypatch):
     assert r.json()["status"] == "change_pending_new_email"
     mid = _get_user(user["id"])
     assert mid.email == "alice@example.com"  # still not swapped
-    assert mid.email_confirmed is False
 
     # step 2: the NEW address confirms itself — a third code was generated
     # (change_authorize's own confirm call above already scheduled it)
@@ -790,15 +797,15 @@ def test_verify_code_invalid_hash_returns_false():
 
 
 def test_send_confirmation_email_without_brevo_key_logs_and_returns(monkeypatch):
-    """send_confirmation_email with no brevo_api_key logs the code and
-    returns without hitting the network — covers lines 134-141."""
+    """send_confirmation_email with no brevo_api_key returns without hitting
+    the network."""
     from renar_backend.config import settings
 
     monkeypatch.setattr(settings, "brevo_api_key", "")
     # Just call it — should not raise and should not call http_client.post
     called = []
     monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: called.append(True) or None)
-    ec.send_confirmation_email("user@example.com", "123456", "en", "register")
+    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
     assert called == []  # network was never called
 
 
@@ -823,7 +830,7 @@ def test_send_confirmation_email_http_status_error_logged(monkeypatch):
 
     monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: _BadResponse())
     # Must not raise:
-    ec.send_confirmation_email("user@example.com", "123456", "en", "register")
+    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
 
 
 def test_send_confirmation_email_http_error_logged(monkeypatch):
@@ -840,7 +847,7 @@ def test_send_confirmation_email_http_error_logged(monkeypatch):
 
     monkeypatch.setattr(ec._http_client, "post", _raise)
     # Must not raise:
-    ec.send_confirmation_email("user@example.com", "123456", "en", "register")
+    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
 
 
 def test_prune_removes_old_resend_attempts():
@@ -853,3 +860,227 @@ def test_prune_removes_old_resend_attempts():
     cutoff = time.time() - 300  # entries older than 300s are stale
     ec._prune(dq, cutoff)
     assert len(dq) == 1  # only the fresh entry remains
+
+
+# ---------- a pending address change never costs the account ----------
+
+
+@pytest.fixture
+def changing(client, alice):
+    """alice, confirmed long ago, with a change to another address pending."""
+    user, headers = alice
+    _set_created_at(user["id"], utcnow() - timedelta(days=365))
+    r = client.patch("/auth/profile", json={"email": "new@example.com"}, headers=headers)
+    assert r.status_code == 200, r.text
+    return user, headers
+
+
+def _cleanup() -> int:
+    with SessionLocal() as db:
+        return ec.cleanup_unconfirmed_accounts(db)
+
+
+def _latest_unused(user_id: int) -> EmailConfirmationCode | None:
+    with SessionLocal() as db:
+        return (
+            db.query(EmailConfirmationCode)
+            .filter(EmailConfirmationCode.user_id == user_id, EmailConfirmationCode.consumed_at.is_(None))
+            .order_by(EmailConfirmationCode.created_at.desc())
+            .first()
+        )
+
+
+def test_abandoned_email_change_never_deletes_the_account(client, changing):
+    user, _ = changing
+    assert _cleanup() == 0
+    assert _get_user(user["id"]) is not None
+
+
+def test_pending_email_change_does_not_block_login(client, changing):
+    r = client.post("/auth/login", data={"username": "alice", "password": PASSWORD})
+    assert r.status_code == 200
+
+
+def test_me_has_no_grace_countdown_for_a_pending_change(client, changing):
+    _, headers = changing
+    me = client.get("/auth/me", headers=headers).json()
+    assert (me["email_confirmed"], me["grace_days_remaining"]) == (False, None)
+
+
+def test_a_pending_change_does_not_shield_a_never_confirmed_account(client):
+    user = _raw_register(client)
+    r = client.patch("/auth/profile", json={"email": "new@example.com"}, headers=_login_headers(client, "alice"))
+    assert r.status_code == 200
+    _set_created_at(user["id"], utcnow() - timedelta(days=365))
+    assert _cleanup() == 1
+
+
+def test_current_address_cancels_a_pending_change_and_its_codes(client, changing, fixed_code):
+    user, headers = changing
+    r = client.patch("/auth/profile", json={"email": "Alice@Example.com"}, headers=headers)
+    assert (r.status_code, r.json()["pending_email"], r.json()["email_confirmed"]) == (200, None, True)
+    assert _get_user(user["id"]).pending_email is None
+    assert _latest_unused(user["id"]).purpose == "register"  # the change's own code is void
+
+
+@pytest.mark.regression
+def test_saving_the_whole_profile_keeps_a_pending_change(client, changing):
+    """The app's "Save changes" sends the untouched address with the rest."""
+    user, headers = changing
+    r = client.patch("/auth/profile", json={"username": "alice2", "email": "alice@example.com"}, headers=headers)
+    assert (r.status_code, r.json()["pending_email"]) == (200, "new@example.com")
+    assert _get_user(user["id"]).pending_email == "new@example.com"
+
+
+def test_address_registered_by_someone_else_meanwhile_cancels_the_change(client, changing, monkeypatch):
+    user, headers = changing
+    _raw_register(client, "bob", email="new@example.com")
+    with SessionLocal() as db:
+        db.query(EmailConfirmationCode).filter(EmailConfirmationCode.user_id == user["id"]).delete()
+        db.add(
+            EmailConfirmationCode(
+                user_id=user["id"],
+                code_hash=ec.hash_code(CODE),
+                purpose="change_confirm",
+                expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        db.commit()
+    r = client.post("/auth/confirm-email-session", json={"code": CODE}, headers=headers)
+    assert (r.status_code, r.json()["detail"]) == (409, "Email already taken")
+    row = _get_user(user["id"])
+    assert (row.email, row.pending_email, row.email_confirmed) == ("alice@example.com", None, True)
+    assert _latest_unused(user["id"]) is None
+
+
+def test_unconfirmed_address_taken_between_check_and_write_is_409(client, monkeypatch):
+    _raw_register(client, "alice")
+    _raw_register(client, "bob")
+    monkeypatch.setattr("renar_backend.routers.auth._require_email_free", lambda email, db: None)
+    r = client.post(
+        "/auth/change-unconfirmed-email",
+        json={"username": "alice", "password": PASSWORD, "email": "bob@example.com"},
+    )
+    assert (r.status_code, r.json()["detail"]) == (409, "Email already taken")
+
+
+# ---------- code guessing and mail flooding ----------
+
+
+@pytest.fixture
+def guard_on(monkeypatch):
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    ec._resend_attempts.clear()
+    yield
+    ec._resend_attempts.clear()
+
+
+def test_fixing_the_address_is_throttled_like_resending(client, guard_on):
+    _raw_register(client)
+    body = {"username": "alice", "password": PASSWORD, "email": "fixed@example.com"}
+    codes = [client.post("/auth/change-unconfirmed-email", json=body).status_code for _ in range(ec.RESEND_LIMIT + 1)]
+    assert codes == [200] * ec.RESEND_LIMIT + [429]
+    r = client.post("/auth/resend-confirmation", json={"username": "alice", "password": PASSWORD})
+    assert r.status_code == 429  # one budget for every way to have a code sent
+    assert int(r.headers["Retry-After"]) > 0
+
+
+def test_starting_address_changes_is_throttled_even_across_a_rename(client, alice, guard_on):
+    _, headers = alice
+    for n in range(ec.RESEND_LIMIT):
+        r = client.patch("/auth/profile", json={"email": f"new{n}@example.com"}, headers=headers)
+        assert r.status_code == 200
+    r = client.patch("/auth/profile", json={"username": "alice2", "email": "more@example.com"}, headers=headers)
+    assert r.status_code == 429
+    assert client.get("/auth/me", headers=headers).json()["username"] == "alice"  # nothing half-applied
+
+
+def test_parallel_wrong_guesses_each_count(client):
+    user = _raw_register(client)
+
+    def _guess(_) -> int:
+        with SessionLocal() as db:
+            try:
+                ec.claim_code(db, db.get(User, user["id"]), "not-it")
+            except HTTPException as exc:
+                return exc.status_code
+
+    with ThreadPoolExecutor(6) as pool:
+        assert list(pool.map(_guess, range(6))) == [400] * 6
+    assert _latest_unused(user["id"]).attempts == 6
+
+
+# ---------- the purge jobs ----------
+
+
+def test_account_confirmed_while_the_cleanup_runs_is_kept(client, monkeypatch):
+    first, second = _raw_register(client, "alice"), _raw_register(client, "bob")
+    for user in (first, second):
+        _set_created_at(user["id"], utcnow() - timedelta(days=365))
+    original = accounts.delete_account
+    other = {first["id"]: second["id"], second["id"]: first["id"]}
+
+    def _confirm_the_other(user, db):
+        with SessionLocal() as elsewhere:
+            elsewhere.get(User, other[user.id]).email_confirmed = True
+            elsewhere.commit()
+        original(user, db)
+
+    monkeypatch.setattr(accounts, "delete_account", _confirm_the_other)
+    assert _cleanup() == 1
+    assert [_get_user(u["id"]) is None for u in (first, second)].count(True) == 1
+
+
+def test_one_undeletable_account_does_not_keep_the_rest(client, monkeypatch, caplog):
+    first, second = _raw_register(client, "alice"), _raw_register(client, "bob")
+    for user in (first, second):
+        _set_created_at(user["id"], utcnow() - timedelta(days=365))
+    original = accounts.delete_account
+
+    def _fail_for_first(user, db):
+        if user.id == first["id"]:
+            raise integrity_error()
+        original(user, db)
+
+    monkeypatch.setattr(accounts, "delete_account", _fail_for_first)
+    with pytest.raises(accounts.AccountPurgeError, match="1 accounts not deleted"):
+        _cleanup()
+    assert _get_user(second["id"]) is None
+    assert f"could not delete account id={first['id']}" in caplog.text
+
+
+# ---------- what the logs may say ----------
+
+
+def test_unsent_code_is_logged_at_debug_only_and_without_the_address(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "brevo_api_key", "")
+    with caplog.at_level(logging.DEBUG, logger=ec.__name__):
+        ec.send_confirmation_email("user@example.com", "123456", "register", 7)
+    assert "user@example.com" not in caplog.text
+    assert [r.levelname for r in caplog.records if "123456" in r.getMessage()] == ["DEBUG"]
+    assert any(r.levelname == "INFO" and "user id=7" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.parametrize("api_key", ["", "key"])
+def test_mailer_never_logs_the_address(monkeypatch, caplog, api_key):
+    import httpx
+
+    response = httpx.Response(400, text="user@example.com is blocked", request=httpx.Request("POST", "https://x"))
+    monkeypatch.setattr(settings, "brevo_api_key", api_key)
+    monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: response)
+    with caplog.at_level(logging.DEBUG):
+        mailer.deliver("user@example.com", "subject", "<p></p>", "text")
+    assert caplog.records
+    assert "user@example.com" not in caplog.text
+
+
+def test_registration_logs_carry_ids_not_what_was_typed(client, caplog):
+    with caplog.at_level(logging.DEBUG, logger="renar_backend.routers.auth"):
+        user = _raw_register(client, "typedname")
+        _ = client.post(
+            "/auth/register",
+            json={"accepts_terms": True, "username": "typedname", "email": "t2@example.com", "password": PASSWORD},
+        )
+    assert f"id={user['id']}" in caplog.text
+    assert "registration rejected" in caplog.text
+    assert "typedname" not in caplog.text

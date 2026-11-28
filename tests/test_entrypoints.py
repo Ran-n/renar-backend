@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.076048
-Revised: 2026/11/15 12:39:41.393913
+Revised: 2026/11/25 10:25:59.213010
 
 Process entrypoints, with the server itself stubbed: `be` picking up the TLS
 certificate and the uvicorn options it passes, the admin console-script
@@ -143,5 +143,5 @@ def test_middleware_stack_puts_the_abuse_guard_outside_usage_tracking(abuse_guar
     if abuse_guard:
         expected.append(AbuseGuardMiddleware.__name__)
     # the Access gate sits inside the abuse guard, so bans apply first
-    expected += ["CloudflareAccessMiddleware", "UsageTrackingMiddleware"]
+    expected += ["CloudflareAccessMiddleware", "UsageTrackingMiddleware", "BodyLimitMiddleware"]
     assert names == expected

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.044778
-Revised: 2026/11/09 11:50:00.046933
+Revised: 2026/11/25 09:46:43.611424
 
 Proxy against TMDB so the API key never reaches clients.
 
@@ -12,6 +12,7 @@ tmdb_store.py, so detail pages survive TMDB outages and server restarts.
 """
 
 import logging
+import re
 from pathlib import Path
 
 import anyio
@@ -284,6 +285,10 @@ ALLOWED_IMAGE_SIZES = {"w92", "w154", "w185", "w300", "w342", "w500", "w780", "w
 # identity in the external_images table (each image fetched at most once).
 _IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 _CTYPES = {".png": "image/png", ".webp": "image/webp"}
+# TMDB's own names are plain words. Anything else (a "?" makes the rest a
+# query string, a control character makes httpx refuse the URL) would let an
+# anonymous caller store one image under endless keys.
+_IMAGE_NAME = re.compile(r"[\w-]+\.(?:jpg|jpeg|png|webp)", re.ASCII)
 
 
 def _fetch_and_store_image(size: str, filename: str, key: str) -> bytes:
@@ -320,13 +325,7 @@ async def image_proxy(size: str, filename: str):
     concurrency is capped by its own limiter end to end, never by whichever
     thread happens to pick up the coroutine from the app-wide pool.
     """
-    if (
-        size not in ALLOWED_IMAGE_SIZES
-        or "/" in filename
-        or "\\" in filename
-        or ".." in filename
-        or not filename.endswith((".jpg", ".jpeg", ".png", ".webp"))
-    ):
+    if size not in ALLOWED_IMAGE_SIZES or not _IMAGE_NAME.fullmatch(filename):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
     ctype = _CTYPES.get(Path(filename).suffix, "image/jpeg")

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 17:00:30.032438
-Revised: 2026/09/03 08:54:41.530967
+Revised: 2026/11/25 10:25:55.086913
 
 Machine-to-machine endpoints so the renar-frontend web server's own
 anti-abuse guard (renar-frontend/src/renar_frontend/anti_abuse.py) can
@@ -20,7 +20,6 @@ IPs, keeping this frontend-initiated and the backend still unaware the
 frontend exists.
 """
 
-import hmac
 import logging
 import time
 from collections import defaultdict, deque
@@ -34,7 +33,8 @@ from ..config import settings
 from ..database import get_db
 from ..models import BannedIP
 from ..schemas import BansOut, SafeStr, StrikeResultOut, SvcStatusOut
-from ..users.security import client_ip, load_active_temp_bans, permaban, strike_and_maybe_ban
+from ..users.admin_session import same_secret
+from ..users.security import client_ip, load_active_temp_bans, note_temp_ban, permaban, strike_and_maybe_ban
 
 router = APIRouter(prefix="/svc", tags=["svc"])
 _log = logging.getLogger(__name__)
@@ -54,31 +54,54 @@ _FAIL_LIMIT_PER_MINUTE = 5
 _auth_failures: dict[str, deque[float]] = defaultdict(deque)
 
 
+# Above this many tracked callers, the ones with nothing left in the window
+# are forgotten, so rotating source addresses can't grow the dict forever.
+_MAX_TRACKED_CALLERS = 10_000
+
+
+def _forget_idle_callers(now: float) -> None:
+    if len(_auth_failures) <= _MAX_TRACKED_CALLERS:
+        return
+    for ip in [ip for ip, failures in list(_auth_failures.items()) if not failures or failures[-1] < now - _MINUTE]:
+        _auth_failures.pop(ip, None)
+
+
+def _strike(ip: str, reason: str) -> tuple[int, float | None]:
+    """Record an offence and enforce what it earned: a permaban, or a temp
+    ban the running guard picks up on its next request."""
+    count, until = strike_and_maybe_ban(ip, reason)
+    if until is None:
+        permaban(ip, f"{count} repeated offenses: {reason}")
+    else:
+        note_temp_ban(ip, until)
+    return count, until
+
+
+def _note_auth_failure(ip: str) -> None:
+    if ip in site_settings.current().exempt_ips:
+        return
+    now = time.time()
+    _forget_idle_callers(now)
+    failures = _auth_failures[ip]
+    while failures and failures[0] < now - _MINUTE:
+        failures.popleft()
+    failures.append(now)
+    if len(failures) > _FAIL_LIMIT_PER_MINUTE:
+        _strike(ip, f"repeated invalid /svc auth: >{_FAIL_LIMIT_PER_MINUTE}/min")
+
+
 def _require_internal_secret(request: Request, x_internal_secret: str | None = Header(default=None)) -> None:
     # 404 rather than 401/403: an unconfigured or wrong-secret caller should
     # see no evidence this route exists, matching the honeypot posture below.
-    match = hmac.compare_digest(x_internal_secret or "", settings.internal_service_secret)
-    if not settings.internal_service_secret or not match:
-        _log.warning(
-            "svc auth rejected: header_present=%s header_len=%s configured_len=%s match=%s",
-            x_internal_secret is not None,
-            len(x_internal_secret or ""),
-            len(settings.internal_service_secret),
-            match,
-        )
-        ip = client_ip(request)
-        if ip in site_settings.current().exempt_ips:
-            raise HTTPException(status_code=404)
-        now = time.time()
-        failures = _auth_failures[ip]
-        while failures and failures[0] < now - _MINUTE:
-            failures.popleft()
-        failures.append(now)
-        if len(failures) > _FAIL_LIMIT_PER_MINUTE:
-            count, until = strike_and_maybe_ban(ip, f"repeated invalid /svc auth: >{_FAIL_LIMIT_PER_MINUTE}/min")
-            if until is None:
-                permaban(ip, f"{count} repeated invalid /svc auth offenses")
-        raise HTTPException(status_code=404)
+    expected = settings.internal_service_secret
+    if expected and same_secret(x_internal_secret or "", expected):
+        return
+    ip = client_ip(request)
+    _log.warning(
+        "svc auth rejected for %s: header_present=%s configured=%s", ip, x_internal_secret is not None, bool(expected)
+    )
+    _note_auth_failure(ip)
+    raise HTTPException(status_code=404)
 
 
 class BanRequest(BaseModel):
@@ -111,8 +134,7 @@ def add_strike(body: StrikeRequest):
     escalating strike/temp-ban logic used for this server's own offenders,
     rather than a flat one-off ban, so a repeat scanner hitting only the
     frontend still escalates toward a permaban over time."""
-    count, until = strike_and_maybe_ban(body.ip, body.reason)
+    _, until = _strike(body.ip, body.reason)
     if until is None:
-        permaban(body.ip, f"{count} repeated offenses: {body.reason}")
         return {"permanent": True, "banned_until": None}
     return {"permanent": False, "banned_until": until}

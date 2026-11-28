@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.846659
-Revised: 2026/11/09 23:36:43.647206
+Revised: 2026/11/25 09:29:24.812609
 
 Admin App Releases: the JSON upload route renar-frontend's
 ``uv run build apk --split --publish`` calls, and an HTML page listing every
@@ -24,7 +24,7 @@ from ...models import AppRelease
 from ...users.auth import require_admin as _require_admin
 from ...users.auth import require_admin_or_api_token as _require_admin_or_token
 from ..app_releases import AppReleasePlatform
-from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _fmt_ts, _logout_button
+from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _fmt_ts, _logout_button, confirm_attr
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ APP_RELEASES_ICON_PATHS = (
 )
 
 _RELEASES_CSS = """
-    .pill-latest { background: rgba(184,187,38,.15); color: #b8bb26; margin-left: .4rem; }
+    .pill-latest { background: var(--green-bg); color: var(--green); margin-left: .4rem; }
     .td-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; color: var(--text-2); }
     .td-notes { color: var(--text-2); font-size: .82rem; max-width: 420px; white-space: pre-wrap; }
 """
@@ -83,7 +83,7 @@ def _release_row(release: AppRelease, is_latest: bool) -> str:
           <td class="td-hash" title="{release.blake3}">{release.blake3[:12]}</td>
           <td><div class="td-actions">
             <form method="post" action="{_P}/app-releases/{release.id}/delete"
-                  onsubmit="return confirm('Delete {html.escape(release.platform)} {version}?')"
+                  {confirm_attr(f"Delete {release.platform} {release.version}?")}
                   style="display:contents">
               <button class="btn-sm btn-purge" type="submit">Delete</button>
             </form>

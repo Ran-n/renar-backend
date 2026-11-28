@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.558602
-Revised: 2026/11/22 01:51:02.558602
+Revised: 2026/11/25 09:29:32.228520
 
 The admin panel's labels for moderation actions and reasons, and which
 reasons fit which action. English only: the admin panel is English.
@@ -32,11 +32,16 @@ ACTION_LABELS: dict[ModerationAction, str] = {
     ModerationAction.review_rights_withdrawn: "Review rights withdrawn",
     ModerationAction.comment_report_dismissed: "Comment report dismissed",
     ModerationAction.review_report_dismissed: "Review report dismissed",
+    ModerationAction.profile_report_dismissed: "Profile report dismissed",
 }
 
 # A dismissed report found no breach; every other action is a measure and
 # needs a breach as its reason.
-DISMISSAL_ACTIONS = frozenset({ModerationAction.comment_report_dismissed, ModerationAction.review_report_dismissed})
+DISMISSAL_ACTIONS = frozenset({
+    ModerationAction.comment_report_dismissed,
+    ModerationAction.review_report_dismissed,
+    ModerationAction.profile_report_dismissed,
+})
 BREACH_REASONS = tuple(r for r in ModerationReason if r is not ModerationReason.no_breach)
 
 

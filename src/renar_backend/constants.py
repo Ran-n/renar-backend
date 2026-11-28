@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/09 16:20:34.701262
+Revised: 2026/11/25 11:01:02.995879
 
 Shared numeric constants used in more than one module.
 
@@ -25,6 +25,12 @@ DEFAULT_EPISODE_RUNTIME: int = 40  # minutes
 
 # TMDB `status` values for shows that will not air new episodes.
 ENDED_STATUSES: tuple[str, ...] = ("Ended", "Canceled")
+
+# Longest comment, whether posted (schemas.CommentCreate) or imported.
+COMMENT_TEXT_MAX: int = 2000
+
+# Why a new username is refused, wherever one is chosen.
+USERNAME_NO_AT: str = "Username must not contain @"
 
 # Platforms the in-app updater serves: one per Android ABI renar-frontend's
 # launcher._ANDROID_ABIS builds. Installed apps ask for their own ABI.

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/09 23:36:39.960522
+Revised: 2026/11/25 09:29:25.696536
 
 Admin invite-codes page: list, generate, revoke, restore, and delete
 registration invite codes.
@@ -11,7 +11,7 @@ registration invite codes.
 import html
 import logging
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query
@@ -30,7 +30,9 @@ from ._html import (
     _fmt_ts,
     _logout_button,
     _stat_tile,
+    confirm_attr,
 )
+from ._table_js import TABLE_JS, refresh_button
 from .settings import _SETTINGS_CSS
 
 router = APIRouter()
@@ -63,7 +65,7 @@ _INVITES_CSS = """
     .gen-head { display: flex; align-items: flex-start; gap: .9rem; margin-bottom: 1.4rem; }
     .gen-icon {
       width: 42px; height: 42px; border-radius: 11px; flex-shrink: 0;
-      background: rgba(250,189,47,.14); color: var(--accent);
+      background: var(--accent-bg); color: var(--accent);
       display: flex; align-items: center; justify-content: center;
     }
     .gen-icon svg { width: 22px; height: 22px; }
@@ -83,14 +85,14 @@ _INVITES_CSS = """
     }
     .chip:hover { border-color: var(--text-3); color: var(--text); }
     .chip.active {
-      background: rgba(250,189,47,.16); border-color: var(--accent); color: var(--accent); font-weight: 600;
+      background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 600;
     }
     .gen-custom-input {
       background: var(--bg); border: 1px solid var(--accent); color: var(--text);
       border-radius: 8px; padding: .45rem .7rem; font-size: .85rem; font-family: inherit;
       margin-top: .6rem; width: 100%; max-width: 260px;
     }
-    .gen-custom-input:focus { outline: none; box-shadow: 0 0 0 2px rgba(250,189,47,.25); }
+    .gen-custom-input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-bg-hi); }
     .gen-custom-input[hidden] { display: none; }
 
     .gen-submit {
@@ -104,11 +106,11 @@ _INVITES_CSS = """
 
     .just-generated {
       display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
-      background: rgba(184,187,38,.1); border: 1px solid rgba(184,187,38,.35);
+      background: var(--green-bg); border: 1px solid var(--green-line);
       border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.25rem;
     }
     .just-generated-label {
-      font-size: .72rem; color: #b8bb26; font-weight: 600;
+      font-size: .72rem; color: var(--green); font-weight: 600;
       text-transform: uppercase; letter-spacing: .05em;
     }
     .just-generated-code {
@@ -153,11 +155,16 @@ _INVITES_CSS = """
 """
 
 _INVITE_STATUS = {
-    "active": ("Active", "#b8bb26"),
-    "exhausted": ("Exhausted", "#fe8019"),
-    "expired": ("Expired", "#fb4934"),
-    "revoked": ("Revoked", "#d3869b"),
+    "active": ("Active", "--green"),
+    "exhausted": ("Exhausted", "--orange"),
+    "expired": ("Expired", "--red"),
+    "revoked": ("Revoked", "--purple"),
 }
+
+
+def _status_pill(state: str) -> str:
+    label, color = _INVITE_STATUS[state]
+    return f'<span class="status-pill" style="color:var({color});background:var({color}-bg)">{label}</span>'
 
 
 def _parse_expires_at(expires_at: str | None) -> datetime | None:
@@ -198,28 +205,20 @@ def _invite_state(c: InviteCode, now: datetime) -> tuple[str, bool, bool]:
 
 def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
     now = utcnow()
-    default_expires = (now + timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M")
     counts = dict.fromkeys(_INVITE_STATUS, 0)
     rows = ""
     for c in sorted(codes, key=lambda c: c.created_at, reverse=True):
         state, is_expired, is_exhausted = _invite_state(c, now)
         counts[state] += 1
-        label, color = _INVITE_STATUS[state]
+        color = _INVITE_STATUS[state][1]
         # A code can be both time-expired and use-exhausted at once; the
         # "expired"/"exhausted" pill above already picks whichever happened
         # first (for counts/filtering), but show both pills side by side
         # here so the row itself doesn't hide the other true condition.
         if not c.revoked and is_expired and is_exhausted:
-            exp_label, exp_color = _INVITE_STATUS["expired"]
-            exh_label, exh_color = _INVITE_STATUS["exhausted"]
-            status_cell = (
-                f'<div class="status-pills">'
-                f'<span class="status-pill" style="color:{exp_color};background:{exp_color}22">{exp_label}</span>'
-                f'<span class="status-pill" style="color:{exh_color};background:{exh_color}22">{exh_label}</span>'
-                f"</div>"
-            )
+            status_cell = f'<div class="status-pills">{_status_pill("expired")}{_status_pill("exhausted")}</div>'
         else:
-            status_cell = f'<span class="status-pill" style="color:{color};background:{color}22">{label}</span>'
+            status_cell = _status_pill(state)
         code_esc = html.escape(c.code)
         created_by_raw = c.created_by.username if c.created_by else (c.created_by_admin or "")
         created_by = html.escape(created_by_raw) if created_by_raw else "&mdash;"
@@ -230,14 +229,14 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             pct = min(100, int(c.uses / c.max_uses * 100))
             uses_cell = (
                 f'<div class="uses-cell"><span>{c.uses} / {c.max_uses}</span>'
-                f'<div class="uses-track"><div class="uses-fill" style="width:{pct}%;background:{color}"></div></div>'
-                f"</div>"
+                f'<div class="uses-track">'
+                f'<div class="uses-fill" style="width:{pct}%;background:var({color})"></div></div></div>'
             )
         revoke_btn = ""
         if not c.revoked and not is_expired:
             revoke_btn = (
                 f'<form method="post" action="{_P}/invites/{c.id}/revoke"'
-                f" onsubmit=\"return confirm('Revoke invite [{code_esc}]?')\""
+                f" {confirm_attr(f'Revoke invite [{c.code}]?')}"
                 f' style="display:contents">'
                 f'<button class="btn-sm btn-warn" type="submit">Revoke</button>'
                 f"</form>"
@@ -246,7 +245,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
         if state == "revoked":
             restore_btn = (
                 f'<form method="post" action="{_P}/invites/{c.id}/restore"'
-                f" onsubmit=\"return confirm('Restore invite [{code_esc}]?')\""
+                f" {confirm_attr(f'Restore invite [{c.code}]?')}"
                 f' style="display:contents">'
                 f'<button class="btn-sm btn-good" type="submit">Restore</button>'
                 f"</form>"
@@ -273,14 +272,14 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
                     <button type="button" class="chip" data-custom="1">Custom&hellip;</button>
                   </div>
                   <input class="gen-custom-input" type="datetime-local"
-                         id="restore_expires_{c.id}" name="expires_at" value="{default_expires}" hidden>
+                         id="restore_expires_{c.id}" name="expires_at" aria-label="New expiry" hidden>
                   <button class="btn-sm btn-good" type="submit">Confirm</button>
                 </form>
               </div>
             </details>"""
         delete_btn = (
             f'<form method="post" action="{_P}/invites/{c.id}/delete"'
-            f" onsubmit=\"return confirm('Permanently delete invite [{code_esc}]? This cannot be undone.')\""
+            f" {confirm_attr(f'Permanently delete invite [{c.code}]? This cannot be undone.')}"
             f' style="display:contents">'
             f'<button class="btn-sm btn-purge" type="submit">Delete</button>'
             f"</form>"
@@ -352,7 +351,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
 
       <form method="post" action="{_P}/invites/create" id="invite-form">
         <div class="gen-field">
-          <label class="gen-label">Uses</label>
+          <div class="gen-label">Uses</div>
           <div class="chip-group" data-for="max_uses">
             <button type="button" class="chip active" data-value="1">Single use</button>
             <button type="button" class="chip" data-value="5">5 uses</button>
@@ -362,11 +361,11 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             <button type="button" class="chip" data-custom="1">Custom&hellip;</button>
           </div>
           <input class="gen-custom-input" type="number" id="max_uses" name="max_uses"
-                 value="1" min="1" max="10000" hidden>
+                 value="1" min="1" max="10000" aria-label="Number of uses" hidden>
         </div>
 
         <div class="gen-field">
-          <label class="gen-label">Expires</label>
+          <div class="gen-label">Expires</div>
           <div class="chip-group" data-for="expires_at">
             <button type="button" class="chip active" data-hours="24">24 hours</button>
             <button type="button" class="chip" data-hours="168">7 days</button>
@@ -375,7 +374,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             <button type="button" class="chip" data-custom="1">Custom&hellip;</button>
           </div>
           <input class="gen-custom-input" type="datetime-local" id="expires_at" name="expires_at"
-                 value="{default_expires}" hidden>
+                 aria-label="Expiry" hidden>
         </div>
 
         <button class="gen-submit" type="submit">
@@ -391,14 +390,13 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
 
     <div class="card">
       <div class="card-header">
-        <button class="btn-refresh" id="refresh-btn" type="button" onclick="refreshInvites()" title="Refresh">
-          <span class="icon-refresh">&#x21bb;</span>
-        </button>
+        {refresh_button("Refresh invite codes")}
         <h2 class="card-title">All invite codes</h2>
         <span class="pill" id="pill-invites">{len(codes)} total</span>
       </div>
       <div class="invites-toolbar">
-        <input class="invites-search" type="text" id="invite-search" placeholder="Search code or admin&hellip;">
+        <input class="invites-search" type="text" id="invite-search" aria-label="Search code or admin"
+               placeholder="Search code or admin&hellip;">
         <div class="filter-group" id="invite-status-filter">
           <button type="button" class="chip active" data-status-filter="">All</button>
           <button type="button" class="chip" data-status-filter="active">Active</button>
@@ -464,7 +462,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             var orig = btn.textContent;
             btn.textContent = 'Copied';
             setTimeout(function () {{ btn.textContent = orig; }}, 1200);
-          }}).catch(function () {{}});
+          }}).catch(function () {{ btn.textContent = 'Copy failed'; }});
         }});
       }});
     }}
@@ -473,7 +471,10 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
     // auto-copy the code to the clipboard right after it's generated
     var justGenerated = document.querySelector('.just-generated-code');
     if (justGenerated) {{
-      copyText(justGenerated.textContent).catch(function () {{}});
+      copyText(justGenerated.textContent).catch(function () {{
+        // some browsers only copy after a click; the Copy button beside it is one
+        document.querySelector('.just-generated-label').textContent = 'Generated, press Copy';
+      }});
     }}
 
     // auto-hide the "just generated" banner after a few seconds so it
@@ -509,72 +510,25 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
       }});
     }});
 
-    // Sortable columns: click cycles ascending/descending on that column.
-    // Date columns carry a data-sort attribute (ISO string) since the
-    // displayed "16 Jul 2026 14:41" text doesn't sort chronologically.
-    let _invSortCol = null, _invSortAsc = true;
-    var _invSortThs = document.querySelectorAll('#invites-table th[data-col]');
-    function invSortRows(col, type, asc) {{
-      var tbody = document.getElementById('invites-tbody');
-      var rows = Array.from(tbody.querySelectorAll('tr[data-status]'));
-      rows.sort(function (a, b) {{
-        var ca = a.cells[col], cb = b.cells[col];
-        var av = ca && ca.dataset.sort !== undefined ? ca.dataset.sort : (ca ? ca.textContent.trim() : '');
-        var bv = cb && cb.dataset.sort !== undefined ? cb.dataset.sort : (cb ? cb.textContent.trim() : '');
-        var cmp = type === 'num'
-          ? (Number(av) || 0) - (Number(bv) || 0)
-          : String(av).localeCompare(String(bv), undefined, {{sensitivity: 'base', numeric: true}});
-        return asc ? cmp : -cmp;
-      }});
-      rows.forEach(function (r) {{ tbody.appendChild(r); }});
-    }}
-    _invSortThs.forEach(function (th) {{
-      th.addEventListener('click', function () {{
-        var col = Number(th.dataset.col);
-        var type = th.dataset.type;
-        if (_invSortCol === col) {{ _invSortAsc = !_invSortAsc; }} else {{ _invSortCol = col; _invSortAsc = true; }}
-        _invSortThs.forEach(function (h) {{ h.classList.remove('sort-asc', 'sort-desc'); }});
-        th.classList.add(_invSortAsc ? 'sort-asc' : 'sort-desc');
-        invSortRows(col, type, _invSortAsc);
-      }});
-    }});
-
-    async function refreshInvites() {{
-      const btn = document.getElementById('refresh-btn');
-      btn.disabled = true;
-      btn.classList.add('loading');
-      try {{
-        const res = await fetch(window.location.pathname, {{credentials: 'include'}});
-        if (!res.ok) throw new Error(res.status);
-        const text = await res.text();
-        const doc = new DOMParser().parseFromString(text, 'text/html');
-        const swap = (id) => {{
-          const src = doc.getElementById(id);
-          const dst = document.getElementById(id);
-          if (src && dst) dst.innerHTML = src.innerHTML;
-        }};
-        swap('invites-tbody');
-        swap('invites-stats');
-        swap('pill-invites');
+{TABLE_JS}
+    var resortInvites = bindSort(document.getElementById('invites-table'));
+    function refreshTable() {{
+      return refreshParts(['invites-tbody', 'invites-stats', 'pill-invites'], function () {{
         var tbody = document.getElementById('invites-tbody');
         bindCopyButtons(tbody);
         bindChipGroups(tbody);
         bindExpirySubmitFix(tbody);
         bindRestorePanels(tbody);
         applyInviteFilters();
-        if (_invSortCol !== null) {{
-          invSortRows(_invSortCol, _invSortThs[_invSortCol].dataset.type, _invSortAsc);
-        }}
-      }} catch (e) {{
-        console.error('Refresh failed:', e);
-      }} finally {{
-        btn.disabled = false;
-        btn.classList.remove('loading');
-      }}
+        resortInvites();
+      }});
     }}
 
     // Chip groups: clicking a preset sets the paired hidden input's value;
-    // "Custom..." instead reveals that input for direct editing. Shared by
+    // "Custom..." instead reveals that input for direct editing, and makes it
+    // required: an empty one means "unlimited" or "never" to the server. The
+    // preset active on load is applied at once, so a form sent without
+    // touching the chips carries the browser's own 24 hours. Shared by
     // the create-invite form and every per-row restore-expiry form, and
     // re-bound after refreshInvites() swaps the table body in (new/changed
     // rows bring their own unbound chip groups).
@@ -590,11 +544,13 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             if (chip.dataset.custom) {{
               chip.classList.add('active');
               input.hidden = false;
+              input.required = true;
               input.value = '';
               input.focus();
               return;
             }}
             input.hidden = true;
+            input.required = false;
             if (input.type === 'datetime-local') {{
               if (chip.dataset.hours) {{
                 var d = new Date(Date.now() + Number(chip.dataset.hours) * 3600000);
@@ -609,6 +565,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
             chip.classList.add('active');
           }});
         }});
+        group.querySelector('.chip.active').click();
       }});
     }}
     bindChipGroups(document);
@@ -731,9 +688,9 @@ def create_invite(
     db.add(code)
     db.commit()
     _log.info(
-        "admin=%s generated invite code=%s max_uses=%s expires=%s",
+        "admin=%s generated invite id=%s max_uses=%s expires=%s",
         admin_user,
-        code.code,
+        code.id,
         parsed_max_uses,
         parsed_expires,
     )
@@ -751,7 +708,7 @@ def revoke_invite(
         raise HTTPException(status_code=404, detail="Invite code not found")
     code.revoked = True
     db.commit()
-    _log.info("admin=%s revoked invite code id=%s code=%s", admin_user, code_id, code.code)
+    _log.info("admin=%s revoked invite id=%s", admin_user, code_id)
     return RedirectResponse(f"{_P}/invites", status_code=303)
 
 
@@ -768,7 +725,7 @@ def restore_invite(
         raise HTTPException(status_code=404, detail="Invite code not found")
     code.revoked = False
     db.commit()
-    _log.info("admin=%s restored invite code id=%s code=%s", admin_user, code_id, code.code)
+    _log.info("admin=%s restored invite id=%s", admin_user, code_id)
     return RedirectResponse(f"{_P}/invites", status_code=303)
 
 
@@ -791,10 +748,9 @@ def restore_invite_expiry(
     code.uses = 0
     db.commit()
     _log.info(
-        "admin=%s restored expired invite id=%s code=%s new_expires=%s",
+        "admin=%s restored expired invite id=%s new_expires=%s",
         admin_user,
         code_id,
-        code.code,
         parsed_expires,
     )
     return RedirectResponse(f"{_P}/invites", status_code=303)
@@ -813,7 +769,7 @@ def reset_invite_uses(
         raise HTTPException(status_code=404, detail="Invite code not found")
     code.uses = 0
     db.commit()
-    _log.info("admin=%s reset uses on invite id=%s code=%s", admin_user, code_id, code.code)
+    _log.info("admin=%s reset uses on invite id=%s", admin_user, code_id)
     return RedirectResponse(f"{_P}/invites", status_code=303)
 
 
@@ -827,8 +783,7 @@ def delete_invite(
     code = db.get(InviteCode, code_id)
     if not code:
         raise HTTPException(status_code=404, detail="Invite code not found")
-    code_str = code.code
     db.delete(code)
     db.commit()
-    _log.info("admin=%s deleted invite code id=%s code=%s", admin_user, code_id, code_str)
+    _log.info("admin=%s deleted invite id=%s", admin_user, code_id)
     return RedirectResponse(f"{_P}/invites", status_code=303)

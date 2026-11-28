@@ -2,10 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/11/22 01:52:28.015241
+Revised: 2026/11/25 09:46:47.969485
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
+
+from sqlalchemy import event
+
+from renar_backend.database import SessionLocal, engine
+from renar_backend.models import Episode, LibraryEntry
 
 
 def test_search_finds_others_but_not_self(client, alice, bob):
@@ -290,3 +295,39 @@ def test_total_watch_minutes_direct_call(alice):
     with SessionLocal() as db:
         result = _total_watch_minutes(user["id"], db)
     assert result == 0  # no library entries yet
+
+
+def test_user_media_query_count_does_not_grow_with_the_library(client, alice, bob):
+    _, headers = alice
+    bob_user, bob_headers = bob
+
+    def add_show(n: int) -> None:
+        body = {"media_type": "tv_show", "title": f"Show {n}", "tmdb_id": 1000 + n, "status": "watching"}
+        show = client.post("/media", json=body, headers=bob_headers).json()
+        with SessionLocal() as db:
+            entry = db.get(LibraryEntry, show["id"])
+            entry.current_season, entry.current_episode, entry.episodes_watched = 1, 1, 1
+            db.add_all(Episode(title_id=entry.title_id, season=1, episode_number=e, name=f"E{e}") for e in (1, 2))
+            db.commit()
+
+    def queries() -> int:
+        seen = []
+
+        def count(conn, cursor, statement, *_):
+            seen.append(statement)
+
+        event.listen(engine, "before_cursor_execute", count)
+        try:
+            r = client.get(f"/users/{bob_user['id']}/media", headers=headers)
+        finally:
+            event.remove(engine, "before_cursor_execute", count)
+        assert r.status_code == 200
+        assert {e["current_episode_name"] for e in r.json()} == {"E1"}
+        return len(seen)
+
+    add_show(1)
+    queries()  # the first request may also fill per-process caches
+    one = queries()
+    for n in range(2, 6):
+        add_show(n)
+    assert queries() == one

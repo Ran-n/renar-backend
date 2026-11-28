@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/07/07 13:28:52.145659 )
-[//]: # (+ Revised: 	2026/11/23 16:25:53.833694 )
+[//]: # (+ Revised: 	2026/11/26 05:25:02.951104 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Renar Backend
@@ -81,10 +81,14 @@ scheduled task **Renar prod backup pull** runs `uv run backup-pull --dest <folde
 (default `~/backups/renar-prod`) daily at 09:00, or at the next start if the
 PC was off. It copies each new dump (refused unless its BLAKE3 matches),
 mirrors `media/` into `media/`, moves images deleted on prod into
-`media-deleted/<date>/`, and prunes both after 14 days. It reaches the VPS
+`media-deleted/<date>/`, and prunes both after 14 days. It fails and prunes
+nothing when prod's newest dump is over 2 days old, and sets no image aside
+when more than half of them are gone from prod at once. If such a mass
+deletion was real, move the local `media/` away and run it again. It reaches the VPS
 through the SSH alias `renar-prod` in `~/.ssh/config` (override with
 `--host` or `RENAR_BACKUP_HOST`), and logs to `backup-pull.log` in the
-destination.
+destination. A call to the VPS that hasn't finished in 5 minutes (30 for a dump)
+is ended, and a failed pull is tried once more a minute later.
 
 Install or update the VPS side from the repo root:
 

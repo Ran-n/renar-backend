@@ -1,7 +1,7 @@
 [//]: # ( ---------------------------------------------------------------------- )
 [//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
 [//]: # (+ Created: 	2026/07/09 08:05:51.980396 )
-[//]: # (+ Revised: 	2026/11/23 21:09:51.855865 )
+[//]: # (+ Revised: 	2026/11/28 18:12:55.234679 )
 [//]: # ( ---------------------------------------------------------------------- )
 
 # Changelog
@@ -11,6 +11,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+
+- The data export also holds your lists, reviews and activity, with dates,
+  images and titles written the same way in every file
+- Duplicate titles created during a TMDB or TheTVDB outage are merged into
+  one, with their library entries, watches, ratings, comments, reviews and
+  list items
+- "Dismiss reports" on a reported profile, recorded as a moderation decision
+  that tells the reporters no rule was broken
+- The admin panel has a light look that follows the browser, and its Users and
+  Invite Codes tables sort by column and refresh in place
+
+### Changed
+
+- Every request body has a size limit, checked before it is read
+- Login, the e-mail confirmation endpoints and the web account deletion share
+  one sign-in budget per account, whether it is typed as a username or an
+  address; an account out of budget answers like a wrong password
+- Every way to have a confirmation code mailed shares one budget per account
+- Confirmation codes are logged only at `LOG_LEVEL=DEBUG`, and log lines name
+  account ids instead of addresses
+- Lifting a ban in the admin panel also clears the IP's strikes
+- A request another site's page makes to a trap path no longer bans the
+  visitor
+- `backup-pull` ends a call to the VPS that hangs (5 minutes, 30 for a dump)
+  and tries a failed pull once more a minute later
+- A 7z import is read in a separate process with a memory and time limit,
+  one at a time
+
+### Fixed
+
+- Specials could complete a show that still had regular episodes left
+- Pointing a library entry at another title, or merging two titles, left the
+  stored ratings and watch minutes on the old title
+- Two quick episode changes on one entry could record a watch twice or
+  miscount
+- An e-mail change in progress marked the account as unconfirmed
+- A shared poster could be loaded from any address a client sent
+- `backup-pull` hung until the scheduled task was killed, so the dumps of
+  2026-11-24 and 2026-11-25 were not copied
+
+### Security
+
+- An uploaded image or import file could take gigabytes of memory or hours to
+  open: images are checked from their header, archives are checked before
+  unpacking, and only the files and columns an import reads are kept
+- Database work in the abuse guard no longer blocks the server while it runs
 
 ## [0.24.0] - 2026-11-23
 
