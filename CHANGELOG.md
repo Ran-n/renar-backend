@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/02 18:56:13.899715
++ Revised: 	2026/12/02 23:13:08.045262
 -->
 
 # Changelog
@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 
-- **Breaking:** the shared admin login in `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`) and the `admin-totp` and `admin-password` commands. Only accounts granted a role sign in; the server refuses to start while those lines remain. Before updating, grant your account with `uv run admin-grant <username> admin`, then delete the lines and install the release in one restart (not the Update button)
+- **Breaking:** the shared admin login in `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`) and the `admin-totp` and `admin-password` commands. Only accounts granted a role sign in; the server refuses to start while those lines remain. Updating from 0.25 (whose server runs without these lines, and which has no `admin-grant` yet): delete the lines from `.env`, install the release by hand with `uv run deploy-prod v0.26.0` (not the Update button), then grant your account with `uv run admin-grant <username> admin` on the server and sign in to set up its authenticator
 
 ### Added
 
