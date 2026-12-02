@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 13:46:41.201611
+Revised: 2026/12/01 10:28:24.497580
 
 Shared HTML/CSS primitives for the admin control panel.
 
@@ -11,9 +11,13 @@ by more than one admin submodule live here so the submodules stay focused
 on their domain logic.
 """
 
+# File-size reason: the admin page module keeps its markup helpers together until
+# the admin pages are split by domain (BACKLOG B27).
+
 import html
 import json
 import re
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote
@@ -462,9 +466,12 @@ def _daily_counts(timestamps, days: int = _CHART_DAYS) -> list[tuple]:
     return [(start + timedelta(days=i), buckets.get(start + timedelta(days=i), 0)) for i in range(days)]
 
 
-def _bar_path(x: float, y: float, w: float, h: float, r: float) -> str:
+_BAR_RADIUS = 3.0
+
+
+def _bar_path(x: float, y: float, w: float, h: float) -> str:
     """A column rounded at the top only, square at the baseline (per the mark spec)."""
-    r = min(r, w / 2, h)
+    r = min(_BAR_RADIUS, w / 2, h)
     return (
         f"M{x:.1f},{y + h:.1f} L{x:.1f},{y + r:.1f} "
         f"Q{x:.1f},{y:.1f} {x + r:.1f},{y:.1f} "
@@ -480,16 +487,25 @@ def _daily_from_map(counts: dict, days: int = _CHART_DAYS) -> list[tuple]:
     return [(start + timedelta(days=i), counts.get(start + timedelta(days=i), 0)) for i in range(days)]
 
 
-def _render_daily_chart(
-    title: str, series: list[tuple], unit: str, color: str = _CHART_ACCENT, footer: str = ""
-) -> str:
+@dataclass(frozen=True)
+class _ChartStyle:
+    """How one daily chart is coloured, and what it adds under its axis."""
+
+    color: str = _CHART_ACCENT
+    footer: str = ""
+
+
+_DEFAULT_CHART_STYLE = _ChartStyle()
+
+
+def _render_daily_chart(title: str, series: list[tuple], unit: str, style: _ChartStyle = _DEFAULT_CHART_STYLE) -> str:
     total = sum(c for _, c in series)
     peak = max((c for _, c in series), default=0)
     if peak == 0:
         return (
             f'<div class="chart-card"><div class="chart-title">{html.escape(title)}</div>'
             f'<div class="chart-sub">0 in the last {len(series)} days</div>'
-            f'<div class="chart-empty">No activity yet</div>{footer}</div>'
+            f'<div class="chart-empty">No activity yet</div>{style.footer}</div>'
         )
 
     slot, bw, ph, top = 11.0, 9.0, 80.0, 12.0
@@ -505,7 +521,7 @@ def _render_daily_chart(
         x = i * slot + (slot - bw) / 2
         y = top + ph - bh
         label = html.escape(f"{_fmt_day(d)}: {c} {unit}".strip())
-        bars += f'<path class="bar" d="{_bar_path(x, y, bw, bh, 3)}" style="fill:{color}" data-tip="{label}"></path>'
+        bars += f'<path class="bar" d="{_bar_path(x, y, bw, bh)}" style="fill:{style.color}" data-tip="{label}"></path>'
     baseline = f'<line class="baseline" x1="0" y1="{top + ph:.1f}" x2="{width:.1f}" y2="{top + ph:.1f}"/>'
     return (
         f'<div class="chart-card"><div class="chart-title">{html.escape(title)}</div>'
@@ -513,36 +529,40 @@ def _render_daily_chart(
         f'<div class="chart"><svg viewBox="0 0 {width:.0f} {height:.0f}" role="img" '
         f'aria-label="{html.escape(title)}">{baseline}{bars}</svg></div>'
         f'<div class="chart-x"><span>{html.escape(_fmt_day(series[0][0]))}</span><span>today</span></div>'
-        f"{footer}</div>"
+        f"{style.footer}</div>"
     )
 
 
-def _render_hbars(
-    title: str,
-    items: list[tuple],
-    unit: str,
-    color: str = _CHART_ACCENT,
-    empty: str = "No items yet",
-    cap: bool = False,
-) -> str:
+@dataclass(frozen=True)
+class _HbarsStyle:
+    """How a horizontal bar breakdown is coloured and labelled. `label_class`
+    is "hbar-label cap" to title-case the labels (right for "tv show", wrong
+    for a username or a case-sensitive path — those use their own components)."""
+
+    color: str = _CHART_ACCENT
+    empty: str = "No items yet"
+    label_class: str = "hbar-label"
+
+
+_DEFAULT_HBARS_STYLE = _HbarsStyle()
+
+
+def _render_hbars(title: str, items: list[tuple], unit: str, style: _HbarsStyle = _DEFAULT_HBARS_STYLE) -> str:
     """Horizontal bar breakdown for short labels (media types, usernames).
-    `items` are (label, count, href|None); a row with an href becomes a link.
-    `cap` title-cases the labels (right for "tv show", wrong for a username or
-    a case-sensitive path — those use their own components)."""
+    `items` are (label, count, href|None); a row with an href becomes a link."""
     maxv = max((c for _, c, _ in items), default=0)
     total = sum(c for _, c, _ in items)
-    label_cls = "hbar-label cap" if cap else "hbar-label"
     if maxv == 0:
-        body = f'<div class="chart-empty">{html.escape(empty)}</div>'
+        body = f'<div class="chart-empty">{html.escape(style.empty)}</div>'
     else:
         body = '<div class="hbars">'
         for label, c, href in items:
             pct = (c / maxv) * 100
-            fill = f'<div class="hbar-fill" style="width:{pct:.0f}%;background:{color}"></div>'
+            fill = f'<div class="hbar-fill" style="width:{pct:.0f}%;background:{style.color}"></div>'
             label_esc = html.escape(label)
             label_html = f'<a class="td-link" href="{href}">{label_esc}</a>' if href else label_esc
             body += (
-                f'<div class="hbar-row"><span class="{label_cls}">{label_html}</span>'
+                f'<div class="hbar-row"><span class="{style.label_class}">{label_html}</span>'
                 f'<div class="hbar-track">{fill}</div>'
                 f'<span class="hbar-count">{c}</span></div>'
             )
@@ -627,12 +647,47 @@ _CHART_TIP = """
   </script>"""
 
 
-def _stat_tile(label: str, value, small: bool = False) -> str:
-    cls = "stat-value sm" if small else "stat-value"
-    return f'<div class="stat"><div class="stat-label">{label}</div><div class="{cls}">{value}</div></div>'
+def _stat_tile(label: str, value, value_class: str = "stat-value") -> str:
+    return f'<div class="stat"><div class="stat-label">{label}</div><div class="{value_class}">{value}</div></div>'
 
 
-def _usage_page(title: str, icon: str, back_href: str, back_label: str, inner: str) -> str:
+def admin_document(title: str, icon: str, body: str, extra_css: str = "") -> str:
+    """The page every admin list shares: head, top bar with the logo and
+    title, and `body` inside `.page`. `icon` is the logo's HTML."""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{html.escape(title)} &middot; renar</title>
+  <link rel="icon" href="{_FAVICON}">
+  <style>{_BASE_CSS}{_PAGE_CSS}{extra_css}{_RESPONSIVE_CSS}</style>
+</head>
+<body>
+
+  <header class="topbar">
+    <a class="topbar-brand-link" href="{_P}">
+      <div class="logo">{icon}</div>
+      <div class="brand">
+        <span class="brand-name">{html.escape(title)}</span>
+        <span class="brand-sub">renar</span>
+      </div>
+    </a>
+    <div class="topbar-fill"></div>
+    <a class="admin-pill" href="{_P}">Admin</a>
+    {_logout_button()}
+  </header>
+
+  <div class="page">
+    {body}
+  </div>
+
+</body>
+</html>"""
+
+
+def _usage_page(title: str, icon: str, back: tuple[str, str], inner: str) -> str:
+    back_href, back_label = back
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>

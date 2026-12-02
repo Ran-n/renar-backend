@@ -1,0 +1,25 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/01 08:53:47.051283
+#+ Revised: 	2026/12/01 08:53:47.051283
+# ------------------------------------------------------------------------------
+
+# Installed at /etc/systemd/system/certbot-renar.service on the prod VPS.
+# Started nightly by its timer. Renews the api.renar.app certificate as the
+# renar user; certbot runs the deploy hook only after a renewal, and the
+# ExecStartPost step (root, because of the leading "+") restarts the backend
+# only when that marker is there. Nothing renewed: no restart, and the unit
+# succeeds. A failed renewal fails the unit and leaves the backend running.
+# See docs/design-decisions.md, "Real HTTPS via a Let's Encrypt cert".
+[Unit]
+Description=Renew the renar API certificate
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=renar
+Group=renar
+WorkingDirectory=/opt/renar-backend
+ExecStart=/opt/renar-backend/.venv/bin/certbot renew --quiet --config-dir /opt/renar-backend/certs/certbot-config --work-dir /opt/renar-backend/certs/certbot-work --logs-dir /opt/renar-backend/certs/certbot-logs --deploy-hook "touch /opt/renar-backend/certs/renewed"
+ExecStartPost=+/bin/sh -c 'if [ -e /opt/renar-backend/certs/renewed ]; then rm /opt/renar-backend/certs/renewed && systemctl restart renar-backend; fi'

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:50.106302
-Revised: 2026/11/25 09:46:47.756209
+Revised: 2026/12/01 10:28:35.377535
 
 Reviews: whitelist-gated create, edit/delete own, one-per-title,
 ownership, and the admin whitelist toggle.
@@ -104,6 +104,26 @@ def test_review_reviewer_badge_false_after_whitelist_revoked(client, alice, bob,
 
     (listed,) = client.get("/media/reviews", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
     assert listed["is_reviewer"] is False
+
+
+def test_revoked_reviewer_can_delete_but_not_rewrite(client, alice, admin_enabled):
+    user, headers = alice
+    _whitelist(user["id"])
+    review = _post_review(client, headers).json()
+    r = client.post(f"/admin/users/{user['id']}/unwhitelist-review", headers=admin_enabled, follow_redirects=False)
+    assert r.status_code == 303
+    edit = client.patch(f"/media/reviews/{review['id']}", json={"text": "Rewritten.", "rating": 10}, headers=headers)
+    assert edit.status_code == 403
+    assert client.delete(f"/media/reviews/{review['id']}", headers=headers).status_code == 204
+
+
+def test_report_review_hidden_by_block_answers_like_missing(client, alice, bob):
+    alice_user, alice_headers = alice
+    _, bob_headers = bob
+    _whitelist(alice_user["id"])
+    review = _post_review(client, alice_headers).json()
+    assert client.post(f"/users/{alice_user['id']}/block", headers=bob_headers).status_code == 204
+    assert client.post(f"/media/reviews/{review['id']}/report", headers=bob_headers).status_code == 404
 
 
 def test_me_reports_is_reviewer_mirroring_can_review(client, alice):

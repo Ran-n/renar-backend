@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/09 08:05:52.135465 )
-[//]: # (+ Revised: 	2026/11/25 11:01:04.765473 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/09 08:05:52.135465
++ Revised: 	2026/12/01 10:28:48.199299
+-->
 
 # Anti-abuse system
 
@@ -133,7 +133,8 @@ from `<ADMIN_PATH>/bans`; lifting a ban there also deletes the IP's strikes,
 so the next offense counts as a first one.
 
 A failed admin sign-in (`POST <ADMIN_PATH>/login`: wrong username, password
-or authenticator code) records a strike too, through the same escalation,
+or authenticator code, or a wrong code on `POST <ADMIN_PATH>/enrol` while an
+account sets up its authenticator) records a strike too, through the same escalation,
 and its temp ban applies from the very next request. An IP in Exempt IPs
 never gets one, so keep the operator's own IP there. Locked out anyway (an
 IP that changed, say)? `uv run admin-unban <ip>` on the server host deletes
@@ -146,7 +147,16 @@ holds a copy of active bans in memory.
   (`X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`,
   HSTS) on every response, plus a `Content-Security-Policy`: the strict
   `default-src 'none'` for the JSON API, or a relaxed self+inline-script/style
-  policy scoped to `ADMIN_PATH` since that panel is server-rendered HTML.
+  policy scoped to `ADMIN_PATH` since that panel is server-rendered HTML. The
+  Turnstile widget page and the web account-deletion page
+  (`/auth/account-deletion`: its own inline style and a form posting to
+  itself, no scripts) each get their own narrow policy.
+- **TMDB image proxy budget** (`media/fetch_budget.py`) — `/tmdb/image/...`
+  is public and stores every image it fetches, so each IP may make it fetch
+  at most 2000 images it doesn't have yet per hour (`IMAGE_FETCHES_PER_HOUR`
+  in `routers/tmdb.py`; cached images are free, exempt IPs unlimited), and a
+  name TMDB answers 404 for is not asked again for an hour. Over budget the
+  proxy answers 429 with `Retry-After: 600`.
 - **`OriginCheckMiddleware`** — rejects cross-site browser requests (mismatched
   `Origin` header) on unsafe methods (`POST`/`PUT`/`PATCH`/`DELETE`). Auth here
   is a bearer token rather than a cookie, so classic CSRF doesn't apply
@@ -176,6 +186,15 @@ no strike. If Cloudflare's signing keys can't be fetched, the answer is
 `503 Admin access check unavailable` and an `error` in the log; the keys are
 cached for an hour. Nothing outside the admin path is checked, and with both
 settings empty (dev) nothing is checked at all.
+
+The admin app on a paired phone can't read mail either, so it sends a
+second service token (`renar-admin-phone`) that a third policy (action
+Service Auth) lets through. The server hands it to the phone inside the
+pairing QR code (`CF_ACCESS_PHONE_CLIENT_ID` / `_SECRET`). It only opens
+Cloudflare's door: the phone still signs a one-use challenge with its own
+key, and every refused pairing or phone sign-in (`/devices/pair`,
+`/devices/challenge`, `/devices/session`) answers one
+`401 {"detail": "Refused"}` and counts as a strike, like a failed sign-in.
 
 **Rotating the service token:** it expires a year after it was made, and
 `--publish` then stops with "Cloudflare Access blocked the upload". Create a
@@ -286,7 +305,10 @@ from the same `<ADMIN_PATH>/settings` page's Email section.
   seeds the row from the corresponding `config.py` / `.env` defaults so existing
   deployments keep their tuned values.
 - `current()` — 5-second TTL in-process cache used by `AbuseGuardMiddleware`
-  (which runs on every request) to avoid a DB hit per request.  The admin POST
+  (which runs on every request) to avoid a DB hit per request. `keep_fresh()`,
+  started by the app lifespan, refreshes the snapshot every few seconds whether or not
+  the guard is installed, so `client_ip()` (login backoff, deletion, image budget)
+  never reads defaults.  The admin POST
   handler calls `invalidate()` after committing so the new values propagate
   within the TTL, not just after it.
 - Defensive fallback: if the `site_settings` table doesn't exist (migration not

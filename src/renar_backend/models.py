@@ -2,8 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/11/25 09:46:41.439557
+Revised: 2026/12/01 10:28:24.350090
 """
+
+# File-size reason: one domain per model; splitting by domain is tracked as B28.
 
 import enum
 from collections.abc import Iterable
@@ -21,6 +23,8 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
+    SmallInteger,
     String,
     Table,
     Text,
@@ -32,7 +36,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, Session, mapped_column, object_session, relationship
 
 from .database import Base
-from .db_triggers import RATING_AGGREGATES_TRIGGER_SQL, USER_COUNT_TRIGGER_SQL, WATCH_MINUTES_TRIGGER_SQL
+from .db_triggers import (
+    RATING_AGGREGATES_TRIGGER_SQL,
+    STATUS_HISTORY_TRIGGER_SQL,
+    USER_COUNT_TRIGGER_SQL,
+    WATCH_CORRECTIONS_TRIGGER_SQL,
+    WATCH_MINUTES_TRIGGER_SQL,
+)
 
 
 def utcnow() -> datetime:
@@ -58,6 +68,39 @@ class WatchStatus(enum.StrEnum):
     paused = "paused"
     completed = "completed"
     dropped = "dropped"
+
+
+class PersonRole(enum.StrEnum):
+    """What a person did for a title (item 65): acted in it, directed a film,
+    or created a show."""
+
+    cast = "cast"
+    director = "director"
+    creator = "creator"
+
+
+class WatchPlace(enum.StrEnum):
+    """Where a watch happened (item 66). A fixed list, so it can be counted:
+    a streaming service (which then names one StreamingProvider), a cinema,
+    a television, a disc, a local file, or anything else."""
+
+    streaming = "streaming"
+    cinema = "cinema"
+    tv = "tv"
+    disc = "disc"
+    file = "file"
+    other = "other"
+
+
+class DateOrigin(enum.StrEnum):
+    """How a watch's date came about (item 61). NULL on a row means "recorded
+    before this was kept", which is unknown, not any of these."""
+
+    marked = "marked"  # one episode or film, tapped
+    bulk = "bulk"  # more than one episode in one request, or a show set to completed
+    edited = "edited"  # given or changed by the user (item 60)
+    imported = "imported"  # taken from an import file
+    assumed = "assumed"  # an import with no date: stamped with the import's time
 
 
 # The four countdown-pill tiers on the Upcoming screen (see routers/upcoming.py
@@ -259,7 +302,8 @@ class User(Base):
     # user's own value — never a full-table scan), so leaderboard rank/total
     # can be read with a plain indexed COUNT query instead of aggregating
     # every user's library on every request.
-    total_watch_minutes: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # BigInteger: a sum over a whole library can pass the INTEGER range (2**31 minutes)
+    total_watch_minutes: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     # The only usage fact stored here: everything else the admin panel shows
     # (login count, last login, request totals) is derived from login_events /
@@ -446,6 +490,10 @@ class AppRelease(Base):
     # Free-text release notes (exposed as ``notes`` in the API); singular
     # name because it is one blob, not a list of values.
     changelog: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The release statement renar-frontend's publish step signs (minisign format,
+    # at most 2048 characters). Null for uploads made before it was kept, and for
+    # uploads that sent none: the app refuses to install an unsigned release.
+    signature: Mapped[str | None] = mapped_column(String(2048), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -484,6 +532,69 @@ class InviteCode(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     created_by: Mapped[User | None] = relationship(foreign_keys=[created_by_user_id])
+
+
+class AdminRole(enum.StrEnum):
+    """What an admin account may do in the panel: ``admin`` everything,
+    ``moderator`` the moderation pages only (see routers/admin)."""
+
+    admin = "admin"
+    moderator = "moderator"
+
+
+class AdminAccount(Base):
+    """A renar account's role in the admin panel, granted from the server
+    shell (``uv run admin-grant``). No row means an ordinary user.
+
+    The authenticator secret is AES-256-GCM encrypted with a key kept outside
+    the database (users/admin_crypto.py), so a dump alone can't make codes.
+    ``totp_last_step`` is the replay guard, stored so a restart doesn't forget
+    which code was already used. Every column depends on ``user_id`` alone."""
+
+    __tablename__ = "admin_accounts"
+    __table_args__ = (CheckConstraint("role IN ('admin', 'moderator')", name="ck_admin_accounts_role"),)
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(20))
+    # nonce (12 bytes) followed by the ciphertext and its tag
+    totp_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    # bumped when the secret is replaced, so sessions signed under the old one end
+    totp_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+    user: Mapped[User] = relationship(passive_deletes=True)
+
+
+class AdminRecoveryCode(Base):
+    """One recovery code of an admin account (users/admin_recovery.py): a
+    BLAKE3 hash, never the code, and when it was used. Deleted with the
+    account's role."""
+
+    __tablename__ = "admin_recovery_codes"
+    __table_args__ = (UniqueConstraint("user_id", "code_hash", name="uq_admin_recovery_code"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("admin_accounts.user_id", ondelete="CASCADE"))
+    code_hash: Mapped[str] = mapped_column(String(64))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AdminDevice(Base):
+    """A phone paired with an admin account (users/admin_devices.py): its
+    name and the P-256 public key whose private half never leaves its secure
+    hardware. Deleted with the account's role; removing the phone deletes the
+    row, which ends its sessions."""
+
+    __tablename__ = "admin_devices"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("admin_accounts.user_id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    # DER SubjectPublicKeyInfo, as Android's Keystore exports it
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EmailConfirmationCode(Base):
@@ -641,7 +752,12 @@ class EndpointStat(Base):
     """
 
     __tablename__ = "endpoint_stats"
-    __table_args__ = (UniqueConstraint("method", "path", "user_id", name="uq_endpoint_stat"),)
+    # NULLS NOT DISTINCT: anonymous calls (user_id NULL) share one row per
+    # route, so two racing first requests upsert the same row instead of
+    # inserting two (a plain UNIQUE treats NULLs as distinct).
+    __table_args__ = (
+        UniqueConstraint("method", "path", "user_id", name="uq_endpoint_stat", postgresql_nulls_not_distinct=True),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     method: Mapped[str] = mapped_column(String(10))
@@ -663,7 +779,7 @@ class RequestDay(Base):
     __table_args__ = (UniqueConstraint("user_id", "day", name="uq_request_day"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     day: Mapped[date] = mapped_column(Date, index=True)
     count: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -686,6 +802,78 @@ title_genres = Table(
     # genre_id gets its own index: the composite PK only covers title_id-first
     # lookups, and genre deletes / by-genre queries filter on genre_id alone
     Column("genre_id", ForeignKey("genres.id"), primary_key=True, index=True),
+)
+
+
+class Company(Base):
+    """A production company, shared by every title it made (item 64). The TMDB
+    id is the identity; the name follows TMDB when it changes."""
+
+    __tablename__ = "companies"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class Network(Base):
+    """A TV network that broadcast shows (item 64); same shape as Company."""
+
+    __tablename__ = "networks"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+
+
+class Person(Base):
+    """A cast member, director or creator, shared by every title they worked
+    on (item 65). The TMDB id is the identity; name and photo follow TMDB."""
+
+    __tablename__ = "people"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    profile_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+class TitlePerson(Base):
+    """One person's part in one title. A person in two roles has two rows; the
+    cast keep TMDB's order in ``position`` and the role's character name."""
+
+    __tablename__ = "title_people"
+
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id"), primary_key=True, index=True)
+    role: Mapped[PersonRole] = mapped_column(Enum(PersonRole, name="personrole"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer)
+    character: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+    person: Mapped[Person] = relationship()
+
+
+title_companies = Table(
+    "title_companies",
+    Base.metadata,
+    Column("title_id", ForeignKey("titles.id"), primary_key=True),
+    Column("company_id", ForeignKey("companies.id"), primary_key=True, index=True),
+)
+
+title_networks = Table(
+    "title_networks",
+    Base.metadata,
+    Column("title_id", ForeignKey("titles.id"), primary_key=True),
+    Column("network_id", ForeignKey("networks.id"), primary_key=True, index=True),
+)
+
+# ISO 3166-1 alpha-2 codes. The names belong to the app's languages, so only
+# the code is stored.
+title_countries = Table(
+    "title_countries",
+    Base.metadata,
+    Column("title_id", ForeignKey("titles.id"), primary_key=True),
+    Column("country_code", String(2), primary_key=True, index=True),
 )
 
 
@@ -724,7 +912,7 @@ class Title(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    media_type: Mapped[MediaType] = mapped_column(Enum(MediaType), index=True)
+    media_type: Mapped[MediaType] = mapped_column(Enum(MediaType))
     tmdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # TheTVDB v4 series id — a fallback identity for a TV show TMDB hasn't
     # matched yet (see users/tvtime_import.py's TVDB fallback and
@@ -767,6 +955,8 @@ class Title(Base):
     next_episode_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # Film-only; TV release timing lives in next_episode_air_date above.
     release_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # ISO 639-1 language TMDB reports as the original one (item 64); not shown in the API yet.
+    original_language: Mapped[str | None] = mapped_column(String(10), nullable=True)
     # Running total of every LibraryEntry.rating for this title, maintained
     # incrementally by a database trigger (see db_triggers.py's
     # RATING_AGGREGATES_TRIGGER_SQL) — same pattern as User.total_watch_minutes
@@ -802,7 +992,7 @@ class TmdbCache(Base):
     __table_args__ = (UniqueConstraint("title_id", "kind", "season", "language", name="uq_tmdb_cache_key"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"))
     kind: Mapped[str] = mapped_column(String(10))  # details | season | credits
     season: Mapped[int] = mapped_column(Integer, default=-1)  # -1 for non-season kinds (keeps the unique key simple)
     # app language code ("en", "gl", "pt", "es"); "en" is the source-of-truth
@@ -820,14 +1010,19 @@ class Episode(Base):
     """
 
     __tablename__ = "episodes"
-    __table_args__ = (UniqueConstraint("title_id", "season", "episode_number", name="uq_episode_key"),)
+    __table_args__ = (
+        UniqueConstraint("title_id", "season", "episode_number", name="uq_episode_key"),
+        CheckConstraint("runtime_minutes > 0", name="ck_episode_runtime_positive"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"))
     season: Mapped[int] = mapped_column(Integer)
     episode_number: Mapped[int] = mapped_column(Integer)
     name: Mapped[str | None] = mapped_column(String(300), nullable=True)
     air_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    # minutes, positive; NULL when TMDB or TheTVDB gave none (item 62)
+    runtime_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
@@ -850,7 +1045,7 @@ class EpisodeRatingAggregate(Base):
     __table_args__ = (UniqueConstraint("title_id", "season", "episode", name="uq_episode_rating_aggregate"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"))
     season: Mapped[int] = mapped_column(Integer)
     episode: Mapped[int] = mapped_column(Integer)
     rating_sum: Mapped[int] = mapped_column(BigInteger, default=0, server_default="0")
@@ -917,7 +1112,7 @@ class LibraryEntry(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
     url: Mapped[str | None] = mapped_column(String(500), nullable=True)  # optional personal link for the item
     status: Mapped[WatchStatus] = mapped_column(Enum(WatchStatus), default=WatchStatus.want_to_watch)
@@ -953,6 +1148,9 @@ class LibraryEntry(Base):
     episode_watches: Mapped[list[EpisodeWatch]] = relationship(back_populates="item", cascade="all, delete-orphan")
     season_ratings: Mapped[list[SeasonRating]] = relationship(back_populates="item", cascade="all, delete-orphan")
     watch_events: Mapped[list[WatchEvent]] = relationship(cascade="all, delete-orphan")
+    status_changes: Mapped[list["StatusChange"]] = relationship(  # noqa: UP037 — forward ref, declared below
+        cascade="all, delete-orphan", passive_deletes=True
+    )
     notifications: Mapped[list[Notification]] = relationship(cascade="all, delete-orphan")
     # Quoted forward reference: EpisodeCustomStill is declared further down
     # this module, so the name doesn't exist yet at class-body evaluation
@@ -1150,6 +1348,26 @@ class LibraryEntry(Base):
         return self.title_ref.genres
 
 
+class StreamingProvider(Base):
+    """A streaming service TMDB lists (item 66). The id is TMDB's provider id, so a
+    service is the same row for every user; the logo is TMDB's path, not a copy."""
+
+    __tablename__ = "streaming_providers"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(100))
+    logo_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+# A watch names a service exactly when its place is "streaming": no place and no
+# service, a service with the streaming place, or another place with no service.
+_PLACE_SERVICE_RULE = (
+    "(place IS NULL AND provider_id IS NULL) "
+    "OR (place = 'streaming' AND provider_id IS NOT NULL) "
+    "OR (place IS NOT NULL AND place <> 'streaming' AND provider_id IS NULL)"
+)
+
+
 class EpisodeWatch(Base):
     """One row = this episode of this (user-owned) show was watched."""
 
@@ -1157,16 +1375,26 @@ class EpisodeWatch(Base):
     __table_args__ = (
         UniqueConstraint("media_item_id", "season", "episode", name="uq_item_episode"),
         CheckConstraint("rating BETWEEN 1 AND 100", name="ck_episode_watch_rating_range"),
+        CheckConstraint("utc_offset_minutes BETWEEN -840 AND 840", name="ck_episode_watch_utc_offset_range"),
+        CheckConstraint(_PLACE_SERVICE_RULE, name="ck_episode_watch_place_service"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
+    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"))
     season: Mapped[int] = mapped_column(Integer)
     episode: Mapped[int] = mapped_column(Integer)
     rating: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-100
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # The caller's clock when the watch was made, minutes east of UTC (item 59);
+    # NULL when unknown: old rows, imports, apps that send no X-UTC-Offset header.
+    utc_offset_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    date_origin: Mapped[DateOrigin | None] = mapped_column(Enum(DateOrigin, name="dateorigin"), nullable=True)
+    # Where it was watched (item 66); NULL when not said. provider_id only with place "streaming".
+    place: Mapped[WatchPlace | None] = mapped_column(Enum(WatchPlace, name="watchplace"), nullable=True)
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("streaming_providers.id"), nullable=True)
 
     item: Mapped[LibraryEntry] = relationship(back_populates="episode_watches")
+    provider: Mapped[StreamingProvider | None] = relationship()
 
 
 class SeasonRating(Base):
@@ -1184,7 +1412,7 @@ class SeasonRating(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
+    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"))
     season: Mapped[int] = mapped_column(Integer)
     rating: Mapped[int] = mapped_column(Integer)  # 1-100
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1204,7 +1432,7 @@ class EpisodeCustomStill(Base):
     __table_args__ = (UniqueConstraint("media_item_id", "season", "episode", name="uq_item_episode_custom_still"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
+    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"))
     season: Mapped[int] = mapped_column(Integer)
     episode: Mapped[int] = mapped_column(Integer)
     still_image_id: Mapped[int] = mapped_column(ForeignKey("images.id"), index=True)
@@ -1232,7 +1460,11 @@ class WatchEvent(Base):
     """
 
     __tablename__ = "watch_events"
-    __table_args__ = (CheckConstraint("rating BETWEEN 1 AND 100", name="ck_watch_event_rating_range"),)
+    __table_args__ = (
+        CheckConstraint("rating BETWEEN 1 AND 100", name="ck_watch_event_rating_range"),
+        CheckConstraint("utc_offset_minutes BETWEEN -840 AND 840", name="ck_watch_event_utc_offset_range"),
+        CheckConstraint(_PLACE_SERVICE_RULE, name="ck_watch_event_place_service"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id"), index=True)
@@ -1241,6 +1473,32 @@ class WatchEvent(Base):
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     rating: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 1-100; see class docstring
     is_initial: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # True = first watch; NULL = rewatch
+    utc_offset_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # see EpisodeWatch
+    date_origin: Mapped[DateOrigin | None] = mapped_column(Enum(DateOrigin, name="dateorigin"), nullable=True)
+    place: Mapped[WatchPlace | None] = mapped_column(
+        Enum(WatchPlace, name="watchplace"), nullable=True
+    )  # see EpisodeWatch
+    provider_id: Mapped[int | None] = mapped_column(ForeignKey("streaming_providers.id"), nullable=True)
+    provider: Mapped[StreamingProvider | None] = relationship()
+
+
+class StatusChange(Base):
+    """One row = a title's entry got this status at this moment (item 58).
+
+    Written by the trigger on media_items (STATUS_HISTORY_TRIGGER_SQL), never
+    by application code, so every write path records it. The previous status
+    is not stored: it is the row before this one. changed_at is NULL when the
+    moment is unknown (an entry that existed before this was recorded, or a
+    status an import set without a date).
+    """
+
+    __tablename__ = "status_changes"
+    __table_args__ = (Index("ix_status_changes_media_item_id_changed_at", "media_item_id", "changed_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    media_item_id: Mapped[int] = mapped_column(ForeignKey("media_items.id", ondelete="CASCADE"))
+    status: Mapped[WatchStatus] = mapped_column(Enum(WatchStatus, name="watchstatus", create_type=False))
+    changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Follow(Base):
@@ -1251,7 +1509,7 @@ class Follow(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    follower_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     followed_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -1271,7 +1529,7 @@ class UserBlock(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    blocker_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    blocker_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     blocked_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -1290,7 +1548,7 @@ class UserReport(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    reported_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    reported_user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     reason: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1325,7 +1583,7 @@ class ListItem(Base):
     __table_args__ = (UniqueConstraint("list_id", "title_id", name="uq_list_item"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    list_id: Mapped[int] = mapped_column(ForeignKey("lists.id"), index=True)
+    list_id: Mapped[int] = mapped_column(ForeignKey("lists.id"))
     title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
     position: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1351,7 +1609,7 @@ class Review(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     title_id: Mapped[int] = mapped_column(ForeignKey("titles.id"), index=True)
     text: Mapped[str] = mapped_column(Text)
     rating: Mapped[int] = mapped_column(Integer)  # 1-100
@@ -1378,7 +1636,7 @@ class ReviewLike(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id"), index=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     value: Mapped[int] = mapped_column(Integer, default=1)
 
@@ -1395,7 +1653,7 @@ class ReviewReport(Base):
     __table_args__ = (UniqueConstraint("review_id", "reporter_id", name="uq_review_report"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id"), index=True)
+    review_id: Mapped[int] = mapped_column(ForeignKey("reviews.id"))
     # named for what it is (as in UserReport), not `user_id`: that would read
     # as a copy of reviews.user_id, the review's author
     reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -1437,7 +1695,15 @@ class Comment(Base):
     """
 
     __tablename__ = "comments"
-    __table_args__ = (Index("ix_comment_target", "title_id", "season", "episode"),)
+    __table_args__ = (
+        Index("ix_comment_target", "title_id", "season", "episode"),
+        # The root/reply invariant the docstring describes, enforced by the database too.
+        CheckConstraint("parent_id IS NOT NULL OR title_id IS NOT NULL", name="ck_comments_root_has_title"),
+        CheckConstraint(
+            "parent_id IS NULL OR (title_id IS NULL AND season IS NULL AND episode IS NULL)",
+            name="ck_comments_reply_unscoped",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
@@ -1485,7 +1751,7 @@ class Notification(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     media_item_id: Mapped[int | None] = mapped_column(ForeignKey("media_items.id"), nullable=True, index=True)
     kind: Mapped[str] = mapped_column(String(30), default="new_episode")
     title: Mapped[str] = mapped_column(String(300))
@@ -1493,6 +1759,28 @@ class Notification(Base):
     season: Mapped[int | None] = mapped_column(Integer, nullable=True)
     episode: Mapped[int | None] = mapped_column(Integer, nullable=True)
     read: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class LegalNotice(Base):
+    """That an account was told about a change of the legal texts dated
+    ``document_date`` (see legal_notices.py): one row per account and date,
+    so a run that stops half-way or runs again never tells anyone twice.
+
+    BCNF: the key is ``(user_id, document_date)``; every other column is a
+    fact about that one notice. ``applies_on`` is stored, not derived: it is
+    the date the account was told, which must not move if the rule changes.
+    """
+
+    __tablename__ = "legal_notices"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    document_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    applies_on: Mapped[date] = mapped_column(Date)
+    # the in-app notification; None for a banned account, which gets only the e-mail
+    notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # None until the e-mail went out (an unconfirmed address waits; a failure is retried next run)
+    emailed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -1510,7 +1798,7 @@ class CommentLike(Base):
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"), index=True)
+    comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     value: Mapped[int] = mapped_column(Integer, default=1)
 
@@ -1528,7 +1816,7 @@ class CommentReport(Base):
     __table_args__ = (UniqueConstraint("comment_id", "user_id", name="uq_comment_report"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"), index=True)
+    comment_id: Mapped[int] = mapped_column(ForeignKey("comments.id"))
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     reason: Mapped[str] = mapped_column(String(500), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1629,3 +1917,12 @@ event.listen(AppCounters.__table__, "after_create", DDL(USER_COUNT_TRIGGER_SQL))
 # app_counters above, so this DDL is safe wherever it's attached.
 EpisodeWatch.__table__.add_is_dependent_on(EpisodeRatingAggregate.__table__)
 event.listen(EpisodeWatch.__table__, "after_create", DDL(RATING_AGGREGATES_TRIGGER_SQL))
+
+# status_changes (item 58): the trigger writes into the table, so it hangs off
+# that table's own after_create, which runs after media_items exists.
+event.listen(StatusChange.__table__, "after_create", DDL(STATUS_HISTORY_TRIGGER_SQL))
+
+# Item 63: the per-episode runtime corrections of the watch-time total. Their triggers touch
+# episodes, titles and media_items too, so they hang off episode_watches, created after all of them.
+EpisodeWatch.__table__.add_is_dependent_on(Episode.__table__)
+event.listen(EpisodeWatch.__table__, "after_create", DDL(WATCH_CORRECTIONS_TRIGGER_SQL))

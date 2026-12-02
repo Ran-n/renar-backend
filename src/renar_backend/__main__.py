@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:13.871671
-Revised: 2026/11/25 10:25:55.873833
+Revised: 2026/12/02 14:55:44.140405
 """
 
 import logging
@@ -30,7 +30,7 @@ _LOG_FILE = _BACKEND_DIR / "logs" / "renar-backend.log"
 # one small file instead of grepping the full (mostly INFO/access-log) one.
 _ERROR_LOG_FILE = _BACKEND_DIR / "logs" / "renar-backend-errors.log"
 
-_HOST = "0.0.0.0"  # nosec B104 -- must listen on all interfaces for LAN/mobile clients
+_HOST = "0.0.0.0"  # nosec B104  # must listen on all interfaces for LAN/mobile clients
 _PORT = 8000
 
 # Let's Encrypt cert for api.renar.app (DNS-01 via certbot-dns-cloudflare —
@@ -65,11 +65,32 @@ class _QuietPollingFilter(logging.Filter):
         return not _QUIET_PATHS.search(record.getMessage())
 
 
-def _log_config() -> dict:
-    _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    config = deepcopy(LOGGING_CONFIG)
-    config["filters"] = {"quiet_polling": {"()": f"{__name__}._QuietPollingFilter"}}
+# The Turnstile widget hands its solved token over in the query string; the
+# access log (kept 30 days on disk) gets the request line without it.
+_SECRET_QUERY = re.compile(r"([?&]token=)[^&\s]*")
+
+
+class _RedactSecretsFilter(logging.Filter):
+    """Blanks secret query values in uvicorn's access lines, for every handler."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _SECRET_QUERY.sub(r"\1[redacted]", arg) if isinstance(arg, str) else arg for arg in record.args
+            )
+        record.msg = _SECRET_QUERY.sub(r"\1[redacted]", str(record.msg))
+        return True
+
+
+def _add_filters(config: dict) -> None:
+    config["filters"] = {
+        "quiet_polling": {"()": f"{__name__}._QuietPollingFilter"},
+        "redact_secrets": {"()": f"{__name__}._RedactSecretsFilter"},
+    }
     config["handlers"]["access"]["filters"] = ["quiet_polling"]
+
+
+def _add_formatters_and_console(config: dict) -> None:
     # Plain (no ANSI) formatter for the file handlers, matching main.py's old
     # logging.basicConfig format. DefaultFormatter decides
     # on colour by checking sys.stderr.isatty() globally, ignoring which handler it's
@@ -87,6 +108,9 @@ def _log_config() -> dict:
         "formatter": "app_console",
         "stream": "ext://sys.stderr",
     }
+
+
+def _add_file_handlers(config: dict) -> None:
     config["handlers"]["file"] = {
         "formatter": "app",
         "class": "logging.handlers.TimedRotatingFileHandler",
@@ -106,15 +130,28 @@ def _log_config() -> dict:
         "encoding": "utf-8",
         "level": "WARNING",
     }
+
+
+def _route_loggers(config: dict) -> None:
     # uvicorn's own loggers keep their coloured console handler and gain the file handlers.
     # uvicorn.error (unhandled exception tracebacks) propagates into "uvicorn" — no separate
     # entry needed for it to reach errors_file too.
     config["loggers"]["uvicorn"]["handlers"].extend(["file", "errors_file"])
     config["loggers"]["uvicorn.access"]["handlers"].append("file")
+    config["loggers"]["uvicorn.access"]["filters"] = ["redact_secrets"]
     # Root logger: this is what every renar_backend.* module logger propagates to.
     # basicConfig() in main.py becomes a no-op once this runs, since it only acts when
     # the root logger has no handlers yet — so this replaces it, not duplicates it.
     config["root"] = {"handlers": ["app_console", "file", "errors_file"], "level": settings.log_level}
+
+
+def _log_config() -> dict:
+    _LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    config = deepcopy(LOGGING_CONFIG)
+    _add_filters(config)
+    _add_formatters_and_console(config)
+    _add_file_handlers(config)
+    _route_loggers(config)
     return config
 
 

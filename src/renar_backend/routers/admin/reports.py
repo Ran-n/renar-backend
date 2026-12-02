@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:55.818208
-Revised: 2026/11/25 09:29:29.936144
+Revised: 2026/12/01 10:28:25.697572
 
 Admin moderation of user reports: reported reviews (with delete) and
 reported users (with a link to the user's admin page, where ban and edit
@@ -12,8 +12,9 @@ the Comment Manager (moderation.py).
 
 import html
 import logging
+from dataclasses import dataclass
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
@@ -23,7 +24,7 @@ from ...models import ModerationAction, Review, ReviewReport, User, UserReport
 from ...moderation.decisions import Measure, profile_reporters, record_and_notify, review_reporters
 from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, _usage_page, confirm_attr
-from ._moderation_form import dismissal_fields, measure_fields, parse_reason
+from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields, parse_reason
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -68,9 +69,18 @@ def latest_reasons(db: Session, model: type, target_column, target_ids: list[int
     return reasons
 
 
-def _table(title: str, total: int, headers: list[str], rows: str, empty: str) -> str:
-    head = "".join(f"<th>{h}</th>" for h in headers)
-    body = rows or f'<tr><td colspan="{len(headers)}" class="empty">{empty}</td></tr>'
+@dataclass(frozen=True)
+class _ReportRows:
+    """A report table's columns, its rows of markup, and its empty-state text."""
+
+    headers: list[str]
+    rows: str
+    empty: str
+
+
+def _table(title: str, total: int, table: _ReportRows) -> str:
+    head = "".join(f"<th>{h}</th>" for h in table.headers)
+    body = table.rows or f'<tr><td colspan="{len(table.headers)}" class="empty">{table.empty}</td></tr>'
     return f"""
     <div class="card">
       <div class="card-header">
@@ -113,8 +123,8 @@ def _render_reported_reviews(reviews: list[tuple[Review, int]], reasons: dict[in
           </div></td>
         </tr>"""
     headers = ["Author", "Title", "Review", "Reports", "Latest reasons", "Posted", ""]
-    inner = _table("Reported reviews", len(reviews), headers, rows, "No reported reviews")
-    return _usage_page("Reported Reviews", _FLAG_ICON, _P, "Admin", inner)
+    inner = _table("Reported reviews", len(reviews), _ReportRows(headers, rows, "No reported reviews"))
+    return _usage_page("Reported Reviews", _FLAG_ICON, (_P, "Admin"), inner)
 
 
 def _render_reported_users(users: list[tuple[User, int]], reasons: dict[int, list[str]]) -> str:
@@ -135,8 +145,8 @@ def _render_reported_users(users: list[tuple[User, int]], reasons: dict[int, lis
           </div></td>
         </tr>"""
     headers = ["User", "Reports", "Latest reasons", "Joined", ""]
-    inner = _table("Reported users", len(users), headers, rows, "No reported users")
-    return _usage_page("Reported Users", _FLAG_ICON, _P, "Admin", inner)
+    inner = _table("Reported users", len(users), _ReportRows(headers, rows, "No reported users"))
+    return _usage_page("Reported Users", _FLAG_ICON, (_P, "Admin"), inner)
 
 
 @router.get("/reported-reviews", response_class=HTMLResponse, include_in_schema=False)
@@ -172,14 +182,13 @@ def _review_or_404(db: Session, review_id: int) -> Review:
     return review
 
 
-def _review_measure(db: Session, review: Review, action: ModerationAction, form: tuple[str, str, str]) -> Measure:
-    reason, details, admin_user = form
+def _review_measure(db: Session, review: Review, action: ModerationAction, decision: DecisionForm) -> Measure:
     return Measure(
         action=action,
-        reason=parse_reason(action, reason),
-        moderator=admin_user,
+        reason=parse_reason(action, decision.reason),
+        moderator=decision.admin_user,
         user=review.author,
-        details=details,
+        details=decision.details,
         target_id=review.id,
         content=review.text,
         reporters=review_reporters(db, review.id),
@@ -190,17 +199,15 @@ def _review_measure(db: Session, review: Review, action: ModerationAction, form:
 def delete_reported_review(
     review_id: int,
     background_tasks: BackgroundTasks,
-    reason: str = Form(default=""),
-    details: str = Form(default=""),
-    admin_user: str = Depends(_require_admin),
+    decision: DecisionForm = Depends(decision_form),
     db: Session = Depends(get_db),
 ):
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_removed, (reason, details, admin_user))
+    measure = _review_measure(db, review, ModerationAction.review_removed, decision)
     record_and_notify(db, measure, background_tasks)
     db.delete(review)  # ORM delete cascades the review's reactions and reports
     db.commit()
-    _log.info("admin=%s deleted review id=%s author=%s", admin_user, review_id, measure.user.username)
+    _log.info("admin=%s deleted review id=%s author id=%s", decision.admin_user, review_id, measure.user.id)
     return RedirectResponse(f"{_P}/reported-reviews", status_code=303)
 
 
@@ -208,21 +215,19 @@ def delete_reported_review(
 def dismiss_review_reports(
     review_id: int,
     background_tasks: BackgroundTasks,
-    reason: str = Form(default=""),
-    details: str = Form(default=""),
-    admin_user: str = Depends(_require_admin),
+    decision: DecisionForm = Depends(decision_form),
     db: Session = Depends(get_db),
 ):
     """Keep the review, clear its reports, and tell each reporter no rule
     was broken (DSA art. 16(5))."""
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_report_dismissed, (reason, details, admin_user))
+    measure = _review_measure(db, review, ModerationAction.review_report_dismissed, decision)
     if not measure.reporters:
         raise HTTPException(status_code=404, detail="This review has no reports")
     record_and_notify(db, measure, background_tasks)
     db.query(ReviewReport).filter(ReviewReport.review_id == review.id).delete(synchronize_session=False)
     db.commit()
-    _log.info("admin=%s dismissed %d report(s) on review id=%s", admin_user, len(measure.reporters), review_id)
+    _log.info("admin=%s dismissed %d report(s) on review id=%s", decision.admin_user, len(measure.reporters), review_id)
     return RedirectResponse(f"{_P}/reported-reviews", status_code=303)
 
 
@@ -249,9 +254,7 @@ def list_reported_users(
 def dismiss_profile_reports(
     user_id: int,
     background_tasks: BackgroundTasks,
-    reason: str = Form(default=""),
-    details: str = Form(default=""),
-    admin_user: str = Depends(_require_admin),
+    decision: DecisionForm = Depends(decision_form),
     db: Session = Depends(get_db),
 ):
     """Clear the profile's reports and tell each reporter no rule was broken
@@ -263,14 +266,14 @@ def dismiss_profile_reports(
     action = ModerationAction.profile_report_dismissed
     measure = Measure(
         action=action,
-        reason=parse_reason(action, reason),
-        moderator=admin_user,
+        reason=parse_reason(action, decision.reason),
+        moderator=decision.admin_user,
         user=user,
-        details=details,
+        details=decision.details,
         reporters=reporters,
     )
     record_and_notify(db, measure, background_tasks)
     db.query(UserReport).filter(UserReport.reported_user_id == user_id).delete(synchronize_session=False)
     db.commit()
-    _log.info("admin=%s dismissed %d report(s) on user id=%s", admin_user, len(reporters), user_id)
+    _log.info("admin=%s dismissed %d report(s) on user id=%s", decision.admin_user, len(reporters), user_id)
     return RedirectResponse(f"{_P}/reported-users", status_code=303)

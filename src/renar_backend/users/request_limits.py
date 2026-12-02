@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.645106
-Revised: 2026/11/25 10:25:51.628389
+Revised: 2026/12/01 10:28:30.133279
 
 Caps the size of every request body. Nothing in front of uvicorn does it
 (see docs/design-decisions.md, "No reverse proxy in front of uvicorn"), and
@@ -40,7 +40,8 @@ def _may_upload(request: Request) -> bool:
     if not is_admin_path(request.url.path):
         return False
     cookie = request.cookies.get(admin_session.COOKIE_NAME)
-    return admin_session.api_token_ok(authorization) or admin_session.read_session(cookie) is not None
+    # signature only: the route itself checks the session against the database
+    return admin_session.api_token_ok(authorization) or admin_session.signed_session(cookie)
 
 
 def _declared_length(request: Request) -> int:

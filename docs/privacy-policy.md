@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/16 09:19:09.907159 )
-[//]: # (+ Revised: 	2026/11/24 08:23:37.755280 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/16 09:19:09.907159
++ Revised: 	2026/12/01 10:28:48.737170
+-->
 
 # Privacy Policy — Renar
 
@@ -44,10 +44,10 @@ profile avatar and background image you upload. Every uploaded image is
 re-encoded on our server, which removes embedded metadata such as camera
 details or location.
 
-**Library data.** The titles you track, their watch status, your ratings
+**Library data.** The titles you track, their watch status and when each status changed, your ratings
 (including per-season and per-episode ratings), notes, an optional link
 you attach to an entry, favorites, per-episode progress, and your watch
-and rewatch history with dates. If you set a custom poster, backdrop or
+and rewatch history with dates and the clock offset (from UTC) your device had when you watched, and, if you say so, where you watched it (a streaming service, a cinema, a TV, a disc, a file or other). If you set a custom poster, backdrop or
 episode image (a premium feature), that image is stored too. Also your
 lists, and the in-app notifications we create about new episodes and
 releases of titles you track.

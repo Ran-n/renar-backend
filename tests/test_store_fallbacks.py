@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.215537
-Revised: 2026/11/13 15:35:10.215537
+Revised: 2026/12/01 10:28:35.819423
 
 Degraded paths of the cached settings/task-state readers and the TMDB/TVDB
 stores: a failed settings or task-state load (fall back, keep the last good
@@ -59,7 +59,42 @@ def test_site_settings_fall_back_to_config_defaults_when_never_loaded(client, mo
 
     assert settings_row.premium_ranking_enabled is True
     assert "could not load site_settings" in caplog.text
-    assert site_settings._cache_ts == 0.0  # not advanced: next call retries
+    assert site_settings.is_fresh() is True  # negative cache: stamped for negative_cache.FAILURE_TTL
+
+
+def test_site_settings_failed_load_is_not_retried_within_the_failure_ttl(client, monkeypatch):
+    monkeypatch.setattr(site_settings, "_cached", None)
+    monkeypatch.setattr(site_settings, "_cache_ts", 0.0)
+    attempts = []
+
+    def _counting_broken_session(*args, **kwargs):
+        attempts.append(1)
+        raise RuntimeError("database unreachable")
+
+    monkeypatch.setattr(site_settings, "SessionLocal", _counting_broken_session)
+
+    for _ in range(50):
+        site_settings.current()
+    assert len(attempts) == 1  # the database is hit once, not once per call
+
+    monkeypatch.setattr(site_settings, "_cache_ts", site_settings.time.time() - 10)  # negative stamp expired
+    site_settings.current()
+    assert len(attempts) == 2
+
+
+def test_site_settings_snapshot_never_reads_the_database(client, monkeypatch):
+    monkeypatch.setattr(site_settings, "_cached", None)
+    monkeypatch.setattr(site_settings, "SessionLocal", _broken_session)
+
+    row = site_settings.snapshot()
+
+    assert row.premium_ranking_enabled is True  # config defaults, no read attempted
+
+
+def test_site_settings_snapshot_returns_the_last_loaded_row(client):
+    loaded = site_settings.current()
+
+    assert site_settings.snapshot() is loaded
 
 
 def test_site_settings_keep_the_last_good_row_when_a_reload_fails(client, monkeypatch):
@@ -77,7 +112,7 @@ def test_site_settings_keep_the_last_good_row_when_a_reload_fails(client, monkey
 
 def test_task_state_keeps_the_last_good_state_when_a_reload_fails(client, monkeypatch, caplog):
     key = task_runs.TASKS[0].key
-    task_runs.set_enabled(key, False)
+    task_runs.disable_task(key)
     assert task_runs.is_enabled(key) is False
     monkeypatch.setattr(task_runs, "_state_cache_ts", 0.0)  # expired
     monkeypatch.setattr(task_runs, "SessionLocal", _broken_session)
@@ -86,6 +121,23 @@ def test_task_state_keeps_the_last_good_state_when_a_reload_fails(client, monkey
         assert task_runs.is_enabled(key) is False
 
     assert "could not load periodic task state" in caplog.text
+
+
+def test_task_state_failed_load_is_not_retried_within_the_failure_ttl(client, monkeypatch):
+    key = task_runs.TASKS[0].key
+    attempts = []
+
+    def _counting_broken_session(*args, **kwargs):
+        attempts.append(1)
+        raise RuntimeError("database unreachable")
+
+    monkeypatch.setattr(task_runs, "_state_cache", None)
+    monkeypatch.setattr(task_runs, "_state_cache_ts", 0.0)
+    monkeypatch.setattr(task_runs, "SessionLocal", _counting_broken_session)
+
+    for _ in range(50):
+        assert task_runs.is_enabled(key) is True  # defaults while the table is unreachable
+    assert len(attempts) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -98,7 +150,7 @@ def test_upsert_cache_refreshes_a_row_inserted_concurrently(db):
     commit_elsewhere(TmdbCache(title_id=title_id, kind="tv", season=-1, language="en", payload={"v": 1}))
     hide_selects(db, TmdbCache, times=1)
 
-    tmdb_store.upsert_cache(db, title_id, "tv", -1, {"v": 2})
+    tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), {"v": 2})
     db.flush()
 
     row = db.query(TmdbCache).filter_by(title_id=title_id).one()
@@ -111,7 +163,7 @@ def test_upsert_cache_logs_when_the_row_is_neither_insertable_nor_findable(db, c
     hide_selects(db, TmdbCache, times=None)
 
     with caplog.at_level(logging.ERROR, logger=tmdb_store.__name__):
-        tmdb_store.upsert_cache(db, title_id, "tv", -1, {"v": 2})
+        tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), {"v": 2})
 
     assert "neither insertable nor findable" in caplog.text
 

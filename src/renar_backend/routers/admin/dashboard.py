@@ -2,15 +2,22 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 09:29:25.005627
+Revised: 2026/12/01 10:28:24.854948
 
 Admin dashboard: the tile-grid landing page at /admin (or the configured
 admin path).
 """
 
-from fastapi import APIRouter, Depends
-from fastapi.responses import HTMLResponse
+import html
+from datetime import timedelta
 
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse
+from sqlalchemy.orm import Session
+
+from ...database import get_db
+from ...models import AdminRole, utcnow
+from ...users import admin_devices
 from ...users.auth import require_admin as _require_admin
 from ._html import (
     _BASE_CSS,
@@ -19,6 +26,7 @@ from ._html import (
     _RESPONSIVE_CSS,
     _logout_button,
 )
+from ._roles import may_see
 from .app_releases import APP_RELEASES_ICON_PATHS
 from .update import SERVER_UPDATE_ICON_PATHS
 
@@ -31,6 +39,9 @@ _DASHBOARD_CSS = """
       color: var(--text); margin-bottom: .35rem;
     }
     .page-sub { font-size: .85rem; color: var(--text-2); margin-bottom: 2rem; }
+    .notice { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
+      border-radius: 10px; padding: .7rem .9rem; font-size: .85rem; color: var(--text); margin-bottom: 1.5rem; }
+    .notice a { color: var(--accent); }
 
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
     .tile {
@@ -222,21 +233,73 @@ _SERVICES = [
             f"{SERVER_UPDATE_ICON_PATHS}</svg>"
         ),
     },
+    {
+        "name": "Security",
+        "desc": "Your recovery codes",
+        "href": f"{_P}/security",
+        "icon": (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"'
+            ' fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
+            "</svg>"
+        ),
+    },
+    {
+        "name": "Legal notices",
+        "desc": "Tell users the legal texts changed",
+        "href": f"{_P}/legal-notices",
+        "icon": (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"'
+            ' fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+            '<path d="M12 3v18M5 21h14M6 7h12M3 13l3-6 3 6a3 3 0 0 1-6 0zM15 13l3-6 3 6a3 3 0 0 1-6 0z"/>'
+            "</svg>"
+        ),
+    },
+    {
+        "name": "Phones",
+        "desc": "Phones paired with your account",
+        "href": f"{_P}/devices",
+        "icon": (
+            '<svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24"'
+            ' fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">'
+            '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'
+            "</svg>"
+        ),
+    },
 ]
 
+NEW_PHONE_DAYS = 7
 
-def _render_dashboard() -> str:
-    tiles = ""
-    for svc in _SERVICES:
-        tiles += (
-            f'<a class="tile" href="{svc["href"]}">'
-            f'<div class="tile-icon">{svc["icon"]}</div>'
-            f'<div class="tile-body">'
-            f'<div class="tile-name">{svc["name"]}</div>'
-            f'<div class="tile-desc">{svc["desc"]}</div>'
-            f"</div></a>"
-        )
 
+def _service_tile(svc: dict) -> str:
+    return (
+        f'<a class="tile" href="{svc["href"]}">'
+        f'<div class="tile-icon">{svc["icon"]}</div>'
+        f'<div class="tile-body">'
+        f'<div class="tile-name">{svc["name"]}</div>'
+        f'<div class="tile-desc">{svc["desc"]}</div>'
+        f"</div></a>"
+    )
+
+
+def new_phone_notice(db: Session, user_id: int) -> str:
+    """A line naming the phones paired in the last week, so a pairing the
+    admin didn't make is seen (and removed) soon."""
+    since = utcnow() - timedelta(days=NEW_PHONE_DAYS)
+    names = [d.name for d in admin_devices.devices_of(db, user_id) if d.created_at >= since]
+    if not names:
+        return ""
+    listed = ", ".join(html.escape(n) for n in names)
+    return (
+        f'<div class="notice" role="status">New phone paired: {listed}. Not you? '
+        f'<a href="{_P}/devices">Remove it</a> and change your password.</div>'
+    )
+
+
+def _render_dashboard(role: str = AdminRole.admin, notice: str = "") -> str:
+    """The tiles ``role`` may open; a moderator sees only its own part."""
+    tiles = "".join(_service_tile(svc) for svc in _SERVICES if may_see(role, svc["href"].removeprefix(_P)))
+    pill = "Admin" if role == AdminRole.admin else "Moderator"
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -260,12 +323,13 @@ def _render_dashboard() -> str:
       <span class="brand-sub">renar</span>
     </div>
     <div class="topbar-fill"></div>
-    <span class="admin-pill">Admin</span>
+    <span class="admin-pill">{pill}</span>
     {_logout_button()}
   </header>
   <div class="page">
     <h1 class="page-heading">Control Panel</h1>
     <p class="page-sub">Select a service to manage.</p>
+    {notice}
     <div class="grid">{tiles}</div>
   </div>
 </body>
@@ -273,5 +337,6 @@ def _render_dashboard() -> str:
 
 
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
-def admin_dashboard(_: str = Depends(_require_admin)):
-    return _render_dashboard()
+def admin_dashboard(request: Request, _: str = Depends(_require_admin), db: Session = Depends(get_db)):
+    admin = request.state.admin
+    return _render_dashboard(admin.role, new_phone_notice(db, admin.user_id))

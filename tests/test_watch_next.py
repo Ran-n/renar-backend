@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/11/23 10:25:06.053552
+Revised: 2026/12/01 10:28:37.590317
 
 GET /media?status_filter=watching&order_by=last_watched — Home's "Watch
 Next"/"Continue Watching" list. The rules live in catalog/watch_next.py:
@@ -308,7 +308,7 @@ def test_restamp_fills_a_missing_stamp_from_episode_history(client, alice):
     _add_history(show["id"], episode_at=watched)
 
     assert _restamp(_owner_id(show["id"])) == 1
-    assert _last_watched(show["id"]) == watched
+    assert _last_watched(show["id"]).timestamp() == watched.timestamp()
 
 
 def test_restamp_uses_watch_events_for_films(client, alice):
@@ -377,3 +377,27 @@ def test_restamp_only_touches_the_given_user(client, alice, bob):
 
     assert _restamp(_owner_id(alices["id"])) == 0
     assert _last_watched(bobs["id"]) is None
+
+
+# ---------- specials: left out, as in progress.py ----------
+
+
+def test_an_unwatched_aired_special_neither_keeps_a_show_in_nor_lifts_it_in_the_list(client, alice):
+    """Season 0 is not part of a show's regular episodes. A caught-up show whose
+    only unwatched aired episode is a special stays out of the list, and a
+    special airing does not count as the new episode that moves a show up."""
+    _, headers = alice
+    film = client.post("/media", json={"media_type": "film", "title": "Heat", "status": "watching"}, headers=headers)
+    alpha = _add(client, headers, title="Alpha")
+    _add_episode(alpha["id"], 1, 1, date.today() - timedelta(days=10))
+    _add_episode(alpha["id"], 0, 1, date.today() - timedelta(days=1))  # a special, aired, unwatched
+    _mark_watched(alpha["id"], 1, 1)
+    _set_last_watched(alpha["id"], utcnow() - timedelta(days=3))
+    bravo = _add(client, headers, title="Bravo")
+    _add_episode(bravo["id"], 1, 1, date.today() - timedelta(days=10))
+    _add_episode(bravo["id"], 1, 2, date.today() - timedelta(days=2))  # a regular episode, aired, unwatched
+    _mark_watched(bravo["id"], 1, 1)
+    _set_last_watched(bravo["id"], utcnow() - timedelta(days=2))
+    _set_last_watched(film.json()["id"], utcnow())
+
+    assert _watch_next(client, headers) == ["Heat", "Bravo"]

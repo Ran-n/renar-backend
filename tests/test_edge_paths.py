@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.374454
-Revised: 2026/11/13 15:35:10.374454
+Revised: 2026/12/01 10:28:33.252319
 
 Small leftover edge paths: admin session/login guards, the per-request
 episode cache, next-episode lookup when the stored position is stale, the
@@ -30,7 +30,7 @@ from renar_backend.models import (
     utcnow,
 )
 from renar_backend.social import notifier
-from renar_backend.users import admin_session
+from renar_backend.users import admin_login, admin_session
 
 
 @pytest.fixture
@@ -48,18 +48,23 @@ def db(client):
 # ---------------------------------------------------------------------------
 
 
-def test_verify_login_refuses_when_the_panel_is_not_configured(client):
-    assert admin_session.admin_configured() is False
-    assert admin_session.verify_login("admin", "pw", "123456") is False
+def test_check_login_refuses_when_no_account_has_a_role(client):
+    with SessionLocal() as db:
+        assert admin_session.panel_configured(db) is False
+        assert admin_login.check_login(db, "admin", "pw", "123456") is None
 
 
-def test_read_session_rejects_a_token_for_another_username(client, admin_enabled):
-    token = admin_session.issue_session(settings.admin_username)
+def test_read_session_rejects_a_token_for_another_account(client, admin_enabled, alice):
+    user, _ = alice
+    token = admin_enabled["Cookie"].split("=", 1)[1]
     claims = jwt.decode(token, settings.secret_key, algorithms=["HS256"], audience=admin_session.AUDIENCE)
-    forged = jwt.encode({**claims, "sub": "someone-else"}, settings.secret_key, algorithm="HS256")
+    forged = jwt.encode({**claims, "sub": f"acct:{user['id']}"}, settings.secret_key, algorithm="HS256")
+    not_an_account = jwt.encode({**claims, "sub": "root"}, settings.secret_key, algorithm="HS256")
 
-    assert admin_session.read_session(token) == settings.admin_username
-    assert admin_session.read_session(forged) is None
+    with SessionLocal() as db:
+        assert admin_session.read_session(token, db).username == "root"
+        assert admin_session.read_session(forged, db) is None
+        assert admin_session.read_session(not_an_account, db) is None
 
 
 # ---------------------------------------------------------------------------
@@ -128,11 +133,15 @@ def test_retry_unmatched_titles_uses_injected_matchers_and_skips_a_lost_claim(db
 
     fixed = notifier.retry_unmatched_titles(
         db,
-        search_tv=lambda name: searched.append(name) or {"id": 555, "name": "Matched Show"},
-        search_movie=lambda name, year: pytest.fail("not a film"),
-        find_by_tvdb=lambda tvdb_id: pytest.fail("no tvdb id"),
-        fetch_show=lambda *a, **kw: pytest.fail("nothing to refresh"),
-        fetch_film=lambda *a, **kw: pytest.fail("nothing to refresh"),
+        matchers=notifier.Matchers(
+            search_tv=lambda name: searched.append(name) or {"id": 555, "name": "Matched Show"},
+            search_movie=lambda name, year: pytest.fail("not a film"),
+            find_by_tvdb=lambda tvdb_id: pytest.fail("no tvdb id"),
+        ),
+        fetchers=notifier.Fetchers(
+            fetch_show=lambda *a, **kw: pytest.fail("nothing to refresh"),
+            fetch_film=lambda *a, **kw: pytest.fail("nothing to refresh"),
+        ),
         pace_seconds=0,
     )
 

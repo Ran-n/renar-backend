@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/11/25 11:00:18.062090
+Revised: 2026/12/01 10:28:34.733298
 
 Unit tests for the media utility modules:
   media/http_cache.py   — TTLCache get/put with eviction
@@ -11,6 +11,8 @@ Unit tests for the media utility modules:
   media/image_cache.py  — stored_external_image missing file, store_external_image race
   media/image_service.py — image_row_for IntegrityError race, gc_image no-op when image gone
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -70,8 +72,8 @@ def test_ttlcache_get_returns_none_after_expiry(monkeypatch):
     assert cache.get(("key",)) is None
 
 
-def test_ttlcache_put_evicts_expired_entries_when_full(monkeypatch):
-    """When at capacity, expired entries are removed first."""
+def test_ttlcache_put_drops_expired_entries_first_when_full(monkeypatch):
+    """At capacity every entry here has expired, so all of them go, not one."""
     import time as _time
 
     t = [_time.time()]
@@ -84,13 +86,36 @@ def test_ttlcache_put_evicts_expired_entries_when_full(monkeypatch):
 
     t[0] += 10  # all three expire
 
-    cache.put(("d",), 4)  # triggers eviction of expired entries
+    cache.put(("d",), 4)  # overflow: the sweep drops the expired entries
     assert cache.get(("d",)) == 4
-    assert cache.get(("a",)) is None  # evicted
+    assert cache._data.keys() == {("d",)}
+
+
+def test_ttlcache_overflow_keeps_a_live_entry_over_an_expired_one(monkeypatch):
+    """Pure LRU evicted the least recently used entry even when it was still
+    live, while an expired entry sat in the cache. Expired entries go first."""
+    import time as _time
+
+    t = [_time.time()]
+    monkeypatch.setattr(_time, "time", lambda: t[0])
+
+    cache = TTLCache(ttl_seconds=100, max_entries=2)
+    cache.put(("expiring",), "gone soon")  # expires at t+100
+    t[0] += 10
+    cache.put(("live",), "still good")  # expires at t+110
+    t[0] += 10
+    assert cache.get(("expiring",)) == "gone soon"  # reads it: now the most recent
+    # "live" is now the least recently used, but "expiring" is the one past its TTL
+    t[0] += 85  # t=105: "expiring" (expires t=100) is expired, "live" (expires t=110) is not
+
+    cache.put(("new",), "fresh")
+    assert cache.get(("live",)) == "still good"
+    assert cache.get(("new",)) == "fresh"
+    assert cache.get(("expiring",)) is None
 
 
 def test_ttlcache_put_evicts_oldest_when_no_expired_entries(monkeypatch):
-    """When full and no entries have expired, the oldest-expiring is dropped."""
+    """At capacity with nothing read since, the oldest write goes first."""
     import time as _time
 
     t = [_time.time()]
@@ -534,3 +559,105 @@ def test_gc_image_waits_for_the_outer_commit_of_a_savepoint(client):
         assert path.is_file()
         db.commit()
         assert not path.exists()
+
+
+# ---------------------------------------------------------------------------
+# TTLCache: least recently used goes first
+# ---------------------------------------------------------------------------
+
+
+def test_ttlcache_evicts_the_least_recently_used_entry():
+    cache = TTLCache(ttl_seconds=60, max_entries=2)
+    cache.put(("a",), 1)
+    cache.put(("b",), 2)
+    assert cache.get(("a",)) == 1  # a is now the most recently used
+    cache.put(("c",), 3)
+    assert cache.get(("b",)) is None
+    assert cache.get(("a",)) == 1
+    assert cache.get(("c",)) == 3
+
+
+def test_ttlcache_drops_an_expired_entry_when_it_is_asked_for(monkeypatch):
+    import time as _time
+
+    t = [_time.time()]
+    monkeypatch.setattr(_time, "time", lambda: t[0])
+    cache = TTLCache(ttl_seconds=1, max_entries=10)
+    cache.put(("k",), "v")
+    t[0] += 2
+    assert cache.get(("k",)) is None
+    assert ("k",) not in cache._data
+
+
+# ---------------------------------------------------------------------------
+# normalize_jpeg: only decode errors are a 422; anything else is logged and re-raised
+# ---------------------------------------------------------------------------
+
+
+def test_a_decode_error_while_processing_is_a_422(monkeypatch):
+    import pytest
+    from fastapi import HTTPException
+
+    from renar_backend.media import image_utils
+
+    def corrupt(raw):
+        raise ValueError("broken header")
+
+    monkeypatch.setattr(image_utils, "_open_upright", corrupt)
+    with pytest.raises(HTTPException) as exc:
+        image_utils.normalize_jpeg(b"x", (10, 10))
+    assert exc.value.status_code == 422
+
+
+def test_an_unexpected_failure_while_processing_is_logged_and_re_raised(monkeypatch, caplog):
+    import logging
+
+    import pytest
+
+    from renar_backend.media import image_utils
+
+    def bug(raw):
+        raise RuntimeError("decoder bug")
+
+    monkeypatch.setattr(image_utils, "_open_upright", bug)
+    with caplog.at_level(logging.ERROR, logger=image_utils.__name__), pytest.raises(RuntimeError, match="decoder bug"):
+        image_utils.normalize_jpeg(b"x", (10, 10))
+    assert "unexpected failure while processing an image" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# storage: a shard directory pruned mid-write is made again
+# ---------------------------------------------------------------------------
+
+
+def test_a_shard_pruned_between_mkdir_and_write_is_made_again(tmp_path, monkeypatch):
+    from renar_backend.media import storage
+
+    monkeypatch.setattr(storage, "IMAGES_ROOT", tmp_path)
+    real_replace, failures = storage.os.replace, []
+
+    def pruned_once(src, dst):
+        if not failures:
+            failures.append(src)
+            raise FileNotFoundError(2, "shard directory vanished", str(src))
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(storage.os, "replace", pruned_once)
+    digest = storage.store_image(b"pixels")
+    assert storage.image_path(digest).read_bytes() == b"pixels"
+    assert len(failures) == 1
+
+
+def test_a_shard_that_keeps_vanishing_is_an_error(tmp_path, monkeypatch):
+    import pytest
+
+    from renar_backend.media import storage
+
+    monkeypatch.setattr(storage, "IMAGES_ROOT", tmp_path)
+
+    def always_gone(src, dst):
+        raise FileNotFoundError(2, "shard directory vanished", str(src))
+
+    monkeypatch.setattr(storage.os, "replace", always_gone)
+    with pytest.raises(FileNotFoundError):
+        storage.store_image(b"pixels")

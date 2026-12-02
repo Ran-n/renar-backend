@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 09:29:33.009643
+Revised: 2026/12/01 10:28:28.495368
 
 Periodic-task tracking: each background task (see TASKS) is independently
 enabled, independently scheduled, and reports its own run status — one
@@ -16,7 +16,7 @@ Public surface:
 - `is_enabled(task_key)` / `get_interval_minutes(task_key)` — short-TTL
   cached reads; used in the task loop and in AbuseGuardMiddleware's
   per-request strike-cleanup gate (same pattern as site_settings.current()).
-- `set_enabled(task_key, enabled)` / `set_interval_minutes(task_key, minutes)`
+- `enable_task(task_key)` / `disable_task(task_key)` / `set_interval_minutes(task_key, minutes)`
   — admin writes; invalidate the cache.
 - `record_run(task_key, started_at, status, detail)` — upsert the outcome of
   a run. Never raises — a tracking failure must not take down the task loop.
@@ -31,6 +31,7 @@ from datetime import datetime
 
 from .database import SessionLocal
 from .models import PeriodicTaskRun, utcnow
+from .negative_cache import failed_load_stamp
 
 _log = logging.getLogger(__name__)
 
@@ -159,6 +160,7 @@ def _state(task_key: str) -> _TaskState:
             _log.exception("could not load periodic task state; using defaults")
             if _state_cache is None:
                 _state_cache = _defaults()
+            _state_cache_ts = failed_load_stamp(now, _CACHE_TTL)
     spec = _TASKS_BY_KEY.get(task_key)
     return _state_cache.get(task_key) or _TaskState(True, spec.interval_minutes if spec else 60)
 
@@ -182,16 +184,25 @@ def _invalidate() -> None:
     _state_cache_ts = 0.0
 
 
-def set_enabled(task_key: str, enabled: bool) -> None:
+def _write_task_fields(task_key: str, **fields) -> None:
+    """Upsert the task's row with ``fields`` and drop the cached state."""
     with SessionLocal() as db:
         row = db.get(PeriodicTaskRun, task_key)
         if row is None:
-            row = PeriodicTaskRun(task_key=task_key, enabled=enabled)
-            db.add(row)
+            db.add(PeriodicTaskRun(task_key=task_key, **fields))
         else:
-            row.enabled = enabled
+            for name, value in fields.items():
+                setattr(row, name, value)
         db.commit()
     _invalidate()
+
+
+def enable_task(task_key: str) -> None:
+    _write_task_fields(task_key, enabled=True)
+
+
+def disable_task(task_key: str) -> None:
+    _write_task_fields(task_key, enabled=False)
 
 
 def set_interval_minutes(task_key: str, minutes: int) -> None:

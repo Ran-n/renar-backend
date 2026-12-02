@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/11/25 10:34:19.235052
+Revised: 2026/12/01 10:28:33.325043
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -11,6 +11,8 @@ counting email_confirmed users). conftest.register()/make_user() auto-confirm
 for the rest of the suite (see conftest._confirm_email) — these tests
 register through the API directly to exercise the unconfirmed path itself.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import logging
 from concurrent.futures import ThreadPoolExecutor
@@ -688,16 +690,22 @@ def test_cleanup_keeps_recent_unconfirmed_accounts(client):
 # ---------- admin kill switch (email_confirmation_enabled) ----------
 
 
-def _set_email_confirmation_enabled(client, enabled: bool) -> None:
-    payload = dict(_BASE_SETTINGS_PAYLOAD)
-    if enabled:
-        payload["email_confirmation_enabled"] = "1"
+def _save_settings(client, **overrides) -> None:
+    payload = dict(_BASE_SETTINGS_PAYLOAD) | overrides
     r = client.post("/admin/settings", data=payload, headers=admin_headers(), follow_redirects=False)
     assert r.status_code == 303, r.text
 
 
+def _enable_email_confirmation(client) -> None:
+    _save_settings(client, email_confirmation_enabled="1")
+
+
+def _disable_email_confirmation(client) -> None:
+    _save_settings(client)
+
+
 def test_new_registration_auto_confirmed_when_feature_disabled(client, admin_enabled):
-    _set_email_confirmation_enabled(client, False)
+    _disable_email_confirmation(client)
     user = _raw_register(client)
     assert _get_user(user["id"]).email_confirmed is True
     assert _get_user(user["id"]).email_confirmation_bypassed is True
@@ -720,25 +728,25 @@ def test_disabling_feature_bulk_confirms_existing_unconfirmed_users(client, admi
         counter_before = before.get(AppCounters, 1).total_users
     finally:
         before.close()
-    assert counter_before == 0
+    # the signed-in admin (admin_enabled's confirmed "root") may already count
 
-    _set_email_confirmation_enabled(client, False)
+    _disable_email_confirmation(client)
 
     assert _get_user(user["id"]).email_confirmed is True
     assert _get_user(user["id"]).email_confirmation_bypassed is True
     after = SessionLocal()
     try:
-        assert after.get(AppCounters, 1).total_users == 1  # trigger fired for the bulk UPDATE too
+        assert after.get(AppCounters, 1).total_users == counter_before + 1  # trigger fired for the bulk UPDATE too
     finally:
         after.close()
 
 
 def test_reenabling_feature_does_not_unconfirm_bulk_confirmed_users(client, admin_enabled):
     user = _raw_register(client)
-    _set_email_confirmation_enabled(client, False)
+    _disable_email_confirmation(client)
     assert _get_user(user["id"]).email_confirmed is True
 
-    _set_email_confirmation_enabled(client, True)
+    _enable_email_confirmation(client)
     assert _get_user(user["id"]).email_confirmed is True  # not retroactively re-locked
 
     db = SessionLocal()
@@ -754,7 +762,7 @@ def test_reenabling_feature_does_not_unconfirm_bulk_confirmed_users(client, admi
 
 
 def test_bypassed_account_can_request_and_complete_voluntary_confirmation(client, admin_enabled, fixed_code):
-    _set_email_confirmation_enabled(client, False)
+    _disable_email_confirmation(client)
     user = _raw_register(client)
     assert _get_user(user["id"]).email_confirmed is True
     assert _get_user(user["id"]).email_confirmation_bypassed is True

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:53:53.885574
-Revised: 2026/11/22 05:15:08.941540
+Revised: 2026/12/01 10:28:32.695356
 
 Cloudflare Access check on the admin path (users/cf_access.py).
 
@@ -17,6 +17,7 @@ its public half, so no request leaves the machine.
 import logging
 import time
 import types
+from dataclasses import dataclass, fields
 
 import jwt
 import pytest
@@ -31,6 +32,7 @@ from renar_backend.database import SessionLocal
 from renar_backend.main import app, install_middleware
 from renar_backend.models import BannedIP, Strike
 from renar_backend.users import cf_access
+from renar_backend.users.security import AbuseGuardMiddleware
 
 pytestmark = pytest.mark.regression
 
@@ -43,12 +45,31 @@ _KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
-def make_token(*, key=_KEY, aud=AUD, iss=ISSUER, exp_in=300, drop=(), algorithm="RS256", **extra) -> str:
+@dataclass(frozen=True)
+class _TokenOptions:
+    key: object = _KEY
+    aud: str = AUD
+    iss: str = ISSUER
+    exp_in: int = 300
+    drop: tuple = ()
+    algorithm: str = "RS256"
+
+
+def make_token(**options) -> str:
+    settings_names = {field.name for field in fields(_TokenOptions)}
+    spec = _TokenOptions(**{name: options.pop(name) for name in list(options) if name in settings_names})
     now = int(time.time())
-    claims = {"aud": [aud], "iss": iss, "iat": now, "exp": now + exp_in, "email": "operator@example.com", **extra}
-    for name in drop:
+    claims = {
+        "aud": [spec.aud],
+        "iss": spec.iss,
+        "iat": now,
+        "exp": now + spec.exp_in,
+        "email": "operator@example.com",
+        **options,
+    }
+    for name in spec.drop:
         del claims[name]
-    return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": "test-key"})
+    return jwt.encode(claims, spec.key, algorithm=spec.algorithm, headers={"kid": "test-key"})
 
 
 def with_token(token: str | None = None) -> dict[str, str]:
@@ -199,7 +220,7 @@ def test_many_refusals_never_ban(admin_enabled, access_on):
     """With the abuse guard on: a stale tab retrying must not strike or ban."""
     guarded = FastAPI()
     guarded.router.routes.extend(app.router.routes)
-    install_middleware(guarded, abuse_guard=True)
+    install_middleware(guarded, abuse_guard=AbuseGuardMiddleware)
     with TestClient(guarded) as guarded_client:
         statuses = {guarded_client.get("/admin/login").status_code for _ in range(40)}
     assert statuses == {404}

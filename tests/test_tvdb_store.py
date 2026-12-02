@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/08/18 00:00:00.000000
+Revised: 2026/12/01 10:28:36.875984
 
 Unit tests for the tvdb/ package's fetch/shape helpers, independent of the
 TV Time import flow that consumes them (see test_tvdb_fallback.py for that).
@@ -32,7 +32,7 @@ EXTENDED = {
 
 EPISODES_PAGE = {
     "episodes": [
-        {"seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2003-09-22"},
+        {"seasonNumber": 1, "number": 1, "name": "Pilot", "aired": "2003-09-22", "runtime": 52},
         {"seasonNumber": 1, "number": 2, "name": "Episode Two", "aired": "2003-09-29"},
         {"seasonNumber": 2, "number": 1, "name": "S2E1", "aired": None},
         {"seasonNumber": None, "number": 3, "name": "Bad row, no season"},
@@ -97,9 +97,9 @@ def test_fetch_series_episodes_maps_and_skips_bad_rows(monkeypatch):
     monkeypatch.setattr(tvdb_store, "tvdb_get", lambda path, params=None: EPISODES_PAGE)
     episodes = fetch_series_episodes("200")
     assert episodes == [
-        {"season": 1, "episode_number": 1, "name": "Pilot", "air_date": "2003-09-22"},
-        {"season": 1, "episode_number": 2, "name": "Episode Two", "air_date": "2003-09-29"},
-        {"season": 2, "episode_number": 1, "name": "S2E1", "air_date": None},
+        {"season": 1, "episode_number": 1, "name": "Pilot", "air_date": "2003-09-22", "runtime": 52},
+        {"season": 1, "episode_number": 2, "name": "Episode Two", "air_date": "2003-09-29", "runtime": None},
+        {"season": 2, "episode_number": 1, "name": "S2E1", "air_date": None, "runtime": None},
     ]
 
 
@@ -139,6 +139,33 @@ def test_sync_tvdb_episodes_inserts_and_updates():
         pilot = next(r for r in rows if r.episode_number == 1)
         assert pilot.name == "Pilot (renamed)"
         assert pilot.air_date is None
+    finally:
+        db.close()
+
+
+def test_sync_tvdb_episodes_stores_positive_runtimes_and_keeps_a_known_one():
+    db = SessionLocal()
+    try:
+        title = Title(media_type=MediaType.tv_show, title="Runtimes From TVDB", tvdb_id=202)
+        db.add(title)
+        db.flush()
+        sync_tvdb_episodes(
+            db,
+            title,
+            [
+                {"season": 1, "episode_number": 1, "name": "A", "air_date": None, "runtime": 52},
+                {"season": 1, "episode_number": 2, "name": "B", "air_date": None, "runtime": 0},
+                {"season": 1, "episode_number": 3, "name": "C", "air_date": None, "runtime": 44.6},
+            ],
+        )
+        db.commit()
+        stored = {r.episode_number: r.runtime_minutes for r in db.query(Episode).filter_by(title_id=title.id)}
+        assert stored == {1: 52, 2: None, 3: 45}
+
+        # a later answer without a runtime never erases the one already known
+        sync_tvdb_episodes(db, title, [{"season": 1, "episode_number": 1, "name": "A", "air_date": None}])
+        db.commit()
+        assert db.query(Episode).filter_by(title_id=title.id, episode_number=1).one().runtime_minutes == 52
     finally:
         db.close()
 

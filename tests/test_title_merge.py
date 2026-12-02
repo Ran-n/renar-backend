@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/19 19:11:30.977386
-Revised: 2026/11/25 09:46:48.462571
+Revised: 2026/12/01 10:28:35.947666
 
 merge_titles folds a duplicate, still-unmatched Title into the Title that
 already holds the tmdb_id/tvdb_id it was about to claim (see
@@ -12,6 +12,8 @@ covers the end-to-end retry path that triggers a merge; this file exercises
 merge_titles directly against every table it touches, including the
 per-table collision rules a same-tmdb_id race can produce.
 """
+
+from typing import NamedTuple
 
 import pytest
 from sqlalchemy import inspect
@@ -128,11 +130,39 @@ def test_merge_episodes_winner_wins_on_collision_moves_the_rest(client):
         db.close()
 
 
-def _rated_episode(db, user_id: int, title_id: int, rating: int, episode: int = 1) -> LibraryEntry:
-    entry = LibraryEntry(user_id=user_id, title_id=title_id, status=WatchStatus.watching)
+def test_merge_takes_the_losers_episode_runtime_only_where_the_winner_has_none(client):
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db)
+        db.add(Episode(title_id=winner.id, season=1, episode_number=1, name="Winner", runtime_minutes=50))
+        db.add(Episode(title_id=loser.id, season=1, episode_number=1, name="Loser", runtime_minutes=61))
+        db.add(Episode(title_id=winner.id, season=1, episode_number=2, name="Winner unknown"))
+        db.add(Episode(title_id=loser.id, season=1, episode_number=2, name="Loser known", runtime_minutes=38))
+        db.flush()
+
+        merge_titles(db, loser=loser, winner=winner)
+        db.flush()
+
+        runtimes = {
+            e.episode_number: e.runtime_minutes for e in db.query(Episode).filter(Episode.title_id == winner.id)
+        }
+        assert runtimes == {1: 50, 2: 38}
+    finally:
+        db.rollback()
+        db.close()
+
+
+class _Placement(NamedTuple):
+    user_id: int
+    title_id: int
+    episode: int = 1
+
+
+def _rated_episode(db, placement: _Placement, rating: int) -> LibraryEntry:
+    entry = LibraryEntry(user_id=placement.user_id, title_id=placement.title_id, status=WatchStatus.watching)
     db.add(entry)
     db.flush()
-    db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=episode, rating=rating))
+    db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=placement.episode, rating=rating))
     db.flush()
     return entry
 
@@ -146,8 +176,8 @@ def test_merge_moves_episode_ratings_into_the_winners_aggregates(client, alice, 
     db = SessionLocal()
     try:
         winner, loser = _make_titles(db)
-        _rated_episode(db, alice[0]["id"], winner.id, 100)
-        moved = _rated_episode(db, bob[0]["id"], loser.id, 70)
+        _rated_episode(db, _Placement(alice[0]["id"], winner.id), 100)
+        moved = _rated_episode(db, _Placement(bob[0]["id"], loser.id), 70)
         db.add(EpisodeWatch(media_item_id=moved.id, season=1, episode=2, rating=40))
         db.add(EpisodeWatch(media_item_id=moved.id, season=1, episode=3))  # unrated
         db.flush()
@@ -166,8 +196,8 @@ def test_merge_drops_a_duplicate_entrys_episode_ratings(client, alice):
     db = SessionLocal()
     try:
         winner, loser = _make_titles(db)
-        _rated_episode(db, alice[0]["id"], winner.id, 90)
-        _rated_episode(db, alice[0]["id"], loser.id, 10)
+        _rated_episode(db, _Placement(alice[0]["id"], winner.id), 90)
+        _rated_episode(db, _Placement(alice[0]["id"], loser.id), 10)
 
         merge_titles(db, loser=loser, winner=winner)
 
@@ -330,6 +360,29 @@ def test_merge_drops_the_duplicate_tmdb_cache_entry_on_collision(client):
         assert len(details) == 1
         assert details[0].payload == {"from": "winner"}
         assert db.get(TmdbCache, moved_id).title_id == winner.id
+    finally:
+        db.rollback()
+        db.close()
+
+
+def test_merge_takes_the_losers_tvdb_id_year_and_release_date_without_a_unique_clash(client):
+    """tvdb_id is unique per media type: the loser must let go of it before the
+    winner takes it. A year the winner already has is not overwritten."""
+    from datetime import date
+
+    db = SessionLocal()
+    try:
+        winner, loser = _make_titles(db, tvdb_id=81189, year=2008, release_date=date(2008, 1, 20))
+        winner.year = 2001  # the winner's own year must survive the merge
+        db.flush()
+
+        merge_titles(db, loser=loser, winner=winner)
+        db.flush()
+
+        db.refresh(winner)
+        assert winner.tvdb_id == 81189
+        assert winner.year == 2001
+        assert winner.release_date == date(2008, 1, 20)
     finally:
         db.rollback()
         db.close()

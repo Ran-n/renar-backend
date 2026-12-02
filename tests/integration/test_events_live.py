@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 16:50:51.784964
-Revised: 2026/08/18 16:51:07.009266
+Revised: 2026/12/01 10:28:31.368666
 
 Opens GET /events for real and reads the live stream — the one path
 tests/test_events.py explicitly can't reach: TestClient is sync and
@@ -23,14 +23,18 @@ from .conftest import register_and_login
 pytestmark = pytest.mark.integration
 
 
+def _forward_events(lines, stop: threading.Event, out: queue.Queue) -> None:
+    for line in lines:
+        if stop.is_set():
+            return
+        if line.startswith("event:"):
+            out.put(line.removeprefix("event:").strip())
+
+
 def _read_events(client: httpx.Client, headers: dict, out: queue.Queue, stop: threading.Event) -> None:
     try:
         with client.stream("GET", "/events", headers=headers, timeout=30) as resp:
-            for line in resp.iter_lines():
-                if stop.is_set():
-                    return
-                if line.startswith("event:"):
-                    out.put(line.removeprefix("event:").strip())
+            _forward_events(resp.iter_lines(), stop, out)
     except httpx.ReadError:
         pass  # connection closed out from under us at teardown — expected
 

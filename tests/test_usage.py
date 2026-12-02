@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:40:00.000000
-Revised: 2026/11/25 10:25:58.270981
+Revised: 2026/12/01 10:28:37.509777
 
 Per-endpoint usage tracking middleware and the admin usage dashboard, its
 per-endpoint drill-down, and the per-user library drill-down.
@@ -323,3 +323,38 @@ def test_failed_recording_is_logged_and_the_request_still_answers(client, monkey
     monkeypatch.setattr(usage, "_record", _boom)
     assert client.get("/auth/registration-status").status_code == 200
     assert "usage tracking failed for GET /auth/registration-status" in caplog.text
+
+
+# ---------- anonymous rows: one per route, never split ----------
+
+
+def test_anonymous_calls_merge_into_one_row_per_route():
+    usage._record("GET", "/anon-merge", None)
+    usage._record("GET", "/anon-merge", None)
+    rows = [s for s in _stats() if s.path == "/anon-merge"]
+    assert len(rows) == 1
+    assert rows[0].user_id is None
+    assert rows[0].count == 2
+
+
+def test_a_request_from_a_deleted_user_is_attributed_to_no_one():
+    usage._record("GET", "/deleted-user", 999_999)  # no such user: the self-delete race
+    rows = [s for s in _stats() if s.path == "/deleted-user"]
+    assert [(r.user_id, r.count) for r in rows] == [(None, 1)]
+
+
+def test_the_database_keeps_one_anonymous_row_per_route():
+    """UNIQUE NULLS NOT DISTINCT: a second anonymous row for the same route is refused."""
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    db = SessionLocal()
+    try:
+        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=usage.utcnow()))
+        db.commit()
+        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=usage.utcnow()))
+        with pytest.raises(IntegrityError):
+            db.commit()
+    finally:
+        db.rollback()
+        db.close()

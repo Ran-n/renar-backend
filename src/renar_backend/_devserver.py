@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 02:43:36.690692
-Revised: 2026/11/25 09:29:33.877884
+Revised: 2026/12/01 10:28:22.706036
 
 Guards against the two failure modes of running uvicorn with reload=True
 on Windows, both learned the hard way (an orphaned worker from a previous
@@ -40,26 +40,41 @@ _log = logging.getLogger(__name__)
 def _find_listening_pid(port: int) -> int | None:
     """Best-effort PID of whatever is LISTENING on `port`, or None if it can't be found."""
     try:
-        if sys.platform == "win32":
-            out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=False, timeout=5).stdout
-            for line in out.splitlines():
-                parts = line.split()
-                if len(parts) >= 5 and parts[0] == "TCP" and parts[-2] == "LISTENING" and parts[1].endswith(f":{port}"):
-                    return int(parts[-1])
-        else:
-            out = subprocess.run(
-                ["lsof", "-t", "-i", f":{port}", "-sTCP:LISTEN"],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            ).stdout
-            pids = [int(p) for p in out.split()]
-            return pids[0] if pids else None
+        return _listening_pid_windows(port) if sys.platform == "win32" else _listening_pid_posix(port)
     except (OSError, ValueError, subprocess.TimeoutExpired) as exc:
         _log.warning("could not look up what listens on port %d: %s", port, exc)
         return None
+
+
+def _listening_pid_windows(port: int) -> int | None:
+    out = subprocess.run(["netstat", "-ano"], capture_output=True, text=True, check=False, timeout=5).stdout
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0] == "TCP" and parts[-2] == "LISTENING" and parts[1].endswith(f":{port}"):
+            return int(parts[-1])
     return None
+
+
+def _listening_pid_posix(port: int) -> int | None:
+    out = subprocess.run(
+        ["lsof", "-t", "-i", f":{port}", "-sTCP:LISTEN"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    ).stdout
+    pids = [int(p) for p in out.split()]
+    return pids[0] if pids else None
+
+
+def _offer_kill(port: int) -> bool:
+    """Ask whether to kill whatever holds `port`; True when it was killed, so
+    the bind is worth retrying."""
+    pid = _find_listening_pid(port)
+    if pid is None:
+        return False
+    answer = input(f"port {port} is already in use by PID {pid} — kill it and continue? [y/N] ")
+    return answer.strip().lower() == "y" and _kill_pid(pid)
 
 
 def _kill_pid(pid: int) -> bool:
@@ -83,6 +98,19 @@ def _probe_option() -> int:
     return socket.SO_EXCLUSIVEADDRUSE if sys.platform == "win32" else socket.SO_REUSEADDR
 
 
+def _bind_error(host: str, port: int) -> OSError | None:
+    """None when a probe socket can bind the port, else the bind's error."""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        probe.setsockopt(socket.SOL_SOCKET, _probe_option(), 1)
+        probe.bind((host, port))
+        return None
+    except OSError as exc:
+        return exc
+    finally:
+        probe.close()
+
+
 def ensure_port_free(host: str, port: int) -> None:
     """Fail loudly at startup when something already listens on the port.
 
@@ -98,29 +126,19 @@ def ensure_port_free(host: str, port: int) -> None:
     something the manual "netstat, then taskkill, then rerun" dance
     protects against.
     """
-    offered_kill = False
-    while True:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        try:
-            probe.setsockopt(socket.SOL_SOCKET, _probe_option(), 1)
-            probe.bind((host, port))
+    error = _bind_error(host, port)
+    if error is None:
+        return
+    if sys.stdin.isatty() and _offer_kill(port):
+        time.sleep(0.5)
+        error = _bind_error(host, port)
+        if error is None:
             return
-        except OSError as exc:
-            if not offered_kill and sys.stdin.isatty():
-                offered_kill = True
-                pid = _find_listening_pid(port)
-                if pid is not None:
-                    answer = input(f"port {port} is already in use by PID {pid} — kill it and continue? [y/N] ")
-                    if answer.strip().lower() == "y" and _kill_pid(pid):
-                        time.sleep(0.5)
-                        continue
-            find_cmd = f"netstat -ano | findstr :{port}" if sys.platform == "win32" else f"lsof -i :{port}"
-            raise SystemExit(
-                f"port {port} is already in use — another backend instance or an orphaned "
-                f"reload worker is running. Find it with: {find_cmd}"
-            ) from exc
-        finally:
-            probe.close()
+    find_cmd = f"netstat -ano | findstr :{port}" if sys.platform == "win32" else f"lsof -i :{port}"
+    raise SystemExit(
+        f"port {port} is already in use — another backend instance or an orphaned "
+        f"reload worker is running. Find it with: {find_cmd}"
+    ) from error
 
 
 def exit_when_orphaned() -> threading.Thread | None:

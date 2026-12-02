@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.395889
-Revised: 2026/11/25 09:46:41.151729
+Revised: 2026/12/01 10:28:24.284102
 
 Content-addressed file store.
 
@@ -54,17 +54,27 @@ def store_image(data: bytes) -> str:
 def _write_atomic(path: Path, data: bytes) -> None:
     """Write beside `path`, then rename over it: a reader or a crash never
     sees half an image, which would be served (and cached by clients) as is."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(f".{path.stem}-{uuid.uuid4().hex}.part")
     try:
-        part.write_bytes(data)
-        os.replace(part, path)
+        _write_beside(path, data)
+    except FileNotFoundError:
+        # delete_image prunes a shard directory once it is empty: this one
+        # vanished between our mkdir and the write. Make it again and write once more.
+        _log.debug("shard directory of image %s was pruned mid-write; writing again", path.stem)
+        _write_beside(path, data)
     except PermissionError:
         # Windows refuses to rename over a file being read: a concurrent
         # request already stored these same bytes
         if not (path.is_file() and path.stat().st_size == len(data)):
             raise
         _log.debug("image %s was stored by a concurrent request", path.stem)
+
+
+def _write_beside(path: Path, data: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    part = path.with_name(f".{path.stem}-{uuid.uuid4().hex}.part")
+    try:
+        part.write_bytes(data)
+        os.replace(part, path)
     finally:
         part.unlink(missing_ok=True)
 

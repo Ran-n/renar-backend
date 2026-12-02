@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/08/27 09:52:03.159327 )
-[//]: # (+ Revised: 	2026/11/25 10:34:19.474866 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/08/27 09:52:03.159327
++ Revised: 	2026/12/01 10:28:48.299753
+-->
 
 # Data Safety Audit
 
@@ -37,6 +37,11 @@ catalog data (titles, episodes, genres) isn't user data and is out of scope.
 | `LibraryEntry` | Tracked titles, status, rating, notes, custom poster/backdrop/episode-still uploads | Until the user removes the item or deletes their account |
 | `EpisodeWatch`, `WatchEvent` | Per-episode/per-watch-through watch history, ratings | Same as above; deleted with the owning `LibraryEntry` |
 | `EpisodeCustomStill` | User-uploaded per-episode images | Same as above |
+| `EpisodeWatch.date_origin`, `WatchEvent.date_origin` | How each watch date came about (marked, bulk, edited, imported, assumed), NULL when unknown | Same as above |
+| `EpisodeWatch.utc_offset_minutes`, `WatchEvent.utc_offset_minutes` | The caller's clock (minutes from UTC) when a watch was made, NULL when unknown | Same as above |
+| `StatusChange` | Each status a title has had and when it was set (`changed_at`, empty when unknown) | Same as above; deleted with the owning `LibraryEntry` |
+| `EpisodeWatch.place`, `WatchEvent.place` | Where a watch happened (streaming, cinema, tv, disc, file, other), NULL when not said | Same as above; owner-only, no public schema carries it |
+| `EpisodeWatch.provider_id`, `WatchEvent.provider_id` | The streaming service of a watch (TMDB's provider id), only with place `streaming` | Same as above; the service rows (`streaming_providers`) are catalog data, shared and not deleted with a user |
 
 ## Social
 

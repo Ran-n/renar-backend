@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 13:46:38.336505
-Revised: 2026/11/26 23:09:27.387824
+Revised: 2026/12/01 10:28:29.137233
 
 Uploaded 7z archives, read in a child process (archive_worker.py). py7zr
 trusts what an archive says of itself (a file under 1 KB can take gigabytes or
@@ -121,15 +121,18 @@ def _work(data: bytes, *command: str) -> subprocess.CompletedProcess:
         done = _run([sys.executable, "-I", archive_worker.__file__, json.dumps(LIMITS), *command], data)
     if done.returncode in _ANSWERS:
         return done
+    # py7zr's stderr names the files inside the archive, which are the user's
+    # own: it goes to DEBUG only, and the INFO line and the error carry no names.
     reason = done.stderr.decode(errors="replace").strip()[-300:]
-    _log.info("a 7z upload of %d bytes was not read (exit %d): %s", len(data), done.returncode, reason)
+    _log.debug("7z worker stderr for a %d-byte upload: %s", len(data), reason)
+    _log.info("a 7z upload of %d bytes was not read (exit %d)", len(data), done.returncode)
     if -done.returncode in {signal.SIGTERM, signal.SIGINT}:  # sent to the server and its children alike
         raise ReaderStoppedError
     if done.returncode < 0:  # it reached a limit, or crashed at one
         raise ImportTooLargeError
     if done.returncode in _REFUSALS:
         raise _REFUSALS[done.returncode]
-    raise RuntimeError(f"the 7z worker failed (exit {done.returncode}): {reason}")
+    raise RuntimeError(f"the 7z worker failed (exit {done.returncode})")
 
 
 def _run(argv: list[str], data: bytes) -> subprocess.CompletedProcess:

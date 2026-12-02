@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 08:13:13.022305
-Revised: 2026/11/23 10:25:05.880890
+Revised: 2026/12/01 10:28:23.450533
 
 Home's "Watch Next" list (`GET /media?status_filter=watching&order_by=last_watched`):
 which in-progress entries it shows, in what order, and keeping the
@@ -29,6 +29,7 @@ from sqlalchemy import Date, and_, cast, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchEvent, WatchStatus
+from .progress import SPECIALS_SEASON
 
 # a timestamp older than any real watch, so GREATEST/comparisons never see NULL
 _NEVER = datetime(1970, 1, 1, tzinfo=UTC)
@@ -45,6 +46,7 @@ def _unwatched_aired_conditions() -> list:
     number", which matched almost everywhere and hid nearly every show."""
     return [
         Episode.title_id == LibraryEntry.title_id,
+        Episode.season > SPECIALS_SEASON,  # specials don't count, as in progress.py
         Episode.air_date.isnot(None),
         Episode.air_date <= date.today(),
         ~exists()
@@ -67,7 +69,10 @@ def has_known_aired_episode():
     it, a show with no episode data yet (season list never pulled, brand-new
     addition) would look exactly like a caught-up one and vanish."""
     return exists().where(
-        Episode.title_id == LibraryEntry.title_id, Episode.air_date.isnot(None), Episode.air_date <= date.today()
+        Episode.title_id == LibraryEntry.title_id,
+        Episode.season > SPECIALS_SEASON,
+        Episode.air_date.isnot(None),
+        Episode.air_date <= date.today(),
     )
 
 

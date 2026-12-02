@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/11/25 11:01:02.185129
+Revised: 2026/12/01 10:28:29.387049
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -49,7 +49,9 @@ def find_account(identifier: str, db: Session) -> User | None:
 
 
 @lru_cache(maxsize=1)
-def _decoy_hash() -> str:
+def decoy_hash() -> str:
+    """A bcrypt hash no password opens, checked when there is no account so the
+    response time doesn't tell which accounts exist."""
     return hash_password("no account has this password")
 
 
@@ -57,7 +59,7 @@ def _password_fits(user: User | None, password: str) -> bool:
     """Checks a hash for an unknown account too, so the response time doesn't
     tell which accounts exist."""
     if user is None:
-        verify_password(password, _decoy_hash())
+        verify_password(password, decoy_hash())
         return False
     return verify_password(password, user.password_hash)
 

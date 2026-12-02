@@ -14,6 +14,7 @@
   "genres",
   "id",
   "is_favorite",
+  "last_watched_at",
   "media_type",
   "next_episode",
   "next_episode_name",

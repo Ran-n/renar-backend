@@ -2,39 +2,44 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.494179
-Revised: 2026/11/25 10:25:52.721649
+Revised: 2026/12/02 14:55:44.164738
 
-The admin panel's sign-in: username + password + an authenticator-app (TOTP)
-code, held as a stateless session cookie.
+The admin panel's session cookie: who signed in, held statelessly.
 
 The cookie is a JWT signed with ``settings.secret_key`` whose audience
 (``renar-admin``) keeps an app user's access token from ever passing as an
-admin session, and the reverse. It carries ``cred``, a fingerprint of the
-current admin username, password hash and TOTP secret, recomputed on every
-request: changing any of them in ``.env`` ends every session at once without
-a session table. There is no sliding renewal: 8 hours after sign-in the next
-request goes back to the login page.
+admin session, and the reverse. ``sub`` is ``acct:<user id>`` of a renar
+account with a role, and ``cred`` a fingerprint of that account's role,
+authenticator version and password hash and of the server's secret key,
+recomputed on every request: a revoke, a role change, re-enrolment or a
+password change ends the session at once, without a session table.
 
-The password itself is never stored: ``.env`` holds its Argon2id hash
-(``ADMIN_PASSWORD_HASH``, made by ``uv run admin-password``), so a leaked
-``.env`` gives the TOTP secret but not the password.
+An account that hasn't set up its authenticator gets an ``enrol`` session:
+it opens only the enrolment page and carries the new secret, sealed for that
+account (``pending``), until a correct code makes it a full session.
 
+A paired phone's session also carries its device id (``dev``): removing the
+phone ends it, and such a session isn't ``strong`` (no password + code), so
+it can't pair phones or change recovery codes.
+
+There is no sliding renewal: 8 hours after sign-in the next request goes
+back to the login page. Credentials are checked in users/admin_login.py.
 Scripts that can't type a code (the APK upload) use ``ADMIN_API_TOKEN``
 instead, see ``api_token_ok``.
 """
 
 import logging
 import secrets
-import threading
 import time
+from dataclasses import dataclass
 
 import blake3
 import jwt
-import pyotp
-from argon2 import PasswordHasher
-from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatchError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from ..config import settings
+from ..models import AdminAccount, AdminDevice, User
 
 _log = logging.getLogger(__name__)
 
@@ -42,20 +47,31 @@ COOKIE_NAME = "renar_admin"
 AUDIENCE = "renar-admin"
 SESSION_SECONDS = 8 * 60 * 60
 _ALGORITHM = "HS256"
-_TOTP_STEP = 30
-# Library defaults: Argon2id, RFC 9106 low-memory profile (64 MiB, 3 passes,
-# 4 lanes). Verifying reads the parameters from the hash itself.
-_HASHER = PasswordHasher()
-
-# Replay guard: a code whose time step is not newer than the last one used
-# is refused. Process-local on purpose (one uvicorn worker); a restart
-# forgetting it only re-opens the ±1-step window, at most 90 seconds.
-_last_step_lock = threading.Lock()
-_last_used_step = -1
+_ACCOUNT_PREFIX = "acct:"
+STAGE_FULL = "full"
+STAGE_ENROL = "enrol"
+# How the panel names a sign-in through ADMIN_API_TOKEN in its logs.
+API_TOKEN_USER = "api-token"  # nosec B105  # a log label, not a secret
 
 
-def admin_configured() -> bool:
-    return bool(settings.admin_username and settings.admin_password_hash and settings.admin_totp_secret)
+@dataclass(frozen=True)
+class AdminUser:
+    """Who a panel request comes from."""
+
+    user_id: int
+    username: str
+    role: str
+    stage: str = STAGE_FULL
+    pending: str | None = None  # an enrol session's sealed new secret
+    device_id: int | None = None  # the paired phone that signed in, if one did
+    # signed in with password + code (not a phone): needed to pair phones and
+    # change recovery codes
+    strong: bool = True
+
+
+def panel_configured(db: Session) -> bool:
+    """Whether anyone can sign in: some account has a role."""
+    return db.scalar(select(AdminAccount.user_id).limit(1)) is not None
 
 
 def same_secret(given: str, expected: str) -> bool:
@@ -64,84 +80,109 @@ def same_secret(given: str, expected: str) -> bool:
     return secrets.compare_digest(given.encode(), expected.encode())
 
 
-def _cred_fingerprint() -> str:
-    material = "\0".join((settings.admin_username, settings.admin_password_hash, settings.admin_totp_secret))
-    return blake3.blake3(material.encode()).hexdigest()[:16]
+def _fingerprint(*parts: str) -> str:
+    return blake3.blake3("\0".join(parts).encode()).hexdigest()[:16]
 
 
-def _matching_step(code: str, now: float) -> int | None:
-    """The time step (current ±1) whose TOTP equals ``code``, else None."""
-    totp = pyotp.TOTP(settings.admin_totp_secret)
-    current = int(now // _TOTP_STEP)
-    for step in (current, current - 1, current + 1):
-        if secrets.compare_digest(totp.at(step * _TOTP_STEP), code):
-            return step
-    return None
+def account_fingerprint(account: AdminAccount, user: User) -> str:
+    return _fingerprint(account.role, str(account.totp_version), user.password_hash, settings.secret_key)
 
 
-def _password_matches(password: str) -> bool:
-    """Whether ``password`` is the one behind ADMIN_PASSWORD_HASH. A hash
-    that can't be checked at all fails closed and is logged, never a 500."""
-    try:
-        return _HASHER.verify(settings.admin_password_hash, password)
-    except VerifyMismatchError:
-        return False
-    except (VerificationError, InvalidHashError):
-        _log.error("admin login refused: ADMIN_PASSWORD_HASH could not be verified", exc_info=True)
-        return False
-
-
-def verify_login(username: str, password: str, code: str, now: float | None = None) -> bool:
-    """Every part must match; the TOTP step must not have been used before."""
-    global _last_used_step
-    if not admin_configured():
-        return False
-    user_ok = same_secret(username, settings.admin_username)
-    # Always verified, also when the username is wrong, so the response
-    # time doesn't tell which half failed.
-    password_ok = _password_matches(password)
-    code = code.replace(" ", "")
-    step = None
-    if len(code) == 6 and code.isascii() and code.isdigit():
-        step = _matching_step(code, time.time() if now is None else now)
-    if not (user_ok and password_ok and step is not None):
-        return False
-    with _last_step_lock:
-        if step <= _last_used_step:
-            _log.warning("admin login refused: authenticator code reused")
-            return False
-        _last_used_step = step
-    return True
-
-
-def reset_replay_guard() -> None:
-    """Tests only: forget the last used TOTP step."""
-    global _last_used_step
-    with _last_step_lock:
-        _last_used_step = -1
-
-
-def issue_session(username: str, now: float | None = None) -> str:
+def _encode(claims: dict, now: float | None) -> str:
     iat = int(time.time() if now is None else now)
-    claims = {"sub": username, "aud": AUDIENCE, "iat": iat, "exp": iat + SESSION_SECONDS, "cred": _cred_fingerprint()}
+    claims = {**claims, "aud": AUDIENCE, "iat": iat, "exp": iat + SESSION_SECONDS}
     return jwt.encode(claims, settings.secret_key, algorithm=_ALGORITHM)
 
 
-def read_session(token: str | None) -> str | None:
-    """The admin username for a valid session cookie, else None."""
-    if not token or not admin_configured():
+@dataclass(frozen=True)
+class SessionKind:
+    """How a session started: ``stage`` (full or enrol), the sealed secret an
+    enrol session carries, and the phone that signed in, if one did."""
+
+    stage: str = STAGE_FULL
+    pending: str | None = None
+    device_id: int | None = None
+
+
+def issue_account_session(
+    account: AdminAccount, user: User, kind: SessionKind | None = None, *, now: float | None = None
+) -> str:
+    """A session for an account with a role."""
+    kind = kind or SessionKind()
+    claims = {"sub": f"{_ACCOUNT_PREFIX}{user.id}", "cred": account_fingerprint(account, user), "stage": kind.stage}
+    if kind.pending is not None:
+        claims["pending"] = kind.pending
+    if kind.device_id is not None:
+        claims["dev"] = kind.device_id
+    return _encode(claims, now)
+
+
+def _claims(token: str | None) -> dict | None:
+    if not token:
         return None
     try:
-        claims = jwt.decode(token, settings.secret_key, algorithms=[_ALGORITHM], audience=AUDIENCE)
+        return jwt.decode(token, settings.secret_key, algorithms=[_ALGORITHM], audience=AUDIENCE)
     except jwt.InvalidTokenError as exc:
         _log.debug("admin session rejected: %s", exc)  # an expired cookie is normal, not an error
         return None
-    if not secrets.compare_digest(str(claims.get("cred", "")), _cred_fingerprint()):
-        _log.debug("admin session rejected: admin credentials changed since sign-in")
+
+
+def signed_session(token: str | None) -> bool:
+    """Whether ``token`` is an unexpired cookie this server signed, without
+    checking it against the database (for middleware; routes check fully)."""
+    return _claims(token) is not None
+
+
+def _account_user(claims: dict, db: Session) -> AdminUser | None:
+    raw_id = str(claims["sub"]).removeprefix(_ACCOUNT_PREFIX)
+    if not raw_id.isdigit():
         return None
-    if claims.get("sub") != settings.admin_username:
+    row = db.execute(
+        select(User, AdminAccount).join(AdminAccount, AdminAccount.user_id == User.id).where(User.id == int(raw_id))
+    ).first()
+    if row is None:
+        return None  # revoked, or the account is gone
+    user, account = row
+    if user.banned or user.deletion_requested_at is not None:
         return None
-    return claims["sub"]
+    if not secrets.compare_digest(str(claims.get("cred", "")), account_fingerprint(account, user)):
+        _log.debug("admin session rejected: role, authenticator or password changed for user id=%s", user.id)
+        return None
+    device_id = claims.get("dev")
+    if device_id is not None and not _device_belongs(db, device_id, user.id):
+        _log.debug("admin session rejected: phone id=%s was removed", device_id)
+        return None
+    return AdminUser(
+        user_id=user.id,
+        username=user.username,
+        role=account.role,
+        stage=str(claims.get("stage", STAGE_FULL)),
+        pending=claims.get("pending"),
+        device_id=device_id,
+        strong=device_id is None,
+    )
+
+
+def _device_belongs(db: Session, device_id: object, user_id: int) -> bool:
+    if not isinstance(device_id, int):
+        return False
+    stmt = select(AdminDevice.id).where(AdminDevice.id == device_id, AdminDevice.user_id == user_id)
+    return db.scalar(stmt) is not None
+
+
+def read_any_session(token: str | None, db: Session) -> AdminUser | None:
+    """Who a valid cookie belongs to, full or enrolling, else None."""
+    claims = _claims(token)
+    if claims is None or not str(claims.get("sub", "")).startswith(_ACCOUNT_PREFIX):
+        return None
+    return _account_user(claims, db)
+
+
+def read_session(token: str | None, db: Session) -> AdminUser | None:
+    """Who a valid, full session cookie belongs to, else None. An enrol
+    session isn't one: it opens only the enrolment page."""
+    admin = read_any_session(token, db)
+    return admin if admin is not None and admin.stage == STAGE_FULL else None
 
 
 def api_token_ok(authorization: str | None) -> bool:

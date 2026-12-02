@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.374283
-Revised: 2026/11/14 00:22:43.374283
+Revised: 2026/12/01 10:28:23.884759
 
 Console log formatting: lines a person can skim.
 
@@ -27,6 +27,7 @@ so piping the console to a file or a service manager stays plain text.
 import logging
 import os
 import sys
+from enum import Enum
 
 _PACKAGE_PREFIX = "renar_backend."
 _NAME_WIDTH = 21
@@ -67,13 +68,29 @@ def stream_supports_color(stream) -> bool:
     return bool(getattr(stream, "isatty", lambda: False)()) and "NO_COLOR" not in os.environ
 
 
-class ConsoleFormatter(logging.Formatter):
-    """See the module docstring. `use_color=None` decides from stderr (the
-    stream the console handler writes to) when the formatter is created."""
+class ColorMode(Enum):
+    """Whether console lines are colored. AUTO colors a terminal stderr
+    unless NO_COLOR is set; ON and OFF force it."""
 
-    def __init__(self, use_color: bool | None = None):
+    AUTO = "auto"
+    ON = "on"
+    OFF = "off"
+
+
+def _color_enabled(mode: ColorMode) -> bool:
+    if mode is ColorMode.AUTO:
+        return stream_supports_color(sys.stderr)
+    return mode is ColorMode.ON
+
+
+class ConsoleFormatter(logging.Formatter):
+    """See the module docstring. `color` decides whether lines carry ANSI
+    colors; AUTO decides from stderr (the stream the console handler writes
+    to) when the formatter is created."""
+
+    def __init__(self, color: ColorMode = ColorMode.AUTO):
         super().__init__(datefmt="%H:%M:%S")
-        self.use_color = stream_supports_color(sys.stderr) if use_color is None else use_color
+        self.use_color = _color_enabled(color)
 
     def format(self, record: logging.LogRecord) -> str:
         floor = _level_floor(record.levelno)

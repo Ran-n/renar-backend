@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/11/25 10:25:53.036437
+Revised: 2026/12/01 10:28:29.475071
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -161,7 +161,13 @@ def cancel_email_change(db: Session, user: User) -> None:
     consume_codes(db, user, *CHANGE_PURPOSES)
 
 
-def create_and_send_code(db: Session, user: User, purpose: str, target_email: str, background_tasks) -> None:
+def _target_email(user: User, purpose: str) -> str:
+    """Where a code of this purpose goes: a change confirmed at the new address
+    goes there, everything else to the account's own address."""
+    return user.pending_email if purpose == "change_confirm" else user.email
+
+
+def create_and_send_code(db: Session, user: User, purpose: str, background_tasks) -> None:
     """Invalidates any prior un-consumed code of this purpose for `user`,
     inserts a new one, commits, and schedules the send. Synchronous DB write
     (the caller/tests can rely on the row existing immediately after this
@@ -178,7 +184,7 @@ def create_and_send_code(db: Session, user: User, purpose: str, target_email: st
         )
     )
     db.commit()
-    background_tasks.add_task(send_confirmation_email, target_email, code, purpose, user.id)
+    background_tasks.add_task(send_confirmation_email, _target_email(user, purpose), code, purpose, user.id)
 
 
 def _rejected(detail: str) -> HTTPException:

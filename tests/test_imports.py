@@ -2,15 +2,18 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/09/02 10:57:48.628828
+Revised: 2026/12/01 10:28:34.025478
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
 """
 
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
+
 import csv
 import io
-import zipfile
+
+from _gdpr_zip import build_gdpr_zip, make_list_row
 
 import renar_backend.users.tvtime_import as imports_mod
 from renar_backend.database import SessionLocal
@@ -26,108 +29,7 @@ def _csv_bytes(rows: list[dict], fieldnames: list[str]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def _build_zip(
-    shows: list[dict] | None = None,
-    followed: list[dict] | None = None,
-    for_later: list[dict] | None = None,
-    rates: list[dict] | None = None,
-    episode_events: list[dict] | None = None,
-    movie_events: list[dict] | None = None,
-    show_comments: list[dict] | None = None,
-    episode_comments: list[dict] | None = None,
-    movie_comments: list[dict] | None = None,
-    rewatches: list[dict] | None = None,
-    lists: list[dict] | None = None,
-) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(
-            "gdpr-data/user_tv_show_data.csv",
-            _csv_bytes(shows or [], ["tv_show_id", "tv_show_name", "is_favorited"]),
-        )
-        zf.writestr(
-            "gdpr-data/followed_tv_show.csv",
-            _csv_bytes(followed or [], ["tv_show_id", "archived"]),
-        )
-        zf.writestr(
-            "gdpr-data/user_show_special_status.csv",
-            _csv_bytes(for_later or [], ["tv_show_id", "status"]),
-        )
-        zf.writestr(
-            "gdpr-data/tv_show_rate.csv",
-            _csv_bytes(rates or [], ["tv_show_id", "rating"]),
-        )
-        zf.writestr(
-            "gdpr-data/tracking-prod-records-v2.csv",
-            _csv_bytes(episode_events or [], ["s_id", "s_no", "ep_no", "created_at"]),
-        )
-        zf.writestr(
-            "gdpr-data/tracking-prod-records.csv",
-            _csv_bytes(
-                movie_events or [],
-                ["movie_name", "type", "runtime", "release_date", "created_at", "uuid"],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/show_comment.csv",
-            _csv_bytes(show_comments or [], ["id", "parent_comment_id", "tv_show_id", "comment", "created_at"]),
-        )
-        zf.writestr(
-            "gdpr-data/episode_comment.csv",
-            _csv_bytes(
-                episode_comments or [],
-                [
-                    "id",
-                    "parent_comment_id",
-                    "tv_show_name",
-                    "episode_season_number",
-                    "episode_number",
-                    "comment",
-                    "created_at",
-                ],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/comments-prod-comments.csv",
-            _csv_bytes(
-                movie_comments or [],
-                ["uuid", "parent_uuid", "type", "movie_name", "text", "created_at"],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/rewatched_episode.csv",
-            _csv_bytes(
-                rewatches or [],
-                [
-                    "episode_id",
-                    "cpt",
-                    "created_at",
-                    "updated_at",
-                    "tv_show_name",
-                    "episode_season_number",
-                    "episode_number",
-                ],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/lists-prod-lists.csv",
-            _csv_bytes(
-                lists or [],
-                [
-                    "ordering",
-                    "objects",
-                    "s_key",
-                    "is_public",
-                    "type",
-                    "name",
-                    "created_at",
-                    "user_id",
-                    "description",
-                    "lists",
-                ],
-            ),
-        )
-    return buf.getvalue()
+_build_zip = build_gdpr_zip
 
 
 def _title_id_for_entry(item_id: int) -> int:
@@ -194,6 +96,37 @@ def _patch_tmdb(
 # ---------- shows: new season on an already-tracked show ----------
 
 
+_DARK_REWATCH = {
+    "episode_id": "1",
+    "cpt": "2",
+    "created_at": "2026-01-01 00:00:00",
+    "updated_at": "2026-01-02 00:00:00",
+    "tv_show_name": "Dark",
+    "episode_season_number": "1",
+    "episode_number": "1",
+}
+
+
+def _dark_show_zip(**tables: list[dict]) -> bytes:
+    """The export for one followed show, 'Dark' (tvtime id 100), plus any extra tables."""
+    return _build_zip(
+        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
+        followed=[{"tv_show_id": "100", "archived": "0"}],
+        **tables,
+    )
+
+
+def _same_show_zip(tvdb_ids: list[str]) -> bytes:
+    return _build_zip(
+        shows=[{"tv_show_id": t, "tv_show_name": f"Same Show {t}", "is_favorited": "0"} for t in tvdb_ids],
+        followed=[{"tv_show_id": t, "archived": "0"} for t in tvdb_ids],
+        episode_events=[
+            {"s_id": t, "s_no": "1", "ep_no": str(i + 1), "created_at": "2026-01-01 00:00:00"}
+            for i, t in enumerate(tvdb_ids)
+        ],
+    )
+
+
 def test_import_adds_new_season_episodes_to_already_tracked_show(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
@@ -203,9 +136,7 @@ def test_import_adds_new_season_episodes_to_already_tracked_show(client, alice, 
     assert _episode_keys(show["id"]) == {(1, 1)}
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         episode_events=[
             {"s_id": "100", "s_no": "1", "ep_no": "1", "created_at": "2026-01-01 00:00:00"},  # already watched
             {"s_id": "100", "s_no": "2", "ep_no": "1", "created_at": "2026-01-02 00:00:00"},  # new season
@@ -229,9 +160,7 @@ def test_import_does_not_duplicate_or_error_on_already_watched_episode(client, a
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True}, headers=headers)
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         episode_events=[{"s_id": "100", "s_no": "1", "ep_no": "1", "created_at": "2026-01-01 00:00:00"}],
     )
     summary = _run(user["id"], zip_bytes)
@@ -250,9 +179,7 @@ def test_import_does_not_overwrite_favorite_or_rating_already_set(client, alice,
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         rates=[{"tv_show_id": "100", "rating": "2"}],  # would map to a lower rating
     )
     _run(user["id"], zip_bytes)
@@ -289,10 +216,7 @@ def test_import_does_not_change_manually_set_show_status(client, alice, monkeypa
 
     # archived=0, not for_later -> TV Time's guess would be "watching"
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
-    )
+    zip_bytes = _dark_show_zip()
     _run(user["id"], zip_bytes)
 
     item = client.get(f"/media/{show['id']}", headers=headers).json()
@@ -308,9 +232,7 @@ def test_import_does_not_auto_complete_dropped_show_even_when_all_episodes_watch
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         episode_events=[{"s_id": "100", "s_no": "1", "ep_no": "1", "created_at": "2026-01-01 00:00:00"}],
     )
     _run(user["id"], zip_bytes)
@@ -334,15 +256,7 @@ def test_import_upgrades_want_to_watch_film_to_completed_when_watched(client, al
 
     _patch_tmdb(monkeypatch, movie_match={"id": 777, "title": "Heat", "release_date": "1995-12-15"})
     zip_bytes = _build_zip(
-        movie_events=[
-            {
-                "movie_name": "Heat",
-                "type": "watch",
-                "runtime": "0",
-                "release_date": "1995-12-15",
-                "created_at": "2026-01-01 00:00:00",
-            }
-        ],
+        movie_events=[_HEAT_WATCH_2026],
     )
     summary = _run(user["id"], zip_bytes)
 
@@ -414,9 +328,7 @@ def test_import_adds_show_and_episode_comments(client, alice, monkeypatch):
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         show_comments=[{"tv_show_id": "100", "comment": "Loving this show", "created_at": "2026-01-01 00:00:00"}],
         episode_comments=[
             {
@@ -469,9 +381,7 @@ def test_reimport_does_not_duplicate_comments(client, alice, monkeypatch):
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         show_comments=[{"tv_show_id": "100", "comment": "Loving this show", "created_at": "2026-01-01 00:00:00"}],
     )
     _run(user["id"], zip_bytes)
@@ -491,9 +401,7 @@ def test_import_links_reply_to_own_earlier_comment(client, alice, monkeypatch):
     client.post("/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers)
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         show_comments=[
             {"id": "1", "tv_show_id": "100", "comment": "Loving this show", "created_at": "2026-01-01 00:00:00"},
             {
@@ -528,9 +436,7 @@ def test_import_drops_reply_to_another_users_comment(client, alice, monkeypatch)
     client.post("/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers)
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         show_comments=[
             {
                 "id": "2",
@@ -553,21 +459,30 @@ def test_import_drops_reply_to_another_users_comment(client, alice, monkeypatch)
         db.close()
 
 
+_HEAT_WATCH_2026 = {
+    "movie_name": "Heat",
+    "type": "watch",
+    "runtime": "0",
+    "release_date": "1995-12-15",
+    "created_at": "2026-01-01 00:00:00",
+}
+_HEAT_WATCH_2023 = {
+    "movie_name": "Heat",
+    "type": "watch",
+    "runtime": "0",
+    "release_date": "1995-12-15",
+    "created_at": "2023-01-01 00:00:00",
+    "uuid": "heat-uuid-1",
+}
+
+
 def test_import_adds_movie_comment_and_reply(client, alice, monkeypatch):
     user, headers = alice
     movie = client.post("/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777}, headers=headers).json()
 
     _patch_tmdb(monkeypatch, movie_match={"id": 777, "title": "Heat", "release_date": "1995-12-15"})
     zip_bytes = _build_zip(
-        movie_events=[
-            {
-                "movie_name": "Heat",
-                "type": "watch",
-                "runtime": "0",
-                "release_date": "1995-12-15",
-                "created_at": "2026-01-01 00:00:00",
-            }
-        ],
+        movie_events=[_HEAT_WATCH_2026],
         movie_comments=[
             {
                 "uuid": "c1",
@@ -611,15 +526,7 @@ def test_import_ignores_movie_like_and_report_rows(client, alice, monkeypatch):
 
     _patch_tmdb(monkeypatch, movie_match={"id": 777, "title": "Heat", "release_date": "1995-12-15"})
     zip_bytes = _build_zip(
-        movie_events=[
-            {
-                "movie_name": "Heat",
-                "type": "watch",
-                "runtime": "0",
-                "release_date": "1995-12-15",
-                "created_at": "2026-01-01 00:00:00",
-            }
-        ],
+        movie_events=[_HEAT_WATCH_2026],
         movie_comments=[
             {"uuid": "l1", "type": "like", "movie_name": "Heat", "text": "", "created_at": "2026-01-01 00:00:00"},
             {"uuid": "r1", "type": "report", "movie_name": "Heat", "text": "", "created_at": "2026-01-01 00:00:00"},
@@ -665,20 +572,8 @@ def test_import_adds_rewatch_events_and_backfills_episode_watch(client, alice, m
     assert _episode_keys(show["id"]) == set()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
-        rewatches=[
-            {
-                "episode_id": "1",
-                "cpt": "2",
-                "created_at": "2026-01-01 00:00:00",
-                "updated_at": "2026-01-02 00:00:00",
-                "tv_show_name": "Dark",
-                "episode_season_number": "1",
-                "episode_number": "1",
-            }
-        ],
+    zip_bytes = _dark_show_zip(
+        rewatches=[_DARK_REWATCH],
     )
     summary = _run(user["id"], zip_bytes)
 
@@ -696,20 +591,8 @@ def test_reimport_tops_up_rewatch_count_without_duplicating(client, alice, monke
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
-        rewatches=[
-            {
-                "episode_id": "1",
-                "cpt": "2",
-                "created_at": "2026-01-01 00:00:00",
-                "updated_at": "2026-01-02 00:00:00",
-                "tv_show_name": "Dark",
-                "episode_season_number": "1",
-                "episode_number": "1",
-            }
-        ],
+    zip_bytes = _dark_show_zip(
+        rewatches=[_DARK_REWATCH],
     )
     _run(user["id"], zip_bytes)
     assert _watch_event_count(show["id"], 1, 1) == 2
@@ -811,14 +694,7 @@ def test_concurrent_collision_losers_keep_their_episode_data(client, alice, monk
     tvdb_ids = [str(i) for i in range(1, 21)]
     _patch_tmdb(monkeypatch, show_matches={t: ({"id": 999, "name": "Same Show"}, {}) for t in tvdb_ids})
 
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": t, "tv_show_name": f"Same Show {t}", "is_favorited": "0"} for t in tvdb_ids],
-        followed=[{"tv_show_id": t, "archived": "0"} for t in tvdb_ids],
-        episode_events=[
-            {"s_id": t, "s_no": "1", "ep_no": str(i + 1), "created_at": "2026-01-01 00:00:00"}
-            for i, t in enumerate(tvdb_ids)
-        ],
-    )
+    zip_bytes = _same_show_zip(tvdb_ids)
     summary = _run(user["id"], zip_bytes)
 
     assert summary.get("error") is None
@@ -857,9 +733,7 @@ def test_reimport_is_idempotent(client, alice, monkeypatch):
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         episode_events=[{"s_id": "100", "s_no": "1", "ep_no": "1", "created_at": "2026-01-01 00:00:00"}],
     )
     _run(user["id"], zip_bytes)
@@ -1094,26 +968,7 @@ def _list_item_count(user_id: int) -> int:
         db.close()
 
 
-def _make_list_row(
-    s_key: str = "my-list-uuid",
-    name: str = "",
-    created_at: str = "2023-01-12 00:00:00",
-    objects: str = "",
-    row_type: str = "list",
-    description: str = "",
-) -> dict:
-    return {
-        "ordering": "0",
-        "objects": objects,
-        "s_key": s_key,
-        "is_public": "false",
-        "type": row_type,
-        "name": name,
-        "created_at": created_at,
-        "user_id": "42",
-        "description": description,
-        "lists": "",
-    }
+_make_list_row = make_list_row
 
 
 def _objects_str(*entries: dict) -> str:
@@ -1138,19 +993,8 @@ def test_import_lists_named_list_with_series_and_movie(client, alice, monkeypatc
         {"created_at": "1.673605669e+09", "type": "series", "id": "100", "uuid": "show-uuid-1"},
         {"created_at": "1.673605689e+09", "type": "movie", "uuid": "heat-uuid-1"},
     )
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
-        movie_events=[
-            {
-                "movie_name": "Heat",
-                "type": "watch",
-                "runtime": "0",
-                "release_date": "1995-12-15",
-                "created_at": "2023-01-01 00:00:00",
-                "uuid": "heat-uuid-1",
-            }
-        ],
+    zip_bytes = _dark_show_zip(
+        movie_events=[_HEAT_WATCH_2023],
         lists=[_make_list_row(name="My Favorites", objects=objects)],
     )
     summary = _run(user["id"], zip_bytes)
@@ -1237,9 +1081,7 @@ def test_import_lists_reimport_is_idempotent(client, alice, monkeypatch):
     monkeypatch.setattr(imports_mod, "_search_movie", lambda name, year: (None, False))
 
     objects = _objects_str({"type": "series", "id": "100", "uuid": "s1"})
-    zip_bytes = _build_zip(
-        shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
-        followed=[{"tv_show_id": "100", "archived": "0"}],
+    zip_bytes = _dark_show_zip(
         lists=[_make_list_row(name="Watchlist", objects=objects)],
     )
     _run(user["id"], zip_bytes)

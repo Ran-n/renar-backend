@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 00:00:00.000000
-Revised: 2026/11/25 09:29:29.468249
+Revised: 2026/12/01 10:28:25.599154
 
 Admin premium-features page: one card per premium perk, each with its own
 instant on/off switch (SiteSettings.premium_<feature>_enabled). Independent
@@ -153,7 +153,9 @@ _PREMIUM_CSS = """
 """
 
 
-def _feature_card(key: str, label: str, desc: str, icon_paths: str, enabled: bool) -> str:
+def _feature_card(feature: tuple, ss: SiteSettings) -> str:
+    key, label, desc, icon_paths = feature
+    enabled = getattr(ss, f"premium_{key}_enabled")
     return f"""
       <div class="feature-card{"" if enabled else " disabled"}">
         <div class="feature-card-head">
@@ -172,21 +174,40 @@ def _feature_card(key: str, label: str, desc: str, icon_paths: str, enabled: boo
 
 
 def _feature_section(title: str, features: tuple, ss: SiteSettings) -> str:
-    cards = "".join(
-        _feature_card(key, label, desc, icon, getattr(ss, f"premium_{key}_enabled"))
-        for key, label, desc, icon in features
-    )
+    cards = "".join(_feature_card(feature, ss) for feature in features)
     return (
         f'<div class="feature-section"><div class="feature-section-title">{html.escape(title)}</div>'
         f'<div class="feature-grid">{cards}</div></div>'
     )
 
 
-def _render_premium_page(ss: SiteSettings) -> str:
+def _premium_status(ss: SiteSettings) -> tuple[int, int, str]:
+    """(features on, features in all, status dot colour)."""
     all_features = _PROFILE_FEATURES + _APPEARANCE_FEATURES + _STATS_FEATURES
     on_count = sum(getattr(ss, f"premium_{key}_enabled") for key, *_ in all_features)
     total = len(all_features)
     status_dot = "var(--green)" if on_count == total else "var(--accent)" if on_count else "var(--red)"
+    return on_count, total, status_dot
+
+
+def _premium_topbar() -> str:
+    return f"""
+  <header class="topbar">
+    <a class="topbar-brand-link" href="{_P}">
+      <div class="logo">{_crown_icon(18, "var(--bg)")}</div>
+      <div class="brand">
+        <span class="brand-name">Premium Features</span>
+        <span class="brand-sub">renar</span>
+      </div>
+    </a>
+    <div class="topbar-fill"></div>
+    <a class="admin-pill" href="{_P}">Admin</a>
+    {_logout_button()}
+  </header>"""
+
+
+def _render_premium_page(ss: SiteSettings) -> str:
+    on_count, total, status_dot = _premium_status(ss)
 
     sections = (
         _feature_section("Profile & identity", _PROFILE_FEATURES, ss)
@@ -205,18 +226,7 @@ def _render_premium_page(ss: SiteSettings) -> str:
 </head>
 <body>
 
-  <header class="topbar">
-    <a class="topbar-brand-link" href="{_P}">
-      <div class="logo">{_crown_icon(18, "var(--bg)")}</div>
-      <div class="brand">
-        <span class="brand-name">Premium Features</span>
-        <span class="brand-sub">renar</span>
-      </div>
-    </a>
-    <div class="topbar-fill"></div>
-    <a class="admin-pill" href="{_P}">Admin</a>
-    {_logout_button()}
-  </header>
+  {_premium_topbar()}
 
   <div class="page">
     <div class="status-row">

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 13:46:37.906449
-Revised: 2026/11/26 23:09:25.681277
+Revised: 2026/12/01 10:28:29.228710
 
 Reads an uploaded 7z in a process of its own (see archive_reader.py, the only
 caller), so that what a hostile archive does to py7zr costs no more than the
@@ -95,10 +95,14 @@ def _read(archive: py7zr.SevenZipFile, wanted: list[str], limits: dict[str, int]
     # written straight out, a piece at a time: memory is the limit that counts here
     with zipfile.ZipFile(_Stream(out), "w") as members:
         for name, product in factory.products.items():
-            product.seek(0)
-            with members.open(name, "w") as member:
-                while piece := product.read(_PIECE_BYTES):
-                    member.write(piece)
+            _write_member(members, name, product)
+
+
+def _write_member(members: zipfile.ZipFile, name: str, product: BinaryIO) -> None:
+    product.seek(0)
+    with members.open(name, "w") as member:
+        while piece := product.read(_PIECE_BYTES):
+            member.write(piece)
 
 
 def run(argv: list[str], data: bytes, out: BinaryIO) -> int:

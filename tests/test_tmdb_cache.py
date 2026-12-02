@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.246595
-Revised: 2026/09/07 16:47:38.833210
+Revised: 2026/12/01 10:28:36.234427
 
 TMDB write-through cache: persistence for tracked titles, freshness
 window, offline fallback, typed Title columns, notifier integration and
@@ -58,11 +58,11 @@ RAW_CREDITS = {
 }
 
 
-def _tmdb_down(path, params=None, cache=True):
+def _tmdb_down(path, params=None):
     raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach TMDB")
 
 
-def _tmdb_must_not_be_called(path, params=None, cache=True):
+def _tmdb_must_not_be_called(path, params=None):
     raise AssertionError(f"unexpected TMDB fetch: {path}")
 
 
@@ -75,7 +75,7 @@ def db():
 
 def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
     """Track a TV show; the add itself syncs details from (patched) TMDB."""
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_TV)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(
         "/media",
         json={"media_type": "tv_show", "title": "The Show", "tmdb_id": tmdb_id},
@@ -123,7 +123,7 @@ def test_details_stale_fallback_when_tmdb_down(client, alice, monkeypatch):
 
 def test_untracked_title_not_persisted_and_502_when_down(client, alice, monkeypatch, db):
     _, headers = alice
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_TV)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.get("/tmdb/details", params={"media_type": "tv_show", "tmdb_id": 999}, headers=headers)
     assert r.status_code == 200
     assert db.query(TmdbCache).count() == 0
@@ -156,7 +156,7 @@ def test_season_stale_fallback(client, alice, monkeypatch):
     _, headers = alice
     add_show(client, headers, monkeypatch)
 
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_SEASON)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_SEASON)
     r = client.get("/tmdb/season", params={"tmdb_id": 100, "season_number": 1}, headers=headers)
     assert r.status_code == 200
     assert r.json()[0]["name"] == "Pilot"
@@ -175,7 +175,7 @@ def test_credits_stale_fallback(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: RAW_CREDITS if path.endswith("/credits") else RAW_TV,
+        lambda path, params=None: RAW_CREDITS if path.endswith("/credits") else RAW_TV,
     )
     r = client.get("/tmdb/credits", params={"media_type": "tv_show", "tmdb_id": 100}, headers=headers)
     assert r.status_code == 200

@@ -2,24 +2,55 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.963653
-Revised: 2026/11/25 09:29:23.939480
+Revised: 2026/12/01 10:28:24.569303
 
 The reason picker every moderation action in the admin panel carries, and
 the check of what it submits (moderation/reasons.py has the lists).
 """
 
 import html
+from dataclasses import dataclass
 
-from fastapi import HTTPException
+from fastapi import Depends, Form, HTTPException
 
 from ...models import ModerationAction, ModerationReason
 from ...moderation.reasons import BREACH_REASONS, REASON_LABELS, reason_fits
+from ...users.auth import require_admin as _require_admin
 
 # Shown as the first option where the action can also be routine admin work
 # (a username fix, an account deleted on request): picking it records no
 # decision and sends no e-mail.
 NOT_MODERATION = ""
 _NOT_MODERATION_LABEL = "Not a moderation measure"
+
+
+@dataclass(frozen=True)
+class DecisionForm:
+    """What a moderator submitted with a POST: who decided, the reason
+    picked, and the facts for the user."""
+
+    admin_user: str
+    reason: str
+    details: str
+
+
+def decision_form(
+    reason: str = Form(default=""),
+    details: str = Form(default=""),
+    admin_user: str = Depends(_require_admin),
+) -> DecisionForm:
+    """FastAPI dependency: reads the decision fields of a moderation POST."""
+    return DecisionForm(admin_user=admin_user, reason=reason, details=details)
+
+
+def optional_decision_form(
+    reason: str = Form(default=NOT_MODERATION),
+    details: str = Form(default=""),
+    admin_user: str = Depends(_require_admin),
+) -> DecisionForm:
+    """As decision_form, for an action where "Not a moderation measure" is
+    the default pick."""
+    return DecisionForm(admin_user=admin_user, reason=reason, details=details)
 
 
 def _reason_select(first_option: str, required: str) -> str:

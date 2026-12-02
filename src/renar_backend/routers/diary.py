@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.482192
-Revised: 2026/11/25 09:46:42.022597
+Revised: 2026/12/01 10:28:26.512794
 
 Diary: the caller's watch log, newest first — every watched episode and
 every watched film, each with the date it was watched and its rating.
@@ -15,15 +15,17 @@ of its last episode.
 """
 
 import logging
-from datetime import date, datetime, time, timedelta, timezone
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
-from sqlalchemy import Integer, String, cast, literal, null, select, tuple_, union_all
+from sqlalchemy import Integer, String, cast, func, literal, literal_column, null, select, tuple_, union_all
 from sqlalchemy.orm import Session, joinedload
 
+from ..constants import MAX_UTC_OFFSET_MINUTES
 from ..database import get_db
-from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, User, WatchStatus
+from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, User, WatchEvent, WatchStatus
 from ..schemas import DiaryEntryOut
 from ..tmdb.tmdb_store import localized_titles, warm_title_translations
 from ..users.auth import get_current_user
@@ -40,31 +42,37 @@ MAX_PAGE_SIZE = 100
 _MAX_WARMUP_PER_REQUEST = 15
 
 
-# the widest offsets in use are UTC-12:00 and UTC+14:00
-MAX_UTC_OFFSET_MINUTES = 14 * 60
+_ONE_MINUTE = literal_column("interval '1 minute'")
 
 
-def _day_start(day: date, utc_offset_minutes: int = 0) -> datetime:
-    """Midnight opening `day` for a caller `utc_offset_minutes` east of UTC."""
-    return datetime.combine(day, time.min, tzinfo=timezone(timedelta(minutes=utc_offset_minutes)))
+def _local_time(rows, default_offset: int):
+    """A watch's moment shifted onto the wall clock it was seen on: its own
+    offset (utc_offset_minutes), else the request's `default_offset`. Ranges
+    and the order compare these, so one day's watches sit together."""
+    return rows.c.watched_at + func.coalesce(rows.c.utc_offset_minutes, default_offset) * _ONE_MINUTE
 
 
-def _watch_rows(
-    user_id: int,
-    kind: str | None,
-    since: date | None,
-    until: date | None,
-    utc_offset_minutes: int = 0,
-    end_utc_offset_minutes: int | None = None,
-):
-    """One SELECT over both sources, as (kind, item_id, season, episode,
-    watched_at, rating, row_id) rows. `since`/`until` are calendar days at
-    `utc_offset_minutes` east of UTC (UTC days by default), both included.
-    `end_utc_offset_minutes` is the offset in force at the end of `until`
-    when it differs from the start's (a range crossing a clock change)."""
-    if end_utc_offset_minutes is None:
-        end_utc_offset_minutes = utc_offset_minutes
-    episodes = (
+def _utc_midnight(day: date) -> datetime:
+    """Midnight opening `day`, as a UTC instant for a comparison with
+    `_local_time`, which has already moved each watch onto the local clock."""
+    return datetime.combine(day, time.min, tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class _Window:
+    """The days a diary query keeps. `since`/`until` are calendar days, both
+    included, read at `utc_offset` minutes east of UTC. `end_utc_offset` is
+    the offset in force at the end of `until` when it differs from the start's
+    (a range crossing a clock change); None means the same offset."""
+
+    since: date | None
+    until: date | None
+    utc_offset: int = 0
+    end_utc_offset: int | None = None
+
+
+def _episode_watches(user_id: int):
+    return (
         select(
             literal(EPISODE, String).label("kind"),
             EpisodeWatch.media_item_id.label("item_id"),
@@ -73,11 +81,33 @@ def _watch_rows(
             EpisodeWatch.watched_at.label("watched_at"),
             EpisodeWatch.rating.label("rating"),
             EpisodeWatch.id.label("row_id"),
+            EpisodeWatch.utc_offset_minutes.label("utc_offset_minutes"),
+            EpisodeWatch.date_origin.label("date_origin"),
+            EpisodeWatch.place.label("place"),
+            EpisodeWatch.provider_id.label("provider_id"),
         )
         .join(LibraryEntry, LibraryEntry.id == EpisodeWatch.media_item_id)
         .where(LibraryEntry.user_id == user_id)
     )
-    films = (
+
+
+def _film_watches(user_id: int):
+    # a film's clock is that of its newest whole-film watch event (item 59)
+    newest_event = (
+        select(WatchEvent.utc_offset_minutes)
+        .where(
+            WatchEvent.media_item_id == LibraryEntry.id,
+            WatchEvent.season.is_(None),
+            WatchEvent.episode.is_(None),
+        )
+        .order_by(WatchEvent.watched_at.desc(), WatchEvent.id.desc())
+        .limit(1)
+    )
+    newest_event_offset = newest_event.scalar_subquery()
+    newest_event_origin = newest_event.with_only_columns(WatchEvent.date_origin).scalar_subquery()
+    newest_event_place = newest_event.with_only_columns(WatchEvent.place).scalar_subquery()
+    newest_event_provider = newest_event.with_only_columns(WatchEvent.provider_id).scalar_subquery()
+    return (
         select(
             literal(FILM, String).label("kind"),
             LibraryEntry.id.label("item_id"),
@@ -86,6 +116,10 @@ def _watch_rows(
             LibraryEntry.last_watched_at.label("watched_at"),
             LibraryEntry.rating.label("rating"),
             LibraryEntry.id.label("row_id"),
+            newest_event_offset.label("utc_offset_minutes"),
+            newest_event_origin.label("date_origin"),
+            newest_event_place.label("place"),
+            newest_event_provider.label("provider_id"),
         )
         .join(Title, Title.id == LibraryEntry.title_id)
         .where(
@@ -97,57 +131,73 @@ def _watch_rows(
             LibraryEntry.last_watched_at.is_not(None),
         )
     )
-    sources = {EPISODE: episodes, FILM: films}
+
+
+def _watch_rows(user_id: int, kind: str | None, window: _Window):
+    """One SELECT over both sources, as (kind, item_id, season, episode,
+    watched_at, rating, row_id) rows, limited to `window`."""
+    since, until, utc_offset_minutes = window.since, window.until, window.utc_offset
+    end_utc_offset_minutes = window.utc_offset if window.end_utc_offset is None else window.end_utc_offset
+    sources = {EPISODE: _episode_watches(user_id), FILM: _film_watches(user_id)}
     rows = union_all(*([sources[kind]] if kind else sources.values())).subquery("watches")
     query = select(rows)
     if since is not None:
-        query = query.where(rows.c.watched_at >= _day_start(since, utc_offset_minutes))
+        query = query.where(_local_time(rows, utc_offset_minutes) >= _utc_midnight(since))
     if until is not None and until < date.max:  # date.max has no day after it, and nothing to cut off
-        query = query.where(rows.c.watched_at < _day_start(until + timedelta(days=1), end_utc_offset_minutes))
+        query = query.where(_local_time(rows, end_utc_offset_minutes) < _utc_midnight(until + timedelta(days=1)))
     # kind and row_id only break ties between watches stamped in the same
     # instant (a bulk "mark season watched"), so paging never skips or
     # repeats a row; episodes of one bulk mark then read last episode first
     return query.order_by(
-        rows.c.watched_at.desc(), rows.c.kind, rows.c.season.desc(), rows.c.episode.desc(), rows.c.row_id.desc()
+        _local_time(rows, utc_offset_minutes).desc(),
+        rows.c.kind,
+        rows.c.season.desc(),
+        rows.c.episode.desc(),
+        rows.c.row_id.desc(),
     )
 
 
-@router.get("", response_model=list[DiaryEntryOut])
-def list_diary(
-    background_tasks: BackgroundTasks,
+@dataclass(frozen=True)
+class _Paging:
+    page: int
+    page_size: int
+
+
+@dataclass(frozen=True)
+class _DiaryQuery:
+    paging: _Paging
+    window: _Window
+    kind: str | None
+    lang: str | None
+
+
+def _paging(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
-    kind: Literal["film", "episode"] | None = Query(default=None, alias="type"),
+) -> _Paging:
+    return _Paging(page, page_size)
+
+
+def _diary_window(
     since: date | None = Query(default=None, alias="from"),
     until: date | None = Query(default=None, alias="to"),
     utc_offset: int = Query(default=0, ge=-MAX_UTC_OFFSET_MINUTES, le=MAX_UTC_OFFSET_MINUTES),
     utc_offset_to: int | None = Query(default=None, ge=-MAX_UTC_OFFSET_MINUTES, le=MAX_UTC_OFFSET_MINUTES),
-    lang: str | None = Query(default=None, max_length=10),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    """The caller's watched episodes and films, newest first.
+) -> _Window:
+    return _Window(since, until, utc_offset, utc_offset_to)
 
-    `type` keeps only films or only episodes; `from`/`to` keep only watches
-    on those days (both included). The days are UTC days unless `utc_offset`
-    (minutes east of UTC) says where the caller's midnight falls: a client
-    that groups entries by its local day sends its own offset, so the range
-    it asks for is the range it shows. `utc_offset` is the offset at the
-    midnight that opens `from`; `utc_offset_to` is the one at the midnight
-    that closes `to`, sent when a clock change falls inside the range
-    (it defaults to `utc_offset`). A page shorter than `page_size` is
-    the last one. `lang` localizes titles the same way GET /media does.
-    """
-    if since is not None and until is not None and since > until:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="`from` must not be after `to`")
-    rows = db.execute(
-        _watch_rows(user.id, kind, since, until, utc_offset, utc_offset_to)
-        .offset((page - 1) * page_size)
-        .limit(page_size)
-    ).all()
-    if not rows:
-        return []
-    entries = {
+
+def _diary_query(
+    paging: _Paging = Depends(_paging),
+    window: _Window = Depends(_diary_window),
+    kind: Literal["film", "episode"] | None = Query(default=None, alias="type"),
+    lang: str | None = Query(default=None, max_length=10),
+) -> _DiaryQuery:
+    return _DiaryQuery(paging, window, kind, lang)
+
+
+def _diary_entries(db: Session, rows) -> dict[int, LibraryEntry]:
+    return {
         e.id: e
         for e in db.query(LibraryEntry)
         .options(
@@ -157,39 +207,88 @@ def list_diary(
         )
         .filter(LibraryEntry.id.in_({r.item_id for r in rows}))
     }
-    episode_keys = {(entries[r.item_id].title_id, r.season, r.episode) for r in rows if r.kind == EPISODE}
-    episode_names = {}
-    if episode_keys:
-        episode_names = {
-            (title_id, season, number): name
-            for title_id, season, number, name in db.query(
-                Episode.title_id, Episode.season, Episode.episode_number, Episode.name
-            ).filter(tuple_(Episode.title_id, Episode.season, Episode.episode_number).in_(episode_keys))
-        }
-    title_ids = sorted({e.title_id for e in entries.values()})
-    translations: dict[int, str] = {}
-    if lang and lang != "en":
-        translations = localized_titles(db, title_ids, lang)
-        missing = [tid for tid in title_ids if tid not in translations]
-        if missing:
-            background_tasks.add_task(warm_title_translations, missing[:_MAX_WARMUP_PER_REQUEST], lang)
 
-    out = []
-    for row in rows:
-        entry = entries[row.item_id]
-        title = entry.title_ref
-        out.append({
-            "type": row.kind,
-            "item_id": entry.id,
-            "title_id": title.id,
-            "tmdb_id": title.tmdb_id,
-            "media_type": title.media_type,
-            "title": translations.get(title.id) or title.title,
-            "poster_url": entry.poster_url,
-            "watched_at": row.watched_at,
-            "rating": row.rating,
-            "season": row.season,
-            "episode": row.episode,
-            "episode_name": episode_names.get((title.id, row.season, row.episode)),
-        })
-    return out
+
+def _diary_episode_names(db: Session, rows, entries: dict[int, LibraryEntry]) -> dict:
+    episode_keys = {(entries[r.item_id].title_id, r.season, r.episode) for r in rows if r.kind == EPISODE}
+    if not episode_keys:
+        return {}
+    return {
+        (title_id, season, number): name
+        for title_id, season, number, name in db.query(
+            Episode.title_id, Episode.season, Episode.episode_number, Episode.name
+        ).filter(tuple_(Episode.title_id, Episode.season, Episode.episode_number).in_(episode_keys))
+    }
+
+
+def _diary_translations(
+    db: Session, background_tasks: BackgroundTasks, entries: dict[int, LibraryEntry], lang: str | None
+) -> dict[int, str]:
+    """Localized titles for the page, in `lang`; titles not translated yet
+    are queued for warming after the response."""
+    if not lang or lang == "en":
+        return {}
+    title_ids = sorted({e.title_id for e in entries.values()})
+    translations = localized_titles(db, title_ids, lang)
+    missing = [tid for tid in title_ids if tid not in translations]
+    if missing:
+        background_tasks.add_task(warm_title_translations, missing[:_MAX_WARMUP_PER_REQUEST], lang)
+    return translations
+
+
+def _diary_item(row, entry: LibraryEntry, translations: dict[int, str], episode_names: dict) -> dict:
+    title = entry.title_ref
+    return {
+        "type": row.kind,
+        "item_id": entry.id,
+        "title_id": title.id,
+        "tmdb_id": title.tmdb_id,
+        "media_type": title.media_type,
+        "title": translations.get(title.id) or title.title,
+        "poster_url": entry.poster_url,
+        "watched_at": row.watched_at,
+        "utc_offset_minutes": row.utc_offset_minutes,
+        "date_origin": row.date_origin,
+        "place": row.place,
+        "provider_id": row.provider_id,
+        "rating": row.rating,
+        "season": row.season,
+        "episode": row.episode,
+        "episode_name": episode_names.get((title.id, row.season, row.episode)),
+    }
+
+
+@router.get("", response_model=list[DiaryEntryOut])
+def list_diary(
+    background_tasks: BackgroundTasks,
+    query: _DiaryQuery = Depends(_diary_query),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """The caller's watched episodes and films, newest first.
+
+    `type` keeps only films or only episodes; `from`/`to` keep only watches
+    on those days (both included). A watch's day is the local day of its own
+    offset (`utc_offset_minutes`, null when unknown); a watch without one
+    uses `utc_offset`. Without offsets, the days are UTC days unless `utc_offset`
+    (minutes east of UTC) says where the caller's midnight falls: a client
+    that groups entries by its local day sends its own offset, so the range
+    it asks for is the range it shows. `utc_offset` is the offset at the
+    midnight that opens `from`; `utc_offset_to` is the one at the midnight
+    that closes `to`, sent when a clock change falls inside the range
+    (it defaults to `utc_offset`). A page shorter than `page_size` is
+    the last one. `lang` localizes titles the same way GET /media does.
+    """
+    window = query.window
+    if window.since is not None and window.until is not None and window.since > window.until:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="`from` must not be after `to`")
+    paging = query.paging
+    rows = db.execute(
+        _watch_rows(user.id, query.kind, window).offset((paging.page - 1) * paging.page_size).limit(paging.page_size)
+    ).all()
+    if not rows:
+        return []
+    entries = _diary_entries(db, rows)
+    episode_names = _diary_episode_names(db, rows, entries)
+    translations = _diary_translations(db, background_tasks, entries, query.lang)
+    return [_diary_item(row, entries[row.item_id], translations, episode_names) for row in rows]

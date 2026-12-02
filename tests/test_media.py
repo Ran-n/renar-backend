@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.395578
-Revised: 2026/11/25 09:46:46.438003
+Revised: 2026/12/01 10:28:34.448200
 
 Media library CRUD, filters, ownership, and community ratings.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -15,6 +17,7 @@ import pytest
 from _events_helpers import InlineLoop
 from PIL import Image as PILImage
 
+from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import EpisodeWatch, Notification, User, WatchEvent, utcnow
 from renar_backend.tmdb import tmdb_store
@@ -170,7 +173,8 @@ def test_list_default_limit(client, alice):
 
 
 def test_list_limit_bounds(client, alice):
-    """limit must be 1..2000; out-of-range values are rejected with 422."""
+    """limit must be 1..2000; out-of-range values are rejected with 422 (the
+    plan cap only shrinks valid requests, see the cap tests above)."""
     _, headers = alice
     # zero is below ge=1
     assert client.get("/media", params={"limit": 0}, headers=headers).status_code == 422
@@ -181,6 +185,71 @@ def test_list_limit_bounds(client, alice):
     # boundary values are accepted
     assert client.get("/media", params={"limit": 1}, headers=headers).status_code == 200
     assert client.get("/media", params={"limit": 2000}, headers=headers).status_code == 200
+
+
+def _titles_paged(client, headers, asked: int) -> list[str]:
+    """Every title in the library, paging the way the app does: by the
+    entries received, until a page is shorter than X-Page-Size."""
+    titles, offset = [], 0
+    while True:
+        r = client.get("/media", params={"limit": asked, "offset": offset}, headers=headers)
+        page = r.json()
+        titles += [i["title"] for i in page]
+        offset += len(page)
+        if len(page) < int(r.headers["X-Page-Size"]):
+            return titles
+
+
+def test_list_free_account_is_capped_at_60(client, alice):
+    _, headers = alice
+    for i in range(65):
+        _create(client, headers, title=f"Title {i}")
+
+    for asked in (61, 240, 2000):
+        r = client.get("/media", params={"limit": asked}, headers=headers)
+        assert r.status_code == 200
+        assert len(r.json()) == 60
+        assert r.headers["X-Page-Size"] == "60"
+
+    small = client.get("/media", params={"limit": 10}, headers=headers)
+    assert len(small.json()) == 10 and small.headers["X-Page-Size"] == "10"
+    assert client.get("/media", headers=headers).headers["X-Page-Size"] == "60"
+
+
+def test_list_premium_account_is_capped_at_240(client, alice):
+    user, headers = alice
+    _set_premium(user["id"])
+    for i in range(65):
+        _create(client, headers, title=f"Title {i}")
+
+    full = client.get("/media", params={"limit": 240}, headers=headers)
+    assert len(full.json()) == 65 and full.headers["X-Page-Size"] == "240"
+    over = client.get("/media", params={"limit": 2000}, headers=headers)
+    assert len(over.json()) == 65 and over.headers["X-Page-Size"] == "240"
+
+
+def test_list_lapsed_premium_is_capped_like_free(client, alice):
+    user, headers = alice
+    _set_premium(user["id"], days=-1)
+    r = client.get("/media", params={"limit": 240}, headers=headers)
+    assert r.headers["X-Page-Size"] == "60"
+
+
+def test_list_capped_pages_return_every_entry_once(client, alice):
+    _, headers = alice
+    for i in range(65):
+        _create(client, headers, title=f"Title {i}")
+
+    titles = _titles_paged(client, headers, asked=240)
+
+    assert sorted(titles) == sorted(f"Title {i}" for i in range(65))
+
+
+def test_list_page_size_header_is_readable_cross_origin(client, alice):
+    _, headers = alice
+    origin = settings.cors_origins[0]
+    r = client.get("/media", headers={**headers, "Origin": origin})
+    assert "x-page-size" in r.headers.get("access-control-expose-headers", "").lower()
 
 
 def test_list_keys(client, alice, bob):
@@ -361,7 +430,7 @@ def test_patch_relink_unmatched_entry_fetches_and_backfills(client, alice, monke
     item = _create(client, headers, title="Lanterns")  # no tmdb_id: unmatched, as an import would leave it
     assert item["tmdb_id"] is None
 
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_FILM)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_FILM)
     r = client.patch(f"/media/{item['id']}", json={"tmdb_id": 501}, headers=headers)
     assert r.status_code == 200, r.text
     body = r.json()

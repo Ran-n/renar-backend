@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""
+Authors: Ran# <ran.hash@proton.me>
+Created: 2026/12/01 08:51:51.479870
+Revised: 2026/12/01 10:28:42.438662
+
+Phones paired with admin accounts: a phone proves it is the paired one by
+signing a fresh challenge with its own P-256 key, made inside its secure
+hardware, so the panel's sign-in can be kept on the phone without a saved
+password, and each phone can be cut off alone.
+
+- Pairing: a signed-in admin (password + code) asks for a pairing code (128
+  random bits, 5 minutes, one use); the phone sends it with its name and its
+  public key. At most ``MAX_DEVICES`` phones per account.
+- Sign-in: the phone asks for a challenge (32 random bytes, 60 seconds, one
+  use) and signs ``renar-admin-phone``, the host name, its device id and the
+  challenge; a valid signature gets a panel session. The host is signed so a
+  fake server can't relay the challenge to the real one.
+
+Pairing codes and challenges live in memory (one uvicorn worker; a restart
+only means scanning or asking again), bounded in number and age. Every
+failure raises ``DeviceRefused`` with one answer whatever was wrong.
+"""
+
+import base64
+import binascii
+import logging
+import secrets
+import threading
+import time
+from dataclasses import dataclass
+
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import load_der_public_key
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from ..models import AdminAccount, AdminDevice, User, utcnow
+
+_log = logging.getLogger(__name__)
+
+MAX_DEVICES = 5
+PAIRING_SECONDS = 5 * 60
+CHALLENGE_SECONDS = 60
+NAME_MAX = 60
+_MAX_PENDING = 1000  # codes or challenges held at once, so a flood can't grow memory
+_SIGNED_PREFIX = b"renar-admin-phone"
+
+
+class DeviceRefused(Exception):
+    """A pairing or phone sign-in that didn't pass; the reason is logged, never answered."""
+
+
+@dataclass(frozen=True)
+class _Pending:
+    owner: int  # the account (pairing code) or the device (challenge)
+    expires: float
+
+
+class _OneUseStore:
+    """Random tokens mapped to an owner, each valid once until it expires."""
+
+    def __init__(self, lifetime: float):
+        self._lifetime = lifetime
+        self._items: dict[str, _Pending] = {}
+        self._lock = threading.Lock()
+
+    def issue(self, owner: int, token: str) -> str:
+        now = time.monotonic()
+        with self._lock:
+            self._items = {k: v for k, v in self._items.items() if v.expires > now}
+            if len(self._items) >= _MAX_PENDING:
+                raise DeviceRefused("too many pending codes")
+            self._items[token] = _Pending(owner, now + self._lifetime)
+        return token
+
+    def take(self, token: str) -> int:
+        with self._lock:
+            pending = self._items.pop(token, None)
+        if pending is None or pending.expires <= time.monotonic():
+            raise DeviceRefused("unknown, used or expired")
+        return pending.owner
+
+    def clear(self) -> None:
+        with self._lock:
+            self._items.clear()
+
+
+_pairing_codes = _OneUseStore(PAIRING_SECONDS)
+_challenges = _OneUseStore(CHALLENGE_SECONDS)
+
+
+def reset() -> None:
+    """Tests only: forget every pending pairing code and challenge."""
+    _pairing_codes.clear()
+    _challenges.clear()
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).decode().rstrip("=")
+
+
+def _unb64(text: str, limit: int) -> bytes:
+    if len(text) > limit:
+        raise DeviceRefused("malformed field")
+    try:
+        return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+    except (binascii.Error, ValueError) as exc:
+        raise DeviceRefused("malformed field") from exc
+
+
+def new_pairing_code(user_id: int) -> str:
+    """A pairing code for ``user_id``'s next phone (shown once, in the QR)."""
+    return _pairing_codes.issue(user_id, _b64(secrets.token_bytes(16)))
+
+
+def _public_key(der: bytes) -> ec.EllipticCurvePublicKey:
+    try:
+        key = load_der_public_key(der)
+    except ValueError as exc:
+        raise DeviceRefused("public key doesn't load") from exc
+    if not isinstance(key, ec.EllipticCurvePublicKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise DeviceRefused("public key isn't P-256")
+    return key
+
+
+def _device_count(db: Session, user_id: int) -> int:
+    return db.scalar(select(func.count()).where(AdminDevice.user_id == user_id)) or 0
+
+
+def pair(db: Session, code: str, name: str, public_key_b64: str) -> AdminDevice:
+    """Pair the phone holding ``public_key_b64`` with the account ``code`` was
+    made for. Commits."""
+    user_id = _pairing_codes.take(code)
+    der = _unb64(public_key_b64, 512)
+    _public_key(der)
+    name = (name or "").strip()[:NAME_MAX] or "Phone"
+    db.get(AdminAccount, user_id, with_for_update=True)  # one pairing at a time per account
+    if _device_count(db, user_id) >= MAX_DEVICES:
+        db.rollback()
+        raise DeviceRefused(f"user id={user_id} already has {MAX_DEVICES} phones")
+    device = AdminDevice(user_id=user_id, name=name, public_key=der)
+    db.add(device)
+    db.commit()
+    _log.warning("admin user id=%s paired a phone: %r (device id=%s)", user_id, name, device.id)
+    return device
+
+
+def _usable_device(db: Session, device_id: int) -> AdminDevice:
+    row = db.execute(
+        select(AdminDevice, User).join(User, User.id == AdminDevice.user_id).where(AdminDevice.id == device_id)
+    ).first()
+    if row is None:
+        raise DeviceRefused(f"no device id={device_id}")
+    device, user = row
+    if user.banned or user.deletion_requested_at is not None:
+        raise DeviceRefused(f"device id={device_id}: its account can't sign in")
+    return device
+
+
+def new_challenge(db: Session, device_id: int) -> str:
+    _usable_device(db, device_id)
+    return _challenges.issue(device_id, _b64(secrets.token_bytes(32)))
+
+
+def signed_message(host: str, device_id: int, challenge: str) -> bytes:
+    """What the phone signs: the prefix, the host it talks to, its id and the challenge."""
+    return b"\0".join((_SIGNED_PREFIX, host.encode(), str(device_id).encode(), challenge.encode()))
+
+
+def check_signature(db: Session, host: str, device_id: int, challenge: str, signature_b64: str) -> AdminDevice:
+    """The device whose key signed this one-use challenge for ``host``. Commits
+    its last use."""
+    owner = _challenges.take(challenge)
+    if owner != device_id:
+        raise DeviceRefused(f"challenge was for device id={owner}, not {device_id}")
+    device = _usable_device(db, device_id)
+    try:
+        _public_key(device.public_key).verify(
+            _unb64(signature_b64, 256), signed_message(host, device_id, challenge), ec.ECDSA(hashes.SHA256())
+        )
+    except InvalidSignature as exc:
+        raise DeviceRefused(f"device id={device_id}: wrong signature") from exc
+    device.last_used_at = utcnow()
+    db.commit()
+    _log.warning("admin user id=%s signed in with phone %r (device id=%s)", device.user_id, device.name, device.id)
+    return device
+
+
+def remove(db: Session, user_id: int, device_id: int) -> bool:
+    """Remove one of ``user_id``'s phones (no commit)."""
+    stmt = delete(AdminDevice).where(AdminDevice.id == device_id, AdminDevice.user_id == user_id)
+    return db.execute(stmt).rowcount == 1
+
+
+def forget_all(db: Session, user_id: int) -> None:
+    """Remove every phone of ``user_id`` (no commit): after a ban or a new password."""
+    db.execute(delete(AdminDevice).where(AdminDevice.user_id == user_id))
+
+
+def devices_of(db: Session, user_id: int) -> list[AdminDevice]:
+    return list(db.scalars(select(AdminDevice).where(AdminDevice.user_id == user_id).order_by(AdminDevice.id)))

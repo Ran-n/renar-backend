@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 17:01:06.338846
-Revised: 2026/11/25 10:25:58.110325
+Revised: 2026/12/01 10:28:35.886276
 
 The /svc/bans and /svc/strikes endpoints the frontend's own anti-abuse guard
 uses to share this server's persisted ban/strike state.
@@ -87,6 +87,20 @@ def test_list_bans_returns_persisted_ips(client):
     r = client.get("/svc/bans", headers={"X-Internal-Secret": SECRET})
     assert r.status_code == 200
     assert r.json() == {"ips": ["203.0.113.9"], "temp_bans": {}}
+
+
+@pytest.mark.parametrize("path", ["/svc/bans", "/svc/strikes"])
+@pytest.mark.parametrize("ip", ["not-an-ip", "example.com", "1.2.3", ""])
+def test_only_a_real_address_is_banned_or_struck(client, path, ip):
+    r = client.post(path, json={"ip": ip, "reason": "x"}, headers={"X-Internal-Secret": SECRET})
+    assert r.status_code == 422
+    assert ip not in security._permabanned
+
+
+def test_a_ban_is_stored_in_canonical_form(client):
+    r = client.post("/svc/bans", json={"ip": " 2001:DB8::0:1 ", "reason": "x"}, headers={"X-Internal-Secret": SECRET})
+    assert r.status_code == 200
+    assert "2001:db8::1" in security._permabanned
 
 
 def test_add_ban_persists_and_permabans(client):

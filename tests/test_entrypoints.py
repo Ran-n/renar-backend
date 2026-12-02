@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.076048
-Revised: 2026/11/25 10:25:59.213010
+Revised: 2026/12/01 10:28:33.420596
 
 Process entrypoints, with the server itself stubbed: `be` picking up the TLS
 certificate and the uvicorn options it passes, the admin console-script
@@ -11,7 +11,6 @@ middleware stack with the abuse guard switched on.
 """
 
 import asyncio
-import io
 import logging
 import sys
 
@@ -19,8 +18,10 @@ import pytest
 from fastapi import FastAPI
 
 from renar_backend import __main__ as be
-from renar_backend import admin_cli, main, update_check
+from renar_backend import admin_cli, main, site_settings, update_check
 from renar_backend.config import settings
+from renar_backend.database import SessionLocal
+from renar_backend.site_settings import get_site_settings
 from renar_backend.users.security import AbuseGuardMiddleware
 
 # ---------------------------------------------------------------------------
@@ -69,22 +70,14 @@ def test_serve_runs_the_reloading_app_with_a_capped_shutdown(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_totp_script_exits_with_the_command_status(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["admin-totp"])
+def test_unban_script_exits_0_when_nothing_is_recorded(client, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["admin-unban", "203.0.113.7"])
 
     with pytest.raises(SystemExit) as exc:
-        admin_cli.totp()
+        admin_cli.unban()
 
     assert exc.value.code == 0
-    assert "ADMIN_TOTP_SECRET=" in capsys.readouterr().out
-
-
-def test_totp_writes_to_a_stdout_without_reconfigure(monkeypatch):
-    out = io.StringIO()  # no .reconfigure(), like some redirected streams
-    monkeypatch.setattr(sys, "stdout", out)
-
-    assert admin_cli.totp_main([]) == 0
-    assert "Secret: " in out.getvalue()
+    assert "203.0.113.7 has no ban or strike recorded." in capsys.readouterr().out
 
 
 def test_unban_script_exits_with_the_command_status(client, monkeypatch):
@@ -102,11 +95,31 @@ def test_unban_script_exits_with_the_command_status(client, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("secret", "warned"),
-    [("dev-only-not-a-real-secret", True), ("a-real-production-secret-0123456789", False)],
+    "secret",
+    [
+        "dev-only-secret-change-me-in-production-0000",
+        "change-me-to-a-long-random-string",
+        "short-but-not-a-placeholder",
+    ],
+    ids=["config-default", "env-example", "too-short"],
 )
-def test_lifespan_warns_only_about_the_dev_secret_key(monkeypatch, caplog, secret, warned):
+def test_lifespan_refuses_a_forgeable_secret_key(monkeypatch, caplog, secret):
     monkeypatch.setattr(settings, "secret_key", secret)
+    monkeypatch.setattr(main, "exit_when_orphaned", lambda: None)
+    monkeypatch.setattr(update_check, "write_worker_marker", lambda: None)
+    monkeypatch.setattr(main.notifier, "start_periodic_tasks", lambda: pytest.fail("started with a forgeable key"))
+
+    async def _cycle():
+        async with main.lifespan(main.app):
+            pass
+
+    with caplog.at_level(logging.CRITICAL, logger=main.__name__), pytest.raises(RuntimeError, match="SECRET_KEY"):
+        asyncio.run(_cycle())
+    assert "not starting" in caplog.text
+
+
+def test_lifespan_starts_with_a_real_secret_key(monkeypatch):
+    monkeypatch.setattr(settings, "secret_key", "a-real-production-secret-0123456789")
     monkeypatch.setattr(main, "exit_when_orphaned", lambda: None)
     monkeypatch.setattr(update_check, "write_worker_marker", lambda: None)
     started = []
@@ -125,10 +138,7 @@ def test_lifespan_warns_only_about_the_dev_secret_key(monkeypatch, caplog, secre
         async with main.lifespan(main.app):
             pass
 
-    with caplog.at_level(logging.WARNING, logger=main.__name__):
-        asyncio.run(_cycle())
-
-    assert ("SECRET_KEY is the built-in dev default" in caplog.text) is warned
+    asyncio.run(_cycle())
     assert started and started[0].cancelled()
 
 
@@ -136,7 +146,7 @@ def test_lifespan_warns_only_about_the_dev_secret_key(monkeypatch, caplog, secre
 def test_middleware_stack_puts_the_abuse_guard_outside_usage_tracking(abuse_guard):
     target = FastAPI()
 
-    main.install_middleware(target, abuse_guard=abuse_guard)
+    main.install_middleware(target, abuse_guard=AbuseGuardMiddleware if abuse_guard else None)
 
     names = [m.cls.__name__ for m in target.user_middleware]
     expected = ["CORSMiddleware", "OriginCheckMiddleware", "SecurityHeadersMiddleware"]
@@ -145,3 +155,43 @@ def test_middleware_stack_puts_the_abuse_guard_outside_usage_tracking(abuse_guar
     # the Access gate sits inside the abuse guard, so bans apply first
     expected += ["CloudflareAccessMiddleware", "UsageTrackingMiddleware", "BodyLimitMiddleware"]
     assert names == expected
+
+
+def test_lifespan_keeps_the_settings_snapshot_fresh_with_the_abuse_guard_off(monkeypatch):
+    """client_ip reads site_settings.snapshot(). With ABUSE_GUARD_ENABLED=false
+    nothing else refreshes it, so the lifespan must: load it before the first
+    request, then keep_fresh() picks up a later change. The config default
+    (trust_proxy_headers off) is what a stale snapshot would still show."""
+    monkeypatch.setattr(settings, "secret_key", "a-real-production-secret-0123456789")
+    monkeypatch.setattr(settings, "abuse_guard_enabled", False)
+    monkeypatch.setattr(main, "exit_when_orphaned", lambda: None)
+    monkeypatch.setattr(update_check, "write_worker_marker", lambda: None)
+    monkeypatch.setattr(main.notifier, "start_periodic_tasks", lambda: [])
+    monkeypatch.setattr(site_settings, "_CACHE_TTL", 0.01)
+    monkeypatch.setattr(site_settings, "_cached", None)
+    monkeypatch.setattr(site_settings, "_cache_ts", 0.0)
+
+    def store_trust(**fields) -> None:
+        with SessionLocal() as db:
+            for name, value in fields.items():
+                setattr(get_site_settings(db), name, value)
+            db.commit()
+
+    with SessionLocal() as db:
+        original = get_site_settings(db).trust_proxy_headers
+    store_trust(trust_proxy_headers=True)
+
+    async def _scenario():
+        async with main.lifespan(main.app):
+            assert site_settings.snapshot().trust_proxy_headers is True  # loaded before any request
+            store_trust(trust_proxy_headers=False)
+            for _ in range(500):
+                if not site_settings.snapshot().trust_proxy_headers:
+                    return
+                await asyncio.sleep(0.01)
+            raise AssertionError("keep_fresh never refreshed the snapshot")
+
+    try:
+        asyncio.run(_scenario())
+    finally:
+        store_trust(trust_proxy_headers=original)

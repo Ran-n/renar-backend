@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.262466
-Revised: 2026/11/25 09:46:45.678750
+Revised: 2026/12/01 10:28:33.497923
 
 Per-episode tracking: set/unset, bulk, progress sync, rewatches, ratings.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -163,7 +165,7 @@ def test_set_episode_future_air_date_rejected(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Future Ep", future.isoformat()),
         ),
     )
@@ -182,7 +184,7 @@ def test_set_episode_past_air_date_allowed(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Aired Ep", past.isoformat()),
         ),
     )
@@ -208,7 +210,7 @@ def test_set_episode_null_air_date_allowed(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Unknown Date", None),
         ),
     )
@@ -227,7 +229,7 @@ def test_bulk_episodes_future_air_date_rejected(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Aired", past.isoformat()),
             (2, "Future", future.isoformat()),
         ),
@@ -614,7 +616,7 @@ def test_status_completed_marks_only_aired_episodes_watched(client, alice, monke
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Pilot", aired.isoformat()),
             (2, "Second", aired.isoformat()),
             (3, "Unaired", unaired.isoformat()),
@@ -640,7 +642,7 @@ def test_status_completed_backfill_creates_watch_events(client, alice, monkeypat
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired.isoformat())),
+        lambda path, params=None: _season_payload((1, "Pilot", aired.isoformat())),
     )
 
     client.patch(f"/media/{show['id']}", json={"status": "completed"}, headers=headers)
@@ -657,7 +659,7 @@ def test_status_completed_with_explicit_episodes_watched_skips_auto_mark(client,
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired.isoformat())),
+        lambda path, params=None: _season_payload((1, "Pilot", aired.isoformat())),
     )
 
     r = client.patch(f"/media/{show['id']}", json={"status": "completed", "episodes_watched": 5}, headers=headers)
@@ -684,9 +686,7 @@ def test_status_completed_does_not_remark_already_watched_episodes(client, alice
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
-            (1, "Pilot", aired.isoformat()), (2, "Two", aired.isoformat())
-        ),
+        lambda path, params=None: _season_payload((1, "Pilot", aired.isoformat()), (2, "Two", aired.isoformat())),
     )
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True, "rating": 7}, headers=headers)
 
@@ -711,7 +711,7 @@ def _two_aired_one_upcoming(client, headers, monkeypatch, show_status):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
+        lambda path, params=None: _season_payload(
             (1, "Ep1", aired.isoformat()), (2, "Ep2", aired.isoformat()), (3, "Ep3", unaired.isoformat())
         ),
     )
@@ -753,9 +753,7 @@ def test_setting_airing_show_completed_marks_aired_and_stays_watching(client, al
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload(
-            (1, "Ep1", aired.isoformat()), (2, "Ep2", aired.isoformat())
-        ),
+        lambda path, params=None: _season_payload((1, "Ep1", aired.isoformat()), (2, "Ep2", aired.isoformat())),
     )
     r = client.patch(f"/media/{show['id']}", json={"status": "completed"}, headers=headers)
     assert r.status_code == 200
@@ -1293,7 +1291,10 @@ def test_undoing_a_rewatch_keeps_progress_and_last_watched(client, alice):
     for event in client.get(f"/media/{show['id']}/rewatch-events", headers=headers).json():
         r = client.delete(f"/media/{show['id']}/rewatch-events/{event['id']}", headers=headers)
         assert r.status_code == 200
-    assert _progress(show["id"]) == before
+    status, watched, stamp = _progress(show["id"])
+    assert (status, watched) == before[:2]
+    # item 60: undoing a rewatch leaves the newest watch left, not the moment of the undo
+    assert stamp is not None and stamp <= before[2]
 
 
 def test_undo_rewatch_and_rating_edit_reach_other_sessions(client, alice):
@@ -1346,3 +1347,37 @@ def test_simultaneous_marks_take_turns(client, alice):
         assert set(pool.map(mark, [1, 1, 1, 2, 3, 4])) == {200}
     assert _watched(client, headers, show["id"]) == [(1, 1), (1, 2), (1, 3), (1, 4)]
     assert _entry(client, headers, show["id"])["episodes_watched"] == 4
+
+
+def test_refreshing_a_title_counts_its_aired_episodes_once_not_per_entry(client, alice, bob, monkeypatch):
+    """refresh_title_entries re-resolves every entry of one title: the aired
+    episode total is a fact about the title, so it is counted once."""
+    from renar_backend.catalog import progress
+
+    for headers in (alice[1], bob[1]):
+        client.post(
+            "/media",
+            json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 70523, "status": "watching"},
+            headers=headers,
+        )
+    db = SessionLocal()
+    try:
+        title = db.query(Title).filter(Title.tmdb_id == 70523).one()
+        db.add_all(
+            Episode(title_id=title.id, season=1, episode_number=n, air_date=date.today() - timedelta(days=n))
+            for n in (1, 2)
+        )
+        db.commit()
+        real_count = progress.aired_episode_total
+        calls = []
+
+        def counting(title_id, session):
+            calls.append(title_id)
+            return real_count(title_id, session)
+
+        monkeypatch.setattr(progress, "aired_episode_total", counting)
+        progress.refresh_title_entries(db, title)
+        assert len(calls) == 1
+    finally:
+        db.rollback()
+        db.close()

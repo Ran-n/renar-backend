@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/20 20:52:18.198510
-Revised: 2026/09/02 10:57:53.287675
+Revised: 2026/12/01 10:28:34.343415
 
 Tests for __main__.py's _QUIET_PATHS: which access-log lines get dropped
 from the console (the file handler always keeps every request, filter-free)
@@ -21,7 +21,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import anyio
 import pytest
 
-from renar_backend.__main__ import _QuietPollingFilter
+from renar_backend.__main__ import _QuietPollingFilter, _RedactSecretsFilter
 
 
 def _record(message: str) -> logging.LogRecord:
@@ -45,6 +45,36 @@ def test_other_known_quiet_paths_still_quieted():
     for path in ("/import/tvtime/status", "/auth/me", "/tmdb/image/abc"):
         msg = f'127.0.0.1:1234 - "GET {path} HTTP/1.1" 200 OK'
         assert _QuietPollingFilter().filter(_record(msg)) is False
+
+
+def test_the_turnstile_token_never_reaches_the_access_log():
+    record = logging.LogRecord(
+        "uvicorn.access",
+        logging.INFO,
+        __file__,
+        0,
+        '%s - "%s %s HTTP/%s" %d',
+        ("1.2.3.4:5", "POST", "/auth/turnstile-callback/abc?token=0.SECRET-x&theme=dark", "1.1", 200),
+        None,
+    )
+    assert _RedactSecretsFilter().filter(record) is True
+    line = record.getMessage()
+    assert "SECRET" not in line
+    assert "/auth/turnstile-callback/abc?token=[redacted]&theme=dark" in line
+
+
+def test_a_line_without_arguments_is_redacted_too():
+    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 0, "POST /x?token=abc", None, None)
+    assert _RedactSecretsFilter().filter(record) is True
+    assert record.getMessage() == "POST /x?token=[redacted]"
+
+
+def test_the_redaction_is_on_the_access_logger_itself():
+    """On the logger, not one handler: the file keeps every request line."""
+    from renar_backend import __main__ as entry
+
+    config = entry._log_config()
+    assert config["loggers"]["uvicorn.access"]["filters"] == ["redact_secrets"]
 
 
 def test_unrelated_paths_are_not_quieted():

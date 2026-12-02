@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.610711
-Revised: 2026/11/14 00:43:56.451334
+Revised: 2026/12/01 10:28:27.441127
 
 Season ratings: the caller's own 1-100 grade for one whole season of a show
 in their library, separate from the show's overall rating and from each
@@ -16,6 +16,7 @@ fact per (library entry, season): rewatching a season does not add another.
 """
 
 import logging
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Path, status
 from sqlalchemy.exc import IntegrityError
@@ -26,7 +27,7 @@ from ..database import get_db
 from ..events import publish as publish_event
 from ..models import MediaType, SeasonRating, User
 from ..schemas import PG_INT32_MAX, SeasonRatingOut, SeasonRatingSet
-from ..tmdb.tmdb_store import ensure_seasons_synced
+from ..tmdb.tmdb_episodes import ensure_seasons_synced
 from ..users.auth import get_current_user
 from .media import _get_owned_item
 
@@ -40,15 +41,23 @@ def _get_rating(db: Session, item_id: int, season: int) -> SeasonRating | None:
     return db.query(SeasonRating).filter(SeasonRating.media_item_id == item_id, SeasonRating.season == season).first()
 
 
+@dataclass(frozen=True)
+class _SeasonTarget:
+    """The path of a season rating: the library item and the season number."""
+
+    item_id: int
+    season: int = _SEASON
+
+
 @router.put("/{item_id}/seasons/{season}/rating", response_model=SeasonRatingOut)
 def set_season_rating(
-    item_id: int,
     data: SeasonRatingSet,
-    season: int = _SEASON,
+    target: _SeasonTarget = Depends(),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     """Rate (or re-rate) a season the caller has fully watched."""
+    item_id, season = target.item_id, target.season
     item = _get_owned_item(item_id, user, db)
     if item.media_type != MediaType.tv_show:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Only a TV show has seasons")

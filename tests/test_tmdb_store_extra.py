@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/11/25 09:46:49.364981
+Revised: 2026/12/01 10:28:36.579251
 
 tmdb_store.py coverage gaps: _parse_date ValueError, localized_titles,
 warm_title_translations, sync_title_details edge paths (original_title,
@@ -11,14 +11,17 @@ IntegrityError), cached_tmdb locale branch, sync_episodes update path, and
 sync_show_episodes error handling.
 """
 
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
+
 from datetime import date
+from typing import NamedTuple
 
 import pytest
 from fastapi import HTTPException, status
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, MediaType, Title, TmdbCache
-from renar_backend.tmdb import tmdb_store
+from renar_backend.tmdb import tmdb_episodes, tmdb_store
 from renar_backend.tmdb.tmdb_http import BACKDROP_BASE
 from renar_backend.tmdb.tmdb_store import NO_SEASON, _parse_date, localized_titles
 
@@ -45,7 +48,7 @@ def db():
 
 
 def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_TV)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(
         "/media",
         json={"media_type": "tv_show", "title": "The Show", "tmdb_id": tmdb_id},
@@ -179,7 +182,7 @@ def test_warm_title_translations_creates_locale_cache_row(client, alice, monkeyp
         db_check.close()
 
     spanish_payload = {**RAW_TV, "name": "El Programa"}
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: spanish_payload)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: spanish_payload)
 
     tmdb_store.warm_title_translations([title_id], "es")
 
@@ -203,7 +206,7 @@ def test_warm_title_translations_skips_on_http_exception(client, alice, monkeypa
     finally:
         db_check.close()
 
-    def _tmdb_down(path, params=None, cache=True):
+    def _tmdb_down(path, params=None):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB down")
 
     monkeypatch.setattr(tmdb_store, "tmdb_get", _tmdb_down)
@@ -315,7 +318,7 @@ def test_cached_tmdb_adds_locale_param_for_non_english_language(client, alice, m
 
     captured: dict = {}
 
-    def fake_tmdb_get(path, params=None, cache=True):
+    def fake_tmdb_get(path, params=None):
         captured.update(params or {})
         return {**RAW_TV, "name": "El Programa"}
 
@@ -337,7 +340,7 @@ def test_cached_tmdb_no_locale_for_unmapped_language(client, alice, monkeypatch)
 
     captured: dict = {}
 
-    def fake_tmdb_get(path, params=None, cache=True):
+    def fake_tmdb_get(path, params=None):
         captured.update(params or {})
         return RAW_TV
 
@@ -376,10 +379,12 @@ def test_cached_tmdb_refreshes_stale_details_and_syncs_title(client, alice, monk
     db.commit()
 
     updated_payload = {**RAW_TV, "overview": "Updated overview from refresh"}
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: updated_payload)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: updated_payload)
 
     # Call cached_tmdb directly to avoid HTTP-layer site_settings caching issues.
-    result = tmdb_store.cached_tmdb(db, title.media_type, title.tmdb_id, "details", f"/tv/{title.tmdb_id}")
+    result = tmdb_store.cached_tmdb(
+        db, title.media_type, title.tmdb_id, tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
+    )
     assert result["overview"] == "Updated overview from refresh"
 
     # sync_title_details must have been called (line 252 True branch).
@@ -400,7 +405,7 @@ def test_sync_episodes_inserts_new_rows(db):
             {"episode_number": 2, "name": "Second", "air_date": "2020-01-12"},
         ]
     }
-    tmdb_store.sync_episodes(db, title, 1, data)
+    tmdb_episodes.sync_episodes(db, title, 1, data)
     db.commit()
     assert db.query(Episode).filter_by(title_id=title.id, season=1).count() == 2
 
@@ -409,11 +414,11 @@ def test_sync_episodes_updates_existing_row(db):
     """Second call with different data must update the existing Episode row."""
     title = _make_title(db)
     data_v1 = {"episodes": [{"episode_number": 1, "name": "Pilot", "air_date": "2020-01-05"}]}
-    tmdb_store.sync_episodes(db, title, 1, data_v1)
+    tmdb_episodes.sync_episodes(db, title, 1, data_v1)
     db.commit()
 
     data_v2 = {"episodes": [{"episode_number": 1, "name": "Pilot (Recut)", "air_date": "2020-01-06"}]}
-    tmdb_store.sync_episodes(db, title, 1, data_v2)
+    tmdb_episodes.sync_episodes(db, title, 1, data_v2)
     db.commit()
 
     row = db.query(Episode).filter_by(title_id=title.id, season=1, episode_number=1).one()
@@ -427,7 +432,7 @@ def test_sync_episodes_skips_episode_without_episode_number(db):
     """Episodes missing episode_number must be silently skipped (continue branch)."""
     title = _make_title(db)
     data = {"episodes": [{"name": "No number", "air_date": "2020-01-05"}]}
-    tmdb_store.sync_episodes(db, title, 1, data)
+    tmdb_episodes.sync_episodes(db, title, 1, data)
     db.commit()
     assert db.query(Episode).count() == 0
 
@@ -445,12 +450,12 @@ def test_sync_show_episodes_skips_failed_season_fetch(client, alice, monkeypatch
 
     title = db.query(Title).one()
 
-    def _tmdb_down(path, params=None, cache=True):
+    def _tmdb_down(path, params=None):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB down")
 
     monkeypatch.setattr(tmdb_store, "tmdb_get", _tmdb_down)
     # Must not raise; both season fetches fail gracefully.
-    tmdb_store.sync_show_episodes(db, title)
+    tmdb_episodes.sync_show_episodes(db, title)
     assert db.query(Episode).count() == 0
 
 
@@ -459,7 +464,7 @@ def test_sync_show_episodes_skips_show_with_no_total_seasons(db):
     title.total_seasons = None
     db.commit()
     # Must return immediately without touching TMDB.
-    tmdb_store.sync_show_episodes(db, title)
+    tmdb_episodes.sync_show_episodes(db, title)
     assert db.query(Episode).count() == 0
 
 
@@ -475,12 +480,13 @@ def test_sync_show_episodes_skips_already_aired_season(db, monkeypatch):
 
     # Pre-insert an episode for season 1 with a past air_date.
     past_date = date.today() - timedelta(days=10)
-    db.add(Episode(title_id=title.id, season=1, episode_number=1, air_date=past_date))
+    # with a runtime: an aired season without any is asked again every 30 days (item 62)
+    db.add(Episode(title_id=title.id, season=1, episode_number=1, air_date=past_date, runtime_minutes=40))
     db.commit()
 
     called = []
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda *a, **kw: called.append(a) or {})
-    tmdb_store.sync_show_episodes(db, title)
+    tmdb_episodes.sync_show_episodes(db, title)
     # Season 1 fully aired → must be skipped; no TMDB call expected.
     assert not called
 
@@ -498,8 +504,8 @@ def test_sync_show_episodes_fetches_and_syncs_unairedseason(db, monkeypatch):
             {"episode_number": 1, "name": "Pilot", "air_date": "2030-01-01"},
         ]
     }
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: season_payload)
-    tmdb_store.sync_show_episodes(db, title)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: season_payload)
+    tmdb_episodes.sync_show_episodes(db, title)
 
     ep = db.query(Episode).filter_by(title_id=title.id, season=1, episode_number=1).first()
     assert ep is not None
@@ -526,13 +532,15 @@ def test_cached_tmdb_stale_fallback_when_tmdb_down(client, alice, monkeypatch, d
     row.fetched_at = _dt.datetime(2000, 1, 1, tzinfo=_dt.UTC)
     db.commit()
 
-    def _tmdb_down(path, params=None, cache=True):
+    def _tmdb_down(path, params=None):
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB down")
 
     monkeypatch.setattr(tmdb_store, "tmdb_get", _tmdb_down)
 
     # Must return the stale payload rather than raising.
-    result = tmdb_store.cached_tmdb(db, title.media_type, title.tmdb_id, "details", f"/tv/{title.tmdb_id}")
+    result = tmdb_store.cached_tmdb(
+        db, title.media_type, title.tmdb_id, tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
+    )
     assert result.get("name") == "The Show"  # stale payload from RAW_TV
 
 
@@ -550,3 +558,35 @@ def test_warm_title_translations_ignores_a_language_the_app_does_not_have(client
 
     with SessionLocal() as db:
         assert db.query(TmdbCache).count() == before
+
+
+class _Harness(NamedTuple):
+    client: object
+    alice: tuple
+    monkeypatch: object
+    db: object
+
+
+def _cached_details(harness: _Harness, payload: dict, language: str) -> int:
+    """A show with one cached details payload in `language`; returns its title id."""
+    _, headers = harness.alice
+    add_show(harness.client, headers, harness.monkeypatch)
+    title = harness.db.query(Title).one()
+    harness.db.add(TmdbCache(title_id=title.id, kind="details", season=NO_SEASON, language=language, payload=payload))
+    harness.db.commit()
+    return title.id
+
+
+def test_localized_titles_falls_back_to_name_when_title_is_blank(client, alice, monkeypatch, db):
+    title_id = _cached_details(_Harness(client, alice, monkeypatch, db), {"title": "", "name": "Lo Show"}, "it")
+    assert localized_titles(db, [title_id], "it") == {title_id: "Lo Show"}
+
+
+def test_localized_titles_prefers_title_over_name(client, alice, monkeypatch, db):
+    title_id = _cached_details(_Harness(client, alice, monkeypatch, db), {"title": "Il Titolo", "name": "Altro"}, "it")
+    assert localized_titles(db, [title_id], "it") == {title_id: "Il Titolo"}
+
+
+def test_localized_titles_skips_a_payload_whose_title_and_name_are_both_blank(client, alice, monkeypatch, db):
+    title_id = _cached_details(_Harness(client, alice, monkeypatch, db), {"title": "", "name": ""}, "it")
+    assert localized_titles(db, [title_id], "it") == {}

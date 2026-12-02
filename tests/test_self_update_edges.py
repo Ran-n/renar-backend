@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.786086
-Revised: 2026/11/25 09:29:35.715964
+Revised: 2026/12/01 10:28:35.627351
 
 self_update.py's failure handling, piece by piece on throwaway trees: file
 moves and restores that fail half way, a release adding a file the old one
@@ -11,6 +11,7 @@ unwritable reload marker, health probes that never see the new worker, and
 a crash outside any step still ending in a status file.
 """
 
+import http.client
 import json
 import logging
 import os
@@ -25,7 +26,7 @@ from types import SimpleNamespace
 import pytest
 
 from renar_backend import self_update, update_check
-from renar_backend.self_update import GitSource, StepFailed, TarballSource, Updater
+from renar_backend.self_update import GitRefs, GitSource, StepFailed, TarballSource, Updater
 
 
 def _release(stage: Path) -> Path:
@@ -68,7 +69,7 @@ def test_git_stage_with_nothing_to_check_out(tmp_path):
         calls.append(cmd)
         return "\n"  # ls-tree listed none of the staged paths
 
-    GitSource(tmp_path, _run, "git", "a" * 40, "b" * 40).stage()
+    GitSource(tmp_path, _run, GitRefs("git", "a" * 40, "b" * 40)).stage()
 
     assert len(calls) == 1 and calls[0][1] == "ls-tree"
 
@@ -287,6 +288,33 @@ class _Response:
         return False
 
 
+def test_wait_healthy_survives_a_half_written_reply(updater, monkeypatch):
+    """A worker restarting mid-answer raises http.client errors, which aren't
+    OSErrors: they must end as a failed step, never escape the rollback."""
+
+    def _cut(*args, **kwargs):
+        raise http.client.BadStatusLine("")
+
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", _cut)
+    monkeypatch.setattr(self_update.time, "sleep", lambda s: None)
+    with pytest.raises(StepFailed) as exc:
+        updater.wait_healthy("0.2.0", 0.0, "verify")
+    assert "BadStatusLine" in exc.value.detail
+
+
+def test_wait_healthy_survives_an_answer_that_isn_t_an_object(updater, monkeypatch):
+    class _List(_Response):
+        def __init__(self):
+            self._body = b"[]"
+
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _List())
+    monkeypatch.setattr(updater, "_worker_started_at", lambda: 1.0)
+    monkeypatch.setattr(self_update.time, "sleep", lambda s: None)
+    with pytest.raises(StepFailed) as exc:
+        updater.wait_healthy("0.2.0", 0.0, "verify")
+    assert exc.value.detail == "server reports version None, expected '0.2.0'"
+
+
 def test_wait_healthy_ignores_the_old_worker_answering(updater, monkeypatch):
     monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _Response({"version": "0.2.0"}))
     monkeypatch.setattr(self_update.time, "sleep", lambda s: None)
@@ -296,6 +324,96 @@ def test_wait_healthy_ignores_the_old_worker_answering(updater, monkeypatch):
         updater.wait_healthy("0.2.0", 0.0, "verify")
 
     assert exc.value.detail == "no new worker started"
+
+
+class _FakeClock:
+    """Stands in for the ``time`` module inside self_update: ``sleep`` moves
+    the clock on instead of waiting."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def _count_touches(updater, monkeypatch, on_touch=None) -> list[float]:
+    touches: list[float] = []
+    original = Updater.touch_reload
+
+    def _touch(self, step):
+        touches.append(self_update.time.monotonic())
+        if on_touch:
+            on_touch(len(touches))
+        return original(self, step)
+
+    monkeypatch.setattr(Updater, "touch_reload", _touch)
+    return touches
+
+
+def test_wait_healthy_asks_again_while_the_old_worker_answers(updater, monkeypatch):
+    monkeypatch.setattr(self_update, "time", _FakeClock())
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _Response({"version": "0.2.0"}))
+    updater.health_timeout = 25
+    touches = _count_touches(updater, monkeypatch)
+
+    with pytest.raises(StepFailed) as exc:
+        updater.wait_healthy("0.2.0", 0.0, "verify")
+
+    assert exc.value.detail == "no new worker started"
+    assert touches == [1010.0, 1020.0]
+
+
+def test_wait_healthy_stops_asking_once_a_new_worker_answers(updater, monkeypatch):
+    clock = _FakeClock()
+    monkeypatch.setattr(self_update, "time", clock)
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _Response({"version": "0.2.0"}))
+    updater.health_timeout = 60
+
+    def _new_worker(_count):
+        marker = {"started_at": clock.now + 1}
+        (updater.logs / self_update.WORKER_MARKER).write_text(json.dumps(marker), encoding="utf-8")
+
+    touches = _count_touches(updater, monkeypatch, on_touch=_new_worker)
+
+    updater.wait_healthy("0.2.0", 0.0, "verify")
+
+    assert touches == [1010.0]
+
+
+def test_wait_healthy_leaves_a_silent_server_alone(updater, monkeypatch):
+    def _refused(*_a, **_kw):
+        raise OSError("connection refused")
+
+    monkeypatch.setattr(self_update, "time", _FakeClock())
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", _refused)
+    updater.health_timeout = 30
+    touches = _count_touches(updater, monkeypatch)
+
+    with pytest.raises(StepFailed) as exc:
+        updater.wait_healthy("0.2.0", 0.0, "verify")
+
+    assert "connection refused" in exc.value.detail
+    assert touches == []
+
+
+def test_wait_healthy_fails_the_step_when_the_retouch_fails(updater, monkeypatch):
+    monkeypatch.setattr(self_update, "time", _FakeClock())
+    monkeypatch.setattr(self_update.urllib.request, "urlopen", lambda *a, **kw: _Response({"version": "0.2.0"}))
+    (updater.repo / self_update.CODE_DIR / "renar_backend" / "__init__.py").unlink()  # nothing left to touch
+    updater.health_timeout = 30
+
+    with pytest.raises(StepFailed) as exc:
+        updater.wait_healthy("0.2.0", 0.0, "rollback-verify")
+
+    assert exc.value.step == "rollback-verify"
+    assert exc.value.detail.startswith("touch ")
 
 
 @pytest.mark.parametrize("content", ["not json", '{"other": 1}', '{"started_at": null}'])

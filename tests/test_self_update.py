@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.910309
-Revised: 2026/11/10 13:53:25.686950
+Revised: 2026/12/01 10:28:35.569751
 
 The self-update helper (self_update.py) in tarball mode, end to end: a real release tarball
 unpacked by update_check.prepare() into a real project directory, with
@@ -26,6 +26,7 @@ from _update_fixture import (
     FakeReloadingServer,
     make_fake_uv,
     make_project,
+    trust_test_key,
     uv_calls,
     write_be_pid,
 )
@@ -36,6 +37,7 @@ from renar_backend import self_update, update_check
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     forge = FakeForge(tmp_path)
+    trust_test_key(monkeypatch)
     monkeypatch.setattr(update_check, "_http", forge.client)
     monkeypatch.setattr(update_check.settings, "update_release_url", FEED_URL)
     project = make_project(tmp_path)
@@ -89,6 +91,7 @@ def assert_old_release(project: Path) -> None:
 def assert_runtime_files_kept(project: Path) -> None:
     assert (project / ".env").read_text(encoding="utf-8") == "SECRET=1\n"
     assert (project / "media" / "poster.jpg").read_bytes() == b"jpg"
+    assert (project / "admin.key").read_bytes() == b"k" * 32
     assert (project / "logs" / "be.pid").exists()
 
 
@@ -250,6 +253,27 @@ def test_every_step_output_is_in_log(setup, monkeypatch):
     ):
         assert needle in text, needle
     assert "[ERROR   ]" in text
+
+
+def test_a_missed_first_reload_is_asked_for_again(setup, monkeypatch):
+    """Prod, 2026-11-23: the reloader missed the touch right after the swap and
+    the update rolled back; asking again while the old worker answers saves it."""
+    monkeypatch.setattr(self_update, "RETOUCH_SECONDS", 1)
+    original = self_update.Updater.touch_reload
+    calls = []
+
+    def _drop_first(self, step):
+        calls.append(step)
+        if len(calls) == 1:
+            return self_update.time.time()  # the touch the reloader never saw
+        return original(self, step)
+
+    monkeypatch.setattr(self_update.Updater, "touch_reload", _drop_first)
+    with FakeReloadingServer(setup["project"]) as server:
+        assert self_update.main(argv(setup, server.base_url)) == 0
+    assert status(setup)["status"] == "ok"
+    assert len(calls) >= 2
+    assert version_on_disk(setup["project"]) == "0.2.0"
 
 
 def test_helper_runs_isolated_outside_the_venv(setup):

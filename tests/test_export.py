@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/11/25 16:04:04.000761
+Revised: 2026/12/01 10:28:33.651211
 
 Personal-data export (GDPR Art. 20): request/status/download flow and the
 priority queue that orders premium requests ahead of free ones without
@@ -363,7 +363,7 @@ def test_export_queue_enqueue_already_queued_skips_heap_push(alice):
         export_queue._queued_user_ids.add(uid)
         heap_len_before = len(export_queue._heap)
     try:
-        export_queue.enqueue(uid, is_premium=False)
+        export_queue.enqueue(uid, export_queue.PRIORITY_FREE)
         with export_queue._not_empty:
             heap_len_after = len(export_queue._heap)
         # No new entry pushed since user was already queued
@@ -411,7 +411,7 @@ def test_is_export_expired_when_completed_at_is_none():
     """export_is_ready with no completed_at returns True (expired) — covers
     users/export.py line 64."""
     assert export_module.is_export_expired(None) is True
-    assert export_module.is_export_expired(None, is_premium=True) is True
+    assert export_module.is_export_expired(None, export_module.EXPORT_EXPIRY_DAYS_PREMIUM) is True
 
 
 def test_purge_expired_exports_skips_free_user_within_free_window(client, alice):

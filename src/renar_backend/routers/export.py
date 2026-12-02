@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/11/25 10:25:54.608359
+Revised: 2026/12/01 10:28:26.778073
 
 Personal-data export (GDPR Art. 20): request a build, poll its status,
 download the result once ready. Available to every authenticated user
@@ -51,14 +51,14 @@ def request_export(user: User = Depends(get_current_user), db: Session = Depends
     if live and live["state"] in ("queued", "processing"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export is already in progress")
     job = db.get(ExportJob, user.id)
-    if export_is_ready(job, user.is_premium):
+    if export_is_ready(job, user):
         # A ready, unexpired export already exists — re-requesting would
         # just rebuild the same window's data (nothing meaningfully changed
         # yet, since a fresh export is offered anyway once this one
         # expires). A failed job (or one whose file has gone missing) is
         # never "ready" per export_is_ready, so it always reaches past this
         # branch and can be retried immediately.
-        retry_at = job.completed_at + timedelta(days=export_expiry_days(user.is_premium))
+        retry_at = job.completed_at + timedelta(days=export_expiry_days(user))
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=f"You already have a ready export. You can request a new one {_format_retry_at(retry_at)}.",
@@ -75,7 +75,7 @@ def request_export(user: User = Depends(get_current_user), db: Session = Depends
     except IntegrityError:
         db.rollback()  # a concurrent request created the row first
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export is already in progress") from None
-    export_queue.enqueue(user.id, is_premium=user.is_premium)
+    export_queue.enqueue(user.id, export_queue.priority_for(user))
     return {"status": "queued"}
 
 
@@ -107,7 +107,7 @@ def export_status(user: User = Depends(get_current_user)):
     # exist (export_is_ready) — a bare completed_at/expiry check here would
     # let this disagree with download_export whenever the row outlives its
     # file (see export_is_ready's docstring for how that happened once).
-    if not export_is_ready(job, user.is_premium):
+    if not export_is_ready(job, user):
         return {"state": "never_requested"}
     return {"state": "ready"}
 
@@ -115,7 +115,7 @@ def export_status(user: User = Depends(get_current_user)):
 @router.get("/data/download")
 def download_export(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     job = db.get(ExportJob, user.id)
-    if not export_is_ready(job, user.is_premium):
+    if not export_is_ready(job, user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No export ready for this account")
     path = export_path(user.id)
     # mtime is when build_export finished writing this file — the export's

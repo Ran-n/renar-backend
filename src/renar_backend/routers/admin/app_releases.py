@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.846659
-Revised: 2026/11/25 09:29:24.812609
+Revised: 2026/12/01 10:28:24.788947
 
 Admin App Releases: the JSON upload route renar-frontend's
 ``uv run build apk --split --publish`` calls, and an HTML page listing every
@@ -10,6 +10,7 @@ uploaded APK per platform with a delete button. Uploading from the page
 itself is deliberately absent: builds come from the build command.
 """
 
+import dataclasses
 import html
 import logging
 from typing import Annotated
@@ -39,12 +40,14 @@ APP_RELEASES_ICON_PATHS = (
 
 _RELEASES_CSS = """
     .pill-latest { background: var(--green-bg); color: var(--green); margin-left: .4rem; }
+    .pill-unsigned { background: var(--orange-bg); color: var(--orange); margin-left: .4rem; }
     .td-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; color: var(--text-2); }
     .td-notes { color: var(--text-2); font-size: .82rem; max-width: 420px; white-space: pre-wrap; }
 """
 
 _VERSION_PATTERN = r"^\d{1,6}\.\d{1,6}\.\d{1,6}$"
 _NOTES_MAX = 2000
+_SIGNATURE_MAX = 2048
 
 
 def _clean_notes(value: str | None) -> str | None:
@@ -54,29 +57,40 @@ def _clean_notes(value: str | None) -> str | None:
     return value.strip() or None if value is not None else None
 
 
-@router.post("/app-releases", include_in_schema=False)
-def upload_app_release(
-    file: Annotated[UploadFile, File()],
+def _upload_meta(
     platform: Annotated[AppReleasePlatform, Form()],
     version: Annotated[str, Form(pattern=_VERSION_PATTERN)],
     notes: Annotated[str | None, Form(max_length=_NOTES_MAX)] = None,
+    signature: Annotated[str | None, Form(max_length=_SIGNATURE_MAX)] = None,
+) -> app_releases.UploadMeta:
+    return app_releases.UploadMeta(platform, version, notes, signature)
+
+
+@router.post("/app-releases", include_in_schema=False)
+def upload_app_release(
+    file: Annotated[UploadFile, File()],
+    meta: app_releases.UploadMeta = Depends(_upload_meta),
     admin_user: str = Depends(_require_admin_or_token),
     db: Session = Depends(get_db),
 ):
-    release, created = app_releases.store_upload(db, file.file, platform, version, _clean_notes(notes))
+    upload = dataclasses.replace(meta, notes=_clean_notes(meta.notes))
+    release, created = app_releases.store_upload(db, file.file, upload)
     if created:
-        _log.info("admin=%s published app release %s %s", admin_user, platform, version)
+        _log.info("admin=%s published app release %s %s", admin_user, upload.platform, upload.version)
     body = app_releases.to_out(release).model_dump(mode="json")
     return JSONResponse(body, status_code=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
-def _release_row(release: AppRelease, is_latest: bool) -> str:
+_LATEST_PILL = '<span class="pill pill-latest">Latest</span>'
+_UNSIGNED_PILL = '<span class="pill pill-unsigned">unsigned</span>'
+
+
+def _release_row(release: AppRelease, latest_pill: str = "") -> str:
     version = html.escape(release.version)
-    latest_pill = '<span class="pill pill-latest">Latest</span>' if is_latest else ""
     size_mb = release.size_bytes / (1024 * 1024)
     return f"""
         <tr>
-          <td class="td-label">{version}{latest_pill}</td>
+          <td class="td-label">{version}{latest_pill}{"" if release.signature else _UNSIGNED_PILL}</td>
           <td class="td-count">{size_mb:.1f} MB</td>
           <td class="td-ts">{_fmt_ts(release.uploaded_at)}</td>
           <td class="td-notes">{html.escape(release.changelog or "")}</td>
@@ -91,15 +105,13 @@ def _release_row(release: AppRelease, is_latest: bool) -> str:
         </tr>"""
 
 
-def _render_page(grouped: dict[str, list[AppRelease]]) -> str:
-    cards = ""
-    for platform in sorted(grouped):
-        rows = "".join(_release_row(r, i == 0) for i, r in enumerate(grouped[platform]))
-        cards += f"""
+def _platform_card(platform: str, releases: list[AppRelease]) -> str:
+    rows = "".join(_release_row(r, _LATEST_PILL if i == 0 else "") for i, r in enumerate(releases))
+    return f"""
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">{html.escape(platform)}</h2>
-        <span class="pill">{len(grouped[platform])} releases</span>
+        <span class="pill">{len(releases)} releases</span>
       </div>
       <div style="overflow-x:auto">
       <table>
@@ -110,6 +122,10 @@ def _render_page(grouped: dict[str, list[AppRelease]]) -> str:
       </table>
       </div>
     </div>"""
+
+
+def _render_page(grouped: dict[str, list[AppRelease]]) -> str:
+    cards = "".join(_platform_card(platform, grouped[platform]) for platform in sorted(grouped))
     if not cards:
         cards = (
             '<div class="card"><div class="empty">No releases uploaded yet. Publish one with '

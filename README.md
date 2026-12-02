@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/07 13:28:52.145659 )
-[//]: # (+ Revised: 	2026/11/26 05:25:02.951104 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/07 13:28:52.145659
++ Revised: 	2026/12/01 11:32:24.334393
+-->
 
 # Renar Backend
 
@@ -39,13 +39,18 @@ The source depends on the project directory:
   and no unpushed commits, and `git fetch` has to work.
 - **Anything else** (a tarball deploy, e.g. prod): the latest release from
   `UPDATE_RELEASE_URL` (GitHub's releases by default) and its notes. The
-  update downloads `renar_backend-<version>.tar.gz`, checks it against the
-  `.tar.gz.b3` BLAKE3 sum next to it and unpacks it into
+  update first checks the release's `.tar.gz.minisig` (signed with this
+  project's release key, stating the version, the file and its BLAKE3 sum),
+  then downloads `renar_backend-<version>.tar.gz`, checks it against that
+  signature and the `.tar.gz.b3` BLAKE3 sum next to it and unpacks it into
   `.self-update/stage`. It then moves the new `pyproject.toml`, `uv.lock`,
   `alembic/` and the rest into place, syncs, migrates, and finally swaps
   `src/`. Rollback moves the old files back from `.self-update/previous`,
   where they also stay after a success until the next update. The release
-  needs both assets.
+  needs all three assets: one without a valid signature shows "Blocked: the
+  release isn't signed with this server's key". The first signed release goes
+  to prod by hand with `uv run deploy-prod`, since older versions don't check
+  signatures.
 
 Either way uvicorn's reloader picks up the new code; the server process is
 never stopped, so this works the same under systemd or a console. `.env`,
@@ -70,6 +75,66 @@ uv sync --locked              # --no-dev on prod
 uv run alembic upgrade head
 # uv run be reloads by itself; otherwise restart it
 ```
+
+By hand to prod, when the button can't do it (for example a release that
+changes `.env`), from this checkout on the build PC:
+
+```powershell
+uv run deploy-prod v1.2.3 --check   # read-only: the tag, prod's health and DB ownership
+uv run deploy-prod v1.2.3
+```
+
+It backs up the database and code to `/root/renar-backups/`, unpacks the
+tagged release beside the project, then stops the service, swaps the files,
+runs `uv sync --no-dev --locked` and `alembic upgrade head`, starts it and
+waits up to 2 minutes for `GET /` to report the new version. A failure
+or Ctrl+C after the stop rolls back (stop, downgrade, old code from the
+backup, sync, start). It exits 0 when deployed, 1 when prod was left on or put back on
+the old version, and 2 when the rollback failed too. It only deploys a release newer than
+the one prod runs: going back is a restore from the backups, not a deploy. The host is the SSH
+alias `renar-prod` (`--host` or `RENAR_PROD_HOST`). Never unpack files
+under the running server: its reloader restarts mid-install and crashes.
+
+### Releases and their signature
+
+A release attaches `renar_backend-<version>.tar.gz` (from `uv build
+--sdist`), its `.b3` (`b3sum`) and its `.minisig` on GitHub, GitLab and
+Codeberg. Sign from the release's checkout; the signing key is decrypted in
+memory only:
+
+```bash
+uv build --sdist
+gpg --batch -q -d ~/.release-keys/renar-backend-release-signing.key.gpg | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
+uv run renar-backend-sign verify dist/renar_backend-<version>.tar.gz
+# another maintainer, from KeePass:
+keepassxc-cli show -s -a Password <db> "renar-backend release signing" | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
+```
+
+**Check a download** with
+`minisign -Vm renar_backend-<version>.tar.gz -P <key>` (the `.minisig` next
+to it). The release public keys, signing key first (the second, kept only
+offline, signs a key rotation):
+
+```
+RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3
+RWSdWd9Evx6J7NrIz0fL6K5FDbtgwzDmNkU/JlH3j35T4Qi+w/Ems1ID
+```
+
+Before anything changes, the preflight reads only the length and kind of
+`SECRET_KEY` in prod's `.env` (never the key) and stops a deploy whose key
+the server would refuse at start-up: a placeholder prefix, or fewer than 32
+characters (`secret_key.py`). A rollback whose database downgrade refuses
+(migration `e8a69e2d19d3` won't narrow `users.total_watch_minutes` while a
+total is above 2147483647) stops with prod down and prints the steps to finish
+by hand: restore the old code from the backup, `uv sync`, start the service,
+and check `GET /` reports the old version. The database stays on the newer
+schema, which the old code runs on, since the column is `bigint` and reads as
+an integer.
+
+Every migration first checks that the role running it owns every table,
+sequence, view, function and type in the schema; if not, it stops before
+changing anything and prints the `ALTER ... OWNER TO` statements to run as
+a superuser.
 
 ### Backups
 
@@ -155,7 +220,7 @@ API docs: http://127.0.0.1:8000/docs
 
 - `GET /app-releases/latest?platform=android-<abi>` — unauthenticated; newest
   APK for that ABI (`version`, `size_bytes`, `sha256`, `blake3`, `notes`,
-  `download_url`), 404 when none, 422 for an unknown platform
+  `signature` (null when none was uploaded: the app refuses such a release), `download_url`), 404 when none, 422 for an unknown platform
 - `GET /app-releases/{id}/download` — unauthenticated; the APK, named
   `renar-<version>-<abi>.apk`
 - `GET /auth/registration-status` — unauthenticated; returns `registration_open` and
@@ -172,7 +237,9 @@ API docs: http://127.0.0.1:8000/docs
   require a subscription); also sets `has_seen_welcome`
 - `POST /auth/change_password` — change password
 - `GET /media` — list your items (filters: `media_type`, `status_filter`,
-  `search`, `favorites_only`; `limit`/`offset` for pagination; optional `lang`
+  `search`, `favorites_only`; `limit`/`offset` for pagination, `limit`
+  capped at 60 per page for free accounts and 240 for premium ones, with the
+  size used in the `X-Page-Size` header; optional `lang`
   returns localized title display names from cached TMDB translations,
   warming missing translations in the background)
 - `POST /media` — save a film / tv_show item
@@ -182,6 +249,13 @@ API docs: http://127.0.0.1:8000/docs
   (Explore's result grid, one request per page instead of one per card)
 - `POST /media/{id}/rewatch` / `POST /media/{id}/undo-rewatch` — log or undo the
   latest rewatch of a whole item or one episode
+- `PATCH /media/{id}/watch-date` — set or correct the date of a first watch: `{season, episode, watched_at, utc_offset_minutes}`; without season and episode, a film's newest watch. 404 when not watched, 422 for a date that can't be a watch (no time zone, before 1900, more than 5 minutes ahead, or out of order with rewatches)
+- `PATCH /media/{id}/rewatch-events/{event_id}/date` — set the date of one watch: `{watched_at, utc_offset_minutes}`
+- `PUT /media/{id}/watch-place` — where an episode's first watch (or, without season and episode, a film's newest watch) happened: `{season, episode, place, provider_id}`; `place` is `streaming`, `cinema`, `tv`, `disc`, `file`, `other` or null; `provider_id` (a service from `GET /streaming/providers`) only with `streaming`. 404 when not watched, 422 for a streaming place without a known service, a show without an episode, or a service with another place
+- `PUT /media/{id}/rewatch-events/{event_id}/place` — the same for one watch-through: `{place, provider_id}`
+- `GET /streaming/providers` — the streaming services TMDB lists, `[{id, name, logo_url}]`, merged from its movie and TV lists and kept 24 hours; with TMDB down, the stored services, else 502
+- `PUT /media/{id}/episodes/{season}/{episode}`, `POST /media/{id}/episodes/bulk` and `POST /media/{id}/rewatch` take an optional `watched_at` (with `utc_offset_minutes`); on an episode already watched, `PUT` ignores it
+- `GET /media/{id}/status-history` — every status the title has had, newest first, with the moment each was set (`changed_at`, null when unknown; `limit`, `offset`)
 - `GET /media/{id}/rewatch-events` / `DELETE /media/{id}/rewatch-events/{event_id}`
   — list individual rewatch events (newest first) or remove one specific event
 - `PUT /media/{id}/poster` / `DELETE /media/{id}/poster` — premium: set a custom
@@ -202,7 +276,7 @@ API docs: http://127.0.0.1:8000/docs
   (curated source for the premium poster picker grid)
 - `GET /tmdb/credits?media_type=...&tmdb_id=...` — cast/crew for a title
 - `GET /tmdb/image/{size}/{filename}` — TMDB poster proxy served from our origin
-- `GET /stats` — watch time, films/episodes watched, shows completed, favorites, top genres
+- `GET /stats` — watch time, films/episodes watched, shows completed, favorites, top genres; `utc_offset` (minutes east of UTC, default 0) is the caller's clock for watches without their own. Watch requests may send `X-UTC-Offset: <minutes>` so each watch keeps its local day (see design-decisions.md, "Each watch keeps the clock it was made on").
 - `GET /stats/ranking/metrics` — premium: list of available leaderboard metrics
 - `GET /stats/ranking?metric=...` — premium: percentile rank on one metric
   (defaults to the metric the user ranks best on)
@@ -221,6 +295,7 @@ API docs: http://127.0.0.1:8000/docs
   the caller's own
 - `GET /users/search`, `GET /users/{id}[/followers|/following|/media]`,
   `POST/DELETE /users/{id}/follow`, `GET /feed` — social graph and activity feed
+  (`/media` and `/feed` page with `offset`: 100 and 50 entries a page)
 - `POST/DELETE /users/{id}/block`, `GET /users/blocked` — block a user (neither
   side sees the other's comments, reviews, profile or library, and a blocked
   profile answers 404 like a missing one), undo it, and list your own blocks
@@ -231,7 +306,8 @@ API docs: http://127.0.0.1:8000/docs
   `POST/DELETE /comments/{id}/report` — comments (global per title via TMDB id)
   with likes, nested replies and retractable reports; a reply's title/season/episode
   scope is resolved from its thread root, not stored per-reply. `GET /comments`
-  takes `sort=desc|asc` (newest or oldest thread first; default `desc`)
+  takes `sort=desc|asc` (newest or oldest thread first; default `desc`) and
+  `offset` (100 top-level comments a page, their replies included)
 - `POST/DELETE /media/reviews/{id}/like` and `.../dislike` — like or dislike a
   review; a user holds at most one of the two per review
 - `GET /favicon.ico` — the renar icon, for the browser tab on the API root and
@@ -246,7 +322,10 @@ API docs: http://127.0.0.1:8000/docs
 - `POST/DELETE /premium/verification-request` — request or withdraw the verified-badge
   request (withdrawal needs no active premium; granting is admin-only, see below)
 - `GET /notifications` (+ `/unread_count`, `POST /{id}/read`, `POST /read_all`,
-  `DELETE /{id}`, `POST /check_now`) — new-episode notifications for tracked shows
+  `DELETE /{id}`, `POST /check_now`) — new-episode notifications for tracked shows,
+  newest first, 50 a page (`offset` for older ones)
+- `GET /events` — server-sent events for the caller's other sessions; the
+  token is checked again every 5 minutes, at most 10 streams per account
 - `GET /upcoming` (+ `/history`) — countdown feed: next episodes and film premieres
   for tracked titles, plus a history of past ones
 - `POST /import/tvtime` + `GET /import/tvtime/status` — import a TV Time GDPR export zip
@@ -260,8 +339,8 @@ API docs: http://127.0.0.1:8000/docs
   which is honeypot bait
 - `GET /admin` — HTML admin panel behind a login page (password +
   authenticator code, then an 8-hour session cookie; Log out on every page);
-  returns 503 until `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` and `ADMIN_TOTP_SECRET`
-  are set in `.env` (see [Setting up admin sign-in](#setting-up-admin-sign-in)).
+  returns 503 until an account is granted a role with `uv run admin-grant`
+  (see [Setting up admin sign-in](#setting-up-admin-sign-in)).
   Tiles:
   - **User manager** (`/users`) — per-user usage stats (logins, requests, last
     login/active), ban/unban, delete. Clicking a username opens a **detail page**
@@ -290,6 +369,9 @@ API docs: http://127.0.0.1:8000/docs
   - **Site Settings** (`/settings`) — toggle registration open/invite-only and tune
     all anti-abuse limits (rate limits, flood threshold, login backoff, probe
     detection, ban duration/escalation, and periodic task toggles) without a restart.
+    Its **About** card at the bottom shows the version and build, the author, the
+    publisher Breren with its logo, the license (readable in place), every
+    runtime package with its license, and a link to report a problem.
   - **Invite Codes** (`/invites`) — generate random 32-char invite codes with
     configurable max-uses (single/5/10/25/unlimited/custom) and optional expiry;
     revoke active codes on-page.
@@ -300,24 +382,57 @@ API docs: http://127.0.0.1:8000/docs
     newest first, with a Latest pill and a delete button. Uploads come from
     renar-frontend's `uv run build apk --split --publish`, which calls
     `POST <ADMIN_PATH>/app-releases` (multipart `file`, `platform`, `version`,
-    optional `notes`; 201 new, 200 identical re-upload, 409 same version with
+    optional `notes` and `signature` (at most 2048 characters, kept as sent); 201 new, 200 identical re-upload
+    (a missing signature is filled in, a stored one is kept), 409 same version with
     different bytes, 413 over 200 MiB, 422 not an APK).
 
 #### Setting up admin sign-in
 
+Only renar accounts with a role sign in; there is no shared login in `.env`.
 On the server host (over SSH on prod):
 
-1. Set `ADMIN_USERNAME` in `.env`.
-2. `uv run admin-password` asks for the password twice (12 characters or
-   more) and prints the `ADMIN_PASSWORD_HASH='…'` line. Put it in `.env`
-   with its single quotes. The server stores only this Argon2id hash,
-   and refuses to start while a plain `ADMIN_PASSWORD` line is there.
-3. `uv run admin-totp` prints a new secret, a QR code and the
-   `ADMIN_TOTP_SECRET=…` line. Scan the QR with an authenticator app
-   (Aegis, Google Authenticator, 1Password, …) and put the line in `.env`.
-4. For `--publish` uploads, also set `ADMIN_API_TOKEN` (see
+1. Register an account in the app (or use yours), then
+   `uv run admin-grant <username> admin`.
+2. Sign in at `<ADMIN_PATH>/login` with that username and password. The
+   first time, the panel asks you to set up an authenticator: scan the QR
+   code with an authenticator app (Aegis, Google Authenticator, 1Password, …)
+   and type the code it shows. It then shows ten one-time recovery codes
+   once; save them. From then on, sign-in asks for the authenticator code
+   (or one recovery code).
+3. For `--publish` uploads, also set `ADMIN_API_TOKEN` (see
    [docs/environment-variables.md](docs/environment-variables.md#admin-panel)).
-5. Restart the server.
+
+The commands: `uv run admin-grant <username> admin|moderator` gives an
+account a role or changes it, `uv run admin-revoke <username>` takes it away,
+`uv run admin-list` shows who has one, and `uv run admin-reset-totp
+<username>` clears a lost authenticator (and its recovery codes) so it is set
+up again at the next sign-in. They refuse an unknown, banned or leaving
+account and any change that would leave no admin; the last admin account
+also can't be deleted. The Security page (`<ADMIN_PATH>/security`) shows how
+many recovery codes are left and makes new ones after an authenticator code.
+The Phones page (`<ADMIN_PATH>/devices`) pairs a phone with the renar admin
+app: type an authenticator code, then scan the QR code it shows within five
+minutes. The phone then signs in with a key that never leaves it, up to five
+phones per account; each can be removed alone, and all of them go when the
+account's password changes, it is banned or its role is revoked. A phone's
+session can't pair another phone or make recovery codes.
+The phone side is the open-source Android app
+[renar-admin](https://github.com/Ran-n/renar-admin): it keeps the panel signed
+in behind the phone's fingerprint or screen lock.
+
+A `moderator` opens only Moderation, Reports, Moderation Decisions, Users and
+its own Security page; on a user it can ban, unban, manage review rights,
+verification and the sign-in limit, but not reset the password, change the
+username or e-mail, grant premium or delete the account, and it can do
+nothing to an account that holds a role. Anything else answers 403 and is
+left off its dashboard.
+
+Authenticator secrets are sealed with the key in `ADMIN_KEY_FILE`
+(`admin.key` next to `.env`, created on first use); back it up apart from
+the database. The server refuses to start while `.env` still holds the
+retired shared login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`,
+`ADMIN_PASSWORD`, `ADMIN_TOTP_SECRET`): grant your account first, then
+delete those lines.
 
 On prod the admin path can also sit behind Cloudflare Access; see
 [docs/anti-abuse.md](docs/anti-abuse.md#cloudflare-access-in-front-of-the-admin-path).
@@ -342,7 +457,9 @@ uv run pytest
 
 The suite spins up the app against a throwaway schema on the local Postgres
 server (no `.env` or API keys needed) and covers every endpoint's happy and
-error paths. That default run is the fast unit suite plus a few always-on
+error paths. Each run first drops the schemas and Temp folders that killed
+runs left (`_test_leftovers.py`); a run going on in another window keeps its
+own. That default run is the fast unit suite plus a few always-on
 categories (`property`, `fuzz`, `snapshot`, `contract`); everything that spins up a real
 process or hits the network is gated behind its own marker and selected
 explicitly:
@@ -375,4 +492,4 @@ from a plain PowerShell/cmd shell.
 
 ## License
 
-[PayBack License (PBL)](LICENSE)
+[PayBack License (PBL) v2.0](LICENSE). Free for personal and non-commercial use; commercial use needs a revenue-share agreement with the founder.

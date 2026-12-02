@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/11/25 11:01:01.998604
+Revised: 2026/12/01 10:28:30.227538
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -33,6 +33,8 @@ one appended by your proxy). Without it every request would appear to
 come from the proxy and one bad actor could get the proxy IP throttled.
 """
 
+# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
+
 import logging
 import threading
 import time
@@ -43,6 +45,7 @@ import anyio
 import jwt
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse, Response
@@ -170,17 +173,25 @@ def permaban(ip: str, reason: str) -> None:
     reason = _storable_reason(reason)
     _permabanned.add(ip)  # effective immediately even if the DB write fails
     try:
-        with SessionLocal() as db:
-            try:
-                with db.begin_nested():
-                    db.add(BannedIP(ip=ip, reason=reason))
-            except IntegrityError:
-                pass  # concurrent call already persisted the row; in-memory set is authoritative
-            db.commit()
+        _persist_permaban(ip, reason)
     except Exception:
         _log.exception("could not persist permaban for %s (in-memory ban still active)", ip)
         raise
     _log.warning("PERMABANNED %s: %s", ip, reason)
+
+
+def _persist_permaban(ip: str, reason: str) -> None:
+    with SessionLocal() as db:
+        _insert_banned_ip(db, ip, reason)
+        db.commit()
+
+
+def _insert_banned_ip(db: Session, ip: str, reason: str) -> None:
+    try:
+        with db.begin_nested():
+            db.add(BannedIP(ip=ip, reason=reason))
+    except IntegrityError:
+        pass  # concurrent call already persisted the row; in-memory set is authoritative
 
 
 def lift_permaban(ip: str) -> None:
@@ -231,38 +242,51 @@ def strike_and_maybe_ban(ip: str, reason: str) -> tuple[int, float | None]:
     now_dt = datetime.now(UTC)
     try:
         with SessionLocal() as db:
-            # with_for_update() serialises concurrent offenses from the same IP:
-            # two simultaneous ban triggers both read the row, the second waits
-            # until the first commits, then reads the already-incremented count.
-            strike = db.query(Strike).filter(Strike.ip == ip).with_for_update().first()
+            strike = _locked_strike(db, ip, reason, now_dt)
             if strike is None:
-                try:
-                    with db.begin_nested():
-                        strike = Strike(ip=ip, count=1, reason=reason, last_offense_at=now_dt)
-                        db.add(strike)
-                except IntegrityError:
-                    # Another request raced us to the first INSERT; re-read with lock.
-                    strike = db.query(Strike).filter(Strike.ip == ip).with_for_update().first()
-                    if strike is None:
-                        _log.error("strike for %s neither insertable nor findable after race", ip)
-                        return 1, time.time() + site_settings.current().ban_minutes * _MINUTE
-                    _escalate(strike, reason, now_dt)
-            else:
-                _escalate(strike, reason, now_dt)
-            count = strike.count
-            ss = site_settings.current()
-            if count >= ss.strike_ban_threshold:
-                strike.banned_until = None
-                db.commit()
-                return count, None
-            duration = min(ss.ban_minutes * 2 ** (count - 1), 24 * 60)  # escalates, cap 24h
-            until_dt = now_dt + timedelta(minutes=duration)
-            strike.banned_until = until_dt
-            db.commit()
-            return count, time.time() + duration * _MINUTE
+                return 1, time.time() + site_settings.current().ban_minutes * _MINUTE
+            return _record_strike(db, strike, now_dt)
     except Exception:
         _log.exception("could not persist strike for %s (falling back to a single-offense ban)", ip)
         return 1, time.time() + site_settings.current().ban_minutes * _MINUTE
+
+
+def _locked_strike(db: Session, ip: str, reason: str, now_dt: datetime) -> Strike | None:
+    """The IP's strike row, locked and with this offense counted. None when a
+    racing insert left no row to find (logged)."""
+    # with_for_update() serialises concurrent offenses from the same IP:
+    # two simultaneous ban triggers both read the row, the second waits
+    # until the first commits, then reads the already-incremented count.
+    strike = db.query(Strike).filter(Strike.ip == ip).with_for_update().first()
+    if strike is not None:
+        _escalate(strike, reason, now_dt)
+        return strike
+    try:
+        with db.begin_nested():
+            strike = Strike(ip=ip, count=1, reason=reason, last_offense_at=now_dt)
+            db.add(strike)
+        return strike
+    except IntegrityError:
+        # Another request raced us to the first INSERT; re-read with lock.
+        strike = db.query(Strike).filter(Strike.ip == ip).with_for_update().first()
+        if strike is None:
+            _log.error("strike for %s neither insertable nor findable after race", ip)
+            return None
+        _escalate(strike, reason, now_dt)
+        return strike
+
+
+def _record_strike(db: Session, strike: Strike, now_dt: datetime) -> tuple[int, float | None]:
+    count = strike.count
+    ss = site_settings.current()
+    if count >= ss.strike_ban_threshold:
+        strike.banned_until = None
+        db.commit()
+        return count, None
+    duration = min(ss.ban_minutes * 2 ** (count - 1), 24 * 60)  # escalates, cap 24h
+    strike.banned_until = now_dt + timedelta(minutes=duration)
+    db.commit()
+    return count, time.time() + duration * _MINUTE
 
 
 def load_active_temp_bans() -> dict[str, float]:
@@ -413,7 +437,7 @@ def _note_hit(dq: deque[float], now: float, window: float) -> int:
 
 
 def client_ip(request: Request) -> str:
-    if site_settings.current().trust_proxy_headers:
+    if site_settings.snapshot().trust_proxy_headers:
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
             # rightmost entry = the hop appended by our own proxy;
@@ -487,7 +511,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
 
     def _sweep(self, now: float) -> None:
         """Keep tracking dicts bounded under sustained scanning."""
-        ss = site_settings.current()
+        ss = site_settings.snapshot()
         for tracker, window in (
             (self.hits, _MINUTE),
             (self.auth_hits, _MINUTE),
@@ -547,7 +571,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
     async def _rate_limited(self, ip: str, now: float) -> bool:
         """The per-minute ceiling every counted path shares; a flood far
         above it also earns a ban."""
-        ss = site_settings.current()
+        ss = site_settings.snapshot()
         hits = _note_hit(self.hits[ip], now, _MINUTE)
         if hits > ss.flood_ban_per_minute:
             await self._ban(ip, f"flood: >{ss.flood_ban_per_minute} req/min")
@@ -558,7 +582,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
 
     async def _throttle_response(self, request: Request, ip: str, now: float) -> Response | None:
         path = request.url.path
-        ss = site_settings.current()
+        ss = site_settings.snapshot()
         if path not in _UNCOUNTED_PATHS and await self._rate_limited(ip, now):
             return _too_many()
         if path in _AUTH_PATHS and _note_hit(self.auth_hits[ip], now, _MINUTE) > ss.auth_rate_limit_per_minute:
@@ -570,7 +594,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         return None
 
     async def _note_probe(self, ip: str, path: str, now: float) -> None:
-        ss = site_settings.current()
+        ss = site_settings.snapshot()
         probes = _note_hit(self.probe_hits[ip], now, ss.probe_window_minutes * _MINUTE)
         if probes >= ss.probe_ban_threshold:
             await self._ban(ip, f"probing: {probes} unknown paths in {ss.probe_window_minutes} min (last: {path})")
@@ -582,7 +606,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
             await anyio.to_thread.run_sync(site_settings.current)
         ip = client_ip(request)
         now = time.time()
-        if ip in site_settings.current().exempt_ips:
+        if ip in site_settings.snapshot().exempt_ips:
             return await call_next(request)
 
         await self._load_bans()
@@ -646,6 +670,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
                 "frame-src https://challenges.cloudflare.com; "
                 "connect-src 'self' https://challenges.cloudflare.com; "
                 "frame-ancestors 'none'"
+            )
+        elif request.url.path == "/auth/account-deletion":
+            # The web deletion page Google Play links to: its own inline
+            # <style> and a form that posts back to itself, nothing else.
+            response.headers["Referrer-Policy"] = "no-referrer"
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
             )
         else:
             response.headers["Referrer-Policy"] = "no-referrer"

@@ -1,0 +1,106 @@
+[
+  {
+    "backdrop": null,
+    "current_episode": null,
+    "current_season": null,
+    "episode_stills": [],
+    "episode_watches": [],
+    "episodes_watched": 0,
+    "is_favorite": false,
+    "last_watched_at": "2024-03-09T20:00:00+00:00",
+    "media_type": "film",
+    "notes": null,
+    "original_title": null,
+    "poster": null,
+    "rating": 80,
+    "season_ratings": [],
+    "status": "completed",
+    "status_history": [
+      {
+        "changed_at": "2024-03-01T08:00:00+00:00",
+        "status": "completed"
+      }
+    ],
+    "title": "Golden Film",
+    "tmdb_id": 9101,
+    "url": null,
+    "watch_events": [
+      {
+        "date_origin": "imported",
+        "episode": null,
+        "is_first_watch": true,
+        "place": "cinema",
+        "provider_id": null,
+        "provider_name": null,
+        "rating": 70,
+        "season": null,
+        "utc_offset_minutes": 60,
+        "watched_at": "2024-03-01T20:00:00+00:00"
+      },
+      {
+        "date_origin": "edited",
+        "episode": null,
+        "is_first_watch": false,
+        "place": "streaming",
+        "provider_id": 8,
+        "provider_name": "Netflix",
+        "rating": 80,
+        "season": null,
+        "utc_offset_minutes": -300,
+        "watched_at": "2024-03-09T20:00:00+00:00"
+      }
+    ],
+    "year": 1999
+  },
+  {
+    "backdrop": null,
+    "current_episode": 2,
+    "current_season": 1,
+    "episode_stills": [],
+    "episode_watches": [
+      {
+        "date_origin": "marked",
+        "episode": 1,
+        "place": "streaming",
+        "provider_id": 8,
+        "provider_name": "Netflix",
+        "rating": 60,
+        "season": 1,
+        "utc_offset_minutes": 120,
+        "watched_at": "2024-03-02T20:00:00+00:00"
+      },
+      {
+        "date_origin": "bulk",
+        "episode": 2,
+        "place": "tv",
+        "provider_id": null,
+        "provider_name": null,
+        "rating": null,
+        "season": 1,
+        "utc_offset_minutes": null,
+        "watched_at": "2024-03-03T20:00:00+00:00"
+      }
+    ],
+    "episodes_watched": 2,
+    "is_favorite": false,
+    "last_watched_at": "2024-03-03T20:00:00+00:00",
+    "media_type": "tv_show",
+    "notes": null,
+    "original_title": null,
+    "poster": null,
+    "rating": null,
+    "season_ratings": [],
+    "status": "watching",
+    "status_history": [
+      {
+        "changed_at": "2024-03-01T08:00:00+00:00",
+        "status": "watching"
+      }
+    ],
+    "title": "Golden Show",
+    "tmdb_id": 9102,
+    "url": null,
+    "watch_events": [],
+    "year": null
+  }
+]

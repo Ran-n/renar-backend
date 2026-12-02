@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 00:00:00.000000
-Revised: 2026/11/25 09:46:40.888252
+Revised: 2026/12/01 10:28:24.191291
 
 Shared image-normalization helpers used by routers/auth.py and routers/media.py.
 
@@ -29,6 +29,9 @@ _FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 # A tiny file can declare a huge canvas (a 13000x13000 PNG is ~20 KB), and
 # decoding allocates for the canvas. 50 Mpx fits the largest phone photos.
 _MAX_PIXELS = 50_000_000
+# What a corrupt, truncated or oversized image raises while Pillow decodes it.
+# Anything else is a bug here and is not hidden behind a 422.
+_DECODE_ERRORS = (OSError, SyntaxError, ValueError, PILImage.DecompressionBombError)
 
 
 def _open_upright(raw: bytes) -> PILImage.Image:
@@ -68,12 +71,15 @@ def normalize_jpeg(
         return out.getvalue()
     except HTTPException:
         raise
-    except Exception as exc:
+    except _DECODE_ERRORS as exc:
         _log.debug("normalize_jpeg: could not process image (%s)", exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Could not read that image file",
         ) from exc
+    except Exception:
+        _log.error("normalize_jpeg: unexpected failure while processing an image", exc_info=True)
+        raise
 
 
 def decode_b64_image(image_b64: str) -> bytes:

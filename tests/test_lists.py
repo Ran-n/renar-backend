@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.981313
-Revised: 2026/11/25 09:46:46.207139
+Revised: 2026/12/01 10:28:34.099212
 
 Custom lists: create/rename/delete a list, add/remove/reorder items,
 ownership, and normalization.
@@ -119,6 +119,16 @@ def test_reorder_rejects_mismatched_item_set(client, alice):
     assert r.status_code == 422
 
 
+def test_reorder_rejects_a_repeated_item(client, alice):
+    _, headers = alice
+    lst = _create_list(client, headers)
+    a = _add_item(client, headers, lst["id"])
+    b = _add_item(client, headers, lst["id"], tmdb_id=2, title="Ronin")
+    ids = [a["id"], a["id"], b["id"]]
+    r = client.put(f"/lists/{lst['id']}/items/reorder", json={"item_ids": ids}, headers=headers)
+    assert r.status_code == 422
+
+
 def test_other_users_list_is_not_found(client, alice, bob):
     _, a_headers = alice
     _, b_headers = bob
@@ -144,7 +154,7 @@ def test_add_item_conflict_from_db_race(client, alice):
     the Python-level `already` check in add_list_item), then hitting the endpoint
     again — the commit hits the uq_list_item constraint and must return 409, not 500.
     """
-    from renar_backend.catalog.titles import find_or_create_title
+    from renar_backend.catalog.titles import TitleSpec, find_or_create_title
     from renar_backend.database import SessionLocal
     from renar_backend.models import ListItem, MediaType
 
@@ -163,7 +173,7 @@ def test_add_item_conflict_from_db_race(client, alice):
     db = SessionLocal()
     try:
         # The title was just created — look it up
-        title = find_or_create_title(db, MediaType.film, 949, "Heat")
+        title = find_or_create_title(db, TitleSpec(MediaType.film, tmdb_id=949, title="Heat"))
         # Remove the item the endpoint created, then insert directly so the
         # Python-level `already` check won't see it (session is isolated)
         db.query(ListItem).filter_by(list_id=lst["id"], title_id=title.id).delete()
@@ -175,7 +185,7 @@ def test_add_item_conflict_from_db_race(client, alice):
     # but we pre-insert directly to simulate a concurrent winner:
     db2 = SessionLocal()
     try:
-        title2 = find_or_create_title(db2, MediaType.film, 949, "Heat")
+        title2 = find_or_create_title(db2, TitleSpec(MediaType.film, tmdb_id=949, title="Heat"))
         db2.add(ListItem(list_id=lst["id"], title_id=title2.id, position=0))
         db2.commit()
     finally:

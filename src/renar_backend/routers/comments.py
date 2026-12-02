@@ -2,27 +2,29 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/11/25 09:46:41.735023
+Revised: 2026/12/01 10:28:26.367220
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
 """
 
 import logging
-from typing import Literal
+from dataclasses import dataclass
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from ..catalog.titles import find_or_create_title, find_title
+from ..catalog.titles import TitleSpec, find_or_create_title, find_title
+from ..constants import MAX_REPLY_DEPTH
 from ..database import get_db
 from ..events import publish as publish_event
-from ..models import Comment, CommentLike, CommentReport, EpisodeWatch, LibraryEntry, MediaType, User
+from ..models import Comment, CommentLike, CommentReport, EpisodeWatch, LibraryEntry, MediaType, Title, User
 from ..schemas import CommentCreate, CommentOut, ReportCreate
 from ..social.blocks import blocked_pair_ids
 from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_scope
-from ..social.reactions import DISLIKE, LIKE, clear_reaction, reaction_counts, set_reaction
-from ..social.reports import add_report, remove_report
+from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
+from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from .reviews import reviewer_ids
@@ -31,14 +33,20 @@ router = APIRouter(prefix="/comments", tags=["comments"])
 _log = logging.getLogger(__name__)
 
 
-MAX_REPLY_DEPTH = 8  # a reply can target any ancestor reply, so nesting is
-# otherwise unbounded — cap it so a deep (or adversarially built) thread can't
-# blow up _comment_out into unbounded recursion / query fan-out
+THREAD_PAGE_SIZE = 100  # top-level comments a page; their replies come along
 
 
-def _build_watch_info(
-    db: Session, user_ids: set[int], title_id: int, season: int | None, episode: int | None
-) -> dict[int, tuple[bool, int | None]]:
+@dataclass(frozen=True)
+class _ThreadScope:
+    """The title and the episode a thread is about. Watch and rating facts
+    are read for this (season, episode) pair."""
+
+    title_id: int
+    season: int | None
+    episode: int | None
+
+
+def _build_watch_info(db: Session, user_ids: set[int], scope: _ThreadScope) -> dict[int, tuple[bool, int | None]]:
     """`{user_id: (seen, rating)}` for every commenter in a thread, off each
     commenter's own library entry for this title — every comment in a
     `list_comments`/`create_comment` call shares the same (season, episode)
@@ -49,17 +57,19 @@ def _build_watch_info(
     LibraryEntry.rating for a title-level one) — never another user's rating
     merged in, and never TMDB's. A commenter with no library entry for this
     title at all is simply absent, so callers default to (False, None)."""
-    entries = db.query(LibraryEntry).filter(LibraryEntry.user_id.in_(user_ids), LibraryEntry.title_id == title_id).all()
+    entries = (
+        db.query(LibraryEntry).filter(LibraryEntry.user_id.in_(user_ids), LibraryEntry.title_id == scope.title_id).all()
+    )
     if not entries:
         return {}
-    if episode is not None:
+    if scope.episode is not None:
         entry_by_id = {e.id: e for e in entries}
         watches = (
             db.query(EpisodeWatch)
             .filter(
                 EpisodeWatch.media_item_id.in_(entry_by_id.keys()),
-                EpisodeWatch.season == season,
-                EpisodeWatch.episode == episode,
+                EpisodeWatch.season == scope.season,
+                EpisodeWatch.episode == scope.episode,
             )
             .all()
         )
@@ -74,33 +84,35 @@ def _build_watch_info(
     return {e.user_id: (e.last_watched_at is not None, e.rating) for e in entries}
 
 
-def _comment_out(
-    c: Comment,
-    me: User,
-    children_by_parent: dict[int | None, list[Comment]],
-    watch_info: dict[int, tuple[bool, int | None]] | None = None,
-    reviewer_id_set: set[int] | None = None,
-    depth: int = 0,
-) -> dict:
-    replies = children_by_parent.get(c.id, [])
-    seen, author_rating = (watch_info or {}).get(c.user_id, (False, None))
+@dataclass(frozen=True)
+class _ThreadView:
+    """What rendering a thread needs besides each comment: the viewer, the
+    reply tree, the commenters' watch facts and which of them are reviewers."""
+
+    me: User
+    children_by_parent: dict[int | None, list[Comment]]
+    watch_info: dict[int, tuple[bool, int | None]] | None
+    reviewer_id_set: set[int] | None
+
+
+def _comment_out(c: Comment, view: _ThreadView, depth: int = 0) -> dict:
+    replies = view.children_by_parent.get(c.id, [])
+    seen, author_rating = (view.watch_info or {}).get(c.user_id, (False, None))
     return {
         "id": c.id,
         "user_id": c.user_id,
         "parent_id": c.parent_id,
         "username": c.author.username,
         "avatar": c.author.avatar,
-        **flair(c.author, is_reviewer=c.user_id in (reviewer_id_set or ())),
+        **flair(c.author, view.reviewer_id_set or ()),
         "text": c.text,
         "created_at": c.created_at,
-        **reaction_counts(c.likes, me.id),
-        "mine": c.user_id == me.id,
-        "reported_by_me": any(r.user_id == me.id for r in c.reports),
+        **reaction_counts(c.likes, view.me.id),
+        "mine": c.user_id == view.me.id,
+        "reported_by_me": any(r.user_id == view.me.id for r in c.reports),
         "seen_by_author": seen,
         "author_rating": author_rating,
-        "replies": [_comment_out(r, me, children_by_parent, watch_info, reviewer_id_set, depth + 1) for r in replies]
-        if depth < MAX_REPLY_DEPTH
-        else [],
+        "replies": [_comment_out(r, view, depth + 1) for r in replies] if depth < MAX_REPLY_DEPTH else [],
     }
 
 
@@ -131,55 +143,100 @@ def _require_target(tmdb_id: int | None, title: str | None) -> None:
         )
 
 
+@dataclass(frozen=True)
+class ThreadQuery:
+    """The query string of GET /comments: which thread, and which page of it.
+    A dataclass so the endpoint takes one parameter object, not nine."""
+
+    media_type: MediaType
+    tmdb_id: Annotated[int | None, Query(ge=1)] = None
+    title: Annotated[str | None, Query(max_length=300)] = None
+    season: Annotated[int | None, Query(ge=0)] = None
+    episode: Annotated[int | None, Query(ge=0)] = None
+    sort: Literal["asc", "desc"] = "desc"
+    offset: Annotated[int, Query(ge=0)] = 0
+
+
+def _root_page(db: Session, title_id: int, q: ThreadQuery, blocked: set[int]) -> list[int]:
+    """The ids of one page of top-level comments, in ``q.sort`` order. Blocked
+    authors are filtered in SQL so the page limit counts visible comments only."""
+    roots = db.query(Comment.id).filter(
+        Comment.title_id == title_id,
+        Comment.season == q.season,
+        Comment.episode == q.episode,
+        Comment.parent_id.is_(None),  # replies come nested under their parent
+    )
+    if blocked:
+        roots = roots.filter(Comment.user_id.notin_(blocked))
+    # id breaks ties between comments stamped in the same instant, so the
+    # two directions are exact mirrors of each other
+    ordered = roots.order_by(*_ROOT_ORDER[q.sort]).offset(q.offset).limit(THREAD_PAGE_SIZE)
+    return [cid for (cid,) in ordered.all()]
+
+
 @router.get("", response_model=list[CommentOut])
-def list_comments(
-    media_type: MediaType,
-    tmdb_id: int | None = Query(default=None, ge=1),
-    title: str | None = Query(default=None, max_length=300),
-    season: int | None = Query(default=None, ge=0),
-    episode: int | None = Query(default=None, ge=0),
-    sort: Literal["asc", "desc"] = Query(default="desc"),
-    db: Session = Depends(get_db),
-    me: User = Depends(get_current_user),
-):
-    """Top-level comments of one thread, replies nested under their parent.
+def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me: User = Depends(get_current_user)):
+    """Top-level comments of one thread, replies nested under their parent,
+    THREAD_PAGE_SIZE roots a page from `offset` (older pages past the first).
 
     `sort` orders the top-level comments by posting time: "desc" (default)
     is newest first, "asc" is oldest first (chronological). Replies always
     read oldest first under their parent, whatever `sort` says: a
     conversation only makes sense in the order it was written.
     """
-    _require_target(tmdb_id, title)
-    target = find_title(db, media_type, tmdb_id, title)
+    _require_target(q.tmdb_id, q.title)
+    target = find_title(db, TitleSpec(q.media_type, tmdb_id=q.tmdb_id, title=q.title))
     if target is None:  # nobody has tracked or commented on this title yet
         return []
     blocked = blocked_pair_ids(db, me.id)
-    roots = db.query(Comment.id).filter(
-        Comment.title_id == target.id,
-        Comment.season == season,
-        Comment.episode == episode,
-        Comment.parent_id.is_(None),  # replies come nested under their parent
-    )
-    if blocked:  # filtered in SQL so the page limit counts visible comments only
-        roots = roots.filter(Comment.user_id.notin_(blocked))
-    root_ids = [
-        cid
-        for (cid,) in roots
-        # id breaks ties between comments stamped in the same instant, so the
-        # two directions are exact mirrors of each other
-        .order_by(*_ROOT_ORDER[sort])
-        .limit(100)
-        .all()
-    ]
+    root_ids = _root_page(db, target.id, q, blocked)
     if not root_ids:
         return []
     by_id, children_by_parent = load_thread(db, root_ids)
     if blocked:
         children_by_parent = _without_authors(children_by_parent, blocked)
     all_comments = list(by_id.values())
-    watch_info = _build_watch_info(db, {c.user_id for c in all_comments}, target.id, season, episode)
+    scope = _ThreadScope(target.id, q.season, q.episode)
+    watch_info = _build_watch_info(db, {c.user_id for c in all_comments}, scope)
     rev_ids = reviewer_ids(db, {c.user_id for c in all_comments})
-    return [_comment_out(by_id[cid], me, children_by_parent, watch_info, rev_ids) for cid in root_ids]
+    view = _ThreadView(me, children_by_parent, watch_info, rev_ids)
+    return [_comment_out(by_id[cid], view) for cid in root_ids]
+
+
+def _comment_target(db: Session, data: CommentCreate) -> Title:
+    """The title a new comment hangs off. A title named only by its tmdb_id
+    must already exist; one given with its name is found or created."""
+    if data.tmdb_id is not None and not data.title:
+        # a Title row may not exist yet, and one cannot be created nameless
+        target = find_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id))
+        if target is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Provide title for a tmdb_id not seen before",
+            )
+        return target
+    return find_or_create_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id, title=data.title))
+
+
+def _check_reply_parent(db: Session, me: User, data: CommentCreate, target: Title) -> None:
+    """Refuse a reply whose parent is missing, blocked, outside this thread,
+    or already at the nesting limit."""
+    parent = db.get(Comment, data.parent_id)
+    # A blocked pair can't reply to each other; same answer as a comment
+    # that doesn't exist, so a block can't be detected by probing.
+    if parent is None or parent.user_id in blocked_pair_ids(db, me.id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found")
+    root_title_id, root_season, root_episode = resolve_root_scope(db, parent)
+    if root_title_id != target.id or root_season != data.season or root_episode != data.episode:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Parent comment is not in this thread",
+        )
+    if ancestor_depth(db, parent) + 1 >= MAX_REPLY_DEPTH:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Reply nesting limit reached",
+        )
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=CommentOut)
@@ -189,33 +246,9 @@ def create_comment(
     me: User = Depends(get_current_user),
 ):
     _require_target(data.tmdb_id, data.title)
-    if data.tmdb_id is not None and not data.title:
-        # a Title row may not exist yet, and one cannot be created nameless
-        target = find_title(db, data.media_type, data.tmdb_id, None)
-        if target is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Provide title for a tmdb_id not seen before",
-            )
-    else:
-        target = find_or_create_title(db, data.media_type, data.tmdb_id, data.title)
+    target = _comment_target(db, data)
     if data.parent_id is not None:
-        parent = db.get(Comment, data.parent_id)
-        # A blocked pair can't reply to each other; same answer as a comment
-        # that doesn't exist, so a block can't be detected by probing.
-        if parent is None or parent.user_id in blocked_pair_ids(db, me.id):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found")
-        root_title_id, root_season, root_episode = resolve_root_scope(db, parent)
-        if root_title_id != target.id or root_season != data.season or root_episode != data.episode:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Parent comment is not in this thread",
-            )
-        if ancestor_depth(db, parent) + 1 >= MAX_REPLY_DEPTH:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Reply nesting limit reached",
-            )
+        _check_reply_parent(db, me, data, target)
     comment = Comment(
         user_id=me.id,
         # Only root comments (parent_id is None) store scope directly; a
@@ -235,9 +268,10 @@ def create_comment(
     # reply (the Comment row itself stores None there — see above — but the
     # request payload is validated against the parent's own root scope just
     # above, so it's already the right pair to look up watch/rating info by).
-    watch_info = _build_watch_info(db, {comment.user_id}, target.id, data.season, data.episode)
+    scope = _ThreadScope(target.id, data.season, data.episode)
+    watch_info = _build_watch_info(db, {comment.user_id}, scope)
     rev_ids = reviewer_ids(db, {comment.user_id})
-    return _comment_out(comment, me, {}, watch_info, rev_ids)
+    return _comment_out(comment, _ThreadView(me, {}, watch_info, rev_ids))
 
 
 @router.delete("/{comment_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -261,12 +295,12 @@ def _set_reaction(db: Session, comment_id: int, me: User, value: int) -> None:
     comment = db.get(Comment, comment_id)
     if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    if set_reaction(db, CommentLike, CommentLike.comment_id, comment_id, me.id, value):
+    if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value):
         publish_event(me.id, "comment_changed")
 
 
 def _clear_reaction(db: Session, comment_id: int, me: User, value: int) -> None:
-    if clear_reaction(db, CommentLike, CommentLike.comment_id, comment_id, me.id, value):
+    if clear_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value):
         publish_event(me.id, "comment_changed")
 
 
@@ -314,19 +348,14 @@ def report_comment(
     me: User = Depends(get_current_user),
 ):
     comment = db.get(Comment, comment_id)
-    if comment is None:
+    # A comment hidden by a block answers like a missing one, as for reactions.
+    if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if comment.user_id == me.id:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Cannot report your own comment",
-        )
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own comment")
     add_report(
         db,
-        CommentReport,
-        CommentReport.comment_id,
-        comment_id,
-        CommentReport.user_id,
+        ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id),
         me.id,
         data.reason if data else "",
     )
@@ -338,4 +367,4 @@ def unreport_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id, me.id)
+    remove_report(db, ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id), me.id)

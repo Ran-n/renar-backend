@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 15:23:17.705963
-Revised: 2026/11/25 15:24:18.792120
+Revised: 2026/12/01 10:28:30.419226
 
 Reading the files of a TV Time export (tvtime_import.py is what they mean).
 Only the files and columns the importer uses are kept: each cell weighs far
@@ -106,6 +106,12 @@ def read_csv(zf: zipfile.ZipFile, name: str) -> list[dict[str, str | None]]:
     return []
 
 
+def _kept_cells(rows: Iterator[list[str]], kept: dict[str, int]) -> Iterator[dict[str, str | None]]:
+    for row in rows:
+        if row:
+            yield {column: row[i] if i < len(row) else None for column, i in kept.items()}
+
+
 def _rows(zf: zipfile.ZipFile, entry: zipfile.ZipInfo) -> Iterator[dict[str, str | None]]:
     """As csv.DictReader gives them (None for a cell the row ends before),
     with the known columns alone."""
@@ -113,9 +119,7 @@ def _rows(zf: zipfile.ZipFile, entry: zipfile.ZipInfo) -> Iterator[dict[str, str
         with io.TextIOWrapper(zf.open(entry), encoding="utf-8", errors="replace", newline="") as text:
             rows = csv.reader(text)
             kept = {column: i for i, column in enumerate(next(rows, [])) if column in COLUMNS}
-            for row in rows:
-                if row:
-                    yield {column: row[i] if i < len(row) else None for column, i in kept.items()}
+            yield from _kept_cells(rows, kept)
     except csv.Error as exc:
         _log.info("%s can't be parsed: %s", entry.filename, exc)
         raise UnreadableImportError from None

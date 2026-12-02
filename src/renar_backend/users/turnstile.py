@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/11/25 10:25:54.142207
+Revised: 2026/12/01 10:28:30.307357
 
 Cloudflare Turnstile verification for /auth/register. See tmdb/tmdb_http.py
 for the same pooled-client pattern this mirrors.
@@ -40,15 +40,19 @@ http_client = httpx.Client(timeout=10)
 _WIDGET_SESSION_TTL_SECONDS = 10 * 60  # a register screen left open longer than this gets a fresh session
 
 
-def verify_turnstile(token: str, remote_ip: str | None, *, enabled: bool, secret_key: str) -> bool:
-    """True if Cloudflare accepts the token. Also true (no-op) when `enabled`
-    is False (the site_settings admin toggle — see models.SiteSettings) or
-    when Turnstile isn't configured at all (empty secret_key means the
-    deployment hasn't set it up yet, not that every registration should
-    start failing). `secret_key` is already resolved by the caller (see
-    Settings.turnstile_secret_key_for) — this module doesn't need to know
-    about hostnames or dev/prod at all."""
-    if not enabled or not secret_key:
+def verify_turnstile(token: str, remote_ip: str | None, *, secret_key: str | None) -> bool:
+    """True if Cloudflare accepts the token. `secret_key` is None when the
+    site_settings admin toggle is off (see models.SiteSettings): a no-op true.
+    An empty secret_key means the deployment hasn't set Turnstile up yet — not
+    that every registration should start failing, so it passes too, loudly.
+    The key is already resolved by the caller (see Settings.turnstile_secret_key_for)
+    — this module doesn't need to know about hostnames or dev/prod at all."""
+    if secret_key is None:
+        return True
+    if not secret_key:
+        # Switched on but with no secret for this host: let it through, but
+        # never quietly, or a missing .env line turns the captcha off unseen.
+        _log.warning("Turnstile is on but has no secret key for this host; registration isn't checked")
         return True
     if not token:
         return False
@@ -133,40 +137,44 @@ _VALID_THEMES = frozenset({"light", "dark", "auto"})
 _BRAND_ACCENT = "#fabd2f"
 
 
-def widget_html(site_key: str, session_id: str, theme: str, *, standalone: bool = False) -> str:
-    # Cloudflare's own widget renders its checkbox/status text and the
-    # required "Cloudflare" wordmark, plus the green tick + "Success!" once
-    # verified — this page doesn't build any of that itself.
-    # theme is validated against the whitelist and HTML-escaped as defence-in-depth
-    # to prevent reflected XSS if the allowed set ever widens.
+def _widget_markup(site_key: str, theme: str) -> tuple[str, str]:
+    """(escaped theme, the Cloudflare widget div). The theme is validated against
+    the whitelist and HTML-escaped as defence-in-depth to prevent reflected XSS
+    if the allowed set ever widens."""
     safe_theme = html.escape(theme if theme in _VALID_THEMES else "dark")
     safe_site_key = html.escape(site_key)
-    # session_id is secrets.token_urlsafe(24) — only URL-safe chars, no escaping needed
     widget_div = f"""<div class="cf-turnstile"
        data-sitekey="{safe_site_key}"
        data-theme="{safe_theme}"
        data-callback="onVerified"></div>"""
+    return safe_theme, widget_div
 
-    if not standalone:
-        # Inline WebView (mobile/web, embedded at 68x300 in the app's own
-        # bordered field): stays transparent, no heading/card/branding — it
-        # blends into the app's own container instead of fighting it. Note:
-        # `display:flex` belongs on body only — putting it on html too (an
-        # earlier version of this page did) makes body a flex *item* of html
-        # and `align-items:center` then shrinks body to its content width
-        # instead of letting it fill the viewport, off-centering everything.
-        body = widget_div
-        style = """
+
+def widget_html(site_key: str, session_id: str, theme: str) -> str:
+    """The embedded page for the app's own WebView. Cloudflare's own widget
+    renders its checkbox/status text and the required "Cloudflare" wordmark,
+    plus the green tick + "Success!" once verified — this page doesn't build
+    any of that itself. session_id is secrets.token_urlsafe(24): URL-safe, so
+    it needs no escaping."""
+    _, widget_div = _widget_markup(site_key, theme)
+    # Inline WebView (mobile/web, embedded at 68x300 in the app's own
+    # bordered field): stays transparent, no heading/card/branding — it
+    # blends into the app's own container instead of fighting it. Note:
+    # `display:flex` belongs on body only — putting it on html too (an
+    # earlier version of this page did) makes body a flex *item* of html
+    # and `align-items:center` then shrinks body to its content width
+    # instead of letting it fill the viewport, off-centering everything.
+    style = """
   html{height:100%;margin:0;}
   body{margin:0;height:100%;background:transparent;overflow:hidden;
     display:flex;align-items:center;justify-content:center;}"""
-        return f"""<!doctype html>
+    return f"""<!doctype html>
 <html><head><meta charset="utf-8">
 <title>Renar — Verify you're human</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
 <style>{style}</style></head>
-<body>{body}
+<body>{widget_div}
   <script>
     function onVerified(token) {{
       fetch("/auth/turnstile-callback/{session_id}?token=" + encodeURIComponent(token), {{method: "POST"}});
@@ -174,16 +182,16 @@ def widget_html(site_key: str, session_id: str, theme: str, *, standalone: bool 
   </script>
 </body></html>"""
 
-    # Standalone (desktop's system-browser tab): a real page — full-viewport
-    # background, a branded card giving context a bare tab otherwise has
-    # none of (which app this is, why a checkbox just appeared), plus a
-    # best-effort window.close() on success — browsers only honor that on a
-    # tab a script opened itself, so it's a courtesy, not guaranteed;
-    # Cloudflare's own "Success!" state stays visible either way, so a
-    # browser that blocks it just leaves the user looking at that.
-    # English-only: the backend has no i18n system (unlike the frontend's
-    # own tr()) and this page is reached directly via the system browser,
-    # outside the app's own locale-aware UI.
+
+def standalone_widget_html(site_key: str, session_id: str, theme: str) -> str:
+    """The page for the desktop's system-browser tab: a real page — full-viewport
+    background, a branded card giving context a bare tab otherwise has none of
+    (which app this is, why a checkbox just appeared), plus a best-effort
+    window.close() on success — browsers only honor that on a tab a script
+    opened itself, so it's a courtesy, not guaranteed. Cloudflare's own
+    "Success!" state stays visible either way. English-only: the backend has no
+    i18n system and this page is reached directly via the system browser."""
+    safe_theme, widget_div = _widget_markup(site_key, theme)
     dark = safe_theme == "dark"
     page_bg = "#161616" if dark else "#f4f4f5"
     card_bg = "#1f1f23" if dark else "#ffffff"

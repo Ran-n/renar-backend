@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.927158
-Revised: 2026/11/25 09:46:45.427579
+Revised: 2026/12/01 10:28:33.154692
 
 GET /diary: the caller's watched episodes and films, newest first, with
 type and date filters and paging.
 """
 
 from datetime import UTC, datetime, timedelta
+from typing import NamedTuple
 
 import pytest
 from hypothesis import HealthCheck, given, settings
@@ -27,19 +28,27 @@ def _show(client, headers, **overrides) -> dict:
     return r.json()
 
 
-def _film(client, headers, completed: bool = True, **overrides) -> dict:
+class _EpisodeRef(NamedTuple):
+    item_id: int
+    season: int
+    episode: int
+
+
+def _film(client, headers, finish: str | None = "completed", **overrides) -> dict:
     payload = {"media_type": "film", "title": "Heat"} | overrides
     r = client.post("/media", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     film = r.json()
-    if completed:
-        r = client.patch(f"/media/{film['id']}", json={"status": "completed"}, headers=headers)
+    if finish is not None:
+        r = client.patch(f"/media/{film['id']}", json={"status": finish}, headers=headers)
         assert r.status_code == 200, r.text
     return film
 
 
-def _watch(client, headers, item_id: int, season: int, episode: int, **body) -> None:
-    r = client.put(f"/media/{item_id}/episodes/{season}/{episode}", json={"watched": True, **body}, headers=headers)
+def _watch(client, headers, ref: _EpisodeRef, **body) -> None:
+    r = client.put(
+        f"/media/{ref.item_id}/episodes/{ref.season}/{ref.episode}", json={"watched": True, **body}, headers=headers
+    )
     assert r.status_code == 200, r.text
 
 
@@ -90,8 +99,8 @@ def test_diary_lists_episodes_and_films_newest_first(client, alice):
     _, headers = alice
     show = _show(client, headers, tmdb_id=70523)
     film = _film(client, headers, tmdb_id=949)
-    _watch(client, headers, show["id"], 1, 1, rating=80)
-    _watch(client, headers, show["id"], 1, 2)
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 1), rating=80)
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 2))
     client.patch(f"/media/{film['id']}", json={"rating": 95}, headers=headers)
     _stamp_episode(show["id"], 1, 1, DAY - timedelta(days=2))
     _stamp_film(film["id"], DAY - timedelta(days=1))
@@ -116,7 +125,7 @@ def test_diary_only_shows_own_watches(client, alice, bob):
     _, a = alice
     _, b = bob
     show = _show(client, a)
-    _watch(client, a, show["id"], 1, 1)
+    _watch(client, a, _EpisodeRef(show["id"], 1, 1))
     _film(client, b)
     assert _keys(_diary(client, a)) == [("episode", "Dark", 1, 1)]
     assert _keys(_diary(client, b)) == [("film", "Heat", None, None)]
@@ -126,8 +135,8 @@ def test_diary_skips_unwatched_films_and_shows_without_episodes(client, alice):
     """A film that is only planned or in progress is not a watch, and a show
     has no entry of its own: only its watched episodes do."""
     _, headers = alice
-    _film(client, headers, completed=False)
-    _film(client, headers, completed=False, title="Collateral", status="watching")
+    _film(client, headers, finish=None)
+    _film(client, headers, finish=None, title="Collateral", status="watching")
     _show(client, headers)
     assert _diary(client, headers) == []
 
@@ -135,7 +144,7 @@ def test_diary_skips_unwatched_films_and_shows_without_episodes(client, alice):
 def test_diary_unwatching_an_episode_removes_its_entry(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _watch(client, headers, show["id"], 1, 1)
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 1))
     r = client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": False}, headers=headers)
     assert r.status_code == 200, r.text
     assert _diary(client, headers) == []
@@ -156,7 +165,7 @@ def test_diary_type_filter(client, alice):
     _, headers = alice
     show = _show(client, headers)
     _film(client, headers)
-    _watch(client, headers, show["id"], 1, 1)
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 1))
     assert _keys(_diary(client, headers, type="film")) == [("film", "Heat", None, None)]
     assert _keys(_diary(client, headers, type="episode")) == [("episode", "Dark", 1, 1)]
     assert client.get("/diary", params={"type": "show"}, headers=headers).status_code == 422
@@ -174,7 +183,7 @@ def test_diary_date_range_includes_both_ends(client, alice):
         4: datetime(2026, 5, 12, 0, 0, tzinfo=UTC),
     }
     for episode, when in stamps.items():
-        _watch(client, headers, show["id"], 1, episode)
+        _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
         _stamp_episode(show["id"], 1, episode, when)
     in_range = _diary(client, headers, **{"from": "2026-05-10", "to": "2026-05-11"})
     assert [e["episode"] for e in in_range] == [3, 2]
@@ -197,7 +206,7 @@ def test_diary_date_range_follows_the_callers_utc_offset(client, alice):
         4: datetime(2026, 5, 10, 22, 0, tzinfo=UTC),  # 00:00 on the 11th at UTC+2
     }
     for episode, when in stamps.items():
-        _watch(client, headers, show["id"], 1, episode)
+        _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
         _stamp_episode(show["id"], 1, episode, when)
     tenth = {"from": "2026-05-10", "to": "2026-05-10"}
     assert [e["episode"] for e in _diary(client, headers, **tenth, utc_offset=120)] == [3, 2]
@@ -221,7 +230,7 @@ def test_diary_range_across_a_clock_change_uses_each_ends_offset(client, alice):
         4: datetime(2026, 10, 26, 23, 0, tzinfo=UTC),  # 00:00 on the 27th, UTC+1: out
     }
     for episode, when in stamps.items():
-        _watch(client, headers, show["id"], 1, episode)
+        _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
         _stamp_episode(show["id"], 1, episode, when)
     span = {"from": "2026-10-24", "to": "2026-10-26"}
     assert [e["episode"] for e in _diary(client, headers, **span, utc_offset=120, utc_offset_to=60)] == [3, 2]
@@ -272,8 +281,8 @@ def test_diary_episode_name_from_catalog(client, alice):
     """An episode the catalog knows carries its name; an unknown one is null."""
     _, headers = alice
     show = _show(client, headers)
-    _watch(client, headers, show["id"], 1, 1)
-    _watch(client, headers, show["id"], 1, 2)
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 1))
+    _watch(client, headers, _EpisodeRef(show["id"], 1, 2))
     db = SessionLocal()
     try:
         title_id = db.get(LibraryEntry, show["id"]).title_id
@@ -352,7 +361,7 @@ def test_diary_pages_concatenate_to_the_sorted_whole(client, make_user, offsets,
     _, headers = make_user(f"u{uuid.uuid4().hex[:10]}")
     show = _show(client, headers, total_episodes=len(offsets))
     for episode, days in enumerate(offsets, start=1):
-        _watch(client, headers, show["id"], 1, episode)
+        _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
         _stamp_episode(show["id"], 1, episode, DAY - timedelta(days=days))
     walked, page = [], 1
     while chunk := _diary(client, headers, page=page, page_size=page_size):

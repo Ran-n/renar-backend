@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/09 08:10:01.809974 )
-[//]: # (+ Revised: 	2026/11/26 23:09:31.063767 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/09 08:10:01.809974
++ Revised: 	2026/12/01 11:22:37.577789
+-->
 
 # Design decisions
 
@@ -353,6 +353,17 @@ review: different people, the same split `comment_likes` already has) and
 `season_ratings.rating` vs. `media_items.rating` (a grade for one season
 vs. the grade for the whole show).
 
+Two more `titles` columns are registered here, both deliberate:
+`titles.title_key` is a second identity, the normalized title that
+`uq_title_key` enforces for rows with no TMDB id (manual or unmatched
+titles); it is null for every matched title, so it is an alternate key, not
+a copy of `title`. `titles.year` is a partial dependency on
+`titles.release_date`: `tmdb/tmdb_store.py` fills it from the TMDB date, but
+manual entries and imports (`catalog/titles.py`, `users/renar_import.py`)
+set it on their own when no full date is known, so it is an independent fact
+that happens to equal the date's year for matched titles. It stays stored
+rather than derived at read time for that reason.
+
 Facts cached from an *external* system (TMDB's `next_episode_air_date`,
 `release_date`, etc. on `titles` — see [`/upcoming` reads pre-synced Title
 columns](#upcoming-reads-pre-synced-title-columns-never-fetches-tmdb-live))
@@ -479,6 +490,20 @@ pre-migration exhausted code has no `last_used_at` to compare. Restoring a
 time-expired code always resets `uses` to 0 too — a code that expired by
 time may also have been at or near its use cap, so restoring only the date
 would leave it falling straight back into "exhausted".
+
+### Watch time counts each episode's own runtime, through corrections on the base total
+
+`users.total_watch_minutes` (item 63) is still maintained by triggers. The base counts every watched episode at its
+show's runtime, as before. For each watched episode whose own runtime is known, a correction adds the difference
+(own runtime minus the show's effective runtime, else 40). The corrections come from the same SQL functions as the base,
+so the column, `/stats`, the profile totals and `_total_watch_minutes_by_user` agree. The triggers keep corrections
+current on watch, episode, title and entry changes, each as one set-based delta. A full recompute runs once when the
+migration ships.
+
+**Why:** correcting one row at a time keeps each trigger O(changed rows) and leaves the base triggers untouched.
+The watch triggers are statement-level over transition tables, and `_watch_correction` is a plain SQL function the
+planner inlines, so a 500-episode bulk mark stays within 20% of its time without the corrections
+(`tests/test_watch_corrections_timing.py` times the real route, interleaved runs, best of each side).
 
 ### `app_counters.total_users`: the same pattern, for a different reason
 
@@ -1178,6 +1203,23 @@ not the CORS allowlist: SameSite treats every `*.renar.app` host as the
 same site, so it alone doesn't stop the web app's origin from riding the
 cookie.
 
+Since admin became a role on accounts (and the `.env` login went), the
+sign-in only accepts accounts with a role and always checks a bcrypt hash
+(the account's, or a decoy), so the time taken tells neither which accounts
+exist nor which have a role; the `cred` fingerprint described above is now
+the account's. An account session's `sub` is `acct:<id>` and its `cred`
+covers its role, authenticator version, password hash and the server's
+secret key, so a revoke, role change, re-enrolment or password change ends it
+on the next request. An account's used code step is stored
+(`totp_last_step`, under a row lock), so it holds across restarts and two
+sign-ins with one code can't both pass. An account without an authenticator
+signs in with its password alone into an `enrol` session that opens only
+the enrolment page; the new secret rides in that cookie sealed for the
+account until a code confirms it, so an abandoned set-up leaves nothing
+stored. `require_admin` still returns the username (what every page logs and
+stores) and leaves the whole `AdminUser` on `request.state.admin` for the
+pages that need the role.
+
 ### Admin panel colors mirror the app's Gruvbox palette
 
 Every color in the admin CSS comes from the same Gruvbox values the app
@@ -1224,11 +1266,13 @@ strikes then only ever see someone who already knew the path). Once moved, the *
 the honeypot list automatically — nothing legitimate should ever request it
 again, so any request there is unambiguously a scanner.
 
-### Admin password stored as an Argon2id hash
+### Admin password stored as an Argon2id hash (superseded)
 
-`.env` holds `ADMIN_PASSWORD_HASH`, made by `uv run admin-password`; the
-sign-in verifies against it with `argon2-cffi`. A plain `ADMIN_PASSWORD`
-stops the server at boot.
+Superseded on 2026-11-30 by "The shared .env admin login is gone": admins
+are renar accounts with their own (bcrypt) passwords. Kept for the record:
+`.env` held `ADMIN_PASSWORD_HASH`, made by `uv run admin-password`; the
+sign-in verified against it with `argon2-cffi`. A plain `ADMIN_PASSWORD`
+stopped the server at boot.
 
 **Why:** `.env` (and every backup of it) used to give the admin password
 outright, and the TOTP secret sits in the same file, so one leaked file was
@@ -1301,13 +1345,25 @@ dead helper's. A step that times out is killed with its whole process tree:
 killing only `uv run` would leave alembic migrating while the update rolls
 back.
 
+The swap touches `src/renar_backend/__init__.py` once to wake the reloader,
+but watchfiles may not watch the folder renamed in yet when that touch lands,
+and then misses it: on 2026-11-23 a prod update rolled back after 120 s with
+"no new worker started", and the same update worked two minutes later. So
+while the old worker keeps answering, the health wait touches the file again
+every 10 s (`RETOUCH_SECONDS`) until a new worker starts or time runs out. A
+server that doesn't answer is restarting and isn't touched again, since a
+second reload would only delay it; the rollback's own health wait gets the
+same.
+
 ### Self-update: git checkouts fast-forward, everything else installs release tarballs
 
 The source is picked by the project directory: with `.git` it fast-forwards
 to `origin/master`, otherwise it installs the latest release's
 `renar_backend-<version>.tar.gz` (the sdist every release ships). Git mode
 refuses a branch other than `master`, uncommitted changes, or local
-commits not on `origin/master`. Tarball mode refuses a tarball that
+commits not on `origin/master`. Tarball mode refuses a release without a
+`.tar.gz.minisig` signed by a built-in release key (see "Release tarballs
+are signed" below), and a tarball that
 doesn't match the `.tar.gz.b3` BLAKE3 sum published with it, doesn't hold
 one top-level folder, doesn't unpack under `tarfile`'s `data` filter (no
 links or paths outside) or whose `pyproject.toml` names another version.
@@ -1330,6 +1386,32 @@ tarball over a checkout is never attempted. Renames make every tarball
 file change all-or-nothing, so the reloader never sees a half-copied
 package, and renaming the package directory inside `src/` (not `src/`
 itself) keeps the reloader's watch on `src/` alive.
+
+### Hand deploys stop the server; migrations check ownership first
+
+A release the Update button can't install (a `.env` change that must land
+in the same restart, or a broken button) goes out with `uv run deploy-prod
+v<version>` (`deploy_prod.py`, `deploy_release.py`, `deploy_remote.py`),
+never a copy-pasted recipe. It checks the tag and prod read-only, backs up
+the database and code, unpacks the release beside the project, and only
+then stops the service, swaps the top-level entries, syncs, migrates,
+starts and waits for `GET /` to report the new version; any failure after
+the stop rolls back to the old version. Separately, `alembic/env.py` runs
+`alembic/preflight.py` before every migration: any table, sequence, view,
+function or enum/domain/range type in the schema not owned by the
+migrating role stops it with the `ALTER ... OWNER TO` statements that fix
+it, before anything changes.
+
+**Why:** 0.25.0's hand deploy unpacked files under the running server; its
+reloader restarted on a half-installed SQLAlchemy and crashed, and then
+the migration failed with "must be owner of function": the move to the VPS
+(`pg_restore --no-owner`) had handed only the tables to `renar`. Prod was
+down 8 minutes. The Update button never had the first problem (it swaps
+`src/` only after sync and migrate) but would have hit the second, so the
+check lives in the migration itself, which every path runs. It sits next
+to env.py rather than in the app package because the button migrates with
+the new `alembic/` but the old `src/`. The deploy tool runs the same query
+as the app's role (`SET ROLE renar`) before stopping anything.
 
 ### Server Update: Check now reloads the page
 
@@ -1436,10 +1518,17 @@ from an Administrator PowerShell. `--config-dir`/`--work-dir`/`--logs-dir`
 all point under `certs/` rather than the Windows-wide default location, so
 nothing this project owns lands outside the repo tree.
 
-**Renewal:** not automated yet — the cert is valid ~90 days from issuance
-and needs `certbot certonly` re-run (same command, same elevated shell)
-before it expires. A scheduled task running that command is a natural
-follow-up, not done as part of getting HTTPS working the first time.
+**Renewal:** on prod, `certbot-renar.service` (kept in the repo as
+`scripts/deploy/certbot-renar.service`, installed in
+`/etc/systemd/system/`) runs `certbot renew` nightly as `renar`. Its
+`--deploy-hook` touches `certs/renewed`, which certbot does only after a
+renewal, and `ExecStartPost=+…` restarts `renar-backend` only when that
+marker is there, then removes it. The `+` runs that one step as root:
+`renar` may not restart services, and that "Access denied" failed the unit
+every night until 2026-12. A night with nothing to renew ends in success
+without a restart; a failed renewal fails the unit and the backend keeps
+serving the old certificate. On the Windows dev PC the cert is still
+renewed by re-running `certbot certonly` in an elevated shell.
 
 **Local dev over HTTPS:** the cert is only valid for the literal hostnames it
 was issued for — connecting by IP (`127.0.0.1`/`localhost`) fails hostname
@@ -1591,8 +1680,9 @@ meaningfully improving import success under a rate-limit burst.
 ### TMDB responses cached in memory (6 hours)
 
 Read-only catalog responses are cached process-locally with a bounded
-entry count (`CACHE_MAX_ENTRIES`) and evict-oldest-on-full behavior, not a
-proper LRU.
+entry count (`CACHE_MAX_ENTRIES`). Recently used entries are kept (LRU order); when a
+write overflows the cache, expired entries are dropped first, then the least
+recently used, so a live entry goes only when no expired one is left.
 
 **Why:** TMDB has free-tier rate limits, and search/trending results don't
 change meaningfully within a day on TMDB's side. A 6-hour TTL cuts
@@ -1622,6 +1712,40 @@ code path, and gating on "somebody tracks it" keeps growth bounded.
 Vote averages are deliberately *not* trusted from old copies of typed
 data — they change constantly and are read from the payload like
 everything else, stale only during outages.
+
+### Episode runtimes come from TMDB's season pages, asked again at most every 30 days
+
+Each episode stores its own `runtime_minutes` (item 62), from the season page TMDB already returns. A runtime of 0 or
+less is stored as unknown, because an episode can't last 0 minutes. A later empty answer never erases a known runtime.
+A season that has aired but has no runtimes at all is fetched again only when its cache row is older than 30 days, so
+a season TMDB has none for isn't fetched on every pass. TheTVDB episodes take the same field when their payload has it.
+
+**Why:** the show's single `episode_run_time` misstates shows with a double-length finale, and the season page costs
+nothing extra to read. The 30-day retry bounds the cost of seasons TMDB never fills in.
+
+### Title facts come from the details page already fetched, as links and not columns
+
+A title's countries, original language, studios (companies) and networks (item 64) are read from the TMDB details
+payload that `sync_title_details` already receives, so the sync makes no extra request. Companies and networks are
+keyed by TMDB's id and upserted with `ON CONFLICT`, so a renamed one follows TMDB and two syncs at once don't fail.
+Links follow the genre rule: a non-empty list replaces them, an empty or missing one leaves them. Countries are ISO
+3166-1 codes only: the names belong to the app's languages. Merges move the loser's links the winner lacks.
+
+**Why:** these are many-to-many facts shared by titles, so they are normalized (a company is one row however many
+titles it made), which keeps them out of `titles` and makes them queryable. The original language is a single value
+and stays a column.
+
+### Cast and crew come from the details request, which also caches its credits
+
+The details request asks for `external_ids,credits` (`DETAILS_EXTRAS`, item 65), so one round trip brings the details,
+their external ids and the credits. `store_details` and the cached fetch split the credits off the details payload:
+the details row stays as before (without them), and the credits go to their own `credits` cache row, which the title
+page reads. Titles keep the first 20 cast members in TMDB's order with their characters, a film's directors and a
+show's creators (from `created_by`). Rows are per person and role, so one person in two roles has two rows. Per role,
+a non-empty list replaces the stored people; an empty or missing one leaves them. The full crew stays in the cache.
+
+**Why:** the people are relations shared between titles ("everything with this actor" is a join), so they are rows and
+not JSON; splitting the credits keeps the same request from storing the JSON twice.
 
 ### Search/trending/popular fall back to the local catalog, but only on a genuine TMDB outage
 
@@ -3469,10 +3593,12 @@ returned 200 — but the losing threads' analytics events were discarded.
 **Why upsert:** PostgreSQL's `INSERT … ON CONFLICT DO UPDATE` is atomic at
 the engine level; concurrent inserts on the same key are serialised by the
 row lock taken during conflict resolution, not by application-level locking.
-The anonymous-user path (NULL `user_id`) is exempt because PostgreSQL unique
-constraints treat NULLs as distinct, so ON CONFLICT never fires for NULL
-keys; that path keeps the UPDATE-or-INSERT pattern which is safe for
-anonymous traffic (rate-limited before reaching this code).
+The anonymous-user path (NULL `user_id`) is no exception: a plain UNIQUE
+treats NULLs as distinct, so ON CONFLICT would never fire for NULL keys, but
+`uq_endpoint_stat` is `UNIQUE NULLS NOT DISTINCT` (migration 46cd91af5c18),
+so an anonymous call conflicts with the one anonymous row exactly as an
+authenticated one does. Both paths use the same upsert; there is no
+UPDATE-or-INSERT left in `users/usage.py`.
 
 **Scope:** `uq_endpoint_stat` (method, path, user_id) and `uq_request_day`
 (user_id, day) both gained upserts. The self-delete guard (a user deleting
@@ -3568,3 +3694,350 @@ changed ones come over as one `tar` stream through SSH. Images deleted on
 prod are set aside for 14 days, not deleted at once, so restoring any dump
 still in the window finds its images. The SSH host is an alias in
 `~/.ssh/config`, so the address never enters the repo.
+
+### A placeholder or short `SECRET_KEY` stops the start-up
+
+The lifespan (`main.refuse_a_forgeable_secret_key`) refuses to start when
+`SECRET_KEY` begins with the built-in `dev-only-` default or the
+`.env.example` `change-me` placeholder, or is under 32 characters.
+
+**Why:** it signs every app token and admin cookie, and both placeholders are
+public. It used to only log a warning, which a deploy without the line in
+`.env` would boot past. The server listens on every interface on dev too
+(phones on the LAN), so there is no "local only" case to exempt.
+
+### Revoked reviewers may delete their review, not rewrite it
+
+`PATCH /media/reviews/{id}` checks the whitelist like `POST` does; `DELETE`
+doesn't.
+
+**Why:** "only whitelisted users may write" covers editing: a revoked
+reviewer could otherwise keep publishing new text under an old review.
+Removing one's own content stays open to everyone.
+
+### Capped lists page with `offset`
+
+`GET /comments` (100 roots), `GET /notifications` (50), `GET /feed` (50) and
+`GET /users/{id}/media` (100) take `offset`, ordered with `id` as the tie
+breaker so pages never overlap. `GET /feed` filters on a subquery of the
+follows instead of loading them.
+
+**Why:** the caps kept older items unreachable. An optional parameter keeps
+old apps working; renar-frontend's TODO has the scrolling half.
+
+### The event stream re-checks its token; 10 streams per account
+
+`GET /events` validates the bearer token again every 5 minutes (on a
+heartbeat) and ends the stream when it no longer passes, and refuses an
+eleventh concurrent stream with 429. The slot is reserved when the response is returned, not when the body starts, so concurrent connects cannot all pass the check; it is released when the response ends, even if the client left before its first read.
+
+**Why:** a stream can stay open for hours, so a ban, a password change or a
+deleted account must not keep it alive; the cap stops one token holding
+unbounded queues. Each signed-in device holds one stream.
+
+### Comment replies imported past the depth cap are dropped
+
+`renar_import` tracks each imported comment's depth and drops replies (and
+their subtrees) at `MAX_REPLY_DEPTH`, now in `constants.py` and shared with
+`routers/comments.py`.
+
+**Why:** a posted reply can't go that deep, and a deeper imported one would
+be stored but never shown.
+
+### The TMDB image proxy has a per-IP budget for new images
+
+See `docs/anti-abuse.md` ("TMDB image proxy budget").
+
+**Why:** the proxy is public (an `<img>` can't send a token) and keeps every
+image it fetches forever, so a crawler walking TMDB's names could grow the
+store and our TMDB traffic without bound. A budget per IP on fetches, not
+on requests, leaves cached images free.
+
+### 2026-11-29 audit: bounds, bigint totals, and schema rules the database now enforces
+
+- **Watch minutes are `BIGINT`** (`users.total_watch_minutes`, and the
+  trigger that maintains it returns `bigint`). An `int4` total wraps past
+  about 35,000 years of viewing for one account, so the bound is on the
+  column, not on the request. Migration `e8a69e2d19d3`; its downgrade refuses
+  to run while any total no longer fits in `int4`.
+- **Anonymous endpoint counters are one row per route.** `uq_endpoint_stat`
+  is `UNIQUE NULLS NOT DISTINCT`, so two racing first requests upsert the same
+  anonymous row (a plain UNIQUE treats NULLs as distinct). Migration
+  `46cd91af5c18` first merges rows already split by the old key.
+- **A reply has no scope of its own.** `ck_comments_root_has_title` and
+  `ck_comments_reply_unscoped` make the rule the models describe a database
+  rule. The migration clears copied scope on replies, and it stops, changing
+  nothing, when a root comment has no title, so the operator can give it one
+  or delete it first.
+- **Single-column indexes that a composite index already covers are dropped**
+  (19 in total, migration `d6d9719582e2`). The count is 19, not the 18 first
+  listed: `titles.media_type` was the extra one, and it is covered by
+  `uq_title_tmdb` and `uq_title_key`, both of which lead with `media_type`.
+- **Request fields are bounded by what the column can hold** (`schemas.py`:
+  `tmdb_id` to int4, progress numbers to their `MAX_*` limits, and a crop box
+  must lie inside the image). A value past a limit is refused with 422 before it
+  reaches a `DataError`.
+- **TMDB and TheTVDB share one retry policy** (`upstream_retry.py`). Connect
+  errors and 429/5xx answers are retried with backoff; a read timeout is not,
+  because the upstream may already have acted on the request. A non-JSON 200
+  from TMDB is a 502, not a crash.
+- **TheTVDB login is single-flight.** Concurrent requests share one login, a
+  rejected token is replaced once, and a failed login is not retried for 60 s.
+- **Specials stay out of watch-next.** `watch_next.py` leaves season 0 out of the aired-and-unwatched test, so an unwatched special
+  neither keeps a show in the list nor lifts it.
+- **The 7z reader keeps archive names out of INFO.** The worker's stderr names
+  the files inside a user's archive, so it is logged at DEBUG only. The INFO
+  line and the raised error carry the exit code.
+
+### Admin is a role on renar accounts, and its secrets are sealed with a key outside the database
+
+`admin_accounts` gives a renar account the `admin` or `moderator` role,
+granted from the server shell (`uv run admin-grant`, `admin-revoke`,
+`admin-list`), never from the panel. One `admin` always remains: a revoke,
+a demotion, or deleting (or asking to delete) the last admin's account is
+refused. Each such change first locks every `admin` row, in user-id order,
+before its own row, so two at once can't both pass the count and can't
+deadlock. Each account's authenticator secret is AES-256-GCM sealed with a
+32-byte key in `ADMIN_KEY_FILE`, with the user id as associated data.
+
+**Why:** the shared `.env` login can't give a second person access, take it
+from one person, or tell from the logs who did what. Granting only from the
+shell means taking over the panel never grants more access. The key lives
+outside the database so a dump alone can't make codes, and binding each
+ciphertext to its user id stops a row copied onto another account from
+working. A missing key while sealed secrets exist is an error naming the
+file, never a new key, since a new one would silently lock every admin out.
+
+### The shared .env admin login is gone
+
+Only renar accounts granted a role sign in to the panel. `ADMIN_USERNAME`,
+`ADMIN_PASSWORD_HASH`, `ADMIN_PASSWORD` and `ADMIN_TOTP_SECRET` are no longer
+read; any of them in `.env` stops the server at start-up, and when no account
+is `admin` yet the message says to grant one first. The settings still load
+with them, so `uv run admin-grant` works before they are deleted.
+`ADMIN_API_TOKEN` stays for scripts such as the APK upload. `argon2-cffi`
+left the dependencies with the login it hashed.
+
+**Why:** a shared login can't be taken from one person, and the logs can't
+say who used it. Refusing to start (rather than ignoring the lines) makes a
+forgotten secret in `.env` visible; checking in the server and not in the
+settings keeps the one command that fixes it runnable. The release that
+drops the keys can't go through the Update button: the owner grants an
+account, deletes the lines and installs it in one restart.
+
+### Moderators: one table of what they may open, checked before every admin route
+
+`routers/admin/_roles.py` lists the (method, route) pairs a moderator may
+use; `_guard.py`, a dependency of the whole admin router, refuses anything
+else with a 403 "Admins only" page, and any action on an account that
+itself holds a role. The dashboard and the user page leave out the tiles
+and buttons the role can't use. `tests/test_admin_roles.py` keeps its own
+table of every admin route, so a new route without a rule fails.
+
+**Why:** one check in front of every route, defaulting to admins only, means
+a new page can never be open to moderators by accident, which a per-route
+dependency would allow the moment one was forgotten. Hiding what answers 403
+keeps the moderator's panel honest about what it can do.
+
+### Admin recovery codes are random, so a fast hash is enough
+
+Each admin account gets ten one-time recovery codes when it sets up its
+authenticator (`xxxx-xxxx-xxxx`, 60 random bits each), shown once and stored
+as BLAKE3 hashes. The sign-in's code field takes either kind. A code is spent
+with `UPDATE … WHERE used_at IS NULL`, so two sign-ins can't share one; new
+codes (behind a current authenticator code) replace them all, and an
+authenticator reset or a revoke deletes them.
+
+**Why:** without them a lost phone means someone with SSH access running
+`admin-reset-totp`. A slow password hash is for secrets people choose; a
+random 60-bit code can't be guessed from its hash, and every wrong one is an
+abuse strike. E-mailing a code would make the mailbox a way around both
+factors, so there is none.
+
+### Changed legal texts are announced once per account, from the admin panel
+
+When the Terms or the Privacy Policy change materially, every account
+created before the new texts' date is told once, in its language: an
+in-app notification (kind `legal_update`, not for banned accounts) and an
+e-mail (confirmed addresses only), both with links to the texts and the date
+they apply to that account, `NOTICE_DAYS` (30) after it was told, as "Changes
+to these Terms" promises. `legal_notices` keeps one row per account and
+document date, written in the same transaction as the notification; the
+e-mail is marked sent only after Brevo accepts it, one locked row at a time.
+A run that stops, fails or runs again only finishes what is left. The
+admin's Legal notices page shows the counts and every language's text, and
+sends only after a box is ticked saying the owner approved the text.
+
+**Why:** both texts promise notice before a material change applies, and a
+mass e-mail must never go out twice or by accident (a deploy, a restart).
+Storing `applies_on` keeps the date each person was given, whatever the rule
+later becomes.
+
+### Release tarballs are signed, and the update checks before it downloads
+
+Every release attaches `renar_backend-<version>.tar.gz.minisig` in
+minisign's format (`release_signature.py`): a prehashed (BLAKE2b-512)
+Ed25519 signature of the tarball, and a signed trusted comment naming
+`renar-backend-release-v2`, the version, the file name and its BLAKE3 sum.
+The update reads the `.b3` sum, fetches the signature (at most 1 KiB) and
+checks that the comment is signed by one of the two built-in keys and
+states this version, file and sum, all before requesting the tarball; after
+the download the bytes must match the sum and the file signature. A release
+without the signature is blocked at the check. The keys are made and used
+with `uv run renar-backend-sign`; the signing key lives encrypted to the
+owner's GPG key in `~/.release-keys/renar-backend-release-signing.key.gpg`
+(copy in the owner's KeePass), the backup key only in KeePass, for a key
+rotation.
+
+**Why:** a `.b3` sum only proves the download wasn't damaged; whoever can
+publish a release (a leaked forge token, a compromised CI) can publish a
+matching sum, and the update then runs that code as the service user on
+prod. A key that never reaches a forge closes that. Checking before the
+download means a forged release costs one small request, and minisign's
+format lets anyone check a tarball by hand with a common tool.
+
+### Paired admin phones sign a challenge with a key that never leaves them
+
+The Phones page pairs a phone: after a current authenticator code it shows a
+QR code holding the panel's address and a pairing code (128 random bits,
+five minutes, one use). The phone makes a P-256 key in its secure hardware
+and sends the public half; the server keeps it in `admin_devices`, at most
+five per account. To sign in the phone asks for a challenge (32 random
+bytes, 60 seconds, one use, tied to that phone) and signs
+`renar-admin-phone`, the host, its device id and the challenge; a valid
+signature gets a panel session that names the device, so removing the phone
+ends it at once. Such a session isn't "strong": pairing another phone and
+making recovery codes still need the password and a code. A new password, a
+ban or a revoke removes every phone; a new phone shows on the dashboard for
+a week. Pairing codes and challenges live in memory (one worker), bounded in
+number.
+
+**Why:** keeping the panel signed in on a phone otherwise means saving the
+password there. A key in secure hardware can't be copied off the phone, a
+signed host stops a fake server from relaying the challenge, and each phone
+can be cut off alone. A restart only means scanning or asking again, so the
+codes don't need a table.
+
+### `GET /media` caps each page by plan and says so in `X-Page-Size`
+
+A free account gets at most 60 entries per `GET /media` and a premium one
+240 (the largest size the app offers), whatever `limit` asks for; below the
+cap `limit` works as before, and 1..2000 stays the valid range (422 outside
+it). Every answer carries `X-Page-Size`, the size used after the cap, and
+CORS exposes it so the web app can read it.
+
+**Why:** the page size is a premium setting, but only the app enforced it,
+so a script with a free account could make this 1 GB server build 2000 full
+entries per request. Asking for more gets the capped page rather than an
+error so older apps and scripts keep working. The header exists because the
+app decides "there is more" by comparing what it got with what it asked
+for: an app that still believes it is premium would ask for 240, get 60 and
+stop paging, silently hiding the rest of the library. Paging is by
+`offset`, advanced by the entries received, so premium ending between two
+pages is safe.
+
+### The admin panel's About card sits at the end of Site Settings
+
+`routers/admin/_about.py` renders it: name and icon, version and build (git
+checkout or release), author, "Made by Breren" with the original
+`breren-logo.svg` (copied unchanged into `static/`, served same-origin at
+`/breren-logo.svg`), the license name read from `LICENSE` with its text in a
+collapsed block, the runtime packages (the `renar-backend` dependency closure
+from `importlib.metadata`, dev tools excluded) with their licenses, and a
+"Report a problem" mail link.
+
+**Why:** every app carries an About section (the user's About standard),
+inline in Settings where there is one. The logo is an `<img>`, not inline
+SVG: its own `prefers-color-scheme` block then picks the light or dark
+colours, and its `.outer`/`.inner` class rules can't leak into the page's
+CSS. The packages are listed, not their full texts, because a release is
+source only and the server installs them from PyPI itself. No source,
+release or changelog link while the repositories are private.
+
+### Status history is a trigger, and its dates can be empty
+
+`status_changes` keeps every status a library entry has had (`StatusChange`, item 58). It is written by a trigger on
+`media_items` (`STATUS_HISTORY_TRIGGER_SQL` in `db_triggers.py`), not by Python calls: about ten code paths write
+`media_items.status`, and a later one would forget to record it, the same reason `total_watch_minutes` is a trigger.
+The trigger uses `clock_timestamp()`, not `now()`, so two changes in one transaction keep their order.
+
+The previous status is not stored; it is the row before. Imports never invent a moment: a status a TV Time or Renar
+import sets has an empty `changed_at` (`date_latest_status(..., None)` in `catalog/status_history.py`), unless the
+file gives one. Entries that existed when the migration ran get one dateless row. `created_at` is not used for them,
+because it is when the title was added, not when it got that status.
+
+### Each watch keeps the clock it was made on
+
+A watch carries the caller's offset from UTC in minutes (`utc_offset_minutes` on `episode_watches` and
+`watch_events`, from the `X-UTC-Offset` request header, item 59). Without it, a watch made at 00:30 in Spain was
+counted on the UTC day before, and the diary used the offset of today for every row. The header is optional and
+never refuses a watch: a missing or invalid value stores NULL. It is a header and not a body field because five
+endpoints record watches.
+
+Stats and the diary read each watch's day from its own offset, else from the request's `utc_offset`. The 7 and 30
+day counts stay rolling 24-hour windows, so they do not depend on the offset, and a request with no offsets gives the
+numbers it gave before. Old watches, imports and older apps keep NULL: the offset is not guessed.
+
+### Watch dates: the newest watch decides Home's stamp, never "now"
+
+`media_items.last_watched_at` is the newest watch of the entry (`refresh_last_watched` in `catalog/watch_dates.py`),
+not the moment of the last write. Before item 60, every episode write set it to now, so unmarking an old episode or
+grading it moved its show to the top of Home. An entry with no watch left (a show started by hand, or every episode
+unmarked) keeps its stamp.
+
+The date of a watch can be given or corrected (`PATCH .../watch-date`, `PATCH .../rewatch-events/{id}/date`, and a
+`watched_at` on the marking requests). Two rules keep the history sensible: a first watch can't be later than one of
+its rewatches, and a rewatch can't be before its first watch. A date more than five minutes ahead of the server is
+refused, since phone clocks drift a little but not into the future. A date before the air date is allowed, because
+premieres are watched before they air. Editing a date recomputes the cached grade from the newest watch
+(`sync_rating_cache`), so the grade shown always belongs to the watch that is now newest.
+
+### Where a watch happened is stored per watch, copied from the newest watch that has one
+
+Each watch (episode first watch, watch event) carries `place` (streaming, cinema, tv, disc, file, other, or NULL when not
+said) and, only with `streaming`, `provider_id` naming a `streaming_providers` row (item 66). A place is per watch, not per
+show, because people change services halfway; marking an episode or a rewatch copies the place of the entry's newest
+watch that has one, so a run of episodes on one service takes one edit. A film's first watch starts empty. A check keeps
+the two columns consistent. Services come from TMDB's movie and TV lists (merged by id, kept 24 hours in memory); a
+service an import names that the server doesn't know is added with the file's name when TMDB lists its id, else the
+watch goes to `other` and the import counts it. A service picked from `GET /streaming/providers` is stored, with TMDB's
+name, the first time a watch names it (`ensure_listed_provider`), checked against the same cached list the route
+serves: listing every service on each read would write rows nobody uses, and an id TMDB doesn't list is still refused
+(422), so no caller can add rows of its own. The insert is `ON CONFLICT DO NOTHING`, so two first uses at once store one
+row.
+
+**Why:** a fixed list of places can be counted; a free-text service name would fragment the same service into many
+values. Private to the owner: no public schema carries the place.
+
+### Each watch says where its date came from
+
+`date_origin` (`DateOrigin`: marked, bulk, edited, imported, assumed) on `episode_watches` and `watch_events`
+(item 61). The moment a watch is recorded is not enough to judge it: three seasons tapped at once get nearly the same
+time, and an import with no date gets the import's time, so both look like real evenings. Stats leave out `bulk` and
+`assumed` from streaks, weekdays and the 7 and 30 day counts, and count every other watch, including NULL (recorded
+before this was kept, unknown and not guessed). Totals and watch time count every watch.
+
+A TV Time film gets its first watch from the file's date (`_stamp_film_watch`), and a film that already has a
+whole-item watch keeps its own date. A Renar import restores `watch_events` with their grades, first-watch flag,
+offset and origin; an event is the same when entry, season, episode and `watched_at` are, counted as a multiset: the
+n-th row with one key is added only when the entry has fewer than n. So the same file twice adds nothing, and two watches
+of one moment both survive (TV Time stamps a rewatch that has no date of its own with the first watch's; a real library
+lost 4 of 828 events when such pairs counted as one). Each import is capped at `MAX_IMPORT_REWATCHES`.
+
+## Clean-code limits in tests
+
+The clean-code limits (40 lines per function, 4 parameters, no bool flag parameters, nesting of 3, complexity of 10)
+apply to test helpers and test code in the same way as to application code. One exception is documented here.
+
+**Exception: pytest-injected arguments.** A `test_*` function's arguments that pytest fills in (fixtures, and the
+arguments of `@pytest.mark.parametrize` and `@hypothesis.given`) are dependency injection, not a parameter list. They
+do not count toward the four-parameter limit, and a test that needs many fixtures keeps them as arguments. Any other
+test function or helper counts its parameters normally.
+
+**Why:** a test declares what it depends on by naming the fixture; wrapping those names in a bundle would hide the
+dependency and make the fixture graph harder to read. Helpers receive their inputs explicitly, so their limits apply.
+
+**How the limits were met in helpers:** a bool flag became two named helpers or a value (a `Literal`-style string or
+a `NamedTuple` for a reference); a long parameter list became a frozen dataclass or a `**options` bag validated by
+one; a long builder became a table of members (`tests/_gdpr_zip.py`); a fake's signature now matches the production
+function it replaces.

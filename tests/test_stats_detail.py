@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:00:36.004449
-Revised: 2026/11/25 09:46:48.200429
+Revised: 2026/12/01 10:28:35.757797
 
 GET /stats aggregation details (favourites, completed shows, streaks, time
 windows, most-watched) and the ranking endpoints' less-travelled paths.
@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import EpisodeWatch, LibraryEntry, User, utcnow
+from renar_backend.models import DateOrigin, EpisodeWatch, LibraryEntry, User, utcnow
 from renar_backend.routers import stats
 from renar_backend.routers.stats import _as_utc, _streaks, _total_watch_minutes_by_user
 
@@ -46,6 +46,7 @@ def _set_watch_times(item_id: int, *when: datetime) -> None:
         assert len(watches) == len(when)
         for watch, ts in zip(watches, when, strict=True):
             watch.watched_at = ts
+            watch.date_origin = DateOrigin.marked  # bulk marks are guesses, left out of activity (item 61)
         db.commit()
     finally:
         db.close()
@@ -64,31 +65,31 @@ def test_as_utc_tags_naive_datetimes_and_keeps_aware_ones():
 
 
 def test_streaks_empty():
-    assert _streaks([]) == (0, 0)
+    assert _streaks([], date(2026, 5, 10)) == (0, 0)
 
 
 def test_streaks_current_run_ending_today():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (9, 8, 2, 1, 0)]
-    assert _streaks(days) == (3, 3)
+    assert _streaks(days, today) == (3, 3)
 
 
 def test_streaks_alive_as_of_yesterday():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (3, 2, 1)]
-    assert _streaks(days) == (3, 3)
+    assert _streaks(days, today) == (3, 3)
 
 
 def test_streaks_longest_run_in_the_past_and_none_current():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (20, 19, 18, 17, 5)]
-    assert _streaks(days) == (0, 4)
+    assert _streaks(days, today) == (0, 4)
 
 
 def test_streaks_current_run_stops_at_a_gap():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (4, 3, 1, 0)]
-    assert _streaks(days) == (2, 2)
+    assert _streaks(days, today) == (2, 2)
 
 
 # ---------------------------------------------------------------------------
@@ -239,20 +240,9 @@ def test_ranking_endpoints_403_when_the_feature_is_off(client, alice, monkeypatc
     assert r.status_code == 403
 
 
-def test_streaks_count_utc_days(monkeypatch):
-    """The watch days are UTC days; on a server ahead of UTC, the local date
-    is already tomorrow for part of the day and broke a live streak."""
-
-    class LateEvening(datetime):
-        @classmethod
-        def now(cls, tz=None):
-            return cls(2026, 5, 10, 23, 30, tzinfo=tz)
-
-    class LocalDate(date):
-        @classmethod
-        def today(cls):
-            return cls(2026, 5, 12)
-
-    monkeypatch.setattr(stats, "datetime", LateEvening)
-    monkeypatch.setattr(stats, "date", LocalDate)
-    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)]) == (2, 2)
+def test_streaks_are_counted_from_the_callers_today():
+    """The current streak is alive until the end of the caller's own day: on
+    the caller's 00:30 Tuesday, a run ending on Sunday is still alive (Monday
+    is yesterday), so the streak is 2 long, not 0."""
+    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 11)) == (0, 2)
+    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 10)) == (2, 2)

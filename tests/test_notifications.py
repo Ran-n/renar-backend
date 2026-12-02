@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.529415
-Revised: 2026/11/25 09:46:47.080356
+Revised: 2026/12/01 10:28:34.900827
 
 Notification center + the new-episode checker (with an injected TMDB fetch).
 """
@@ -374,3 +374,15 @@ def test_film_check_goes_on_after_a_failing_title(client, alice, monkeypatch):
     with SessionLocal() as db:
         assert check_upcoming_films(db, fetch=lambda tmdb_id: {}) == 1
     assert sorted(seen) == [1, 2]
+
+
+def test_older_notifications_are_reachable_page_by_page(client, alice, monkeypatch):
+    from renar_backend.routers import notifications as notifications_router
+
+    monkeypatch.setattr(notifications_router, "NOTIFICATION_PAGE_SIZE", 2)
+    user, headers = alice
+    ids = [_seed_notification(user["id"]) for _ in range(3)]
+    first = client.get("/notifications", headers=headers).json()
+    rest = client.get("/notifications", params={"offset": 2}, headers=headers).json()
+    assert sorted(n["id"] for n in first + rest) == sorted(ids)
+    assert len(first) == 2 and len(rest) == 1

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:19.074462
-Revised: 2026/11/22 03:03:52.878586
+Revised: 2026/12/01 10:28:37.275521
 
 update_check in tarball mode (a project without .git): every state the
 Server Update page can show against a fake release feed, prepare()'s
@@ -22,7 +22,15 @@ from datetime import UTC, datetime
 
 import httpx
 import pytest
-from _update_fixture import FEED_URL, FakeForge, b3_line, build_tarball, make_project, write_be_pid
+from _update_fixture import (
+    FEED_URL,
+    FakeForge,
+    b3_line,
+    build_tarball,
+    make_project,
+    trust_test_key,
+    write_be_pid,
+)
 
 from renar_backend import self_update, update_check
 
@@ -30,6 +38,7 @@ from renar_backend import self_update, update_check
 @pytest.fixture
 def forge(tmp_path, monkeypatch):
     forge = FakeForge(tmp_path)
+    trust_test_key(monkeypatch)
     monkeypatch.setattr(update_check, "_http", forge.client)
     monkeypatch.setattr(update_check.settings, "update_release_url", FEED_URL)
     return forge
@@ -240,6 +249,15 @@ def test_prepare_refuses_paths_outside_the_stage(project, forge, tmp_path):
     assert not (project / "escape.txt").exists()
 
 
+def test_prepare_refuses_a_release_that_unpacks_too_big(project, forge, tmp_path, monkeypatch):
+    """A gzip bomb is caught from the members' sizes, before anything is written."""
+    monkeypatch.setattr(update_check, "MAX_UNPACKED_BYTES", 1000)
+    _repack(forge, build_tarball(tmp_path, "0.2.0", extra={"renar_backend-0.2.0/big.bin": b"0" * 5000}))
+    with pytest.raises(update_check.UpdateError, match="would unpack to"):
+        update_check.prepare(update_check.check("0.1.0"))
+    assert list((project / self_update.WORK_DIR).iterdir()) == []
+
+
 def test_prepare_refuses_more_than_one_top_folder(project, forge, tmp_path):
     _repack(forge, build_tarball(tmp_path, "0.2.0", extra={"stray.txt": b"x"}))
     with pytest.raises(update_check.UpdateError, match="one top-level folder"):
@@ -310,9 +328,9 @@ def test_last_result(tmp_path, monkeypatch, content, expected):
     assert (result.status if result else None) == expected
 
 
-@pytest.mark.parametrize("dev_deps", [True, False])
-def test_launch_starts_isolated_detached_helper(project, monkeypatch, dev_deps):
-    write_be_pid(project, port=8123, scheme="https", dev_deps=dev_deps)
+@pytest.mark.parametrize("deps", ["dev", "prod"])
+def test_launch_starts_isolated_detached_helper(project, monkeypatch, deps):
+    write_be_pid(project, port=8123, scheme="https", deps=deps)
     st = update_check.check("0.1.0")
     stage = update_check.prepare(st)
     started = {}
@@ -333,7 +351,7 @@ def test_launch_starts_isolated_detached_helper(project, monkeypatch, dev_deps):
     assert args["--to-version"] == "0.2.0" and args["--from-version"] == "0.1.0"
     assert args["--base-url"] == "https://127.0.0.1:8123"
     assert args["--log-path"] == str(log_path)
-    assert ("--no-dev" in cmd) is (not dev_deps)
+    assert ("--no-dev" in cmd) is (deps == "prod")
     if os.name == "nt":
         assert kwargs["creationflags"] & subprocess.DETACHED_PROCESS
         assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP

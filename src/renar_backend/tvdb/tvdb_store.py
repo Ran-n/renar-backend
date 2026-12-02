@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/09/02 10:57:11.136899
+Revised: 2026/12/01 10:28:28.805675
 
 Fetch + shape TheTVDB v4 data for the import fallback path: a series'
 extended record (name/aliases/poster/overview/status) and its full episode
@@ -15,10 +15,11 @@ backfill_title_tmdb_id, which never touches a Title once tmdb_id is set).
 import logging
 from datetime import date
 
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..models import Episode, Title
+from ..catalog.runtime import positive_minutes
+from ..models import Title
+from ..tmdb.tmdb_episodes import upsert_episodes
 from .tvdb_http import tvdb_get
 
 _log = logging.getLogger(__name__)
@@ -55,16 +56,24 @@ def series_summary(tvdb_id: str, data: dict) -> dict:
     """Map an extended record to the shape find_or_create_title/
     backfill_title_tvdb_id expect — one tier down from tmdb.py's
     _map_details (TVDB's base fields carry no genre list)."""
-    year = data.get("year")
     return {
         "tvdb_id": int(tvdb_id),
-        "name": (data.get("name") or "").strip() or None,
+        "name": _clean(data.get("name")),
         "poster_url": data.get("image") or None,
-        "overview": (data.get("overview") or "").strip()[:2000] or None,
-        "show_status": ((data.get("status") or {}).get("name") or "").strip()[:30] or None,
+        "overview": _clean(data.get("overview"), 2000),
+        "show_status": _clean((data.get("status") or {}).get("name"), 30),
         "runtime_minutes": data.get("averageRuntime") or None,
-        "year": int(year) if year and str(year).isdigit() else None,
+        "year": _year_of(data.get("year")),
     }
+
+
+def _clean(value: str | None, limit: int | None = None) -> str | None:
+    """Stripped text, cut to `limit` characters; blank becomes None."""
+    return (value or "").strip()[:limit] or None
+
+
+def _year_of(raw: str | int | None) -> int | None:
+    return int(raw) if raw and str(raw).isdigit() else None
 
 
 def fetch_series_episodes(tvdb_id: str) -> list[dict]:
@@ -90,47 +99,36 @@ def fetch_series_episodes(tvdb_id: str) -> list[dict]:
             "episode_number": number,
             "name": (e.get("name") or "").strip()[:300] or None,
             "air_date": e.get("aired") or None,
+            "runtime": e.get("runtime"),
         })
     return episodes
 
 
+def _air_date(raw: str | None) -> date | None:
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        return None
+
+
 def sync_tvdb_episodes(db: Session, title: Title, episodes: list[dict]) -> None:
     """Upsert Episode rows from fetch_series_episodes' output, keyed the
-    same (title_id, season, episode_number) way tmdb_store.sync_episodes
+    same (title_id, season, episode_number) way tmdb_episodes.sync_episodes
     is — so these rows are transparently overwritten in place once TMDB
     resolves and sync_show_episodes takes over syncing this title."""
-    for e in episodes:
-        air_date = None
-        if e.get("air_date"):
-            try:
-                air_date = date.fromisoformat(e["air_date"])
-            except ValueError:
-                air_date = None
-        row = (
-            db.query(Episode)
-            .filter_by(title_id=title.id, season=e["season"], episode_number=e["episode_number"])
-            .first()
-        )
-        if row is not None:
-            row.name = e["name"]
-            row.air_date = air_date
-        else:
-            try:
-                with db.begin_nested():
-                    db.add(
-                        Episode(
-                            title_id=title.id,
-                            season=e["season"],
-                            episode_number=e["episode_number"],
-                            name=e["name"],
-                            air_date=air_date,
-                        )
-                    )
-            except IntegrityError:
-                # concurrent sync request inserted the same episode — skip
-                _log.debug(
-                    "episode (%s, s%se%s) already inserted by a concurrent sync",
-                    title.id,
-                    e["season"],
-                    e["episode_number"],
-                )
+    upsert_episodes(
+        db,
+        title.id,
+        [
+            {
+                "season": e["season"],
+                "episode_number": e["episode_number"],
+                "name": e["name"],
+                "air_date": _air_date(e.get("air_date")),
+                "runtime_minutes": positive_minutes(e.get("runtime")),
+            }
+            for e in episodes
+        ],
+    )

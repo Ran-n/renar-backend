@@ -2,14 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/11/25 09:46:43.825321
+Revised: 2026/12/01 10:28:27.939426
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
 
 import logging
 import time
+from dataclasses import dataclass
 from datetime import date
+from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from sqlalchemy import and_, func, or_
@@ -19,7 +21,7 @@ from ..catalog.titles import WITH_TITLE_GENRES
 from ..database import SessionLocal, get_db
 from ..models import Episode, LibraryEntry, MediaType, Title, User, WatchStatus
 from ..schemas import UpcomingItemOut
-from ..tmdb.tmdb_store import sync_show_episodes
+from ..tmdb.tmdb_episodes import sync_show_episodes
 from ..users.auth import get_current_user
 
 router = APIRouter(prefix="/upcoming", tags=["upcoming"])
@@ -71,19 +73,13 @@ def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
     }
 
 
-@router.get("", response_model=list[UpcomingItemOut])
-def get_upcoming(
-    status_filter: WatchStatus | None = None,
-    media_type: MediaType | None = None,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
+def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None, media_type: MediaType | None):
     query = (
         db.query(LibraryEntry, Title)
         .join(Title, LibraryEntry.title_id == Title.id)
         .options(*WITH_TITLE_GENRES)
         .filter(
-            LibraryEntry.user_id == user.id,
+            LibraryEntry.user_id == user_id,
             Title.tmdb_id.isnot(None),
             or_(
                 and_(
@@ -102,7 +98,17 @@ def get_upcoming(
         query = query.filter(LibraryEntry.status == status_filter)
     if media_type is not None:
         query = query.filter(Title.media_type == media_type)
-    rows = query.all()
+    return query
+
+
+@router.get("", response_model=list[UpcomingItemOut])
+def get_upcoming(
+    status_filter: WatchStatus | None = None,
+    media_type: MediaType | None = None,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    rows = _upcoming_query(db, user.id, status_filter, media_type).all()
     today = date.today()
     # Next-episode/release-date data is synced onto Title in the background
     # (notifier.run_periodic) and on add/visit (refresh_title_details), so
@@ -144,13 +150,154 @@ def _sync_episodes_background(title_id: int) -> None:
             _log.exception("background episode sync failed for title %s", title_id)
 
 
+@dataclass(frozen=True)
+class _HistoryQuery:
+    """The query string of GET /upcoming/history."""
+
+    status_filter: WatchStatus | None = None
+    media_type: MediaType | None = None
+    before: str | None = None
+    limit: Annotated[int, Query(ge=1, le=100)] = 20
+
+
+@dataclass(frozen=True)
+class _HistoryCut:
+    """What one history page keeps: the status filter, the day the history
+    stops before, today (for days_until) and the page size."""
+
+    status_filter: WatchStatus | None
+    cutoff: date
+    today: date
+    limit: int
+
+
+def _history_cutoff(before: str | None, today: date) -> date:
+    """The day the history stops before: the `before` cursor, or today."""
+    if before is None:
+        # today's own releases belong to /upcoming (which counts an episode
+        # airing today, though not a film released today, as "upcoming" —
+        # see _tv_entry/_film_entry above); cutting off at today rather than
+        # tomorrow keeps them from also showing up here as "history"
+        return today
+    try:
+        return date.fromisoformat(before)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=f"Invalid date: {before!r}") from exc
+
+
+def _backfill_episodes(db: Session, background_tasks: BackgroundTasks, tv_titles: list[Title]) -> None:
+    """Sync each tracked show's episodes, bounded by _HISTORY_SYNC_BUDGET_S:
+    this endpoint's latency used to scale with TMDB's, for every season of
+    every tracked show, on every call, and a handful of slow/retrying titles
+    could (and did) block the whole response for a minute or more. Once the
+    budget's spent, remaining titles are caught up via background_tasks
+    instead of this response; sync_show_episodes itself skips seasons already
+    fully captured, so a synced show still costs only cheap DB reads."""
+    sync_deadline = time.monotonic() + _HISTORY_SYNC_BUDGET_S
+    for title in tv_titles:
+        if time.monotonic() >= sync_deadline:
+            background_tasks.add_task(_sync_episodes_background, title.id)
+            continue
+        sync_show_episodes(db, title, deadline=sync_deadline)
+
+
+def _ranked_episodes(db: Session, title_ids, cut: _HistoryCut) -> list[Episode]:
+    """Aired episodes of ``title_ids`` before the cutoff, at most ``cut.limit``
+    per title. One query: a window function caps each title's contribution at
+    `limit` rows, since the global top-`limit` by date can never draw more than
+    that from a single title. rank(), not row_number(): episodes sharing the
+    last date all come along (see _whole_days)."""
+    rank = func.rank().over(partition_by=Episode.title_id, order_by=Episode.air_date.desc()).label("rank")
+    ranked = (
+        db.query(Episode, rank)
+        .filter(
+            Episode.title_id.in_(title_ids),
+            Episode.air_date.isnot(None),
+            Episode.air_date < cut.cutoff,
+        )
+        .subquery()
+    )
+    RankedEpisode = aliased(Episode, ranked)
+    return db.query(RankedEpisode).filter(ranked.c.rank <= cut.limit).all()
+
+
+def _tv_history(db: Session, background_tasks: BackgroundTasks, user_id: int, cut: _HistoryCut) -> list[dict]:
+    tv_query = (
+        db.query(LibraryEntry, Title)
+        .join(Title, LibraryEntry.title_id == Title.id)
+        .options(*WITH_TITLE_GENRES)
+        .filter(
+            LibraryEntry.user_id == user_id,
+            Title.media_type == MediaType.tv_show,
+            Title.tmdb_id.isnot(None),
+            LibraryEntry.status != WatchStatus.dropped,
+        )
+    )
+    if cut.status_filter is not None:
+        tv_query = tv_query.filter(LibraryEntry.status == cut.status_filter)
+    tv_rows = tv_query.all()
+    # Backfilled lazily here (through the same persistent TMDB cache
+    # season_tmdb() uses) so a show's history shows up on the first request
+    # rather than waiting for the periodic background job.
+    _backfill_episodes(db, background_tasks, [title for _, title in tv_rows])
+    entry_by_title_id = {title.id: (entry, title) for entry, title in tv_rows}
+    if not entry_by_title_id:
+        return []
+    items = []
+    for ep in _ranked_episodes(db, entry_by_title_id.keys(), cut):
+        entry, title = entry_by_title_id[ep.title_id]
+        items.append({
+            "item_id": entry.id,
+            "media_type": "tv_show",
+            "title": title.title,
+            "tmdb_id": title.tmdb_id,
+            "poster_url": entry.poster_url,
+            "date": ep.air_date.isoformat(),
+            "days_until": (ep.air_date - cut.today).days,
+            "season": ep.season,
+            "episode": ep.episode_number,
+            "episode_name": ep.name,
+        })
+    return items
+
+
+def _film_history(db: Session, user_id: int, cut: _HistoryCut) -> list[dict]:
+    film_query = (
+        db.query(LibraryEntry, Title)
+        .join(Title, LibraryEntry.title_id == Title.id)
+        .options(*WITH_TITLE_GENRES)
+        .filter(
+            LibraryEntry.user_id == user_id,
+            Title.media_type == MediaType.film,
+            Title.tmdb_id.isnot(None),
+            LibraryEntry.status != WatchStatus.dropped,
+            Title.release_date.isnot(None),
+            Title.release_date < cut.cutoff,
+        )
+    )
+    if cut.status_filter is not None:
+        film_query = film_query.filter(LibraryEntry.status == cut.status_filter)
+    return [
+        {
+            "item_id": entry.id,
+            "media_type": "film",
+            "title": title.title,
+            "tmdb_id": title.tmdb_id,
+            "poster_url": entry.poster_url,
+            "date": title.release_date.isoformat(),
+            "days_until": (title.release_date - cut.today).days,
+            "season": None,
+            "episode": None,
+            "episode_name": None,
+        }
+        for entry, title in film_query.all()
+    ]
+
+
 @router.get("/history", response_model=list[UpcomingItemOut])
 def get_upcoming_history(
     background_tasks: BackgroundTasks,
-    status_filter: WatchStatus | None = None,
-    media_type: MediaType | None = None,
-    before: str | None = None,
-    limit: int = Query(20, ge=1, le=100),
+    query: _HistoryQuery = Depends(),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -159,117 +306,11 @@ def get_upcoming_history(
     page's oldest entry) pages further into the past. A page never ends
     mid-day, so it can hold more than `limit` entries."""
     today = date.today()
-    if before is not None:
-        try:
-            cutoff = date.fromisoformat(before)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=f"Invalid date: {before!r}") from exc
-    else:
-        # today's own releases belong to /upcoming (which counts an episode
-        # airing today, though not a film released today, as "upcoming" —
-        # see _tv_entry/_film_entry above); cutting off at today rather than
-        # tomorrow keeps them from also showing up here as "history"
-        cutoff = today
-
+    cut = _HistoryCut(query.status_filter, _history_cutoff(query.before, today), today, query.limit)
     out = []
-
-    if media_type is None or media_type == MediaType.tv_show:
-        tv_query = (
-            db.query(LibraryEntry, Title)
-            .join(Title, LibraryEntry.title_id == Title.id)
-            .options(*WITH_TITLE_GENRES)
-            .filter(
-                LibraryEntry.user_id == user.id,
-                Title.media_type == MediaType.tv_show,
-                Title.tmdb_id.isnot(None),
-                LibraryEntry.status != WatchStatus.dropped,
-            )
-        )
-        if status_filter is not None:
-            tv_query = tv_query.filter(LibraryEntry.status == status_filter)
-
-        tv_rows = tv_query.all()
-        entry_by_title_id = {title.id: (entry, title) for entry, title in tv_rows}
-        # Backfilled lazily here (through the same persistent TMDB cache
-        # season_tmdb() uses) so a show's history shows up on the first
-        # request rather than waiting for the periodic background job — but
-        # bounded by _HISTORY_SYNC_BUDGET_S: this endpoint's latency used to
-        # scale with TMDB's, for every season of every tracked show, on
-        # every call, and a handful of slow/retrying titles could (and did)
-        # block the whole response for a minute or more. Once the budget's
-        # spent, remaining titles are caught up via background_tasks instead
-        # of this response; sync_show_episodes itself skips seasons already
-        # fully captured, so a synced show still costs only cheap DB reads.
-        sync_deadline = time.monotonic() + _HISTORY_SYNC_BUDGET_S
-        for _, title in tv_rows:
-            if time.monotonic() >= sync_deadline:
-                background_tasks.add_task(_sync_episodes_background, title.id)
-                continue
-            sync_show_episodes(db, title, deadline=sync_deadline)
-
-        if entry_by_title_id:
-            # One query for every tracked show instead of a per-title
-            # round trip: a window function caps each title's contribution
-            # at `limit` rows, since the global top-`limit` by date can never
-            # draw more than that from a single title. rank(), not
-            # row_number(): episodes sharing the last date all come along
-            # (see _whole_days).
-            rank = func.rank().over(partition_by=Episode.title_id, order_by=Episode.air_date.desc()).label("rank")
-            ranked = (
-                db.query(Episode, rank)
-                .filter(
-                    Episode.title_id.in_(entry_by_title_id.keys()),
-                    Episode.air_date.isnot(None),
-                    Episode.air_date < cutoff,
-                )
-                .subquery()
-            )
-            RankedEpisode = aliased(Episode, ranked)
-            episodes = db.query(RankedEpisode).filter(ranked.c.rank <= limit).all()
-            for ep in episodes:
-                entry, title = entry_by_title_id[ep.title_id]
-                out.append({
-                    "item_id": entry.id,
-                    "media_type": "tv_show",
-                    "title": title.title,
-                    "tmdb_id": title.tmdb_id,
-                    "poster_url": entry.poster_url,
-                    "date": ep.air_date.isoformat(),
-                    "days_until": (ep.air_date - today).days,
-                    "season": ep.season,
-                    "episode": ep.episode_number,
-                    "episode_name": ep.name,
-                })
-
-    if media_type is None or media_type == MediaType.film:
-        film_query = (
-            db.query(LibraryEntry, Title)
-            .join(Title, LibraryEntry.title_id == Title.id)
-            .options(*WITH_TITLE_GENRES)
-            .filter(
-                LibraryEntry.user_id == user.id,
-                Title.media_type == MediaType.film,
-                Title.tmdb_id.isnot(None),
-                LibraryEntry.status != WatchStatus.dropped,
-                Title.release_date.isnot(None),
-                Title.release_date < cutoff,
-            )
-        )
-        if status_filter is not None:
-            film_query = film_query.filter(LibraryEntry.status == status_filter)
-        for entry, title in film_query.all():
-            out.append({
-                "item_id": entry.id,
-                "media_type": "film",
-                "title": title.title,
-                "tmdb_id": title.tmdb_id,
-                "poster_url": entry.poster_url,
-                "date": title.release_date.isoformat(),
-                "days_until": (title.release_date - today).days,
-                "season": None,
-                "episode": None,
-                "episode_name": None,
-            })
-
+    if query.media_type is None or query.media_type == MediaType.tv_show:
+        out.extend(_tv_history(db, background_tasks, user.id, cut))
+    if query.media_type is None or query.media_type == MediaType.film:
+        out.extend(_film_history(db, user.id, cut))
     out.sort(key=lambda e: e["date"], reverse=True)
-    return _whole_days(out, limit)
+    return _whole_days(out, cut.limit)

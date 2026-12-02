@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/11/25 10:25:57.322844
+Revised: 2026/12/01 10:28:32.547157
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -111,7 +113,7 @@ def _set_site_settings(**kwargs):
         db.close()
 
 
-def _make_invite(max_uses=1, uses=0, revoked=False, expires_at=None) -> str:
+def _make_invite(max_uses=1, uses=0, expires_at=None, **fields) -> str:
     code = secrets.token_urlsafe(10)
     db = SessionLocal()
     try:
@@ -122,7 +124,7 @@ def _make_invite(max_uses=1, uses=0, revoked=False, expires_at=None) -> str:
                 max_uses=max_uses,
                 uses=uses,
                 expires_at=expires_at,
-                revoked=revoked,
+                **fields,
             )
         )
         db.commit()

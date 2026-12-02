@@ -2,6 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/28 15:40:00.000000
+Revised: 2026/12/02 18:54:53.800579
 
 Server-Sent Events stream: pushes account-level events (currently just
 `settings_changed`) to every open session of the caller's account, so a
@@ -14,19 +15,26 @@ no prebuilt wheels for the frontend's Android/iOS build targets).
 
 import asyncio
 import logging
+from collections.abc import AsyncIterator, Callable
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request, status
 from starlette.responses import StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from ..database import SessionLocal
-from ..events import subscribe, unsubscribe
+from ..events import try_subscribe, unsubscribe
 from ..users.auth import get_current_user
 
 router = APIRouter(prefix="/events", tags=["events"])
 _log = logging.getLogger(__name__)
 
 _HEARTBEAT_SECONDS = 25.0
+# A stream can stay open for hours: its token is checked again this often,
+# so a ban, a password change or a deleted account ends it.
+_REVALIDATE_SECONDS = 300.0
+# Open streams per account: one per signed-in device is the normal case.
+MAX_STREAMS_PER_USER = 10
 
 
 def _bearer_token(request: Request) -> str:
@@ -46,28 +54,81 @@ def _user_id(token: str) -> int:
         return get_current_user(token=token, db=db).id
 
 
+async def _still_signed_in(token: str) -> bool:
+    try:
+        await anyio.to_thread.run_sync(_user_id, token)
+    except HTTPException as exc:
+        _log.info("event stream ended: its session is no longer valid (%s)", exc.status_code)
+        return False
+    return True
+
+
+class _ReservedStream(StreamingResponse):
+    """An event stream that holds its subscriber slot from the moment the
+    response is returned until the response ends. The body generator may never
+    start (a client gone before its first read), so the release can't rely on
+    the generator's own finally: it runs here, whatever happened to the body."""
+
+    def __init__(self, body: AsyncIterator[str], release: Callable[[], None]):
+        super().__init__(body, media_type="text/event-stream")
+        self._release = release
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._release()
+
+
+async def _next_event(queue: asyncio.Queue) -> str | None:
+    """The next queued event type, or None when none came within the heartbeat interval."""
+    try:
+        return await asyncio.wait_for(queue.get(), timeout=_HEARTBEAT_SECONDS)
+    except TimeoutError:
+        return None
+
+
+async def _recheck_if_due(token: str, loop: asyncio.AbstractEventLoop, recheck_at: float) -> float | None:
+    """The next time to re-check the session, or None when it has ended and
+    the stream must close."""
+    if loop.time() < recheck_at:
+        return recheck_at
+    if not await _still_signed_in(token):
+        return None
+    return loop.time() + _REVALIDATE_SECONDS
+
+
+async def _events(request: Request, queue: asyncio.Queue, token: str, release: Callable[[], None]):
+    loop = asyncio.get_running_loop()
+    recheck_at = loop.time() + _REVALIDATE_SECONDS
+    try:
+        while not await request.is_disconnected():
+            event_type = await _next_event(queue)
+            if event_type is not None:
+                yield f"event: {event_type}\ndata: {{}}\n\n"
+                continue
+            recheck_at = await _recheck_if_due(token, loop, recheck_at)
+            if recheck_at is None:
+                return
+            # SSE comment line — keeps proxies/idle timeouts from closing the connection
+            yield ": heartbeat\n\n"
+    finally:
+        release()
+
+
 @router.get("")
 async def stream(request: Request):
+    token = _bearer_token(request)
     # In a worker thread: waiting for a pooled connection here would stop
     # every other request with it.
-    user_id = await anyio.to_thread.run_sync(_user_id, _bearer_token(request))
+    user_id = await anyio.to_thread.run_sync(_user_id, token)
+    # Reserved now, before the response goes out: a check made when the body
+    # starts would let concurrent connects all pass it and exceed the cap.
+    queue = try_subscribe(user_id, asyncio.get_running_loop(), MAX_STREAMS_PER_USER)
+    if queue is None:
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail="Too many open event streams")
 
-    async def gen():
-        # subscribed here, not before: a client gone before the first read
-        # never starts this generator, so nothing would unsubscribe it
-        queue = subscribe(user_id, asyncio.get_running_loop())
-        try:
-            while True:
-                if await request.is_disconnected():
-                    return
-                try:
-                    event_type = await asyncio.wait_for(queue.get(), timeout=_HEARTBEAT_SECONDS)
-                except TimeoutError:
-                    # SSE comment line — keeps proxies/idle timeouts from closing the connection
-                    yield ": heartbeat\n\n"
-                    continue
-                yield f"event: {event_type}\ndata: {{}}\n\n"
-        finally:
-            unsubscribe(user_id, queue)
+    def release() -> None:
+        unsubscribe(user_id, queue)  # idempotent: the body's finally and the response's may both call it
 
-    return StreamingResponse(gen(), media_type="text/event-stream")
+    return _ReservedStream(_events(request, queue, token, release), release)

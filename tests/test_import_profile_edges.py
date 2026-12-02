@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.265832
-Revised: 2026/11/25 16:04:19.537423
+Revised: 2026/12/01 10:28:33.893584
 
 Renar-export import corners (an airing show exported as completed, an entry
 deleted mid-import, long reply threads, re-imported and empty replies),
@@ -129,12 +129,14 @@ def test_import_skips_progress_sync_for_an_entry_deleted_after_its_watches(clien
 # ---------------------------------------------------------------------------
 
 
-def _thread(replies: int, *, empty_reply: bool = False) -> list[dict]:
+def _thread(replies: int) -> list[dict]:
     rows = [{"id": 1, **_SHOW, "text": "root", "parent_id": None}]
     rows += [{"id": 1 + n, "text": f"reply {n}", "parent_id": 1} for n in range(1, replies + 1)]
-    if empty_reply:
-        rows.append({"id": 10_000, "text": "", "parent_id": 1})
     return rows
+
+
+def _thread_with_empty_reply(replies: int) -> list[dict]:
+    return _thread(replies) + [{"id": 10_000, "text": "", "parent_id": 1}]
 
 
 def test_import_long_reply_thread_reports_progress(client, alice, monkeypatch):
@@ -151,7 +153,7 @@ def test_import_long_reply_thread_reports_progress(client, alice, monkeypatch):
 
 def test_reimported_replies_are_matched_and_empty_ones_skipped(client, alice):
     _, headers = alice
-    data = _export(comments=_thread(2, empty_reply=True))
+    data = _export(comments=_thread_with_empty_reply(2))
 
     first = _import(client, headers, data)
     second = _import(client, headers, data)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.965957
-Revised: 2026/11/25 10:25:51.936123
+Revised: 2026/12/01 10:28:29.651983
 
 What goes into a personal-data export (users/export.py), one function per
 file in the archive (the library is in export_library.py): everything the account's owner gave Renar or made by
@@ -40,7 +40,7 @@ from ..models import (
     UserBlock,
     UserReport,
 )
-from ..social.comment_threads import resolve_root_scope
+from ..social.comment_threads import Scope, root_scopes
 from .export_format import image_ref, iso, title_ref
 
 
@@ -79,8 +79,8 @@ def profile(user: User) -> dict:
     }
 
 
-def _comment(db: Session, comment: Comment) -> dict:
-    title_id, season, episode = resolve_root_scope(db, comment)
+def _comment(comment: Comment, scope: Scope, titles: dict[int, Title]) -> dict:
+    title_id, season, episode = scope
     return {
         # `id`/`parent_id` are this instance's own row ids, not portable
         # identifiers — kept so build_import can restitch reply chains: a
@@ -92,7 +92,7 @@ def _comment(db: Session, comment: Comment) -> dict:
         "id": comment.id,
         "parent_id": comment.parent_id,
         "text": comment.text,
-        **title_ref(db.get(Title, title_id) if title_id else None),
+        **title_ref(titles.get(title_id)),
         "season": season,
         "episode": episode,
         "is_reply": comment.parent_id is not None,
@@ -101,8 +101,12 @@ def _comment(db: Session, comment: Comment) -> dict:
 
 
 def comments(user: User, db: Session) -> list[dict]:
-    own = db.query(Comment).filter(Comment.user_id == user.id).order_by(Comment.created_at)
-    return [_comment(db, comment) for comment in own]
+    """Every comment of ``user``, in a fixed handful of queries however many."""
+    own = db.query(Comment).filter(Comment.user_id == user.id).order_by(Comment.created_at, Comment.id).all()
+    scopes = root_scopes(db, own)
+    title_ids = {title_id for title_id, _, _ in scopes.values()}
+    titles = {t.id: t for t in db.query(Title).filter(Title.id.in_(title_ids))} if title_ids else {}
+    return [_comment(comment, scopes[comment.id], titles) for comment in own]
 
 
 def _usernames(query) -> list[str]:

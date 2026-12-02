@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.312588
-Revised: 2026/11/25 10:50:20.421973
+Revised: 2026/12/01 10:28:23.282973
 
 Folding a duplicate Title into the one that holds its identity.
 
@@ -16,6 +16,7 @@ comments, reviews or list items.
 
 import logging
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from ..media.image_service import gc_image
@@ -39,10 +40,14 @@ _GAP_FIELDS = (
     "runtime_minutes",
     "total_episodes",
     "total_seasons",
+    "original_language",
     "overview",
     "tagline",
     "imdb_id",
     "wikidata_id",
+    "tvdb_id",
+    "year",
+    "release_date",
 )
 
 
@@ -62,6 +67,17 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
     if loser.id == winner.id:
         return
     _merge_library_entries(db, loser, winner)
+    # an episode both titles have keeps the survivor's runtime, unless the survivor has none
+    db.execute(
+        text(
+            "UPDATE episodes AS w SET runtime_minutes = l.runtime_minutes "
+            "FROM episodes AS l "
+            "WHERE w.title_id = :winner AND l.title_id = :loser "
+            "AND w.season = l.season AND w.episode_number = l.episode_number "
+            "AND w.runtime_minutes IS NULL AND l.runtime_minutes IS NOT NULL"
+        ),
+        {"winner": winner.id, "loser": loser.id},
+    )
     _merge_rows(db, Episode, (loser, winner), ("season", "episode_number"))
     _merge_rows(db, TmdbCache, (loser, winner), ("kind", "season", "language"))
     _merge_rows(db, Review, (loser, winner), ("user_id",))
@@ -70,7 +86,7 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
     # The triggers moved every rating to the winner's aggregates, so the
     # loser's rows are down to zero.
     db.query(EpisodeRatingAggregate).filter(EpisodeRatingAggregate.title_id == loser.id).delete()
-    _merge_metadata(loser, winner)
+    _merge_metadata(db, loser, winner)
     db.flush()
     db.delete(loser)
     db.flush()
@@ -122,7 +138,34 @@ def _merge_rows(db: Session, model: type, titles: tuple[Title, Title], key: tupl
     db.flush()
 
 
-def _merge_metadata(loser: Title, winner: Title) -> None:
+# Link tables of item 64: (table, column naming the other side). The winner
+# keeps its own links and takes the loser's missing ones, as with genres.
+_FACT_LINKS = (
+    ("title_companies", "company_id"),
+    ("title_networks", "network_id"),
+    ("title_countries", "country_code"),
+)
+
+
+def _merge_facts(db: Session, loser: Title, winner: Title) -> None:
+    for table, column in _FACT_LINKS:
+        db.execute(
+            text(
+                f"INSERT INTO {table} (title_id, {column}) "
+                f"SELECT :winner, {column} FROM {table} WHERE title_id = :loser "
+                "ON CONFLICT DO NOTHING"
+            ),
+            {"winner": winner.id, "loser": loser.id},
+        )
+        db.execute(text(f"DELETE FROM {table} WHERE title_id = :loser"), {"loser": loser.id})
+    # People (item 65): the winner keeps its own cast and crew; it takes the loser's only when it has none.
+    params = {"winner": winner.id, "loser": loser.id}
+    if not db.execute(text("SELECT EXISTS (SELECT 1 FROM title_people WHERE title_id = :winner)"), params).scalar():
+        db.execute(text("UPDATE title_people SET title_id = :winner WHERE title_id = :loser"), params)
+    db.execute(text("DELETE FROM title_people WHERE title_id = :loser"), params)
+
+
+def _merge_metadata(db: Session, loser: Title, winner: Title) -> None:
     # Genres via the ORM relationship, not a raw Core statement on
     # title_genres: `loser` is about to be db.delete()'d, and the ORM
     # independently manages its own secondary-table rows for that delete — a
@@ -131,6 +174,12 @@ def _merge_metadata(loser: Title, winner: Title) -> None:
     winner_genre_names = {g.name for g in winner.genre_rows}
     winner.genre_rows.extend(g for g in loser.genre_rows if g.name not in winner_genre_names)
     loser.genre_rows = []
+    _merge_facts(db, loser, winner)
     for field in _GAP_FIELDS:
         if getattr(winner, field) is None and getattr(loser, field) is not None:
-            setattr(winner, field, getattr(loser, field))
+            if field == "tvdb_id":  # unique per media type: the loser lets go before the winner takes it
+                value, loser.tvdb_id = loser.tvdb_id, None
+                db.flush()
+                winner.tvdb_id = value
+            else:
+                setattr(winner, field, getattr(loser, field))

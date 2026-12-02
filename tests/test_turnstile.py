@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/11/28 18:14:19.940548
+Revised: 2026/12/01 10:28:36.670620
 
 Cloudflare Turnstile gate on /auth/register. Mocks the siteverify HTTP call
 (no real network dependency in the suite) — verify_turnstile() itself is a
@@ -10,6 +10,7 @@ thin wrapper around that one call, so mocking it is exercising the same
 code path a real Cloudflare response would hit.
 """
 
+import logging
 from datetime import timedelta
 
 import httpx
@@ -25,22 +26,26 @@ PASSWORD = "password123"
 
 
 class _FakeResponse:
-    def __init__(self, success: bool):
-        self._success = success
+    def __init__(self, payload: dict):
+        self._payload = payload
 
     def raise_for_status(self):
         pass
 
     def json(self):
-        return {"success": self._success}
+        return self._payload
 
 
-def _configure_turnstile(monkeypatch, *, siteverify_success: bool):
+SITEVERIFY_PASS = {"success": True}
+SITEVERIFY_FAIL = {"success": False}
+
+
+def _configure_turnstile(monkeypatch, *, siteverify: dict):
     """Enable Turnstile for one test and return a callable that restores the
     conftest default (unconfigured — see conftest.py's env setup)."""
     settings.prod_turnstile_site_key = "test-site-key"
     settings.prod_turnstile_secret_key = "test-secret-key"
-    monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: _FakeResponse(siteverify_success))
+    monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: _FakeResponse(siteverify))
 
     def cleanup():
         settings.prod_turnstile_site_key = ""
@@ -50,7 +55,7 @@ def _configure_turnstile(monkeypatch, *, siteverify_success: bool):
 
 
 def test_registration_status_exposes_site_key_when_configured(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.get("/auth/registration-status")
         assert r.status_code == 200
@@ -66,7 +71,7 @@ def test_registration_status_hides_site_key_when_unconfigured(client):
 
 
 def test_register_rejects_missing_token_when_configured(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.post(
             "/auth/register",
@@ -79,7 +84,7 @@ def test_register_rejects_missing_token_when_configured(client, monkeypatch):
 
 
 def test_register_rejects_failed_verification(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=False)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_FAIL)
     try:
         r = client.post(
             "/auth/register",
@@ -97,7 +102,7 @@ def test_register_rejects_failed_verification(client, monkeypatch):
 
 
 def test_register_succeeds_with_valid_token(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.post(
             "/auth/register",
@@ -130,7 +135,7 @@ def test_turnstile_session_404_when_unconfigured(client):
 
 
 def test_turnstile_session_returns_session_and_site_key_when_configured(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.post("/auth/turnstile-session")
         assert r.status_code == 200
@@ -142,7 +147,7 @@ def test_turnstile_session_returns_session_and_site_key_when_configured(client, 
 
 
 def test_turnstile_widget_serves_html_with_site_key(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         session_id = client.post("/auth/turnstile-session").json()["session_id"]
         r = client.get(f"/auth/turnstile-widget/{session_id}")
@@ -154,7 +159,7 @@ def test_turnstile_widget_serves_html_with_site_key(client, monkeypatch):
 
 
 def test_turnstile_widget_404_for_unknown_session(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.get("/auth/turnstile-widget/does-not-exist")
         assert r.status_code == 404
@@ -165,7 +170,7 @@ def test_turnstile_widget_404_for_unknown_session(client, monkeypatch):
 def test_turnstile_token_roundtrip_via_callback(client, monkeypatch):
     """The widget page's own JS hits turnstile-callback; the register screen
     polls turnstile-token — this is that round trip end to end."""
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         session_id = client.post("/auth/turnstile-session").json()["session_id"]
 
@@ -187,7 +192,7 @@ def test_turnstile_token_roundtrip_via_callback(client, monkeypatch):
 
 
 def test_turnstile_callback_404_for_unknown_session(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         r = client.post("/auth/turnstile-callback/does-not-exist", params={"token": "x"})
         assert r.status_code == 404
@@ -199,7 +204,7 @@ def test_turnstile_enabled_flag_off_disables_check_even_with_keys_set(client, mo
     """TURNSTILE_ENABLED=false must be a real off switch, independent of
     whether the keys are still populated — see config.py's own docstring on
     why the flag exists separately from the keys."""
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     settings.turnstile_enabled = False
     try:
         status_resp = client.get("/auth/registration-status")
@@ -228,7 +233,7 @@ def test_turnstile_token_is_not_cacheable(client, monkeypatch):
     """Even more important than registration-status: a cached stale
     {"token": null} would make the register screen's poll loop wait out its
     full timeout after the widget already resolved."""
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         session_id = client.post("/auth/turnstile-session").json()["session_id"]
         r = client.get(f"/auth/turnstile-token/{session_id}")
@@ -238,13 +243,29 @@ def test_turnstile_token_is_not_cacheable(client, monkeypatch):
 
 
 def test_turnstile_widget_page_is_not_cacheable(client, monkeypatch):
-    cleanup = _configure_turnstile(monkeypatch, siteverify_success=True)
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
     try:
         session_id = client.post("/auth/turnstile-session").json()["session_id"]
         r = client.get(f"/auth/turnstile-widget/{session_id}")
         assert r.headers["cache-control"] == "no-store"
     finally:
         cleanup()
+
+
+def test_verify_turnstile_without_a_secret_lets_through_but_warns(caplog):
+    from renar_backend.users.turnstile import verify_turnstile
+
+    with caplog.at_level(logging.WARNING, logger="renar_backend.users.turnstile"):
+        assert verify_turnstile("", None, secret_key="") is True
+    assert "no secret key" in caplog.text
+
+
+def test_verify_turnstile_switched_off_is_silent(caplog):
+    from renar_backend.users.turnstile import verify_turnstile
+
+    with caplog.at_level(logging.WARNING, logger="renar_backend.users.turnstile"):
+        assert verify_turnstile("", None, secret_key=None) is True
+    assert caplog.text == ""
 
 
 def test_verify_turnstile_without_remote_ip_omits_remoteip_field(monkeypatch):
@@ -267,7 +288,7 @@ def test_verify_turnstile_without_remote_ip_omits_remoteip_field(monkeypatch):
         return R()
 
     monkeypatch.setattr(turnstile_module.http_client, "post", fake_post)
-    result = verify_turnstile("token", None, enabled=True, secret_key="secret")
+    result = verify_turnstile("token", None, secret_key="secret")
     assert result is True
     assert "remoteip" not in captured["data"]
 
@@ -283,16 +304,16 @@ def test_verify_turnstile_http_error_returns_false(monkeypatch):
         raise httpx.ConnectError("timeout")
 
     monkeypatch.setattr(turnstile_module.http_client, "post", _raise)
-    result = verify_turnstile("token", "1.2.3.4", enabled=True, secret_key="secret")
+    result = verify_turnstile("token", "1.2.3.4", secret_key="secret")
     assert result is False
 
 
 def test_widget_html_standalone_renders_branded_card(monkeypatch):
     """widget_html with standalone=True renders the branded standalone page —
     covers turnstile.py lines 174-191."""
-    from renar_backend.users.turnstile import widget_html
+    from renar_backend.users.turnstile import standalone_widget_html
 
-    html = widget_html("test-site-key", "sess123", "dark", standalone=True)
+    html = standalone_widget_html("test-site-key", "sess123", "dark")
     assert "rn-card" in html
     assert "rn-brand" in html
     assert "Verify you" in html
@@ -303,7 +324,7 @@ def test_widget_html_standalone_renders_branded_card(monkeypatch):
 def test_siteverify_answer_that_is_not_json_fails_the_check(monkeypatch, caplog):
     answer = httpx.Response(200, text="<html>", request=httpx.Request("POST", "https://x"))
     monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: answer)
-    assert turnstile_module.verify_turnstile("token", None, enabled=True, secret_key="secret") is False
+    assert turnstile_module.verify_turnstile("token", None, secret_key="secret") is False
     assert "isn't JSON" in caplog.text
 
 

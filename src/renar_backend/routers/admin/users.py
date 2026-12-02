@@ -2,18 +2,22 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 11:01:03.315682
+Revised: 2026/12/01 10:28:26.042188
 
 Admin user-management: list, detail, library drill-down, and all user
 action endpoints (ban/unban, premium, verify, edit, password, delete).
 """
 
+# File-size reason: the admin page module keeps its markup helpers together until
+# the admin pages are split by domain (BACKLOG B27).
+
+import enum
 import html
 import logging
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +26,7 @@ from sqlalchemy.orm import Session
 from ...constants import USERNAME_NO_AT
 from ...database import get_db
 from ...models import (
+    AdminAccount,
     Comment,
     EndpointStat,
     EpisodeWatch,
@@ -39,7 +44,7 @@ from ...models import (
 )
 from ...moderation.decisions import Measure, record_and_notify
 from ...schemas import BCRYPT_MAX_PASSWORD_BYTES
-from ...users import accounts, credentials
+from ...users import accounts, admin_devices, credentials
 from ...users.auth import hash_password
 from ...users.auth import require_admin as _require_admin
 from ._html import (
@@ -52,10 +57,12 @@ from ._html import (
     _P,
     _PAGE_CSS,
     _RESPONSIVE_CSS,
+    _ChartStyle,
     _daily_counts,
     _daily_from_map,
     _endpoint_item,
     _fmt_ts,
+    _HbarsStyle,
     _logout_button,
     _render_daily_chart,
     _render_endpoint_bars,
@@ -66,6 +73,7 @@ from ._html import (
     confirm_attr,
 )
 from ._moderation_form import NOT_MODERATION, measure_fields, optional_measure_fields, optional_reason
+from ._roles import hide_forbidden_forms
 from ._table_js import TABLE_JS, refresh_button
 
 router = APIRouter()
@@ -143,51 +151,59 @@ def _email_title(user: User) -> str:
     return "email confirmed"
 
 
-def _render_premium_actions(user: User) -> str:
-    """Grant/revoke premium time and approve/revoke the verified badge."""
-    uid = user.id
+def _premium_state_text(user: User) -> str:
     if user.is_premium and user.premium_until >= PREMIUM_FOREVER:
-        premium_state = "Premium active forever"
-    elif user.is_premium:
-        premium_state = f"Premium active until {_fmt_ts(user.premium_until)}"
-    elif user.premium_until:
-        premium_state = f"Premium lapsed {_fmt_ts(user.premium_until)}"
-    else:
-        premium_state = "No premium"
-    revoke = ""
+        return "Premium active forever"
+    if user.is_premium:
+        return f"Premium active until {_fmt_ts(user.premium_until)}"
     if user.premium_until:
-        revoke = (
-            f'<form method="post" action="{_P}/users/{uid}/premium/revoke" style="display:contents"'
-            f" {confirm_attr(f'Revoke premium for [{user.username}]?')}>"
-            f'<button class="btn-sm" type="submit">Revoke premium</button></form>'
-        )
+        return f"Premium lapsed {_fmt_ts(user.premium_until)}"
+    return "No premium"
+
+
+def _revoke_premium_button(user: User) -> str:
+    if not user.premium_until:
+        return ""
+    return (
+        f'<form method="post" action="{_P}/users/{user.id}/premium/revoke" style="display:contents"'
+        f" {confirm_attr(f'Revoke premium for [{user.username}]?')}>"
+        f'<button class="btn-sm" type="submit">Revoke premium</button></form>'
+    )
+
+
+def _verify_action(user: User) -> str:
+    uid = user.id
     if user.verified:
-        verify_action = (
+        return (
             f'<form method="post" action="{_P}/users/{uid}/unverify" style="display:contents"'
             f" {confirm_attr(f'Revoke verified badge for [{user.username}]?')}>"
             f'<button class="btn-sm" type="submit">Revoke verified</button></form>'
         )
-    elif user.verification_requested:
-        verify_action = (
+    if user.verification_requested:
+        return (
             f'<form method="post" action="{_P}/users/{uid}/verify" style="display:contents"'
             f" {confirm_attr(f'Grant verified badge to [{user.username}]?')}>"
             f'<button class="btn-sm btn-good" type="submit">Approve verification</button></form>'
             f'<form method="post" action="{_P}/users/{uid}/verify/deny" style="display:contents">'
             f'<button class="btn-sm" type="submit">Deny request</button></form>'
         )
-    else:
-        verify_action = (
-            f'<form method="post" action="{_P}/users/{uid}/verify" style="display:contents"'
-            f" {confirm_attr(f'Grant verified badge to [{user.username}]?')}>"
-            f'<button class="btn-sm btn-good" type="submit">Grant verified</button></form>'
-        )
+    return (
+        f'<form method="post" action="{_P}/users/{uid}/verify" style="display:contents"'
+        f" {confirm_attr(f'Grant verified badge to [{user.username}]?')}>"
+        f'<button class="btn-sm btn-good" type="submit">Grant verified</button></form>'
+    )
+
+
+def _render_premium_actions(user: User) -> str:
+    """Grant/revoke premium time and approve/revoke the verified badge."""
+    uid = user.id
     return f"""
     <div class="actions-card">
       <div class="actions-title">Premium &amp; verification</div>
       <div class="action-row">
         <span class="action-label">Status</span>
-        <span style="font-size:.82rem;color:var(--text-2)">{premium_state}</span>
-        {revoke}
+        <span style="font-size:.82rem;color:var(--text-2)">{_premium_state_text(user)}</span>
+        {_revoke_premium_button(user)}
       </div>
       <form class="action-row" method="post" action="{_P}/users/{uid}/premium">
         <label for="grant-days">Grant days</label>
@@ -208,45 +224,58 @@ def _render_premium_actions(user: User) -> str:
       <div class="action-sep"></div>
       <div class="action-row">
         <span class="action-label">Verified badge</span>
-        {verify_action}
+        {_verify_action(user)}
       </div>
     </div>"""
 
 
-def _render_account_actions(user: User, is_reviewer: bool = False) -> str:
-    """Inline admin controls: edit username/email, set a new password, ban/delete."""
+class _ReviewerState(enum.StrEnum):
+    """Whether the user is on the reviewer whitelist, which picks the toggle's label."""
+
+    LISTED = "listed"
+    UNLISTED = "unlisted"
+
+
+def _review_whitelist_action(user: User, reviewer: _ReviewerState) -> str:
     uid = user.id
-    if is_reviewer:
-        review_whitelist_action = (
+    if reviewer is _ReviewerState.LISTED:
+        return (
             f'<form method="post" action="{_P}/users/{uid}/unwhitelist-review" style="display:contents">'
             f'{optional_measure_fields()}<button class="btn-sm" type="submit">Remove from reviewer whitelist</button>'
             "</form>"
         )
-    else:
-        review_whitelist_action = (
-            f'<form method="post" action="{_P}/users/{uid}/whitelist-review" style="display:contents">'
-            f'<button class="btn-sm btn-good" type="submit">Add to reviewer whitelist</button></form>'
-        )
+    return (
+        f'<form method="post" action="{_P}/users/{uid}/whitelist-review" style="display:contents">'
+        f'<button class="btn-sm btn-good" type="submit">Add to reviewer whitelist</button></form>'
+    )
+
+
+def _ban_action(user: User) -> str:
+    uid = user.id
     if user.banned:
-        ban_action = (
+        return (
             f'<form method="post" action="{_P}/users/{uid}/unban" style="display:contents">'
             f'<button class="btn-sm" type="submit">Unban</button></form>'
         )
-    else:
-        message = f"Ban [{user.username}]? They will be signed out, unable to log back in, and e-mailed the reason."
-        ban_action = (
-            f'<form method="post" action="{_P}/users/{uid}/ban" style="display:contents" {confirm_attr(message)}>'
-            f'{measure_fields()}<button class="btn-sm" type="submit">Ban</button></form>'
-        )
-    cancel_deletion_action = (
-        f'<form method="post" action="{_P}/users/{uid}/cancel-deletion" style="display:contents">'
-        f'<button class="btn-sm" type="submit">Cancel pending deletion</button></form>'
-        if user.deletion_requested_at
-        else ""
+    message = f"Ban [{user.username}]? They will be signed out, unable to log back in, and e-mailed the reason."
+    return (
+        f'<form method="post" action="{_P}/users/{uid}/ban" style="display:contents" {confirm_attr(message)}>'
+        f'{measure_fields()}<button class="btn-sm" type="submit">Ban</button></form>'
     )
+
+
+def _cancel_deletion_action(user: User) -> str:
+    if not user.deletion_requested_at:
+        return ""
+    return (
+        f'<form method="post" action="{_P}/users/{user.id}/cancel-deletion" style="display:contents">'
+        f'<button class="btn-sm" type="submit">Cancel pending deletion</button></form>'
+    )
+
+
+def _account_edit_forms(user: User) -> str:
+    uid = user.id
     return f"""
-    <div class="actions-card">
-      <div class="actions-title">Account actions</div>
       <form class="action-row" method="post" action="{_P}/users/{uid}/edit">
         <label for="edit-username">Username</label>
         <input class="action-input" type="text" name="username" id="edit-username"
@@ -267,7 +296,25 @@ def _render_account_actions(user: User, is_reviewer: bool = False) -> str:
         <input class="action-input" type="password" name="new_password" id="edit-password"
                placeholder="at least 8 characters" minlength="8" maxlength="72" required>
         <button class="btn-save" type="submit">Set password</button>
-      </form>
+      </form>"""
+
+
+def _delete_account_form(user: User) -> str:
+    uid = user.id
+    return f"""
+        <form method="post" action="{_P}/users/{uid}/delete" style="display:contents"
+              {confirm_attr(f"Permanently delete [{user.username}] and all their data?")}>
+          {optional_measure_fields()}
+          <button class="btn-sm btn-purge" type="submit">Delete account</button>
+        </form>"""
+
+
+def _render_account_actions(user: User, reviewer: _ReviewerState) -> str:
+    """Inline admin controls: edit username/email, set a new password, ban/delete."""
+    uid = user.id
+    return f"""
+    <div class="actions-card">
+      <div class="actions-title">Account actions</div>{_account_edit_forms(user)}
       <div class="action-sep"></div>
       <div class="action-danger">
         <form method="post" action="{_P}/users/{uid}/reset-login-limit" style="display:contents">
@@ -276,14 +323,9 @@ def _render_account_actions(user: User, is_reviewer: bool = False) -> str:
         <form method="post" action="{_P}/users/{uid}/reset-onboarding" style="display:contents">
           <button class="btn-sm" type="submit">Reset onboarding</button>
         </form>
-        {ban_action}
-        {cancel_deletion_action}
-        {review_whitelist_action}
-        <form method="post" action="{_P}/users/{uid}/delete" style="display:contents"
-              {confirm_attr(f"Permanently delete [{user.username}] and all their data?")}>
-          {optional_measure_fields()}
-          <button class="btn-sm btn-purge" type="submit">Delete account</button>
-        </form>
+        {_ban_action(user)}
+        {_cancel_deletion_action(user)}
+        {_review_whitelist_action(user, reviewer)}{_delete_account_form(user)}
       </div>
     </div>"""
 
@@ -310,23 +352,42 @@ class _UserActivity:
     is_reviewer: bool
 
 
-def _render_user_detail(user: User, activity: _UserActivity) -> str:
-    name_esc = html.escape(user.username)
+def _detail_avatar(user: User) -> str:
     if user.avatar:
-        avatar = f'<img class="detail-avatar" src="{html.escape(user.avatar)}" alt="">'
-    else:
-        avatar = f'<span class="detail-avatar-fallback">{avatar_letter(user.username)}</span>'
-    banned_badge = '<span class="pill">banned</span>' if user.banned else ""
-    if user.deletion_requested_at:
-        banned_badge += (
-            f'<span class="pill" title="requested {user.deletion_requested_at:%Y-%m-%d %H:%M}">pending deletion</span>'
-        )
-    if activity.is_reviewer:
-        banned_badge += '<span class="pill">reviewer</span>'
-    banned_badge += _premium_pills(user)
-    email_title = _email_title(user)
+        return f'<img class="detail-avatar" src="{html.escape(user.avatar)}" alt="">'
+    return f'<span class="detail-avatar-fallback">{avatar_letter(user.username)}</span>'
 
-    tiles = "".join([
+
+def _detail_badges(user: User, activity: _UserActivity) -> str:
+    badges = '<span class="pill">banned</span>' if user.banned else ""
+    if user.deletion_requested_at:
+        requested = f"{user.deletion_requested_at:%Y-%m-%d %H:%M}"
+        badges += f'<span class="pill" title="requested {requested}">pending deletion</span>'
+    if activity.is_reviewer:
+        badges += '<span class="pill">reviewer</span>'
+    return badges + _premium_pills(user)
+
+
+def _detail_head(user: User, activity: _UserActivity) -> str:
+    return f"""
+    <div class="detail-head">
+      {_detail_avatar(user)}
+      <div class="detail-id">
+        <div class="detail-name">{html.escape(user.username)}{_detail_badges(user, activity)}</div>
+        <div class="detail-email">
+          <span class="{_email_class(user)}" title="{_email_title(user)}">{html.escape(user.email)}</span>
+        </div>
+        <div class="detail-meta">
+          <div>Joined {_fmt_ts(user.created_at)}</div>
+          <div>Last login {_fmt_ts(activity.last_login)}</div>
+          <div>Last active {_fmt_ts(user.last_active_at)}</div>
+        </div>
+      </div>
+    </div>"""
+
+
+def _activity_tiles(activity: _UserActivity) -> str:
+    return "".join([
         _stat_tile("Logins", activity.logins),
         _stat_tile("API requests", activity.requests),
         _stat_tile("Library items", activity.library_items),
@@ -335,26 +396,30 @@ def _render_user_detail(user: User, activity: _UserActivity) -> str:
         _stat_tile("Episodes watched", activity.episodes_watched),
     ])
 
+
+def _activity_charts(user: User, activity: _UserActivity) -> str:
     endpoints_href = f"{_P}/users/{user.id}/endpoints"
     requests_footer = f'<a class="ep-more" href="{endpoints_href}">View endpoint breakdown &rarr;</a>'
-    charts = "".join([
-        _render_daily_chart("Requests per day", activity.request_series, "requests", footer=requests_footer),
+    return "".join([
+        _render_daily_chart(
+            "Requests per day", activity.request_series, "requests", style=_ChartStyle(footer=requests_footer)
+        ),
         _render_daily_chart("Connections per day", _daily_counts(activity.login_ts), "logins"),
         _render_daily_chart("Watches per day", _daily_counts(activity.watch_ts), "watches"),
         _render_daily_chart("Comments per day", _daily_counts(activity.comment_ts), "comments"),
         _render_daily_chart("Library adds per day", _daily_counts(activity.add_ts), "added"),
-        _render_hbars("Library by type", activity.by_type, "items", cap=True),
-        _render_hbars("Library by status", activity.by_status, "items", cap=True),
+        _render_hbars("Library by type", activity.by_type, "items", _HbarsStyle(label_class="hbar-label cap")),
+        _render_hbars("Library by status", activity.by_status, "items", _HbarsStyle(label_class="hbar-label cap")),
     ])
-    cards = _render_account_actions(user, activity.is_reviewer) + _render_premium_actions(user)
-    actions = f'<div class="actions-grid" id="actions">{cards}</div>'
 
+
+def _detail_document(title: str, body: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{name_esc} &middot; renar</title>
+  <title>{title} &middot; renar</title>
   <link rel="icon" href="{_FAVICON}">
   <style>{_BASE_CSS}{_PAGE_CSS}{_DETAIL_CSS}{_RESPONSIVE_CSS}</style>
 </head>
@@ -374,32 +439,27 @@ def _render_user_detail(user: User, activity: _UserActivity) -> str:
   </header>
 
   <div class="page">
-    <a class="back-link" href="{_P}/users">&#8592; Back to users</a>
-
-    <div class="detail-head">
-      {avatar}
-      <div class="detail-id">
-        <div class="detail-name">{name_esc}{banned_badge}</div>
-        <div class="detail-email">
-          <span class="{_email_class(user)}" title="{email_title}">{html.escape(user.email)}</span>
-        </div>
-        <div class="detail-meta">
-          <div>Joined {_fmt_ts(user.created_at)}</div>
-          <div>Last login {_fmt_ts(activity.last_login)}</div>
-          <div>Last active {_fmt_ts(user.last_active_at)}</div>
-        </div>
-      </div>
-    </div>
-
-    {actions}
-
-    <div class="stats">{tiles}</div>
-
-    <div class="charts-grid">{charts}</div>
+{body}
   </div>
   {_CHART_TIP}
 </body>
 </html>"""
+
+
+def _render_user_detail(user: User, activity: _UserActivity) -> str:
+    reviewer = _ReviewerState.LISTED if activity.is_reviewer else _ReviewerState.UNLISTED
+    cards = _render_account_actions(user, reviewer) + _render_premium_actions(user)
+    body = f"""
+    <a class="back-link" href="{_P}/users">&#8592; Back to users</a>
+
+{_detail_head(user, activity)}
+
+    <div class="actions-grid" id="actions">{cards}</div>
+
+    <div class="stats">{_activity_tiles(activity)}</div>
+
+    <div class="charts-grid">{_activity_charts(user, activity)}</div>"""
+    return _detail_document(html.escape(user.username), body)
 
 
 def _account_link(user_id: int, label: str, css: str) -> str:
@@ -412,49 +472,62 @@ def _ts_cell(ts: datetime | None) -> str:
     return f'<td class="td-ts" data-sort="{ts.isoformat() if ts else ""}">{_fmt_ts(ts)}</td>'
 
 
-def _render_users(
-    users: list[User],
-    item_counts: dict[int, int],
-    comment_counts: dict[int, int],
-    login_counts: dict[int, int],
-    last_logins: dict,
-    request_counts: dict[int, int],
-    totals: dict[str, int],
-    page: int = 1,
-    total_pages: int = 1,
-) -> str:
-    rows = ""
-    for u in sorted(users, key=lambda u: u.username.lower()):
-        name_esc = html.escape(u.username)
-        if u.avatar:
-            avatar = f'<img class="avatar" src="{html.escape(u.avatar)}" alt="">'
-        else:
-            avatar = f'<span class="avatar-fallback">{avatar_letter(u.username)}</span>'
-        name_link = f'<a class="td-link" href="{_P}/users/{u.id}">{name_esc}</a>'
-        badge = ""
-        if u.banned:
-            ban_action = f"""<form method="post" action="{_P}/users/{u.id}/unban" style="display:contents">
+@dataclass(frozen=True)
+class _UsersPage:
+    """Everything the user manager's list page shows."""
+
+    users: list[User]
+    item_counts: dict[int, int]
+    comment_counts: dict[int, int]
+    login_counts: dict[int, int]
+    last_logins: dict
+    request_counts: dict[int, int]
+    totals: dict[str, int]
+    page: int = 1
+    total_pages: int = 1
+
+
+def _user_badges(u: User) -> tuple[str, str]:
+    """(ban or unban action, name badges) for one row."""
+    if u.banned:
+        ban_action = f"""<form method="post" action="{_P}/users/{u.id}/unban" style="display:contents">
               <button class="btn-sm" type="submit">Unban</button>
             </form>"""
-            badge = ' <span class="pill" style="margin-left:.4rem">banned</span>'
-        else:
-            ban_action = _account_link(u.id, "Ban&hellip;", "btn-warn")
-        badge += _premium_pills(u)
-        email_title = _email_title(u)
-        n_comments = comment_counts.get(u.id, 0)
-        comments_cell = str(n_comments)
-        if n_comments:
-            comments_cell = f'<a class="td-link" href="{_P}/comments?user_id={u.id}">{n_comments}</a>'
-        rows += f"""
+        badge = ' <span class="pill" style="margin-left:.4rem">banned</span>'
+    else:
+        ban_action = _account_link(u.id, "Ban&hellip;", "btn-warn")
+        badge = ""
+    return ban_action, badge + _premium_pills(u)
+
+
+def _user_avatar(u: User) -> str:
+    if u.avatar:
+        return f'<img class="avatar" src="{html.escape(u.avatar)}" alt="">'
+    return f'<span class="avatar-fallback">{avatar_letter(u.username)}</span>'
+
+
+def _comments_cell(user_id: int, n_comments: int) -> str:
+    if not n_comments:
+        return str(n_comments)
+    return f'<a class="td-link" href="{_P}/comments?user_id={user_id}">{n_comments}</a>'
+
+
+def _user_row(u: User, view: _UsersPage) -> str:
+    name_esc = html.escape(u.username)
+    ban_action, badge = _user_badges(u)
+    name_link = f'<a class="td-link" href="{_P}/users/{u.id}">{name_esc}</a>'
+    comments_cell = _comments_cell(u.id, view.comment_counts.get(u.id, 0))
+    email_span = f'<span class="{_email_class(u)}" title="{_email_title(u)}">{html.escape(u.email)}</span>'
+    return f"""
         <tr>
-          <td class="td-label"><div class="user-cell">{avatar}<span>{name_link}{badge}</span></div></td>
-          <td class="td-email"><span class="{_email_class(u)}" title="{email_title}">{html.escape(u.email)}</span></td>
-          <td class="td-count">{item_counts.get(u.id, 0)}</td>
+          <td class="td-label"><div class="user-cell">{_user_avatar(u)}<span>{name_link}{badge}</span></div></td>
+          <td class="td-email">{email_span}</td>
+          <td class="td-count">{view.item_counts.get(u.id, 0)}</td>
           <td class="td-count">{comments_cell}</td>
-          <td class="td-count">{login_counts.get(u.id, 0)}</td>
-          <td class="td-count">{request_counts.get(u.id, 0)}</td>
+          <td class="td-count">{view.login_counts.get(u.id, 0)}</td>
+          <td class="td-count">{view.request_counts.get(u.id, 0)}</td>
           {_ts_cell(u.created_at)}
-          {_ts_cell(last_logins.get(u.id))}
+          {_ts_cell(view.last_logins.get(u.id))}
           {_ts_cell(u.last_active_at)}
           <td><div class="td-actions">
             {ban_action}
@@ -462,19 +535,31 @@ def _render_users(
           </div></td>
         </tr>"""
 
-    empty_row = '<tr><td colspan="10" class="empty">No users</td></tr>' if not rows else ""
 
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>User Manager &middot; renar</title>
-  <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_RESPONSIVE_CSS}</style>
-</head>
-<body>
+_TOTAL_STATS = (
+    ("Users", "stat-users", "users"),
+    ("Media Items", "stat-items", "items"),
+    ("Episode Watches", "stat-watches", "watches"),
+    ("Comments", "stat-comments", "comments"),
+    ("Active Today", "stat-active-today", "active_today"),
+    ("Active (7d)", "stat-active-7d", "active_7d"),
+    ("Hero on", "stat-home-hero", "home_hero_on"),
+    ("Opens on Home", "stat-home-launch", "home_on_launch_on"),
+    ("Bypassed Confirmation", "stat-bypassed-confirmation", "bypassed_confirmation"),
+)
 
+
+def _totals_stats(totals: dict[str, int]) -> str:
+    cells = "".join(
+        f'<div class="stat"><div class="stat-label">{label}</div>'
+        f'<div class="stat-value" id="{element_id}">{totals[key]}</div></div>'
+        for label, element_id, key in _TOTAL_STATS
+    )
+    return f'<div class="stats">{cells}</div>'
+
+
+def _users_topbar() -> str:
+    return f"""
   <header class="topbar">
     <a class="topbar-brand-link" href="{_P}">
       <div class="logo">&#x1F465;</div>
@@ -486,54 +571,16 @@ def _render_users(
     <div class="topbar-fill"></div>
     <a class="admin-pill" href="{_P}">Admin</a>
     {_logout_button()}
-  </header>
+  </header>"""
 
-  <div class="page">
 
-    <div class="stats">
-      <div class="stat">
-        <div class="stat-label">Users</div>
-        <div class="stat-value" id="stat-users">{totals["users"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Media Items</div>
-        <div class="stat-value" id="stat-items">{totals["items"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Episode Watches</div>
-        <div class="stat-value" id="stat-watches">{totals["watches"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Comments</div>
-        <div class="stat-value" id="stat-comments">{totals["comments"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Active Today</div>
-        <div class="stat-value" id="stat-active-today">{totals["active_today"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Active (7d)</div>
-        <div class="stat-value" id="stat-active-7d">{totals["active_7d"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Hero on</div>
-        <div class="stat-value" id="stat-home-hero">{totals["home_hero_on"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Opens on Home</div>
-        <div class="stat-value" id="stat-home-launch">{totals["home_on_launch_on"]}</div>
-      </div>
-      <div class="stat">
-        <div class="stat-label">Bypassed Confirmation</div>
-        <div class="stat-value" id="stat-bypassed-confirmation">{totals["bypassed_confirmation"]}</div>
-      </div>
-    </div>
-
+def _users_table_card(view: _UsersPage, rows: str) -> str:
+    return f"""
     <div class="card">
       <div class="card-header">
         {refresh_button("Refresh users")}
         <h2 class="card-title">Users</h2>
-        <span class="pill" id="pill-users">{totals["users"]} registered</span>
+        <span class="pill" id="pill-users">{view.totals["users"]} registered</span>
       </div>
       <div style="overflow-x:auto">
       <table id="users-table">
@@ -552,11 +599,32 @@ def _render_users(
           </tr>
         </thead>
         <tbody id="users-tbody">
-          {rows}{empty_row}
+          {rows}
         </tbody>
       </table>
       </div>
-    </div>
+    </div>"""
+
+
+def _users_document(view: _UsersPage, rows: str) -> str:
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>User Manager &middot; renar</title>
+  <link rel="icon" href="{_FAVICON}">
+  <style>{_BASE_CSS}{_PAGE_CSS}{_RESPONSIVE_CSS}</style>
+</head>
+<body>
+
+{_users_topbar()}
+
+  <div class="page">
+
+{_totals_stats(view.totals)}
+
+{_users_table_card(view, rows)}
 
   </div>
 
@@ -568,9 +636,16 @@ def _render_users(
       return refreshParts(stats.concat('users-tbody', 'pill-users'), resortUsers);
     }}
   </script>
-  {_pagination_nav(page, total_pages)}
+  {_pagination_nav(view.page, view.total_pages)}
 </body>
 </html>"""
+
+
+def _render_users(view: _UsersPage) -> str:
+    rows = "".join(_user_row(u, view) for u in sorted(view.users, key=lambda u: u.username.lower()))
+    if not rows:
+        rows = '<tr><td colspan="10" class="empty">No users</td></tr>'
+    return _users_document(view, rows)
 
 
 def _pagination_nav(page: int, total_pages: int) -> str:
@@ -622,7 +697,7 @@ def _render_user_library(user: User, entries: list[LibraryEntry], filter_label: 
       </table>
       </div>
     </div>"""
-    return _usage_page(f"{user.username} · library", "&#x1F4DA;", f"{_P}/users/{user.id}", "Back to user", inner)
+    return _usage_page(f"{user.username} · library", "&#x1F4DA;", (f"{_P}/users/{user.id}", "Back to user"), inner)
 
 
 # ---------------------------------------------------------------------------
@@ -630,71 +705,16 @@ def _render_user_library(user: User, entries: list[LibraryEntry], filter_label: 
 # ---------------------------------------------------------------------------
 
 
-@router.get("/users", response_class=HTMLResponse, include_in_schema=False)
-def list_users(
-    page: int = Query(default=1, ge=1),
-    _: str = Depends(_require_admin),
-    db: Session = Depends(get_db),
-):
-    total_users = db.query(func.count(User.id)).scalar() or 0
-    offset = (page - 1) * _USERS_PAGE_SIZE
-    users = db.query(User).order_by(User.username).offset(offset).limit(_USERS_PAGE_SIZE).all()
-    # Aggregate lookups scoped to the current page only — avoids full-table
-    # GROUP BY scans on every render when the user base is large.
-    page_user_ids = [u.id for u in users]
-    item_counts = (
-        dict(
-            db.query(LibraryEntry.user_id, func.count())
-            .filter(LibraryEntry.user_id.in_(page_user_ids))
-            .group_by(LibraryEntry.user_id)
-            .all()
-        )
-        if page_user_ids
-        else {}
-    )
-    comment_counts = (
-        dict(
-            db.query(Comment.user_id, func.count())
-            .filter(Comment.user_id.in_(page_user_ids))
-            .group_by(Comment.user_id)
-            .all()
-        )
-        if page_user_ids
-        else {}
-    )
-    login_counts = (
-        dict(
-            db.query(LoginEvent.user_id, func.count())
-            .filter(LoginEvent.user_id.in_(page_user_ids))
-            .group_by(LoginEvent.user_id)
-            .all()
-        )
-        if page_user_ids
-        else {}
-    )
-    last_logins = (
-        dict(
-            db.query(LoginEvent.user_id, func.max(LoginEvent.created_at))
-            .filter(LoginEvent.user_id.in_(page_user_ids))
-            .group_by(LoginEvent.user_id)
-            .all()
-        )
-        if page_user_ids
-        else {}
-    )
-    request_counts = (
-        {
-            uid: int(total)
-            for uid, total in db.query(RequestDay.user_id, func.sum(RequestDay.count))
-            .filter(RequestDay.user_id.in_(page_user_ids))
-            .group_by(RequestDay.user_id)
-            .all()
-        }
-        if page_user_ids
-        else {}
-    )
+def _per_user_counts(db: Session, user_col, aggregate, page_user_ids: list[int]) -> dict:
+    """One grouped aggregate per user for the users on this page; empty when the page is empty."""
+    if not page_user_ids:
+        return {}
+    return dict(db.query(user_col, aggregate).filter(user_col.in_(page_user_ids)).group_by(user_col).all())
+
+
+def _site_totals(db: Session, total_users: int) -> dict[str, int]:
     now = utcnow()
-    totals = {
+    return {
         "users": total_users,
         "items": db.query(func.count(LibraryEntry.id)).scalar() or 0,
         "watches": db.query(func.count(EpisodeWatch.id)).scalar() or 0,
@@ -713,18 +733,35 @@ def list_users(
         .scalar()
         or 0,
     }
-    total_pages = max(1, -(-total_users // _USERS_PAGE_SIZE))  # ceiling division
-    return _render_users(
-        users,
-        item_counts,
-        comment_counts,
-        login_counts,
-        last_logins,
-        request_counts,
-        totals,
+
+
+@router.get("/users", response_class=HTMLResponse, include_in_schema=False)
+def list_users(
+    page: int = Query(default=1, ge=1),
+    _: str = Depends(_require_admin),
+    db: Session = Depends(get_db),
+):
+    total_users = db.query(func.count(User.id)).scalar() or 0
+    offset = (page - 1) * _USERS_PAGE_SIZE
+    users = db.query(User).order_by(User.username).offset(offset).limit(_USERS_PAGE_SIZE).all()
+    # Aggregate lookups scoped to the current page only — avoids full-table
+    # GROUP BY scans on every render when the user base is large.
+    ids = [u.id for u in users]
+    view = _UsersPage(
+        users=users,
+        item_counts=_per_user_counts(db, LibraryEntry.user_id, func.count(), ids),
+        comment_counts=_per_user_counts(db, Comment.user_id, func.count(), ids),
+        login_counts=_per_user_counts(db, LoginEvent.user_id, func.count(), ids),
+        last_logins=_per_user_counts(db, LoginEvent.user_id, func.max(LoginEvent.created_at), ids),
+        request_counts={
+            uid: int(total)
+            for uid, total in _per_user_counts(db, RequestDay.user_id, func.sum(RequestDay.count), ids).items()
+        },
+        totals=_site_totals(db, total_users),
         page=page,
-        total_pages=total_pages,
+        total_pages=max(1, -(-total_users // _USERS_PAGE_SIZE)),  # ceiling division
     )
+    return _render_users(view)
 
 
 def _count(db: Session, column, *filters) -> int:
@@ -797,14 +834,17 @@ def _library_by_status(db: Session, user_id: int) -> list[tuple]:
 @router.get("/users/{user_id}", response_class=HTMLResponse, include_in_schema=False)
 def user_detail(
     user_id: int,
+    request: Request,
     _: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-
-    return _render_user_detail(user, _user_activity(db, user_id))
+    page = _render_user_detail(user, _user_activity(db, user_id))
+    # a moderator sees no button that would only answer 403
+    holds_role = db.get(AdminAccount, user_id) is not None
+    return hide_forbidden_forms(page, request.state.admin.role, _P, target_holds_role=holds_role)
 
 
 @router.get("/users/{user_id}/endpoints", response_class=HTMLResponse, include_in_schema=False)
@@ -830,84 +870,131 @@ def user_endpoints(
         f'<div class="detail-meta">Full requests-by-endpoint breakdown</div>'
         f"</div></div>{_render_endpoint_bars(items, title='Requests by endpoint')}"
     )
-    return _usage_page(f"{user.username} · endpoints", "&#x1F517;", f"{_P}/users/{user_id}", "Back to user", inner)
+    return _usage_page(f"{user.username} · endpoints", "&#x1F517;", (f"{_P}/users/{user_id}", "Back to user"), inner)
+
+
+@dataclass(frozen=True)
+class _AdminCall:
+    """The signed-in admin's name and the request's database session."""
+
+    admin: str
+    db: Session
+
+
+def _admin_call(admin_user: str = Depends(_require_admin), db: Session = Depends(get_db)) -> _AdminCall:
+    return _AdminCall(admin_user, db)
+
+
+@dataclass(frozen=True)
+class _LibraryFilter:
+    media_type: MediaType | None
+    status: WatchStatus | None
+
+
+def _library_filter(
+    media_type: MediaType | None = Query(default=None),
+    status: WatchStatus | None = Query(default=None),
+) -> _LibraryFilter:
+    return _LibraryFilter(media_type, status)
+
+
+def _library_entries(db: Session, user_id: int, filters: _LibraryFilter) -> tuple[list[LibraryEntry], str]:
+    """The user's library entries that pass the filter, and the label shown for it."""
+    query = (
+        db.query(LibraryEntry).join(Title, LibraryEntry.title_id == Title.id).filter(LibraryEntry.user_id == user_id)
+    )
+    if filters.media_type is not None:
+        query = query.filter(Title.media_type == filters.media_type)
+        label = filters.media_type.value.replace("_", " ")
+    elif filters.status is not None:
+        query = query.filter(LibraryEntry.status == filters.status)
+        label = filters.status.value.replace("_", " ")
+    else:
+        label = "all titles"
+    return query.order_by(Title.title).all(), label
 
 
 @router.get("/users/{user_id}/library", response_class=HTMLResponse, include_in_schema=False)
 def user_library(
     user_id: int,
-    media_type: MediaType | None = Query(default=None),
-    status: WatchStatus | None = Query(default=None),
-    _: str = Depends(_require_admin),
-    db: Session = Depends(get_db),
+    filters: _LibraryFilter = Depends(_library_filter),
+    ctx: _AdminCall = Depends(_admin_call),
 ):
-    user = db.get(User, user_id)
+    user = ctx.db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    query = (
-        db.query(LibraryEntry).join(Title, LibraryEntry.title_id == Title.id).filter(LibraryEntry.user_id == user_id)
-    )
-    if media_type is not None:
-        query = query.filter(Title.media_type == media_type)
-        label = media_type.value.replace("_", " ")
-    elif status is not None:
-        query = query.filter(LibraryEntry.status == status)
-        label = status.value.replace("_", " ")
-    else:
-        label = "all titles"
-    entries = query.order_by(Title.title).all()
+    entries, label = _library_entries(ctx.db, user_id, filters)
     return _render_user_library(user, entries, label)
+
+
+@dataclass(frozen=True)
+class _PremiumGrant:
+    """A premium grant from the admin form: days, a calendar date, or forever."""
+
+    days: int | None
+    until_date: date | None
+    forever: bool
+
+
+def _premium_grant(
+    days: int | None = Form(None, ge=1),
+    until_date: date | None = Form(None),
+    forever: bool = Form(False),
+) -> _PremiumGrant:
+    return _PremiumGrant(days, until_date, forever)
+
+
+def _extended_until(user: User, days: int) -> datetime:
+    # No `days < 1` check in the body: the `ge=1` bound on the parameter
+    # itself rejects that before the handler runs. There is deliberately
+    # no *upper* bound — see test_premium.py's
+    # test_admin_grant_premium_large_days_allowed: the old 3650-day cap
+    # was an arbitrary sanity limit, not a real constraint.
+    # extend from whichever is later: an active subscription keeps its
+    # remaining time, a lapsed one restarts from now
+    base = user.premium_until if user.is_premium else utcnow()
+    # Clamp instead of overflowing. Two ways this used to 500, both
+    # fuzz-discovered and neither reachable by the DataError handler in
+    # main.py (they're plain Python OverflowErrors, raised before any DB
+    # write): `base` already at the PREMIUM_FOREVER sentinel (9999-01-01)
+    # so adding even one day leaves datetime's range, and a `days` value
+    # so large that `timedelta(days=days)` can't be constructed at all
+    # (timedelta.max is ~10**9 days). Comparing the plain integers first
+    # avoids building the timedelta in either case — `remaining_days` is
+    # never more than ~2.9M, so any grant at or beyond it is a permanent
+    # one, and topping up an already-permanent subscription just leaves
+    # it permanent.
+    remaining_days = (PREMIUM_FOREVER - base).days
+    return base + timedelta(days=days) if days < remaining_days else max(base, PREMIUM_FOREVER)
+
+
+def _new_premium_until(user: User, grant: _PremiumGrant) -> datetime:
+    if grant.forever:
+        return PREMIUM_FOREVER
+    if grant.until_date is not None:
+        new_until = datetime.combine(grant.until_date, time.min, tzinfo=UTC)
+        if new_until <= utcnow():
+            raise HTTPException(status_code=422, detail="until_date must be in the future")
+        return new_until
+    if grant.days is not None:
+        return _extended_until(user, grant.days)
+    raise HTTPException(status_code=422, detail="one of days, until_date, forever is required")
 
 
 @router.post("/users/{user_id}/premium", include_in_schema=False)
 def grant_premium(
     user_id: int,
-    days: int | None = Form(None, ge=1),
-    until_date: date | None = Form(None),
-    forever: bool = Form(False),
-    admin_user: str = Depends(_require_admin),
-    db: Session = Depends(get_db),
+    grant: _PremiumGrant = Depends(_premium_grant),
+    ctx: _AdminCall = Depends(_admin_call),
 ):
-    user = db.get(User, user_id)
+    user = ctx.db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-
-    if forever:
-        user.premium_until = PREMIUM_FOREVER
-    elif until_date is not None:
-        new_until = datetime.combine(until_date, time.min, tzinfo=UTC)
-        if new_until <= utcnow():
-            raise HTTPException(status_code=422, detail="until_date must be in the future")
-        user.premium_until = new_until
-    elif days is not None:
-        # No `days < 1` check in the body: the `ge=1` bound on the parameter
-        # itself rejects that before the handler runs. There is deliberately
-        # no *upper* bound — see test_premium.py's
-        # test_admin_grant_premium_large_days_allowed: the old 3650-day cap
-        # was an arbitrary sanity limit, not a real constraint.
-        # extend from whichever is later: an active subscription keeps its
-        # remaining time, a lapsed one restarts from now
-        base = user.premium_until if user.is_premium else utcnow()
-        # Clamp instead of overflowing. Two ways this used to 500, both
-        # fuzz-discovered and neither reachable by the DataError handler in
-        # main.py (they're plain Python OverflowErrors, raised before any DB
-        # write): `base` already at the PREMIUM_FOREVER sentinel (9999-01-01)
-        # so adding even one day leaves datetime's range, and a `days` value
-        # so large that `timedelta(days=days)` can't be constructed at all
-        # (timedelta.max is ~10**9 days). Comparing the plain integers first
-        # avoids building the timedelta in either case — `remaining_days` is
-        # never more than ~2.9M, so any grant at or beyond it is a permanent
-        # one, and topping up an already-permanent subscription just leaves
-        # it permanent.
-        remaining_days = (PREMIUM_FOREVER - base).days
-        user.premium_until = base + timedelta(days=days) if days < remaining_days else max(base, PREMIUM_FOREVER)
-    else:
-        raise HTTPException(status_code=422, detail="one of days, until_date, forever is required")
-
-    db.commit()
+    user.premium_until = _new_premium_until(user, grant)
+    ctx.db.commit()
     _log.info(
         "admin=%s granted premium to user id=%s username=%s (until %s)",
-        admin_user,
+        ctx.admin,
         user_id,
         user.username,
         user.premium_until.isoformat(),
@@ -926,7 +1013,7 @@ def revoke_premium(
         raise HTTPException(status_code=404, detail="User not found")
     user.premium_until = None
     db.commit()
-    _log.info("admin=%s revoked premium for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s revoked premium for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -940,7 +1027,7 @@ def admin_cancel_deletion(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     accounts.cancel_deletion(user, db)
-    _log.info("admin=%s cancelled pending deletion for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s cancelled pending deletion for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -956,7 +1043,7 @@ def verify_user(
     user.verified = True
     user.verification_requested = False
     db.commit()
-    _log.info("admin=%s verified user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s verified user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -972,7 +1059,7 @@ def unverify_user(
     user.verified = False
     user.verification_requested = False
     db.commit()
-    _log.info("admin=%s unverified user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s unverified user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -987,7 +1074,7 @@ def deny_verification(
         raise HTTPException(status_code=404, detail="User not found")
     user.verification_requested = False
     db.commit()
-    _log.info("admin=%s denied verification request for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s denied verification request for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -1054,29 +1141,43 @@ def _apply_edit(db: Session, user: User, new_username: str | None, new_email: st
         raise HTTPException(status_code=409, detail="Username or email already taken") from exc
 
 
-@router.post("/users/{user_id}/edit", include_in_schema=False)
-def edit_user(
-    user_id: int,
-    background_tasks: BackgroundTasks,
+@dataclass(frozen=True)
+class _EditForm:
+    username: str | None
+    email: str | None
+    reason: str
+    details: str
+
+
+def _edit_form(
     username: str | None = Form(default=None),
     email: str | None = Form(default=None),
     reason: str = Form(default=NOT_MODERATION),
     details: str = Form(default=""),
-    admin_user: str = Depends(_require_admin),
-    db: Session = Depends(get_db),
+) -> _EditForm:
+    return _EditForm(username, email, reason, details)
+
+
+@router.post("/users/{user_id}/edit", include_in_schema=False)
+def edit_user(
+    user_id: int,
+    background_tasks: BackgroundTasks,
+    form: _EditForm = Depends(_edit_form),
+    ctx: _AdminCall = Depends(_admin_call),
 ):
+    db = ctx.db
     user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    new_username = _clean_username(db, user, username)
-    new_email = _clean_email(db, user, email)
-    measure = _username_measure(user, new_username, (reason, details, admin_user)) if new_username else None
+    new_username = _clean_username(db, user, form.username)
+    new_email = _clean_email(db, user, form.email)
+    measure = _username_measure(user, new_username, (form.reason, form.details, ctx.admin)) if new_username else None
     _apply_edit(db, user, new_username, new_email)
     if measure is not None:
         # Commits the rename and its decision together: neither exists alone.
         record_and_notify(db, measure, background_tasks)
     db.commit()
-    _log.info("admin=%s edited user id=%s (username/email)", admin_user, user_id)
+    _log.info("admin=%s edited user id=%s (username/email)", ctx.admin, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -1095,8 +1196,9 @@ def set_user_password(
         raise HTTPException(status_code=422, detail="Password must be 8-72 characters")
     user.password_hash = hash_password(new_password)
     user.password_changed_at = utcnow()
+    admin_devices.forget_all(db, user_id)  # an admin's paired phones go with the old password
     db.commit()
-    _log.info("admin=%s reset password for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s reset password for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -1110,7 +1212,7 @@ def reset_user_login_limit(
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     credentials.reset_backoff(user)
-    _log.info("admin=%s reset login rate limit for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s reset login rate limit for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
@@ -1125,5 +1227,5 @@ def reset_user_onboarding(
         raise HTTPException(status_code=404, detail="User not found")
     user.has_seen_welcome = False
     db.commit()
-    _log.info("admin=%s reset onboarding for user id=%s username=%s", admin_user, user_id, user.username)
+    _log.info("admin=%s reset onboarding for user id=%s", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)

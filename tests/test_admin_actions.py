@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:07.830724
-Revised: 2026/11/27 01:12:13.873763
+Revised: 2026/12/01 10:28:31.822809
 
 Admin actions that finish the job and leave a clean trail: an unban that
 forgets the strikes, a rename that is refused whole or recorded whole, a
@@ -19,6 +19,7 @@ from _race_helpers import commit_elsewhere, hide_selects
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import (
+    AdminAccount,
     BannedIP,
     InviteCode,
     MailStatus,
@@ -52,7 +53,7 @@ def test_reports_lists_skip_what_was_deleted_meanwhile(client, admin_enabled, al
     with SessionLocal() as db:
         db.add(UserReport(reported_user_id=alice[0]["id"], reporter_id=bob[0]["id"], reason="x"))
         db.commit()
-    remove = hide_selects(SessionLocal, User, times=1)
+    remove = hide_selects(SessionLocal, User, times=1, unless=AdminAccount)
     try:
         r = client.get("/admin/reported-users", headers=admin_enabled)
     finally:

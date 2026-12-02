@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.261688
-Revised: 2026/11/26 05:24:55.619996
+Revised: 2026/12/01 10:28:32.621026
 
 ``backup-pull``: copying prod's nightly dumps (BLAKE3-verified) and
 mirroring its images onto the PC, pruning old copies, and the SSH transport's
@@ -14,7 +14,9 @@ import io
 import logging
 import os
 import subprocess
+import sys
 import tarfile
+import time
 from pathlib import Path
 
 import blake3
@@ -111,6 +113,7 @@ def test_media_mirror_fetches_new_and_changed_files_only(remote, dest):
 
 def test_image_deleted_on_prod_is_set_aside_not_lost(remote, dest):
     remote.add_image("avatars/b.webp", b"b")
+    remote.add_image("avatars/c.webp", b"c")  # prod keeps something, so its folder isn't empty
     backup_pull.sync_media(remote, dest / "media", dest / "gone")
     (remote.media / "avatars" / "b.webp").unlink()
     assert backup_pull.sync_media(remote, dest / "media", dest / "gone") == (0, 1)
@@ -162,6 +165,41 @@ def test_a_dump_two_days_old_is_still_fresh(dest):
     (dest / "dumps" / "renar-2026-11-19.dump").write_bytes(b"x")
     (dest / "dumps" / "renar-manual.dump").write_bytes(b"x")  # no date in its name
     backup_pull.check_fresh(dest / "dumps", TODAY)
+
+
+def test_a_small_mirror_whose_prod_folder_is_emptied_fails_loudly(remote, dest):
+    """Below MIN_GUARDED_IMAGES the ratio check is off, but an empty prod folder still never syncs clean."""
+    remote.add_image("p/a.webp", b"a")
+    backup_pull.sync_media(remote, dest / "media", dest / "gone")
+    (remote.media / "p" / "a.webp").unlink()
+    with pytest.raises(BackupError, match="1 of 1 images are gone"):
+        backup_pull.sync_media(remote, dest / "media", dest / "gone")
+    assert (dest / "media" / "p" / "a.webp").read_bytes() == b"a"
+    assert not (dest / "gone").exists()
+
+
+def test_stale_prod_fails_before_any_media_is_touched(remote, dest):
+    dumps = dest / "dumps"
+    dumps.mkdir(parents=True)
+    (dumps / "renar-2026-11-01.dump").write_bytes(b"x")  # old, and nothing new comes from prod
+    remote.add_image("p/a.webp", b"a")
+    with pytest.raises(BackupError, match="newest dump is from"):
+        backup_pull.pull(remote, dest, TODAY)
+    assert remote.fetched == []
+    assert not (dest / "media").exists()
+
+
+def test_a_failed_copy_leaves_no_part_file(remote, dest):
+    remote.add_dump("renar-2026-11-21.dump", b"db")
+
+    def broken_copy(path, local):
+        local.write_bytes(b"half a dump")
+        raise BackupError("scp gave up")
+
+    remote.copy = broken_copy
+    with pytest.raises(BackupError, match="scp gave up"):
+        backup_pull.pull_dumps(remote, dest / "dumps")
+    assert list((dest / "dumps").iterdir()) == []
 
 
 def test_an_emptied_media_folder_sets_nothing_aside(remote, dest):
@@ -311,6 +349,15 @@ class FakePopen:
         self.cmd = cmd
         return self
 
+    def poll(self):
+        return self.returncode
+
+    def wait(self, timeout=None):
+        return self.returncode
+
+    def kill(self):
+        self.returncode = -9
+
     def __enter__(self):
         return self
 
@@ -331,6 +378,43 @@ def test_ssh_remote_fetch_media_failure_raises(monkeypatch, tmp_path):
     monkeypatch.setattr(backup_remote.subprocess, "Popen", FakePopen({}, returncode=2, stderr=b"tar: p/x: Cannot stat"))
     with pytest.raises(BackupError, match="Cannot stat"):
         SshRemote("h").fetch_media(["p/x"], tmp_path)
+
+
+def _python(script: str) -> list[str]:
+    return [sys.executable, "-c", script]
+
+
+@pytest.mark.regression
+def test_stream_tar_ends_a_stalled_transfer_at_the_deadline(monkeypatch, tmp_path):
+    """A link that stays up but never sends a byte used to hold the task forever."""
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 1)
+    with pytest.raises(BackupError, match="gave no answer in 1 s"):
+        backup_remote.stream_tar(_python("import time; time.sleep(60)"), ["p/x"], tmp_path)
+
+
+@pytest.mark.regression
+def test_stream_tar_drains_stderr_while_the_tar_streams(monkeypatch, tmp_path):
+    """stderr written ahead of the tar used to fill its pipe and deadlock the
+    transfer; the 30 s deadline turns any such stall into a failure, not a hang."""
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 30)
+    script = "import sys; sys.stderr.write('e' * 300000); sys.stdout.buffer.write(bytes(1024))"
+    backup_remote.stream_tar(_python(script), ["p/x"], tmp_path)
+
+
+def test_stream_tar_names_a_failed_process_and_its_stderr(tmp_path):
+    with pytest.raises(BackupError, match=r"failed \(3\): boom"):
+        backup_remote.stream_tar(_python("import sys; sys.stderr.write('boom'); sys.exit(3)"), ["p/x"], tmp_path)
+
+
+def test_stream_tar_reports_output_that_is_not_a_tar(tmp_path):
+    script = "import sys; sys.stdout.buffer.write(b'this is not a tar archive' * 100)"
+    with pytest.raises(BackupError, match=r"failed \(0\): "):
+        backup_remote.stream_tar(_python(script), ["p/x"], tmp_path)
+
+
+def test_stream_tar_reports_a_program_that_cannot_start(tmp_path):
+    with pytest.raises(BackupError, match="couldn't start"):
+        backup_remote.stream_tar(["renar-no-such-program-xyz"], ["p/x"], tmp_path)
 
 
 def test_main_success_and_run_exit_code(remote, dest, monkeypatch):
@@ -364,3 +448,28 @@ def test_local_media_skips_entries_that_are_neither_file_nor_folder(tmp_path, mo
 
     monkeypatch.setattr(backup_pull.os, "scandir", lambda _path: Listing([Link()]))
     assert backup_pull.local_media(tmp_path) == {}
+
+
+@pytest.mark.parametrize("error", [UnicodeError("bad file name"), KeyboardInterrupt()], ids=["unicode", "interrupt"])
+def test_stream_tar_kills_the_child_when_unpacking_fails_outside_tar_and_os_errors(monkeypatch, tmp_path, error):
+    """Only TarError and OSError were handled: any other exception left ssh
+    running with its stderr reader blocked, so the daily task hung."""
+    children = []
+    real_popen = subprocess.Popen
+
+    def recording_popen(*args, **kwargs):
+        child = real_popen(*args, **kwargs)
+        children.append(child)
+        return child
+
+    def broken_unpack(proc, paths, dest):
+        raise error
+
+    monkeypatch.setattr(backup_remote.subprocess, "Popen", recording_popen)
+    monkeypatch.setattr(backup_remote, "_unpack", broken_unpack)
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 120)
+    started = time.monotonic()
+    with pytest.raises(type(error)):
+        backup_remote.stream_tar(_python("import time; time.sleep(60)"), ["p/x"], tmp_path)
+    assert time.monotonic() - started < 30
+    assert children[0].poll() is not None

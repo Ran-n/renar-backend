@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.162516
-Revised: 2026/11/26 05:24:54.762702
+Revised: 2026/12/02 14:55:44.069678
 
 The prod VPS as seen by ``backup-pull``: what it offers (``Remote``) and the
 real thing reached with the system ``ssh``/``scp`` (``SshRemote``). Kept apart
@@ -10,8 +10,10 @@ from the pull logic so tests drive that logic with a local fake.
 """
 
 import re
-import subprocess  # nosec B404 -- argv lists only, never a local shell
+import subprocess  # nosec B404  # argv lists only, never a local shell
 import tarfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -21,7 +23,7 @@ REMOTE_MEDIA_DIR = "/opt/renar-backend/media"
 DUMP_NAME = re.compile(r"^renar-(\d{4}-\d{2}-\d{2})\.dump$")
 # A link that goes silent ends after a minute (4 unanswered probes) instead
 # of hanging the daily task forever; a slow transfer answers the probes.
-_SSH_OPTS = [
+SSH_OPTS = [
     *("-o", "BatchMode=yes"),
     *("-o", "ConnectTimeout=20"),
     *("-o", "ServerAliveInterval=15"),
@@ -63,7 +65,7 @@ class SshRemote:
 
     def _ssh(self, command: str) -> str:
         what = f"ssh {self.host} {command!r}"
-        return _run(what, ["ssh", *_SSH_OPTS, self.host, command], COMMAND_SECONDS).stdout
+        return run_command(CommandSpec(what, ["ssh", *SSH_OPTS, self.host, command], COMMAND_SECONDS)).stdout
 
     def list_dumps(self) -> list[str]:
         return [n for n in self._ssh(f"ls -1 {REMOTE_DUMP_DIR}").split() if DUMP_NAME.match(n)]
@@ -72,7 +74,8 @@ class SshRemote:
         return self._ssh(f"cat {path}")
 
     def copy(self, path: str, local: Path) -> None:
-        _run(f"scp {path}", ["scp", "-q", *_SSH_OPTS, f"{self.host}:{path}", str(local)], COPY_SECONDS)
+        argv = ["scp", "-q", *SSH_OPTS, f"{self.host}:{path}", str(local)]
+        run_command(CommandSpec(f"scp {path}", argv, COPY_SECONDS))
 
     def list_media(self) -> list[RemoteFile]:
         out = self._ssh(f"cd {REMOTE_MEDIA_DIR} && find . -type f -printf '%P\\t%s\\t%T@\\n'")
@@ -81,38 +84,101 @@ class SshRemote:
     def fetch_media(self, paths: list[str], dest: Path) -> None:
         """Stream the files as one tar over SSH and unpack them under ``dest``."""
         command = f"tar -C {REMOTE_MEDIA_DIR} -cf - --null -T -"
-        with subprocess.Popen(  # nosec B603 B607 -- argv list, no shell; the system's own ssh
-            ["ssh", *_SSH_OPTS, self.host, command],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        ) as proc:
-            proc.stdin.write(b"".join(p.encode() + b"\0" for p in paths))
-            proc.stdin.close()
-            with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
-                archive.extractall(dest, filter="data")
-            stderr = proc.stderr.read().decode(errors="replace").strip()
-        if proc.returncode != 0:
-            raise BackupError(f"fetching {len(paths)} image(s) failed ({proc.returncode}): {stderr}")
+        stream_tar(["ssh", *SSH_OPTS, self.host, command], paths, dest)
 
 
-def _run(what: str, argv: list[str], seconds: int) -> subprocess.CompletedProcess:
-    """`argv`'s output, or a BackupError naming `what` and why. Its stdin is
-    empty, never the console the task may not have."""
+def _expire(proc: subprocess.Popen, expired: threading.Event) -> None:
+    """The deadline passed: flag it and kill the stalled process."""
+    expired.set()
+    proc.kill()
+
+
+def _read_text(stream) -> str:
+    return stream.read().decode(errors="replace").strip()
+
+
+def _unpack(proc: subprocess.Popen, paths: list[str], dest: Path) -> str | None:
+    """Send the file list, unpack the tar it answers with; the failure text, or None."""
     try:
-        done = subprocess.run(  # nosec B603 B607 -- argv list, no shell; the system's own ssh
-            argv,
-            stdin=subprocess.DEVNULL,
+        proc.stdin.write(b"".join(p.encode() + b"\0" for p in paths))
+        proc.stdin.close()
+        with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
+            archive.extractall(dest, filter="data")
+    except (tarfile.TarError, OSError) as exc:
+        proc.kill()
+        return str(exc) or type(exc).__name__
+    return None
+
+
+def stream_tar(argv: list[str], paths: list[str], dest: Path) -> None:
+    """Run ``argv`` (a tar on its stdout) for ``paths`` and unpack the stream under ``dest``.
+
+    The whole transfer is bounded by COPY_SECONDS: a stalled process is killed
+    and reported, never left holding the daily task. stderr is read on its own
+    thread, so chatty output can't fill its pipe and stall the tar stream.
+    """
+    what = f"fetching {len(paths)} image(s)"
+    try:
+        proc = subprocess.Popen(  # nosec B603  # argv list, no shell; the system's own ssh
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+    except OSError as exc:
+        raise BackupError(f"{what} couldn't start: {exc}") from None
+    expired = threading.Event()
+    deadline = threading.Timer(COPY_SECONDS, _expire, (proc, expired))
+    with proc, ThreadPoolExecutor(max_workers=1) as pool:
+        stderr = pool.submit(_read_text, proc.stderr)
+        deadline.start()
+        try:
+            failure = _unpack(proc, paths, dest)
+            proc.wait()
+        finally:
+            deadline.cancel()
+            # Any other exception (UnicodeError, KeyboardInterrupt) leaves the
+            # child running, and its stderr reader would then block the pool's exit.
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        detail = stderr.result()
+    if expired.is_set():
+        raise BackupError(f"{what} gave no answer in {COPY_SECONDS} s")
+    if failure or proc.returncode != 0:
+        reasons = "; ".join(part for part in (detail, failure) if part)
+        raise BackupError(f"{what} failed ({proc.returncode}): {reasons}")
+
+
+@dataclass(frozen=True)
+class CommandSpec:
+    """One external command: ``what`` names it in errors, ``argv`` runs it (no
+    shell), ``seconds`` bounds it, ``error`` is what a failure raises, and
+    ``stdin`` is the open file it reads (empty unless given, never the console)."""
+
+    what: str
+    argv: list[str]
+    seconds: int
+    error: type[RuntimeError] = BackupError
+    stdin: object = subprocess.DEVNULL
+
+
+def run_command(spec: CommandSpec) -> subprocess.CompletedProcess:
+    """The command's output, or ``spec.error`` naming it and why. Shared with
+    deploy_remote, which raises DeployError."""
+    try:
+        done = subprocess.run(  # nosec B603  # argv list, no shell; the system's own ssh
+            spec.argv,
+            stdin=spec.stdin,
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=seconds,
+            timeout=spec.seconds,
             check=False,
         )
     except subprocess.TimeoutExpired:
-        raise BackupError(f"{what} gave no answer in {seconds} s") from None
+        raise spec.error(f"{spec.what} gave no answer in {spec.seconds} s") from None
+    except OSError as exc:  # no ssh/scp on PATH, or it couldn't be started
+        raise spec.error(f"{spec.what} couldn't start: {exc}") from None
     if done.returncode != 0:
-        raise BackupError(f"{what} failed ({done.returncode}): {done.stderr.strip()}")
+        raise spec.error(f"{spec.what} failed ({done.returncode}): {done.stderr.strip()}")
     return done
 
 

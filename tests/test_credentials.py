@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/11/28 18:14:19.619218
+Revised: 2026/12/01 10:28:32.984021
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -71,7 +71,7 @@ def test_unknown_account_costs_a_hash_check_too(client, monkeypatch):
     checked = []
     monkeypatch.setattr(credentials, "verify_password", lambda password, hash_: checked.append(hash_) and False)
     assert _login(client, "nobody").status_code == 401
-    assert checked == [credentials._decoy_hash()]
+    assert checked == [credentials.decoy_hash()]
 
 
 def _fail(client, *identifiers: str) -> list[int]:
@@ -94,7 +94,7 @@ def test_username_and_address_share_one_backoff_without_telling_it(guard_on, cli
     )
     r = _login(client, "alice@example.com")
     assert (r.status_code, r.json()) == (401, {"detail": "Incorrect username or password"})
-    assert checked == [credentials._decoy_hash()]
+    assert checked == [credentials.decoy_hash()]
 
 
 def test_renaming_does_not_give_the_account_a_new_budget(guard_on, client, alice):

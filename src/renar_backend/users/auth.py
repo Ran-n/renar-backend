@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.008319
-Revised: 2026/11/15 11:56:18.981707
+Revised: 2026/12/01 10:28:29.301411
 """
 
 import logging
@@ -39,7 +39,8 @@ class AdminLoginRequired(Exception):
 
 def _not_configured() -> HTTPException:
     return HTTPException(
-        status_code=503, detail="Admin panel not configured (ADMIN_USERNAME, ADMIN_PASSWORD_HASH, ADMIN_TOTP_SECRET)"
+        status_code=503,
+        detail="Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`",
     )
 
 
@@ -48,26 +49,29 @@ def _path_with_query(request: Request) -> str:
     return f"{request.url.path}?{query}" if query else request.url.path
 
 
-def require_admin(request: Request) -> str:
-    """The signed-in admin's username, from the session cookie (see admin_session)."""
-    if not admin_session.admin_configured():
+def require_admin(request: Request, db: Session = Depends(get_db)) -> str:
+    """The signed-in admin's username, from the session cookie (see
+    admin_session). The whole ``AdminUser`` (role, account id) is left on
+    ``request.state.admin`` for pages that need more than the name."""
+    if not admin_session.panel_configured(db):
         raise _not_configured()
-    username = admin_session.read_session(request.cookies.get(admin_session.COOKIE_NAME))
-    if username is None:
+    admin = admin_session.read_session(request.cookies.get(admin_session.COOKIE_NAME), db)
+    if admin is None:
         raise AdminLoginRequired(request.method, _path_with_query(request))
-    return username
+    request.state.admin = admin
+    return admin.username
 
 
-def require_admin_or_api_token(request: Request) -> str:
+def require_admin_or_api_token(request: Request, db: Session = Depends(get_db)) -> str:
     """require_admin, or ``Authorization: Bearer <ADMIN_API_TOKEN>`` for the
     routes a script calls (it can't type an authenticator code). Returns the
     admin username, or ``"api-token"`` for the token, for audit logging."""
     if admin_session.api_token_ok(request.headers.get("authorization")):
-        return "api-token"
+        return admin_session.API_TOKEN_USER
     if request.headers.get("authorization"):
         _log.warning("admin API token rejected for %s %s", request.method, request.url.path)
         raise HTTPException(status_code=401, detail="Invalid admin API token")
-    return require_admin(request)
+    return require_admin(request, db)
 
 
 # bcrypt only reads the first 72 bytes of a password; since 5.x it raises

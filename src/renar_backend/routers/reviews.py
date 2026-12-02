@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/11/25 09:46:42.988549
+Revised: 2026/12/01 10:28:27.341102
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -17,15 +17,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..catalog.titles import find_or_create_title, find_title
+from ..catalog.titles import TitleSpec, find_or_create_title, find_title
 from ..database import get_db
-from ..models import MediaType, Review, ReviewLike, ReviewReport, ReviewWhitelist, User
+from ..models import Review, ReviewLike, ReviewReport, ReviewWhitelist, User
 from ..schemas import ReportCreate, ReviewCreate, ReviewOut, ReviewUpdate
 from ..social.blocks import blocked_pair_ids
-from ..social.reactions import DISLIKE, LIKE, clear_reaction, reaction_counts, set_reaction
-from ..social.reports import add_report, remove_report
+from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
+from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
+from .title_query import TitleQuery
 
 router = APIRouter(prefix="/media", tags=["reviews"])
 _log = logging.getLogger(__name__)
@@ -55,14 +56,14 @@ def _require_target(tmdb_id: int | None, title: str | None) -> None:
         )
 
 
-def _review_out(review: Review, me: User, is_reviewer: bool) -> dict:
+def _review_out(review: Review, me: User, reviewer_user_ids: set[int]) -> dict:
     return {
         "id": review.id,
         "title_id": review.title_id,
         "user_id": review.user_id,
         "username": review.author.username,
         "avatar": review.author.avatar,
-        **flair(review.author, is_reviewer=is_reviewer),
+        **flair(review.author, reviewer_user_ids),
         "text": review.text,
         "rating": review.rating,
         "created_at": review.created_at,
@@ -73,29 +74,27 @@ def _review_out(review: Review, me: User, is_reviewer: bool) -> dict:
     }
 
 
-def _resolve_target(db: Session, media_type: MediaType, tmdb_id: int | None, title: str | None):
-    _require_target(tmdb_id, title)
-    if tmdb_id is not None and not title:
-        target = find_title(db, media_type, tmdb_id, None)
+def _resolve_target(db: Session, where: TitleQuery):
+    _require_target(where.tmdb_id, where.title)
+    if where.tmdb_id is not None and not where.title:
+        target = find_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id))
         if target is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Provide title for a tmdb_id not seen before",
             )
         return target
-    return find_or_create_title(db, media_type, tmdb_id, title)
+    return find_or_create_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id, title=where.title))
 
 
 @router.get("/reviews", response_model=list[ReviewOut])
 def list_reviews(
-    media_type: MediaType,
-    tmdb_id: int | None = None,
-    title: str | None = None,
+    where: TitleQuery = Depends(),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _require_target(tmdb_id, title)
-    target = find_title(db, media_type, tmdb_id, title)
+    _require_target(where.tmdb_id, where.title)
+    target = find_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id, title=where.title))
     if target is None:  # nobody has tracked or reviewed this title yet
         return []
     query = (
@@ -110,21 +109,19 @@ def list_reviews(
         query = query.filter(Review.user_id.notin_(blocked))
     reviews = query.order_by(Review.created_at.desc()).all()
     rev_ids = reviewer_ids(db, {r.user_id for r in reviews})
-    return [_review_out(r, me, r.user_id in rev_ids) for r in reviews]
+    return [_review_out(r, me, rev_ids) for r in reviews]
 
 
 @router.post("/reviews", status_code=status.HTTP_201_CREATED, response_model=ReviewOut)
 def create_review(
     data: ReviewCreate,
-    media_type: MediaType,
-    tmdb_id: int | None = None,
-    title: str | None = None,
+    where: TitleQuery = Depends(),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
     if not is_whitelisted_reviewer(me.id, db):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not on the reviewer whitelist")
-    target = _resolve_target(db, media_type, tmdb_id, title)
+    target = _resolve_target(db, where)
     existing = db.query(Review).filter(Review.user_id == me.id, Review.title_id == target.id).first()
     if existing is not None:
         raise HTTPException(
@@ -145,7 +142,7 @@ def create_review(
         ) from None
     db.refresh(review)
     # already checked above — no second query needed for this single-user case
-    return _review_out(review, me, True)
+    return _review_out(review, me, {review.user_id})
 
 
 @router.patch("/reviews/{review_id}", response_model=ReviewOut)
@@ -158,13 +155,15 @@ def update_review(
     review = db.get(Review, review_id)
     if review is None or review.user_id != me.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    # Editing is writing: a reviewer taken off the whitelist keeps the right
+    # to delete their review, not to rewrite it.
+    if not is_whitelisted_reviewer(me.id, db):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not on the reviewer whitelist")
     review.text = data.text
     review.rating = data.rating
     db.commit()
     db.refresh(review)
-    # re-checked (not assumed True): the whitelist could have been revoked
-    # since this review was first written
-    return _review_out(review, me, is_whitelisted_reviewer(me.id, db))
+    return _review_out(review, me, {review.user_id})
 
 
 @router.delete("/reviews/{review_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -188,7 +187,7 @@ def _set_reaction(db: Session, review_id: int, me: User, value: int) -> None:
     review = db.get(Review, review_id)
     if review is None or review.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    set_reaction(db, ReviewLike, ReviewLike.review_id, review_id, me.id, value)
+    set_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value)
 
 
 @router.post("/reviews/{review_id}/like", status_code=status.HTTP_204_NO_CONTENT)
@@ -206,7 +205,7 @@ def unlike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReviewLike, ReviewLike.review_id, review_id, me.id, LIKE)
+    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, LIKE)
 
 
 @router.post("/reviews/{review_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -224,7 +223,7 @@ def undislike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReviewLike, ReviewLike.review_id, review_id, me.id, DISLIKE)
+    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, DISLIKE)
 
 
 @router.post("/reviews/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -235,12 +234,15 @@ def report_review(
     me: User = Depends(get_current_user),
 ):
     review = db.get(Review, review_id)
-    if review is None:
+    # A review hidden by a block answers like a missing one, as for reactions.
+    if review is None or review.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if review.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own review")
     reason = data.reason if data else ""
-    add_report(db, ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id, me.id, reason)
+    add_report(
+        db, ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id), me.id, reason
+    )
 
 
 @router.delete("/reviews/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -249,4 +251,4 @@ def unreport_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id, me.id)
+    remove_report(db, ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id), me.id)

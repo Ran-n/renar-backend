@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:54:55.646441
-Revised: 2026/11/25 10:34:18.734679
+Revised: 2026/12/01 11:22:08.799310
 
 Postgres functions/triggers that keep denormalized aggregate columns in sync
 at the database level — see docs/design-decisions.md, "users.total_watch_minutes:
@@ -43,9 +43,9 @@ WATCH_MINUTES_TRIGGER_SQL = f"""
 CREATE OR REPLACE FUNCTION _watch_minutes_contribution(
     p_status text, p_episodes_watched integer, p_media_type text,
     p_runtime_minutes integer, p_total_episodes integer
-) RETURNS integer AS $$
+) RETURNS bigint AS $$
 DECLARE
-    eps integer;
+    eps bigint;
 BEGIN
     IF p_media_type = 'film' THEN
         IF p_status = 'completed' THEN
@@ -74,12 +74,58 @@ BEGIN
     SET total_watch_minutes = COALESCE((
         SELECT SUM(_watch_minutes_contribution(
             mi.status::text, mi.episodes_watched, t.media_type::text, t.runtime_minutes, t.total_episodes
-        ))
+        ) + _item_corrections(mi.id, mi.title_id))
         FROM media_items mi
         JOIN titles t ON t.id = mi.title_id
         WHERE mi.user_id = target_user_id
     ), 0)
     WHERE id = target_user_id;
+END;
+$$ LANGUAGE plpgsql;
+
+-- Item 63: a watched episode that has its own runtime counts that runtime, not
+-- the show's. The correction is own runtime minus the show's effective runtime
+-- (its runtime, else DEFAULT_EPISODE_RUNTIME); the base above still counts every
+-- watched episode at the show's runtime, so the two add up to the right total.
+-- Plain SQL, not plpgsql: the planner inlines it into the set-based triggers, so a
+-- bulk mark pays no function call per row.
+CREATE OR REPLACE FUNCTION _watch_correction(p_runtime integer, p_show_runtime integer)
+RETURNS bigint AS $$
+    SELECT CASE
+        WHEN p_runtime IS NULL THEN 0
+        ELSE p_runtime - COALESCE(p_show_runtime, {_DEFAULT_EPISODE_RUNTIME})
+    END::bigint;
+$$ LANGUAGE sql IMMUTABLE;
+
+-- The correction of one watched episode row of one library entry.
+CREATE OR REPLACE FUNCTION _row_correction(p_item_id integer, p_season integer, p_episode integer)
+RETURNS bigint AS $$
+DECLARE
+    result bigint;
+BEGIN
+    SELECT _watch_correction(e.runtime_minutes, t.runtime_minutes) INTO result
+    FROM media_items mi
+    JOIN titles t ON t.id = mi.title_id
+    JOIN episodes e ON e.title_id = mi.title_id AND e.season = p_season AND e.episode_number = p_episode
+    WHERE mi.id = p_item_id AND e.runtime_minutes IS NOT NULL;
+    RETURN COALESCE(result, 0);
+END;
+$$ LANGUAGE plpgsql;
+
+-- The corrections of every watched episode of one library entry, under the
+-- given title (used when the entry moves between titles, and on delete).
+CREATE OR REPLACE FUNCTION _item_corrections(p_item_id integer, p_title_id integer)
+RETURNS bigint AS $$
+DECLARE
+    show_runtime integer;
+    total bigint;
+BEGIN
+    SELECT runtime_minutes INTO show_runtime FROM titles WHERE id = p_title_id;
+    SELECT COALESCE(SUM(_watch_correction(e.runtime_minutes, show_runtime)), 0) INTO total
+    FROM episode_watches ew
+    JOIN episodes e ON e.title_id = p_title_id AND e.season = ew.season AND e.episode_number = ew.episode
+    WHERE ew.media_item_id = p_item_id AND e.runtime_minutes IS NOT NULL;
+    RETURN total;
 END;
 $$ LANGUAGE plpgsql;
 
@@ -90,8 +136,8 @@ CREATE OR REPLACE FUNCTION trg_media_items_watch_minutes() RETURNS trigger AS $$
 DECLARE
     old_title record;
     new_title record;
-    old_contribution integer := 0;
-    new_contribution integer := 0;
+    old_contribution bigint := 0;
+    new_contribution bigint := 0;
 BEGIN
     -- each side uses its own title: a relink or a title merge moves the row
     -- to a title with a different runtime
@@ -186,14 +232,215 @@ WHEN (
 EXECUTE FUNCTION trg_titles_watch_minutes();
 """
 
-WATCH_MINUTES_TRIGGER_TEARDOWN_SQL = """
-DROP TRIGGER IF EXISTS titles_watch_minutes_update ON titles;
-DROP FUNCTION IF EXISTS trg_titles_watch_minutes();
-DROP TRIGGER IF EXISTS media_items_watch_minutes_update ON media_items;
-DROP TRIGGER IF EXISTS media_items_watch_minutes_iud ON media_items;
-DROP FUNCTION IF EXISTS trg_media_items_watch_minutes();
-DROP FUNCTION IF EXISTS recompute_user_watch_minutes(integer);
-DROP FUNCTION IF EXISTS _watch_minutes_contribution(text, integer, text, integer, integer);
+# Item 63: the corrections above kept current by triggers, one delta per change,
+# each computed from the state at its own change (so changes made in one
+# transaction add up). Attached to episode_watches in models.py: the triggers
+# here touch episodes, titles and media_items as well.
+WATCH_CORRECTIONS_TRIGGER_SQL = f"""
+-- Statement-level, over transition tables: a bulk insert of watches updates each
+-- user's total once, not once per row (a per-row trigger made a 500-episode bulk
+-- about twenty times slower). The aggregate is the sum of each row's correction.
+CREATE OR REPLACE FUNCTION trg_episode_watches_correction_insert() RETURNS trigger AS $$
+BEGIN
+    UPDATE users SET total_watch_minutes = users.total_watch_minutes + d.delta
+    FROM (
+        SELECT mi.user_id, SUM(_watch_correction(e.runtime_minutes, t.runtime_minutes)) AS delta
+        FROM new_watches AS w
+        JOIN media_items AS mi ON mi.id = w.media_item_id
+        JOIN titles AS t ON t.id = mi.title_id
+        JOIN episodes AS e ON e.title_id = mi.title_id AND e.season = w.season AND e.episode_number = w.episode
+        WHERE e.runtime_minutes IS NOT NULL
+        GROUP BY mi.user_id
+    ) AS d
+    WHERE users.id = d.user_id AND d.delta <> 0;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- When the entry is itself being deleted, its own BEFORE DELETE trigger has already
+-- taken these corrections off, and the media_items row is gone here: the join is empty.
+CREATE OR REPLACE FUNCTION trg_episode_watches_correction_delete() RETURNS trigger AS $$
+BEGIN
+    UPDATE users SET total_watch_minutes = users.total_watch_minutes - d.delta
+    FROM (
+        SELECT mi.user_id, SUM(_watch_correction(e.runtime_minutes, t.runtime_minutes)) AS delta
+        FROM old_watches AS w
+        JOIN media_items AS mi ON mi.id = w.media_item_id
+        JOIN titles AS t ON t.id = mi.title_id
+        JOIN episodes AS e ON e.title_id = mi.title_id AND e.season = w.season AND e.episode_number = w.episode
+        WHERE e.runtime_minutes IS NOT NULL
+        GROUP BY mi.user_id
+    ) AS d
+    WHERE users.id = d.user_id AND d.delta <> 0;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+-- A watch moved to another entry or episode: the old corrections come off their owner's
+-- total and the new ones go on, per user, so a move between users is right too.
+-- No column list here: PostgreSQL refuses transition tables with one. A statement that
+-- changes neither the episode, the season nor the entry nets to zero per user.
+CREATE OR REPLACE FUNCTION trg_episode_watches_correction_update() RETURNS trigger AS $$
+BEGIN
+    UPDATE users SET total_watch_minutes = users.total_watch_minutes + d.delta
+    FROM (
+        SELECT changes.user_id, SUM(changes.signed) AS delta
+        FROM (
+            SELECT mi.user_id, _watch_correction(e.runtime_minutes, t.runtime_minutes) AS signed
+            FROM new_watches AS w
+            JOIN media_items AS mi ON mi.id = w.media_item_id
+            JOIN titles AS t ON t.id = mi.title_id
+            JOIN episodes AS e ON e.title_id = mi.title_id AND e.season = w.season AND e.episode_number = w.episode
+            WHERE e.runtime_minutes IS NOT NULL
+            UNION ALL
+            SELECT mi.user_id, -_watch_correction(e.runtime_minutes, t.runtime_minutes)
+            FROM old_watches AS w
+            JOIN media_items AS mi ON mi.id = w.media_item_id
+            JOIN titles AS t ON t.id = mi.title_id
+            JOIN episodes AS e ON e.title_id = mi.title_id AND e.season = w.season AND e.episode_number = w.episode
+            WHERE e.runtime_minutes IS NOT NULL
+        ) AS changes(user_id, signed)
+        GROUP BY changes.user_id
+    ) AS d
+    WHERE users.id = d.user_id AND d.delta <> 0;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS episode_watches_correction_iud ON episode_watches;
+DROP TRIGGER IF EXISTS episode_watches_correction_insert ON episode_watches;
+CREATE TRIGGER episode_watches_correction_insert
+AFTER INSERT ON episode_watches
+REFERENCING NEW TABLE AS new_watches
+FOR EACH STATEMENT EXECUTE FUNCTION trg_episode_watches_correction_insert();
+
+DROP TRIGGER IF EXISTS episode_watches_correction_delete ON episode_watches;
+CREATE TRIGGER episode_watches_correction_delete
+AFTER DELETE ON episode_watches
+REFERENCING OLD TABLE AS old_watches
+FOR EACH STATEMENT EXECUTE FUNCTION trg_episode_watches_correction_delete();
+
+DROP TRIGGER IF EXISTS episode_watches_correction_update ON episode_watches;
+CREATE TRIGGER episode_watches_correction_update
+AFTER UPDATE ON episode_watches
+REFERENCING OLD TABLE AS old_watches NEW TABLE AS new_watches
+FOR EACH STATEMENT EXECUTE FUNCTION trg_episode_watches_correction_update();
+
+-- an episode's runtime, number, season or title changed (or it was added or removed):
+-- take off what the old episode contributed to the watches that counted it, add what
+-- the new one does
+CREATE OR REPLACE FUNCTION trg_episodes_correction() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP IN ('UPDATE', 'DELETE') AND OLD.runtime_minutes IS NOT NULL THEN
+        UPDATE users u SET total_watch_minutes = u.total_watch_minutes - d.delta
+        FROM (
+            SELECT mi.user_id, SUM(_watch_correction(OLD.runtime_minutes, t.runtime_minutes)) AS delta
+            FROM episode_watches ew
+            JOIN media_items mi ON mi.id = ew.media_item_id
+            JOIN titles t ON t.id = mi.title_id
+            WHERE mi.title_id = OLD.title_id AND ew.season = OLD.season AND ew.episode = OLD.episode_number
+            GROUP BY mi.user_id
+        ) AS d
+        WHERE u.id = d.user_id AND d.delta <> 0;
+    END IF;
+    IF TG_OP IN ('UPDATE', 'INSERT') AND NEW.runtime_minutes IS NOT NULL THEN
+        UPDATE users u SET total_watch_minutes = u.total_watch_minutes + d.delta
+        FROM (
+            SELECT mi.user_id, SUM(_watch_correction(NEW.runtime_minutes, t.runtime_minutes)) AS delta
+            FROM episode_watches ew
+            JOIN media_items mi ON mi.id = ew.media_item_id
+            JOIN titles t ON t.id = mi.title_id
+            WHERE mi.title_id = NEW.title_id AND ew.season = NEW.season AND ew.episode = NEW.episode_number
+            GROUP BY mi.user_id
+        ) AS d
+        WHERE u.id = d.user_id AND d.delta <> 0;
+    END IF;
+    RETURN COALESCE(NEW, OLD);
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS episodes_correction_iud ON episodes;
+CREATE TRIGGER episodes_correction_iud
+AFTER INSERT OR DELETE ON episodes
+FOR EACH ROW EXECUTE FUNCTION trg_episodes_correction();
+
+DROP TRIGGER IF EXISTS episodes_correction_update ON episodes;
+CREATE TRIGGER episodes_correction_update
+AFTER UPDATE OF runtime_minutes, season, episode_number, title_id ON episodes
+FOR EACH ROW
+WHEN (OLD.runtime_minutes IS DISTINCT FROM NEW.runtime_minutes OR OLD.season IS DISTINCT FROM NEW.season
+      OR OLD.episode_number IS DISTINCT FROM NEW.episode_number OR OLD.title_id IS DISTINCT FROM NEW.title_id)
+EXECUTE FUNCTION trg_episodes_correction();
+
+-- the show's runtime moves the base of every watched episode (trg_titles_watch_minutes),
+-- so the watched episodes that have their own runtime take the change back off
+CREATE OR REPLACE FUNCTION trg_titles_correction() RETURNS trigger AS $$
+DECLARE
+    old_r integer := COALESCE(OLD.runtime_minutes, {_DEFAULT_EPISODE_RUNTIME});
+    new_r integer := COALESCE(NEW.runtime_minutes, {_DEFAULT_EPISODE_RUNTIME});
+BEGIN
+    IF old_r <> new_r THEN
+        UPDATE users u SET total_watch_minutes = u.total_watch_minutes - (new_r - old_r) * d.n
+        FROM (
+            SELECT mi.user_id, COUNT(*) AS n
+            FROM episode_watches ew
+            JOIN media_items mi ON mi.id = ew.media_item_id
+            JOIN episodes e ON e.title_id = mi.title_id AND e.season = ew.season AND e.episode_number = ew.episode
+            WHERE mi.title_id = NEW.id AND e.runtime_minutes IS NOT NULL
+            GROUP BY mi.user_id
+        ) AS d
+        WHERE u.id = d.user_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS titles_correction_update ON titles;
+CREATE TRIGGER titles_correction_update
+AFTER UPDATE OF runtime_minutes ON titles
+FOR EACH ROW
+WHEN (OLD.runtime_minutes IS DISTINCT FROM NEW.runtime_minutes)
+EXECUTE FUNCTION trg_titles_correction();
+
+-- an entry deleted with its rows (directly, or by a cascade): its corrections come off
+-- here, while its episode rows still exist; the rows' own triggers do nothing then
+CREATE OR REPLACE FUNCTION trg_media_items_correction_delete() RETURNS trigger AS $$
+DECLARE
+    d bigint;
+BEGIN
+    d := _item_corrections(OLD.id, OLD.title_id);
+    IF d <> 0 THEN
+        UPDATE users SET total_watch_minutes = total_watch_minutes - d WHERE id = OLD.user_id;
+    END IF;
+    RETURN OLD;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS media_items_correction_delete ON media_items;
+CREATE TRIGGER media_items_correction_delete
+BEFORE DELETE ON media_items
+FOR EACH ROW EXECUTE FUNCTION trg_media_items_correction_delete();
+
+-- an entry moved to another title (a relink or a title merge): its watched episodes
+-- now count under the new title's episodes and runtime
+CREATE OR REPLACE FUNCTION trg_media_items_correction_relink() RETURNS trigger AS $$
+DECLARE
+    d bigint;
+BEGIN
+    d := _item_corrections(NEW.id, NEW.title_id) - _item_corrections(OLD.id, OLD.title_id);
+    IF d <> 0 THEN
+        UPDATE users SET total_watch_minutes = total_watch_minutes + d WHERE id = NEW.user_id;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS media_items_correction_relink ON media_items;
+CREATE TRIGGER media_items_correction_relink
+AFTER UPDATE OF title_id ON media_items
+FOR EACH ROW
+WHEN (OLD.title_id IS DISTINCT FROM NEW.title_id)
+EXECUTE FUNCTION trg_media_items_correction_relink();
 """
 
 # app_counters.total_users backs /stats/ranking's percentile denominator
@@ -262,13 +509,6 @@ AFTER UPDATE ON users
 FOR EACH ROW
 WHEN (OLD.email_confirmed IS DISTINCT FROM NEW.email_confirmed)
 EXECUTE FUNCTION trg_users_email_confirmed();
-"""
-
-USER_COUNT_TRIGGER_TEARDOWN_SQL = """
-DROP TRIGGER IF EXISTS users_email_confirmed_update ON users;
-DROP FUNCTION IF EXISTS trg_users_email_confirmed();
-DROP TRIGGER IF EXISTS users_count_iud ON users;
-DROP FUNCTION IF EXISTS trg_users_count();
 """
 
 # titles.rating_sum/rating_count and episode_rating_aggregates back
@@ -408,11 +648,36 @@ WHEN (OLD.rating IS DISTINCT FROM NEW.rating)
 EXECUTE FUNCTION trg_episode_watches_rating();
 """
 
-RATING_AGGREGATES_TRIGGER_TEARDOWN_SQL = """
-DROP TRIGGER IF EXISTS episode_watches_rating_update ON episode_watches;
-DROP TRIGGER IF EXISTS episode_watches_rating_iud ON episode_watches;
-DROP FUNCTION IF EXISTS trg_episode_watches_rating();
-DROP TRIGGER IF EXISTS media_items_rating_update ON media_items;
-DROP TRIGGER IF EXISTS media_items_rating_iud ON media_items;
-DROP FUNCTION IF EXISTS trg_media_items_rating();
+# status_changes (item 58) keeps every status a library entry has had, with
+# the moment it got it. A trigger, not Python calls: about ten code paths
+# write media_items.status and a later one would forget to record it (the
+# same reason as total_watch_minutes above). clock_timestamp() and not now():
+# now() is the transaction's start, so two changes in one transaction would
+# get the same moment and lose their order.
+STATUS_HISTORY_TRIGGER_SQL = """
+CREATE OR REPLACE FUNCTION trg_media_items_status_history() RETURNS trigger AS $$
+BEGIN
+    INSERT INTO status_changes (media_item_id, status, changed_at)
+    VALUES (NEW.id, NEW.status, clock_timestamp());
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS media_items_status_history_insert ON media_items;
+CREATE TRIGGER media_items_status_history_insert
+AFTER INSERT ON media_items
+FOR EACH ROW EXECUTE FUNCTION trg_media_items_status_history();
+
+DROP TRIGGER IF EXISTS media_items_status_history_update ON media_items;
+CREATE TRIGGER media_items_status_history_update
+AFTER UPDATE ON media_items
+FOR EACH ROW
+WHEN (OLD.status IS DISTINCT FROM NEW.status)
+EXECUTE FUNCTION trg_media_items_status_history();
+"""
+
+STATUS_HISTORY_TEARDOWN_SQL = """
+DROP TRIGGER IF EXISTS media_items_status_history_update ON media_items;
+DROP TRIGGER IF EXISTS media_items_status_history_insert ON media_items;
+DROP FUNCTION IF EXISTS trg_media_items_status_history();
 """

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.231326
-Revised: 2026/11/25 09:29:36.087498
+Revised: 2026/12/01 10:28:32.041423
 
 Admin pages as a browser gets them: confirmations that hold for any
 username, links to the page that has the needed form, names for every
@@ -205,7 +205,7 @@ def test_comment_targets_cost_the_same_queries_for_any_number(client, admin_enab
         finally:
             event.remove(engine, "before_cursor_execute", hook)
 
-    assert len(statements) == 2
+    assert len(statements) == 3  # which comments still exist, their scopes, their titles: however many there are
     assert all("Heat" in cell for cell in targets.values()) and len(targets) == 9
 
 

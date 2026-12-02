@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:15.571378
-Revised: 2026/11/25 09:29:34.933195
+Revised: 2026/12/01 10:28:32.435650
 
 App-release hosting for in-app updates: admin upload rules (idempotency,
 conflicts, validation, size cap), the public latest/download routes, the
@@ -12,6 +12,7 @@ app hits on launch is never an abuse strike.
 
 import hashlib
 import logging
+from dataclasses import dataclass
 
 import blake3
 import pytest
@@ -36,15 +37,27 @@ def apk(tag: str = "a", size: int = 64) -> bytes:
     return b"PK\x03\x04" + body
 
 
-def upload(client, data: bytes, version: str = "0.23.0", platform: str = ARM, notes: str | None = None, headers=None):
-    form = {"platform": platform, "version": version}
-    if notes is not None:
-        form["notes"] = notes
+@dataclass(frozen=True)
+class _Release:
+    version: str = "0.23.0"
+    platform: str = ARM
+    notes: str | None = None
+    signature: str | None = None
+    headers: dict | None = None
+
+
+def upload(client, data: bytes, **release):
+    spec = _Release(**release)
+    form = {"platform": spec.platform, "version": spec.version}
+    if spec.notes is not None:
+        form["notes"] = spec.notes
+    if spec.signature is not None:
+        form["signature"] = spec.signature
     return client.post(
         "/admin/app-releases",
         data=form,
         files={"file": ("x.apk", data)},
-        headers=admin_headers() if headers is None else headers,
+        headers=admin_headers() if spec.headers is None else spec.headers,
     )
 
 
@@ -293,3 +306,56 @@ def test_latest_404_is_not_an_abuse_strike(monkeypatch):
     guarded = TestClient(app)
     codes = [guarded.get("/app-releases/latest", params={"platform": ARM}).status_code for _ in range(10)]
     assert codes == [404] * 10
+
+
+SIGNATURE = (
+    "untrusted comment: signature from renar release key\nRUDexample==\ntrusted comment: file:x.apk\nsigexample=="
+)
+
+
+def test_upload_keeps_its_signature_and_latest_serves_it(client, admin_enabled):
+    r = upload(client, apk("s"), version="1.0.0", signature=SIGNATURE)
+    assert r.status_code == 201, r.text
+    assert r.json()["signature"] == SIGNATURE
+    latest = client.get("/app-releases/latest", params={"platform": ARM})
+    assert latest.status_code == 200
+    assert latest.json()["signature"] == SIGNATURE
+
+
+def test_upload_without_a_signature_is_served_with_null(client, admin_enabled):
+    r = upload(client, apk("n"), version="1.0.1")
+    assert r.status_code == 201, r.text
+    assert r.json()["signature"] is None
+    latest = client.get("/app-releases/latest", params={"platform": ARM})
+    assert latest.json()["signature"] is None
+
+
+def test_signature_longer_than_2048_characters_is_refused(client, admin_enabled):
+    r = upload(client, apk("l"), version="1.0.2", signature="x" * 2049)
+    assert r.status_code == 422, r.text
+    assert stored_files() == []
+
+
+def test_signature_of_exactly_2048_characters_is_kept(client, admin_enabled):
+    r = upload(client, apk("m"), version="1.0.3", signature="x" * 2048)
+    assert r.status_code == 201, r.text
+    assert len(r.json()["signature"]) == 2048
+
+
+def test_reupload_of_identical_bytes_fills_a_missing_signature_only(client, admin_enabled):
+    data = apk("r")
+    assert upload(client, data, version="1.0.4").json()["signature"] is None
+    again = upload(client, data, version="1.0.4", signature=SIGNATURE)
+    assert again.status_code == 200, again.text
+    assert again.json()["signature"] == SIGNATURE
+    other = upload(client, data, version="1.0.4", signature="x" * 10)
+    assert other.json()["signature"] == SIGNATURE  # a stored signature is never replaced
+
+
+def test_admin_page_marks_releases_without_a_signature_unsigned(client, admin_enabled):
+    upload(client, apk("u"), version="1.1.0")
+    upload(client, apk("v"), version="1.2.0", signature=SIGNATURE)
+    page = client.get("/admin/app-releases", headers=admin_enabled).text
+    assert page.count('pill-unsigned">unsigned') == 1
+    pill = page.index('pill-unsigned">unsigned')
+    assert page.index("1.2.0") < page.index("1.1.0") < pill  # newest first; the pill sits in the unsigned row

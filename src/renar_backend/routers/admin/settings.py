@@ -2,13 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 13:46:41.673766
+Revised: 2026/12/01 10:28:25.804224
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
 (routers/admin/periodic_tasks.py); premium feature toggles live on their own
 page too (routers/admin/premium.py).
 """
+
+# File-size reason: the admin page module keeps its markup helpers together until
+# the admin pages are split by domain (BACKLOG B27).
 
 import html
 import logging
@@ -24,6 +27,7 @@ from ...database import get_db
 from ...models import SiteSettings, User
 from ...site_settings import get_site_settings
 from ...users.auth import require_admin as _require_admin
+from ._about import ABOUT_CSS, about_card
 from ._html import (
     _BASE_CSS,
     _FAVICON,
@@ -165,41 +169,106 @@ def _toggle(ss: SiteSettings, name: str, label: str, desc: str) -> str:
         </div>"""
 
 
-def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
-    def sv(val: str) -> str:
-        return html.escape(val)
+_SAVED_FLASH = '<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>'
 
-    flash = (
-        '<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>'
-        if saved
-        else ""
+_SETTINGS_SCRIPT = """  <script>
+    // Tag input: pills for each existing entry plus a bare text field in the
+    // same bordered box; Enter/comma commits the typed value as a new pill,
+    // Backspace on an empty field drops the last pill. The hidden input
+    // (what the form actually submits) is kept in sync as a comma-separated
+    // list on every add/remove, same shape the backend already parses.
+    // Shared by every tag-style field on this page (exempt IPs, Turnstile
+    // dev hostnames) — one binding per field, same behavior everywhere.
+    function bindTagInput(prefix) {
+      var container = document.getElementById(prefix + '_tags');
+      var hidden = document.getElementById(prefix);
+      var input = document.getElementById(prefix + '_input');
+
+      function syncHidden() {
+        var values = Array.from(container.querySelectorAll('.tag-pill')).map(function (p) {
+          return p.dataset.value;
+        });
+        hidden.value = values.join(', ');
+      }
+
+      function bindRemove(btn) {
+        btn.addEventListener('click', function () {
+          btn.closest('.tag-pill').remove();
+          syncHidden();
+        });
+      }
+      container.querySelectorAll('.tag-remove').forEach(bindRemove);
+
+      function addPill(value) {
+        value = value.trim();
+        if (!value) return;
+        var dup = Array.from(container.querySelectorAll('.tag-pill'))
+          .some(function (p) { return p.dataset.value === value; });
+        if (dup) return;
+        var pill = document.createElement('span');
+        pill.className = 'tag-pill';
+        pill.dataset.value = value;
+        pill.appendChild(document.createTextNode(value));
+        var rm = document.createElement('button');
+        rm.type = 'button';
+        rm.className = 'tag-remove';
+        rm.setAttribute('aria-label', 'Remove ' + value);
+        rm.textContent = '×';
+        bindRemove(rm);
+        pill.appendChild(rm);
+        container.insertBefore(pill, input);
+        syncHidden();
+      }
+
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ',') {
+          e.preventDefault();
+          addPill(input.value);
+          input.value = '';
+        } else if (e.key === 'Backspace' && !input.value) {
+          var pills = container.querySelectorAll('.tag-pill');
+          if (pills.length) {
+            pills[pills.length - 1].remove();
+            syncHidden();
+          }
+        }
+      });
+      input.addEventListener('blur', function () {
+        if (input.value.trim()) {
+          addPill(input.value);
+          input.value = '';
+        }
+      });
+      container.addEventListener('click', function (e) {
+        if (e.target === container) input.focus();
+      });
+    }
+
+    // Turning e-mail confirmation off confirms every account at once and
+    // can't be undone: ask first.
+    var confirmationToggle = document.getElementById('email_confirmation_enabled');
+    document.getElementById('settings-form').addEventListener('submit', function (e) {
+      if (confirmationToggle.defaultChecked && !confirmationToggle.checked
+          && !confirm('Turn e-mail confirmation off? Every unconfirmed account becomes confirmed now, for good.')) {
+        e.preventDefault();
+      }
+    });
+
+    bindTagInput('exempt_ips');
+    bindTagInput('turnstile_dev_hostnames');
+  </script>"""
+
+
+def _tag_pills(values: list[str]) -> str:
+    return "".join(
+        f'<span class="tag-pill" data-value="{html.escape(v)}">{html.escape(v)}'
+        f'<button type="button" class="tag-remove" aria-label="Remove {html.escape(v)}">&times;</button></span>'
+        for v in values
     )
-    reg_dot = "var(--green)" if ss.registration_open else "var(--red)"
-    invite_dot = "var(--accent)" if ss.invite_only else "var(--off)"
-    turnstile_dot = "var(--green)" if ss.turnstile_enabled else "var(--off)"
-    email_confirm_dot = "var(--green)" if ss.email_confirmation_enabled else "var(--off)"
 
-    def tag_pills(values: list[str]) -> str:
-        return "".join(
-            f'<span class="tag-pill" data-value="{sv(v)}">{sv(v)}'
-            f'<button type="button" class="tag-remove" aria-label="Remove {sv(v)}">&times;</button></span>'
-            for v in values
-        )
 
-    exempt_pills = tag_pills(ss.exempt_ips)
-    turnstile_dev_hostname_pills = tag_pills(ss.turnstile_dev_hostnames)
-
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Site Settings &middot; renar</title>
-  <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_SWITCH_CSS}{_SETTINGS_CSS}{_RESPONSIVE_CSS}</style>
-</head>
-<body>
-
+def _settings_topbar() -> str:
+    return f"""
   <header class="topbar">
     <a class="topbar-brand-link" href="{_P}">
       <div class="logo">&#x2699;</div>
@@ -211,11 +280,15 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
     <div class="topbar-fill"></div>
     <a class="admin-pill" href="{_P}">Admin</a>
     {_logout_button()}
-  </header>
+  </header>"""
 
-  <div class="page">
-    {flash}
 
+def _status_row(ss: SiteSettings) -> str:
+    reg_dot = "var(--green)" if ss.registration_open else "var(--red)"
+    invite_dot = "var(--accent)" if ss.invite_only else "var(--off)"
+    turnstile_dot = "var(--green)" if ss.turnstile_enabled else "var(--off)"
+    email_confirm_dot = "var(--green)" if ss.email_confirmation_enabled else "var(--off)"
+    return f"""
     <div class="status-row">
       <div class="status-chip">
         <span class="status-dot" style="background:{reg_dot}"></span>
@@ -237,69 +310,61 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
         <span class="status-chip-label">Email confirmation</span>
         <span class="status-chip-value">{"On" if ss.email_confirmation_enabled else "Off"}</span>
       </div>
-    </div>
+    </div>"""
 
-    <form method="post" action="{_P}/settings" id="settings-form">
-      <div class="settings-section">
-        <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
-        {
+
+def _registration_toggles(ss: SiteSettings) -> str:
+    return "".join([
         _toggle(
             ss,
             "registration_open",
             "Registration open",
             "New accounts can be created at all. Off closes signups completely.",
-        )
-    }
-        {
+        ),
         _toggle(
-            ss,
-            "invite_only",
-            "Invite only",
-            "Require a valid invite code to register (see the Invite Codes page).",
-        )
-    }
-        {
+            ss, "invite_only", "Invite only", "Require a valid invite code to register (see the Invite Codes page)."
+        ),
         _toggle(
             ss,
             "turnstile_enabled",
             "Turnstile captcha",
             "Require a passed Cloudflare Turnstile check to register. Off falls back to IP rate-limiting only.",
-        )
-    }
-        {
+        ),
         _toggle(
             ss,
             "email_confirmation_enabled",
             "Email confirmation",
             "Require a confirmation code before an account counts toward /stats/ranking, and before login "
             "past the grace period. Turning this off immediately confirms every currently-unconfirmed account.",
-        )
-    }
-        <p class="settings-hint">
-          When <em>invite only</em> is on, <em>registration open</em> must also be on &mdash;
-          otherwise registration is closed entirely regardless of invite codes.
-        </p>
-        {
-        ""
-        if (settings.prod_turnstile_site_key and settings.prod_turnstile_secret_key)
-        else (
-            '<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY '
-            "are not set in this server's .env &mdash; turning this on has no effect until "
-            "both are configured and the server is restarted.</p>"
-        )
-    }
+        ),
+    ])
+
+
+def _turnstile_warning() -> str:
+    if settings.prod_turnstile_site_key and settings.prod_turnstile_secret_key:
+        return ""
+    return (
+        '<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY '
+        "are not set in this server's .env &mdash; turning this on has no effect until "
+        "both are configured and the server is restarted.</p>"
+    )
+
+
+def _turnstile_hostnames(ss: SiteSettings) -> str:
+    pills = _tag_pills(ss.turnstile_dev_hostnames)
+    return f"""
         <div class="settings-grid" style="margin-top:.9rem">
           <div class="settings-field" style="grid-column: 1 / -1">
             <label for="turnstile_dev_hostnames_input">Turnstile dev hostnames</label>
             <div class="tag-input" id="turnstile_dev_hostnames_tags">
-              {turnstile_dev_hostname_pills}
+              {pills}
               <input type="text" id="turnstile_dev_hostnames_input" placeholder="Add a hostname, press Enter">
             </div>
             <input
               type="hidden"
               id="turnstile_dev_hostnames"
               name="turnstile_dev_hostnames"
-              value="{sv(", ".join(ss.turnstile_dev_hostnames))}"
+              value="{html.escape(", ".join(ss.turnstile_dev_hostnames))}"
             >
           </div>
         </div>
@@ -307,18 +372,36 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           A request whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
           DEV_TURNSTILE_SECRET_KEY instead of the PROD_TURNSTILE_* pair &mdash; e.g. <code>api.dev.renar.app</code>.
           Empty means every request gets the prod pair.
-        </p>
-        {
-        ""
-        if settings.brevo_api_key
-        else (
-            '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env &mdash; '
-            "confirmation codes are logged to the server console instead of actually emailed. "
-            "Set it and restart, then configure sender name/address below.</p>"
-        )
-    }
-      </div>
+        </p>"""
 
+
+def _registration_brevo_warning() -> str:
+    if settings.brevo_api_key:
+        return ""
+    return (
+        '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env &mdash; '
+        "confirmation codes are logged to the server console instead of actually emailed. "
+        "Set it and restart, then configure sender name/address below.</p>"
+    )
+
+
+def _registration_section(ss: SiteSettings) -> str:
+    return f"""
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
+        {_registration_toggles(ss)}
+        <p class="settings-hint">
+          When <em>invite only</em> is on, <em>registration open</em> must also be on &mdash;
+          otherwise registration is closed entirely regardless of invite codes.
+        </p>
+        {_turnstile_warning()}
+        {_turnstile_hostnames(ss)}
+        {_registration_brevo_warning()}
+      </div>"""
+
+
+def _rate_limit_section(ss: SiteSettings) -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F30A;</span>Rate limits &amp; flood protection</div>
         <div class="settings-grid">
@@ -327,8 +410,11 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           {_number_field(ss, "auth_rate_limit_per_minute", "Auth req / IP / min (login + register)")}
           {_number_field(ss, "register_per_hour_per_ip", "New accounts / IP / hour")}
         </div>
-      </div>
+      </div>"""
 
+
+def _login_backoff_section(ss: SiteSettings) -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x23F3;</span>Login backoff</div>
         <div class="settings-grid">
@@ -336,8 +422,11 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           {_number_field(ss, "login_backoff_account_threshold", "Failures per account (all IPs) before backoff")}
           {_number_field(ss, "login_backoff_minutes", "Backoff duration (minutes)")}
         </div>
-      </div>
+      </div>"""
 
+
+def _probe_section(ss: SiteSettings) -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F50D;</span>Probe detection &amp; temp bans</div>
         <div class="settings-grid">
@@ -346,8 +435,12 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           {_number_field(ss, "ban_minutes", "First-offense ban duration (minutes)")}
           {_number_field(ss, "strike_ban_threshold", "Offenses before permanent ban")}
         </div>
-      </div>
+      </div>"""
 
+
+def _network_section(ss: SiteSettings) -> str:
+    exempt_pills = _tag_pills(ss.exempt_ips)
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F310;</span>Network &amp; exemptions</div>
         {
@@ -370,15 +463,18 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
               {exempt_pills}
               <input type="text" id="exempt_ips_input" placeholder="Add an IP, press Enter">
             </div>
-            <input type="hidden" id="exempt_ips" name="exempt_ips" value="{sv(", ".join(ss.exempt_ips))}">
+            <input type="hidden" id="exempt_ips" name="exempt_ips" value="{html.escape(", ".join(ss.exempt_ips))}">
           </div>
         </div>
         <p class="settings-hint">
           These IPs skip rate limiting, probing detection, and bans entirely &mdash;
           reserve this for monitoring or local tooling, never a shared/public IP.
         </p>
-      </div>
+      </div>"""
 
+
+def _tmdb_section(ss: SiteSettings) -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F3AC;</span>TMDB cache</div>
         <div class="settings-grid">
@@ -389,20 +485,33 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           title) is served without re-contacting TMDB. Older copies refresh on
           access and are served stale only while TMDB is unreachable.
         </p>
-      </div>
+      </div>"""
 
+
+def _email_section(ss: SiteSettings) -> str:
+    brevo_warning = (
+        ""
+        if settings.brevo_api_key
+        else (
+            '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env '
+            "&mdash; confirmation codes are logged to the server console instead of actually emailed. "
+            "Set it in .env and restart to send real emails; the fields above take effect immediately "
+            "once it is.</p>"
+        )
+    )
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x2709;</span>Email</div>
         <div class="settings-grid">
           <div class="settings-field">
             <label for="email_sender_name">Sender name</label>
             <input type="text" id="email_sender_name" name="email_sender_name"
-                   value="{sv(ss.email_sender_name)}" maxlength="{SENDER_NAME_MAX}" required>
+                   value="{html.escape(ss.email_sender_name)}" maxlength="{SENDER_NAME_MAX}" required>
           </div>
           <div class="settings-field">
             <label for="email_sender_address">Sender address</label>
             <input type="email" id="email_sender_address" name="email_sender_address"
-                   value="{sv(ss.email_sender_address)}" maxlength="{SENDER_ADDRESS_MAX}" required>
+                   value="{html.escape(ss.email_sender_address)}" maxlength="{SENDER_ADDRESS_MAX}" required>
           </div>
           {_number_field(ss, "confirmation_code_ttl_minutes", "Confirmation code lifetime (minutes)")}
           {_number_field(ss, "email_confirmation_grace_days", "Login grace period (days)")}
@@ -413,21 +522,15 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           Cleanup: how long an unconfirmed account is kept before being deleted entirely. Cleanup
           should stay longer than the grace period, or accounts get deleted before ever being blocked.
         </p>
-        {
-        ""
-        if settings.brevo_api_key
-        else (
-            '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env '
-            "&mdash; confirmation codes are logged to the server console instead of actually emailed. "
-            "Set it in .env and restart to send real emails; the fields above take effect immediately "
-            "once it is.</p>"
-        )
-    }
+        {brevo_warning}
         <p class="settings-hint">
           Sender address must be on a domain verified with Brevo, or delivery will fail.
         </p>
-      </div>
+      </div>"""
 
+
+def _accounts_section(ss: SiteSettings) -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F464;</span>Accounts</div>
         <div class="settings-grid">
@@ -440,8 +543,11 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           pending &mdash; logging back in during the window cancels it &mdash; before the
           account is permanently purged.
         </p>
-      </div>
+      </div>"""
 
+
+def _links_sections() -> str:
+    return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x23F1;</span>Periodic background tasks</div>
         <p class="settings-hint">
@@ -456,99 +562,45 @@ def _render_site_settings(ss: SiteSettings, saved: bool = False) -> str:
           Every premium feature has its own on/off switch on the
           <a href="{_P}/premium">Premium Features</a> page.
         </p>
-      </div>
+      </div>"""
+
+
+def _render_site_settings(ss: SiteSettings, flash: str = "") -> str:
+    """The settings page. `flash` is the banner shown above it (empty for none)."""
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Site Settings &middot; renar</title>
+  <link rel="icon" href="{_FAVICON}">
+  <style>{_BASE_CSS}{_PAGE_CSS}{_SWITCH_CSS}{_SETTINGS_CSS}{ABOUT_CSS}{_RESPONSIVE_CSS}</style>
+</head>
+<body>
+
+{_settings_topbar()}
+
+  <div class="page">
+    {flash}
+{_status_row(ss)}
+
+    <form method="post" action="{_P}/settings" id="settings-form">
+{_registration_section(ss)}
+{_rate_limit_section(ss)}
+{_login_backoff_section(ss)}
+{_probe_section(ss)}
+{_network_section(ss)}
+{_tmdb_section(ss)}
+{_email_section(ss)}
+{_accounts_section(ss)}
+{_links_sections()}
 
       <button class="settings-save" type="submit">Save all settings</button>
     </form>
-
+{about_card()}
   </div>
 
-  <script>
-    // Tag input: pills for each existing entry plus a bare text field in the
-    // same bordered box; Enter/comma commits the typed value as a new pill,
-    // Backspace on an empty field drops the last pill. The hidden input
-    // (what the form actually submits) is kept in sync as a comma-separated
-    // list on every add/remove, same shape the backend already parses.
-    // Shared by every tag-style field on this page (exempt IPs, Turnstile
-    // dev hostnames) — one binding per field, same behavior everywhere.
-    function bindTagInput(prefix) {{
-      var container = document.getElementById(prefix + '_tags');
-      var hidden = document.getElementById(prefix);
-      var input = document.getElementById(prefix + '_input');
-
-      function syncHidden() {{
-        var values = Array.from(container.querySelectorAll('.tag-pill')).map(function (p) {{
-          return p.dataset.value;
-        }});
-        hidden.value = values.join(', ');
-      }}
-
-      function bindRemove(btn) {{
-        btn.addEventListener('click', function () {{
-          btn.closest('.tag-pill').remove();
-          syncHidden();
-        }});
-      }}
-      container.querySelectorAll('.tag-remove').forEach(bindRemove);
-
-      function addPill(value) {{
-        value = value.trim();
-        if (!value) return;
-        var dup = Array.from(container.querySelectorAll('.tag-pill'))
-          .some(function (p) {{ return p.dataset.value === value; }});
-        if (dup) return;
-        var pill = document.createElement('span');
-        pill.className = 'tag-pill';
-        pill.dataset.value = value;
-        pill.appendChild(document.createTextNode(value));
-        var rm = document.createElement('button');
-        rm.type = 'button';
-        rm.className = 'tag-remove';
-        rm.setAttribute('aria-label', 'Remove ' + value);
-        rm.textContent = '×';
-        bindRemove(rm);
-        pill.appendChild(rm);
-        container.insertBefore(pill, input);
-        syncHidden();
-      }}
-
-      input.addEventListener('keydown', function (e) {{
-        if (e.key === 'Enter' || e.key === ',') {{
-          e.preventDefault();
-          addPill(input.value);
-          input.value = '';
-        }} else if (e.key === 'Backspace' && !input.value) {{
-          var pills = container.querySelectorAll('.tag-pill');
-          if (pills.length) {{
-            pills[pills.length - 1].remove();
-            syncHidden();
-          }}
-        }}
-      }});
-      input.addEventListener('blur', function () {{
-        if (input.value.trim()) {{
-          addPill(input.value);
-          input.value = '';
-        }}
-      }});
-      container.addEventListener('click', function (e) {{
-        if (e.target === container) input.focus();
-      }});
-    }}
-
-    // Turning e-mail confirmation off confirms every account at once and
-    // can't be undone: ask first.
-    var confirmationToggle = document.getElementById('email_confirmation_enabled');
-    document.getElementById('settings-form').addEventListener('submit', function (e) {{
-      if (confirmationToggle.defaultChecked && !confirmationToggle.checked
-          && !confirm('Turn e-mail confirmation off? Every unconfirmed account becomes confirmed now, for good.')) {{
-        e.preventDefault();
-      }}
-    }});
-
-    bindTagInput('exempt_ips');
-    bindTagInput('turnstile_dev_hostnames');
-  </script>
+{_SETTINGS_SCRIPT}
 </body>
 </html>"""
 
@@ -559,7 +611,7 @@ def admin_settings(
     _: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    return _render_site_settings(get_site_settings(db), saved=saved)
+    return _render_site_settings(get_site_settings(db), _SAVED_FLASH if saved else "")
 
 
 def _confirm_all_accounts(db: Session, admin_user: str) -> None:

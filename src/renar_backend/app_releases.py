@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.056305
-Revised: 2026/11/25 09:29:33.180101
+Revised: 2026/12/01 10:28:22.938905
 
 Android APK hosting for in-app updates.
 
@@ -17,6 +17,7 @@ blake3 wheel on Android); BLAKE3 stays the project's canonical hash.
 import hashlib
 import logging
 import os
+from dataclasses import dataclass
 from pathlib import Path
 from typing import BinaryIO
 
@@ -58,6 +59,7 @@ def to_out(release: AppRelease) -> AppReleaseOut:
         sha256=release.sha256,
         blake3=release.blake3,
         notes=release.changelog,
+        signature=release.signature,
         uploaded_at=release.uploaded_at,
         download_url=f"/app-releases/{release.id}/download",
     )
@@ -88,9 +90,17 @@ def _stream_to_part(source: BinaryIO, part: Path) -> tuple[str, str, int]:
     return b3.hexdigest(), sha.hexdigest(), size
 
 
-def store_upload(
-    db: Session, source: BinaryIO, platform: str, version: str, notes: str | None
-) -> tuple[AppRelease, bool]:
+@dataclass(frozen=True)
+class UploadMeta:
+    """What an upload says about itself: its platform, version and notes."""
+
+    platform: str
+    version: str
+    notes: str | None
+    signature: str | None = None
+
+
+def store_upload(db: Session, source: BinaryIO, meta: UploadMeta) -> tuple[AppRelease, bool]:
     """Store an uploaded APK; returns (release, created).
 
     Re-uploading identical bytes for the same (platform, version) returns the
@@ -98,6 +108,7 @@ def store_upload(
     is a 409, because installed apps compare versions and would never fetch
     the replacement.
     """
+    platform, version, notes, signature = meta.platform, meta.version, meta.notes, meta.signature
     root = releases_root()
     root.mkdir(parents=True, exist_ok=True)
     part = root / f".upload-{os.getpid()}-{id(source)}.part"
@@ -106,6 +117,10 @@ def store_upload(
         existing = db.query(AppRelease).filter_by(platform=platform, version=version).first()
         if existing is not None:
             if existing.blake3 == digest:
+                if existing.signature is None and signature is not None:
+                    # an upload that arrives with its signature fills the gap; a stored one is never replaced
+                    existing.signature = signature
+                    db.commit()
                 _log.info("app release %s %s re-uploaded with the same content", platform, version)
                 return existing, False
             raise HTTPException(
@@ -119,7 +134,13 @@ def store_upload(
                 detail=f"This file is already published as {same_bytes.platform} {same_bytes.version}",
             )
         release = AppRelease(
-            platform=platform, version=version, blake3=digest, sha256=sha, size_bytes=size, changelog=notes
+            platform=platform,
+            version=version,
+            blake3=digest,
+            sha256=sha,
+            size_bytes=size,
+            changelog=notes,
+            signature=signature,
         )
         os.replace(part, file_path(release))
         return _commit_release(db, release)

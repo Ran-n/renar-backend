@@ -2,6 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/28 15:40:00.000000
+Revised: 2026/12/02 18:54:53.656867
 
 In-process pub/sub for pushing account-level events (e.g. a settings change)
 to every open session of a user, over the `/events` SSE stream in
@@ -31,6 +32,24 @@ def subscribe(user_id: int, loop: asyncio.AbstractEventLoop) -> asyncio.Queue:
     with _lock:
         _subscribers.setdefault(user_id, {})[queue] = loop
     return queue
+
+
+def try_subscribe(user_id: int, loop: asyncio.AbstractEventLoop, limit: int) -> asyncio.Queue | None:
+    """subscribe(), refused with None when the user already has `limit`
+    sessions open. The count and the registration happen under one lock, so
+    concurrent connects can't all pass the check and exceed the limit."""
+    queue: asyncio.Queue = asyncio.Queue(maxsize=8)
+    with _lock:
+        if len(_subscribers.get(user_id, {})) >= limit:
+            return None
+        _subscribers.setdefault(user_id, {})[queue] = loop
+    return queue
+
+
+def subscriber_count(user_id: int) -> int:
+    """How many sessions of this user are listening right now."""
+    with _lock:
+        return len(_subscribers.get(user_id, {}))
 
 
 def unsubscribe(user_id: int, queue: asyncio.Queue) -> None:

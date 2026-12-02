@@ -2,12 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/11/25 16:04:19.028552
+Revised: 2026/12/01 10:28:35.239622
 
 Import a Renar export (.7z) back into an account: the round trip half of
 GDPR Art. 20 that users/export.py builds, exercised end-to-end through the
 same download an account holder would actually get.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import io
 import json
@@ -62,6 +64,35 @@ def _download_export(client, headers) -> bytes:
     return r.content
 
 
+def _post_import(client, headers, archive: bytes) -> None:
+    r = client.post(
+        "/import",
+        files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")},
+        headers=headers,
+    )
+    assert r.status_code == 202, r.text
+
+
+def _assert_patch_blocks_then_lands(session: tuple, entry_id: int, body: dict, proceed) -> None:
+    """A PATCH fired while the import holds the row lock must block, then land once the import is released."""
+    import threading
+
+    client, headers = session
+    result = {}
+
+    def do_patch():
+        result["response"] = client.patch(f"/media/{entry_id}", json=body, headers=headers)
+
+    patch_thread = threading.Thread(target=do_patch)
+    patch_thread.start()
+    patch_thread.join(timeout=0.5)
+    assert patch_thread.is_alive(), "concurrent PATCH did not block on the locked row"
+    proceed.set()
+    patch_thread.join(timeout=5)
+    assert not patch_thread.is_alive()
+    assert result["response"].status_code == 200
+
+
 def test_import_requires_auth(client):
     assert client.post("/import").status_code == 401
     assert client.get("/import/status").status_code == 401
@@ -74,10 +105,8 @@ def test_status_never_run(client, alice):
     assert r.json()["stage"] == "Never run"
 
 
-def test_round_trip_restores_library_comments_follows_and_profile(client, alice, bob):
-    alice_user, alice_headers = alice
-    bob_user, bob_headers = bob
-
+def _seed_alice_library(client, alice_headers, bob_id: int) -> None:
+    """Alice's tracked show, comment, profile language and follow of bob, all to be exported."""
     item = client.post(
         "/media",
         json={
@@ -98,7 +127,14 @@ def test_round_trip_restores_library_comments_follows_and_profile(client, alice,
         headers=alice_headers,
     ).raise_for_status()
     client.patch("/auth/profile", json={"language": "es"}, headers=alice_headers).raise_for_status()
-    client.post(f"/users/{bob_user['id']}/follow", headers=alice_headers).raise_for_status()
+    client.post(f"/users/{bob_id}/follow", headers=alice_headers).raise_for_status()
+
+
+def test_round_trip_restores_library_comments_follows_and_profile(client, alice, bob):
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+
+    _seed_alice_library(client, alice_headers, bob_user["id"])
 
     archive = _download_export(client, alice_headers)
 
@@ -192,28 +228,10 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
     archive = _library_7z([
         {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "status": "watching", "rating": 90}
     ])
-    r = client.post(
-        "/import",
-        files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")},
-        headers=headers,
-    )
-    assert r.status_code == 202, r.text
+    _post_import(client, headers, archive)
     assert started.wait(timeout=60), "import never reached the reconcile gate"
 
-    patch_result = {}
-
-    def do_patch():
-        patch_result["response"] = client.patch(f"/media/{entry['id']}", json={"is_favorite": True}, headers=headers)
-
-    patch_thread = threading.Thread(target=do_patch)
-    patch_thread.start()
-    patch_thread.join(timeout=0.5)
-    assert patch_thread.is_alive(), "concurrent PATCH did not block on the locked row"
-
-    proceed.set()
-    patch_thread.join(timeout=5)
-    assert not patch_thread.is_alive()
-    assert patch_result["response"].status_code == 200
+    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"is_favorite": True}, proceed)
 
     _wait_for_ready(client, headers)
     final = client.get(f"/media/{entry['id']}", headers=headers).json()
@@ -258,35 +276,30 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
             "episode_watches": [{"season": 1, "episode": 1}],
         }
     ])
-    r = client.post(
-        "/import",
-        files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")},
-        headers=headers,
-    )
-    assert r.status_code == 202, r.text
+    _post_import(client, headers, archive)
     assert started.wait(timeout=60), "import never reached the progress-sync gate"
 
-    patch_result = {}
-
-    def do_patch():
-        patch_result["response"] = client.patch(
-            f"/media/{entry['id']}", json={"notes": "concurrent edit"}, headers=headers
-        )
-
-    patch_thread = threading.Thread(target=do_patch)
-    patch_thread.start()
-    patch_thread.join(timeout=0.5)
-    assert patch_thread.is_alive(), "concurrent PATCH did not block on the locked row"
-
-    proceed.set()
-    patch_thread.join(timeout=5)
-    assert not patch_thread.is_alive()
-    assert patch_result["response"].status_code == 200
+    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"notes": "concurrent edit"}, proceed)
 
     _wait_for_ready(client, headers)
     final = client.get(f"/media/{entry['id']}", headers=headers).json()
     assert final["episodes_watched"] == 1
     assert final["notes"] == "concurrent edit"
+
+
+def _track_dark_and_severance(client, headers) -> tuple[dict, dict]:
+    """Two watching shows, so one reconcile run has two rows to commit one at a time."""
+    first = client.post(
+        "/media",
+        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
+        headers=headers,
+    ).json()
+    second = client.post(
+        "/media",
+        json={"media_type": "tv_show", "title": "Severance", "tmdb_id": 666, "status": "watching"},
+        headers=headers,
+    ).json()
+    return first, second
 
 
 def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
@@ -302,16 +315,7 @@ def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
     from renar_backend.users import renar_import
 
     _, headers = alice
-    first = client.post(
-        "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
-        headers=headers,
-    ).json()
-    second = client.post(
-        "/media",
-        json={"media_type": "tv_show", "title": "Severance", "tmdb_id": 666, "status": "watching"},
-        headers=headers,
-    ).json()
+    first, second = _track_dark_and_severance(client, headers)
 
     second_row_started = threading.Event()
     proceed = threading.Event()
@@ -331,12 +335,7 @@ def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
         {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "status": "watching", "rating": 90},
         {"media_type": "tv_show", "tmdb_id": 666, "title": "Severance", "status": "watching", "rating": 70},
     ])
-    r = client.post(
-        "/import",
-        files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")},
-        headers=headers,
-    )
-    assert r.status_code == 202, r.text
+    _post_import(client, headers, archive)
     assert second_row_started.wait(timeout=60), "import never reached the second row"
 
     db = SessionLocal()
@@ -509,7 +508,7 @@ def test_mark_job_db_exception_does_not_raise(monkeypatch):
 
     monkeypatch.setattr(renar_import, "SessionLocal", lambda: _FailDB())
     # Must not propagate — exception is caught and logged
-    renar_import._mark_job(9_000_002, finished=True, error=None, summary=None)
+    renar_import._mark_job_finished(9_000_002, None, None)
 
 
 # ---------------------------------------------------------------------------
@@ -696,6 +695,26 @@ def test_import_comments_with_replies_and_orphan(client, alice):
     assert body["error"] is None
     assert body["summary"]["comments"] == 2  # root + reply
     assert body["summary"]["comments_skipped"] == 1  # orphan dropped
+
+
+def test_imported_replies_stop_where_a_posted_thread_would(client, alice):
+    """A chain deeper than MAX_REPLY_DEPTH keeps the levels a thread shows,
+    the reply text-less row is skipped, and an out-of-order reply still lands."""
+    from renar_backend.constants import MAX_REPLY_DEPTH
+
+    _, headers = alice
+    root = {"id": 0, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "root", "parent_id": None}
+    chain = [{"id": i, "text": f"level {i}", "parent_id": i - 1} for i in range(1, MAX_REPLY_DEPTH + 3)]
+    rows = [root, *reversed(chain), {"id": 99, "text": "", "parent_id": 0}]
+    r = client.post(
+        "/import", files={"file": ("x.7z", _full_7z(comments=rows), "application/x-7z-compressed")}, headers=headers
+    )
+    assert r.status_code == 202, r.text
+    body = _wait_for_ready(client, headers)
+    assert body["error"] is None
+    kept = MAX_REPLY_DEPTH - 1  # depths 1..7 under the root
+    assert body["summary"]["comments"] == 1 + kept
+    assert body["summary"]["comments_skipped"] == len(chain) - kept + 1
 
 
 def test_import_comments_progress_counter_at_100_roots(client, alice):
@@ -891,3 +910,31 @@ def test_import_stamps_last_watched_from_the_imported_history(client, alice):
     finally:
         db.close()
     assert stamp.isoformat().startswith("2024-03-08")
+
+
+def test_replies_under_a_skipped_comment_are_skipped_for_that_reason(client, alice, caplog):
+    """A root skipped for its own content takes its replies with it; they were
+    once reported as replies to a comment outside the export, which is untrue."""
+    import logging
+
+    _, headers = alice
+    comments = [
+        {"id": 1, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "", "parent_id": None},
+        {"id": 2, "media_type": None, "title": None, "text": "reply to a skipped root", "parent_id": 1},
+        {"id": 3, "media_type": None, "title": None, "text": "reply to that reply", "parent_id": 2},
+        {"id": 4, "media_type": None, "title": None, "text": "orphan", "parent_id": 99_999},
+    ]
+    with caplog.at_level(logging.WARNING):
+        r = client.post(
+            "/import",
+            files={"file": ("x.7z", _full_7z(comments=comments), "application/x-7z-compressed")},
+            headers=headers,
+        )
+    assert r.status_code == 202, r.text
+    body = _wait_for_ready(client, headers)
+    assert body["error"] is None
+    assert body["summary"]["comments"] == 0
+    assert body["summary"]["comments_skipped"] == 4
+    left_out = " ".join(rec.getMessage() for rec in caplog.records if "left out of the comments" in rec.getMessage())
+    assert "2 replies to a comment that was skipped" in left_out
+    assert "1 replies to a comment outside the export" in left_out

@@ -2,25 +2,27 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/11/25 09:46:43.191470
+Revised: 2026/12/01 10:28:27.590630
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
 
 import logging
+from dataclasses import dataclass
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import case, func, select
+from sqlalchemy import BigInteger, case, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..catalog.titles import WITH_TITLE_GENRES, escape_like
+from ..catalog.watch_corrections import corrections_expr
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
 from ..database import get_db
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
 from ..social.blocks import blocked_pair_ids
-from ..social.reports import add_report, remove_report
+from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from .reviews import reviewer_ids
@@ -80,61 +82,36 @@ def _watch_minutes_expr():
             (Title.media_type == MediaType.film) & (LibraryEntry.status == WatchStatus.completed),
             runtime,
         ),
-        (Title.media_type == MediaType.tv_show, episodes * episode_runtime),
+        # BIGINT before the product: 100000 episodes x 100000 minutes is past INT32
+        (Title.media_type == MediaType.tv_show, cast(episodes, BigInteger) * episode_runtime),
         else_=0,
     )
 
 
-def _total_watch_minutes(user_id: int, db: Session) -> int:
-    total = (
-        db.query(func.coalesce(func.sum(_watch_minutes_expr()), 0))
-        .select_from(LibraryEntry)
-        .join(Title, LibraryEntry.title_id == Title.id)
-        .filter(LibraryEntry.user_id == user_id)
-        .scalar()
-    )
-    return int(total)
+def _counts_by(db: Session, column, target_ids: list[int]) -> dict[int, int]:
+    """`{user_id: rows}` for the targets that have any, counting rows per
+    `column` value."""
+    return dict(db.execute(select(column, func.count()).where(column.in_(target_ids)).group_by(column)).all())
 
 
-def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]:
-    """All the per-profile counters for a whole list of users in a fixed
-    handful of queries, not 5*N: each of followers/following/items/watch-minutes/
-    is-following used to be its own scalar subquery *per target user*, so a
-    followers/following list with N entries fired 5*N queries."""
-    if not targets:
-        return []
-    target_ids = [t.id for t in targets]
-
-    followers_by_id = dict(
+def _watch_minutes_by_user(db: Session, target_ids: list[int]) -> dict[int, int]:
+    return dict(
         db.execute(
-            select(Follow.followed_id, func.count())
-            .where(Follow.followed_id.in_(target_ids))
-            .group_by(Follow.followed_id)
-        ).all()
-    )
-    following_by_id = dict(
-        db.execute(
-            select(Follow.follower_id, func.count())
-            .where(Follow.follower_id.in_(target_ids))
-            .group_by(Follow.follower_id)
-        ).all()
-    )
-    items_by_id = dict(
-        db.execute(
-            select(LibraryEntry.user_id, func.count())
-            .where(LibraryEntry.user_id.in_(target_ids))
-            .group_by(LibraryEntry.user_id)
-        ).all()
-    )
-    watch_minutes_by_id = dict(
-        db.execute(
-            select(LibraryEntry.user_id, func.coalesce(func.sum(_watch_minutes_expr()), 0))
+            # sum() of BIGINT is NUMERIC in Postgres: cast back so the value is an int
+            select(
+                LibraryEntry.user_id,
+                func.coalesce(cast(func.sum(_watch_minutes_expr() + corrections_expr()), BigInteger), 0),
+            )
             .select_from(LibraryEntry)
             .join(Title, LibraryEntry.title_id == Title.id)
             .where(LibraryEntry.user_id.in_(target_ids))
             .group_by(LibraryEntry.user_id)
         ).all()
     )
+
+
+def _viewer_marks(db: Session, me: User, target_ids: list[int]) -> tuple[set[int], set[int]]:
+    """The targets `me` follows, and the targets `me` has reported."""
     following_ids = {
         row[0]
         for row in db.execute(
@@ -149,6 +126,22 @@ def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]
             )
         ).all()
     }
+    return following_ids, reported_ids
+
+
+def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]:
+    """All the per-profile counters for a whole list of users in a fixed
+    handful of queries, not 5*N: each of followers/following/items/watch-minutes/
+    is-following used to be its own scalar subquery *per target user*, so a
+    followers/following list with N entries fired 5*N queries."""
+    if not targets:
+        return []
+    target_ids = [t.id for t in targets]
+    followers_by_id = _counts_by(db, Follow.followed_id, target_ids)
+    following_by_id = _counts_by(db, Follow.follower_id, target_ids)
+    items_by_id = _counts_by(db, LibraryEntry.user_id, target_ids)
+    watch_minutes_by_id = _watch_minutes_by_user(db, target_ids)
+    following_ids, reported_ids = _viewer_marks(db, me, target_ids)
     rev_ids = reviewer_ids(db, target_ids)
 
     return [
@@ -156,7 +149,7 @@ def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]
             "id": target.id,
             "username": target.username,
             "avatar": target.avatar,
-            **flair(target, is_reviewer=target.id in rev_ids),
+            **flair(target, rev_ids),
             "created_at": target.created_at,
             "followers": followers_by_id.get(target.id, 0),
             "following": following_by_id.get(target.id, 0),
@@ -238,7 +231,9 @@ def report_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report yourself")
     visible_user_or_404(user_id, me, db)
     reason = data.reason if data else ""
-    add_report(db, UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id, me.id, reason)
+    add_report(
+        db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id, reason
+    )
 
 
 @router.delete("/users/{user_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -247,52 +242,88 @@ def unreport_user(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id, me.id)
+    remove_report(db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id)
+
+
+@dataclass(frozen=True)
+class _FollowSide:
+    """One direction of the follow graph. `owned` names the Follow column
+    holding the list's owner; `shown` names the column holding the people
+    listed."""
+
+    owned: str
+    shown: str
+
+
+_FOLLOWING = _FollowSide(owned="follower_id", shown="followed_id")
+_FOLLOWERS = _FollowSide(owned="followed_id", shown="follower_id")
+
+
+@dataclass(frozen=True)
+class _FollowQuery:
+    side: _FollowSide
+    limit: int | None
+    offset: int
+
+
+def _following_query(
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> _FollowQuery:
+    return _FollowQuery(_FOLLOWING, limit, offset)
+
+
+def _follow_list(db: Session, me: User, user_id: int, query: _FollowQuery) -> list[dict]:
+    """One page of the users on one side of ``user_id``'s follows, newest
+    follow first. Users blocked either way with ``me`` are left out."""
+    visible_user_or_404(user_id, me, db)
+    limit = _DEFAULT_LIST_LIMIT if query.limit is None else query.limit
+    shown_column = getattr(Follow, query.side.shown)
+    statement = db.query(Follow).filter(getattr(Follow, query.side.owned) == user_id)
+    blocked = blocked_pair_ids(db, me.id)
+    if blocked:
+        statement = statement.filter(shown_column.notin_(blocked))
+    follows = statement.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(query.offset).limit(limit).all()
+    shown_ids = [getattr(follow, query.side.shown) for follow in follows]
+    users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_(shown_ids))}
+    return public_users_batch([users_by_id[shown_id] for shown_id in shown_ids], me, db)
 
 
 @router.get("/users/{user_id}/following", response_model=list[PublicUserOut])
 def list_following(
     user_id: int,
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    query: _FollowQuery = Depends(_following_query),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    visible_user_or_404(user_id, me, db)
-    limit = _DEFAULT_LIST_LIMIT if limit is None else limit
-    query = db.query(Follow).filter(Follow.follower_id == user_id)
-    blocked = blocked_pair_ids(db, me.id)
-    if blocked:
-        query = query.filter(Follow.followed_id.notin_(blocked))
-    query = query.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(offset).limit(limit)
-    follows = query.all()
-    users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_([f.followed_id for f in follows]))}
-    return public_users_batch([users_by_id[f.followed_id] for f in follows], me, db)
+    return _follow_list(db, me, user_id, query)
+
+
+def _followers_query(
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> _FollowQuery:
+    return _FollowQuery(_FOLLOWERS, limit, offset)
 
 
 @router.get("/users/{user_id}/followers", response_model=list[PublicUserOut])
 def list_followers(
     user_id: int,
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    query: _FollowQuery = Depends(_followers_query),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    visible_user_or_404(user_id, me, db)
-    limit = _DEFAULT_LIST_LIMIT if limit is None else limit
-    query = db.query(Follow).filter(Follow.followed_id == user_id)
-    blocked = blocked_pair_ids(db, me.id)
-    if blocked:
-        query = query.filter(Follow.follower_id.notin_(blocked))
-    query = query.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(offset).limit(limit)
-    follows = query.all()
-    users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_([f.follower_id for f in follows]))}
-    return public_users_batch([users_by_id[f.follower_id] for f in follows], me, db)
+    return _follow_list(db, me, user_id, query)
+
+
+USER_MEDIA_PAGE_SIZE = 100
+FEED_PAGE_SIZE = 50
 
 
 @router.get("/users/{user_id}/media", response_model=list[LibraryEntryOut])
 def user_media(
     user_id: int,
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
@@ -301,8 +332,9 @@ def user_media(
         db.query(LibraryEntry)
         .options(*WITH_TITLE_GENRES)
         .filter(LibraryEntry.user_id == user_id)
-        .order_by(LibraryEntry.updated_at.desc())
-        .limit(100)
+        .order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
+        .offset(offset)
+        .limit(USER_MEDIA_PAGE_SIZE)
         .all()
     )
     prefetch_episode_cache(db, (e.title_id for e in entries))
@@ -311,19 +343,20 @@ def user_media(
 
 @router.get("/feed", response_model=list[FeedEntryOut])
 def activity_feed(
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    followed_ids = [f.followed_id for f in db.query(Follow).filter(Follow.follower_id == me.id)]
-    if not followed_ids:
-        return []
+    # A subquery, not a list: following thousands of accounts loads none of them.
+    followed = select(Follow.followed_id).where(Follow.follower_id == me.id)
     entries = (
         db.query(LibraryEntry, User)
         .join(User, LibraryEntry.user_id == User.id)
         .options(*WITH_TITLE_GENRES)
-        .filter(LibraryEntry.user_id.in_(followed_ids))
-        .order_by(LibraryEntry.updated_at.desc())
-        .limit(50)
+        .filter(LibraryEntry.user_id.in_(followed))
+        .order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
+        .offset(offset)
+        .limit(FEED_PAGE_SIZE)
         .all()
     )
     rev_ids = reviewer_ids(db, {owner.id for _, owner in entries})
@@ -331,7 +364,7 @@ def activity_feed(
         {
             "user_id": item.user_id,
             "username": owner.username,
-            **flair(owner, is_reviewer=owner.id in rev_ids),
+            **flair(owner, rev_ids),
             "item_id": item.id,
             "media_type": item.media_type.value,
             "title": item.title,

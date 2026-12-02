@@ -2,12 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:22:54.723786
-Revised: 2026/11/25 10:34:18.811103
+Revised: 2026/12/01 10:28:28.253317
 
 Background checkers: new-episode notifications, film release-date refresh,
 episode history backfill, and periodic TMDB metadata resync for every
 tracked title (see task_runs.py for the shared enable/interval mechanism).
 """
+
+# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
 
 import asyncio
 import logging
@@ -15,20 +17,21 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy import inspect, or_
 from sqlalchemy.orm import Session
 
 from .. import task_runs
-from ..catalog.titles import backfill_title_tmdb_id, find_title
+from ..catalog.titles import TitleFill, TitleSpec, backfill_title_tmdb_id, find_title
 from ..constants import ENDED_STATUSES
 from ..database import SessionLocal
 from ..events import publish as publish_event
 from ..models import EpisodeWatch, LibraryEntry, MediaType, Notification, Title, WatchStatus, utcnow
+from ..tmdb.tmdb_episodes import sync_announced_seasons, sync_show_episodes
 from ..tmdb.tmdb_http import tmdb_get
-from ..tmdb.tmdb_store import store_details, sync_announced_seasons, sync_show_episodes
+from ..tmdb.tmdb_store import DETAILS_EXTRAS, store_details
 
 _log = logging.getLogger(__name__)
 
@@ -36,11 +39,11 @@ RECENT_DAYS = 7  # notify about episodes that aired in the last week
 
 
 def fetch_show(tmdb_id: int) -> dict:
-    return tmdb_get(f"/tv/{tmdb_id}")
+    return tmdb_get(f"/tv/{tmdb_id}", {"append_to_response": DETAILS_EXTRAS})
 
 
 def fetch_film(tmdb_id: int) -> dict:
-    return tmdb_get(f"/movie/{tmdb_id}")
+    return tmdb_get(f"/movie/{tmdb_id}", {"append_to_response": DETAILS_EXTRAS})
 
 
 def _delink_if_dead(db: Session, title: Title, tmdb_id: int, exc: Exception) -> bool:
@@ -273,8 +276,9 @@ def resync_tmdb_metadata_once() -> int:
 
 
 @dataclass(frozen=True)
-class _Matchers:
+class Matchers:
     """The TMDB lookups retry_unmatched_titles tries, replaceable in tests.
+    A lookup left None is the one the TV Time importer uses.
 
     When a title already carries a `tvdb_id`, `find_by_tvdb` (TMDB's own
     `/find` crosswalk by TVDB id) is tried before the plain name search —
@@ -283,23 +287,34 @@ class _Matchers:
     change isn't something this can safely rewrite in place, so it's left
     for the manual "Link to catalog" relink instead."""
 
-    search_tv: Callable
-    search_movie: Callable
-    find_by_tvdb: Callable
+    search_tv: Callable | None = None
+    search_movie: Callable | None = None
+    find_by_tvdb: Callable | None = None
 
     def match(self, title: Title) -> dict | None:
+        search_tv, search_movie, find_by_tvdb = self._lookups()
         if title.media_type == MediaType.tv_show:
-            found = self.find_by_tvdb(str(title.tvdb_id)) if title.tvdb_id else None
-            return found or self.search_tv(title.title)
-        found, is_tv = self.search_movie(title.title, str(title.year) if title.year else None)
+            found = find_by_tvdb(str(title.tvdb_id)) if title.tvdb_id else None
+            return found or search_tv(title.title)
+        found, is_tv = search_movie(title.title, str(title.year) if title.year else None)
         return None if is_tv else found
 
+    def _lookups(self) -> tuple[Callable, Callable, Callable]:
+        from ..users.tvtime_import import _find_tv_by_tvdb, _search_movie, _search_tv  # avoids a load-time cycle
 
-def _matchers(search_tv, search_movie, find_by_tvdb) -> _Matchers:
-    """Those given, and for the rest the ones the TV Time importer uses."""
-    from ..users.tvtime_import import _find_tv_by_tvdb, _search_movie, _search_tv  # avoids a load-time cycle
+        return (
+            self.search_tv or _search_tv,
+            self.search_movie or _search_movie,
+            self.find_by_tvdb or _find_tv_by_tvdb,
+        )
 
-    return _Matchers(search_tv or _search_tv, search_movie or _search_movie, find_by_tvdb or _find_tv_by_tvdb)
+
+@dataclass(frozen=True)
+class Fetchers:
+    """The TMDB detail fetchers for a show and for a film, replaceable in tests."""
+
+    fetch_show: Callable = fetch_show
+    fetch_film: Callable = fetch_film
 
 
 def _link_match(db: Session, title_row: Title, found: dict) -> Title | None:
@@ -309,8 +324,8 @@ def _link_match(db: Session, title_row: Title, found: dict) -> Title | None:
     it), None when the claim was lost to another writer."""
     tmdb_id, media_type = found["id"], title_row.media_type
     resolved_title = found.get("name" if media_type == MediaType.tv_show else "title") or title_row.title
-    backfill_title_tmdb_id(db, title_row, tmdb_id, title=resolved_title)
-    resolved = title_row if not inspect(title_row).deleted else find_title(db, media_type, tmdb_id, None)
+    backfill_title_tmdb_id(db, title_row, tmdb_id, TitleFill(title=resolved_title))
+    resolved = title_row if not inspect(title_row).deleted else find_title(db, TitleSpec(media_type, tmdb_id=tmdb_id))
     if resolved is None or resolved.tmdb_id != tmdb_id:
         db.rollback()
         return None
@@ -332,11 +347,8 @@ def _store_match_details(db: Session, title: Title, fetch) -> None:
 
 def retry_unmatched_titles(
     db: Session,
-    search_tv=None,
-    search_movie=None,
-    find_by_tvdb=None,
-    fetch_show=fetch_show,
-    fetch_film=fetch_film,
+    matchers: Matchers | None = None,
+    fetchers: Fetchers | None = None,
     pace_seconds: float = 0.05,
 ) -> int:
     """Re-attempt a TMDB match for every shared Title still unmatched
@@ -350,10 +362,10 @@ def retry_unmatched_titles(
     that keeps failing on all of the above with nobody ever re-importing. A
     Title is shared across every user tracking it, so one successful match
     here fixes every affected library entry at once, not just one
-    account's. `search_tv`/`search_movie`/`find_by_tvdb` are overridable for
-    tests (see `_Matchers`).
+    account's. `matchers` and `fetchers` are overridable for tests (see `Matchers`).
     """
-    matchers = _matchers(search_tv, search_movie, find_by_tvdb)
+    matchers = matchers or Matchers()
+    fetchers = fetchers or Fetchers()
     fixed = 0
     for title_id, title_row in [(t.id, t) for t in db.query(Title).filter(Title.tmdb_id.is_(None))]:
         with _one_title(db, "unmatched title retry", title_id):
@@ -361,7 +373,8 @@ def retry_unmatched_titles(
             resolved = _link_match(db, title_row, found) if found is not None else None
             if resolved is None:
                 continue
-            _store_match_details(db, resolved, fetch_show if resolved.media_type == MediaType.tv_show else fetch_film)
+            fetch = fetchers.fetch_show if resolved.media_type == MediaType.tv_show else fetchers.fetch_film
+            _store_match_details(db, resolved, fetch)
             fixed += 1
             if pace_seconds:
                 time.sleep(pace_seconds)  # spread requests instead of bursting TMDB
@@ -400,55 +413,68 @@ def check_films_once() -> int:
         db.close()
 
 
+async def _enabled(task_key: str) -> bool:
+    # task_runs reads the database whenever its cache is stale: keep that off the event loop
+    return await asyncio.to_thread(task_runs.is_enabled, task_key)
+
+
+async def _interval_seconds(task_key: str) -> float:
+    return await asyncio.to_thread(task_runs.get_interval_minutes, task_key) * 60
+
+
+async def _record(task_key: str, started: datetime, status: str, detail: str) -> None:
+    await asyncio.to_thread(task_runs.record_run, task_key, started, status, detail)
+
+
 async def _episode_check_loop() -> None:
     await asyncio.sleep(15)  # let the app finish booting
     while True:
-        if not task_runs.is_enabled("episode_check"):
+        if not await _enabled("episode_check"):
             _log.info("episode check skipped: disabled")
         else:
             started = utcnow()
             try:
                 n = await asyncio.to_thread(check_once)
                 _log.info("episode check done: %d new notifications", n)
-                task_runs.record_run("episode_check", started, "ok", f"{n} new notifications")
+                await _record("episode_check", started, "ok", f"{n} new notifications")
             except Exception:
                 _log.exception("episode check failed")
-                task_runs.record_run("episode_check", started, "error", "check failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("episode_check") * 60)
+                await _record("episode_check", started, "error", "check failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("episode_check"))
 
 
 async def _episode_history_sync_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("episode_history_sync"):
+        if not await _enabled("episode_history_sync"):
             _log.info("episode history sync skipped: disabled")
         else:
             started = utcnow()
             try:
                 k = await asyncio.to_thread(sync_episode_history_once)
                 _log.info("episode history sync done: %d shows checked", k)
-                task_runs.record_run("episode_history_sync", started, "ok", f"{k} shows checked")
+                await _record("episode_history_sync", started, "ok", f"{k} shows checked")
             except Exception:
                 _log.exception("episode history sync failed")
-                task_runs.record_run("episode_history_sync", started, "error", "sync failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("episode_history_sync") * 60)
+                await _record("episode_history_sync", started, "error", "sync failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("episode_history_sync"))
 
 
 async def _film_check_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("film_check"):
+        if not await _enabled("film_check"):
             _log.info("film check skipped: disabled")
         else:
             started = utcnow()
             try:
                 m = await asyncio.to_thread(check_films_once)
                 _log.info("film release check done: %d titles refreshed", m)
-                task_runs.record_run("film_check", started, "ok", f"{m} titles refreshed")
+                await _record("film_check", started, "ok", f"{m} titles refreshed")
             except Exception:
                 _log.exception("film release check failed")
-                task_runs.record_run("film_check", started, "error", "check failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("film_check") * 60)
+                await _record("film_check", started, "error", "check failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("film_check"))
 
 
 def cleanup_unconfirmed_accounts_once() -> int:
@@ -464,18 +490,18 @@ def cleanup_unconfirmed_accounts_once() -> int:
 async def _email_confirmation_cleanup_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("email_confirmation_cleanup"):
+        if not await _enabled("email_confirmation_cleanup"):
             _log.info("email confirmation cleanup skipped: disabled")
         else:
             started = utcnow()
             try:
                 n = await asyncio.to_thread(cleanup_unconfirmed_accounts_once)
                 _log.info("email confirmation cleanup done: %d accounts removed", n)
-                task_runs.record_run("email_confirmation_cleanup", started, "ok", f"{n} accounts removed")
+                await _record("email_confirmation_cleanup", started, "ok", f"{n} accounts removed")
             except Exception:
                 _log.exception("email confirmation cleanup failed")
-                task_runs.record_run("email_confirmation_cleanup", started, "error", "cleanup failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("email_confirmation_cleanup") * 60)
+                await _record("email_confirmation_cleanup", started, "error", "cleanup failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("email_confirmation_cleanup"))
 
 
 def purge_expired_deletions_once() -> int:
@@ -520,7 +546,7 @@ async def _try_purge(purge: Callable[[], int]) -> int | None:
 async def _account_purge_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("account_purge"):
+        if not await _enabled("account_purge"):
             _log.info("account purge skipped: disabled")
         else:
             started = utcnow()
@@ -528,15 +554,15 @@ async def _account_purge_loop() -> None:
             names = await _try_purge(purge_released_usernames_once)
             decisions = await _try_purge(purge_expired_decisions_once)
             if None in (n, names, decisions):
-                task_runs.record_run("account_purge", started, "error", "purge failed, see server logs")
+                await _record("account_purge", started, "error", "purge failed, see server logs")
             else:
                 detail = (
                     f"{n} accounts removed, {names} released usernames forgotten, "
                     f"{decisions} moderation decisions deleted"
                 )
                 _log.info("account purge done: %s", detail)
-                task_runs.record_run("account_purge", started, "ok", detail)
-        await asyncio.sleep(task_runs.get_interval_minutes("account_purge") * 60)
+                await _record("account_purge", started, "ok", detail)
+        await asyncio.sleep(await _interval_seconds("account_purge"))
 
 
 def purge_expired_exports_once() -> int:
@@ -552,52 +578,52 @@ def purge_expired_exports_once() -> int:
 async def _export_cleanup_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("export_cleanup"):
+        if not await _enabled("export_cleanup"):
             _log.info("export cleanup skipped: disabled")
         else:
             started = utcnow()
             try:
                 n = await asyncio.to_thread(purge_expired_exports_once)
                 _log.info("export cleanup done: %d exports purged", n)
-                task_runs.record_run("export_cleanup", started, "ok", f"{n} exports purged")
+                await _record("export_cleanup", started, "ok", f"{n} exports purged")
             except Exception:
                 _log.exception("export cleanup failed")
-                task_runs.record_run("export_cleanup", started, "error", "cleanup failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("export_cleanup") * 60)
+                await _record("export_cleanup", started, "error", "cleanup failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("export_cleanup"))
 
 
 async def _tmdb_metadata_resync_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("tmdb_metadata_resync"):
+        if not await _enabled("tmdb_metadata_resync"):
             _log.info("TMDB metadata resync skipped: disabled")
         else:
             started = utcnow()
             try:
                 n = await asyncio.to_thread(resync_tmdb_metadata_once)
                 _log.info("TMDB metadata resync done: %d titles refreshed", n)
-                task_runs.record_run("tmdb_metadata_resync", started, "ok", f"{n} titles refreshed")
+                await _record("tmdb_metadata_resync", started, "ok", f"{n} titles refreshed")
             except Exception:
                 _log.exception("TMDB metadata resync failed")
-                task_runs.record_run("tmdb_metadata_resync", started, "error", "resync failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("tmdb_metadata_resync") * 60)
+                await _record("tmdb_metadata_resync", started, "error", "resync failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("tmdb_metadata_resync"))
 
 
 async def _unmatched_title_retry_loop() -> None:
     await asyncio.sleep(15)
     while True:
-        if not task_runs.is_enabled("unmatched_title_retry"):
+        if not await _enabled("unmatched_title_retry"):
             _log.info("unmatched title retry skipped: disabled")
         else:
             started = utcnow()
             try:
                 n = await asyncio.to_thread(retry_unmatched_titles_once)
                 _log.info("unmatched title retry done: %d titles fixed", n)
-                task_runs.record_run("unmatched_title_retry", started, "ok", f"{n} titles fixed")
+                await _record("unmatched_title_retry", started, "ok", f"{n} titles fixed")
             except Exception:
                 _log.exception("unmatched title retry failed")
-                task_runs.record_run("unmatched_title_retry", started, "error", "retry failed, see server logs")
-        await asyncio.sleep(task_runs.get_interval_minutes("unmatched_title_retry") * 60)
+                await _record("unmatched_title_retry", started, "error", "retry failed, see server logs")
+        await asyncio.sleep(await _interval_seconds("unmatched_title_retry"))
 
 
 def start_periodic_tasks() -> list[asyncio.Task]:

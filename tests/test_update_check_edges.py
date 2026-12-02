@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.948966
-Revised: 2026/11/13 15:35:11.948966
+Revised: 2026/12/01 10:28:37.345524
 
 update_check.py's failure handling: git commands that fail, time out, can't
 start or aren't installed; a check without fetching; a remote pyproject the
@@ -100,7 +100,7 @@ def test_check_git_blocks_when_git_status_fails(pair, monkeypatch):
     monkeypatch.setattr(update_check, "_git", _failing_git(update_check._git, "status"))
     status = _status()
 
-    update_check._check_git(clone, status, fetch=True)
+    update_check._check_git(clone, status)
 
     assert status.blocked_reason == "git status failed: boom"
 
@@ -110,7 +110,7 @@ def test_check_git_blocks_when_the_remote_ref_cannot_be_read(pair, monkeypatch):
     monkeypatch.setattr(update_check, "_git", _failing_git(update_check._git, "rev-parse"))
     status = _status()
 
-    update_check._check_git(clone, status, fetch=False)
+    update_check._check_git_offline(clone, status)
 
     assert status.blocked_reason == "git rev-parse failed: boom"
 
@@ -123,10 +123,21 @@ def test_check_git_without_fetch_uses_the_last_fetched_state(pair, monkeypatch):
     monkeypatch.setattr(update_check, "_git", lambda repo, *args: calls.append(args[0]) or real(repo, *args))
     status = _status()
 
-    update_check._check_git(clone, status, fetch=False)
+    update_check._check_git_offline(clone, status)
 
     assert "fetch" not in calls
     assert status.behind_count == 0
+
+
+def test_check_git_offline_blocks_a_dirty_tree_without_comparing(pair):
+    _, _, clone = pair
+    (clone / "wip.txt").write_text("edit\n", encoding="utf-8")
+    status = _status()
+
+    update_check._check_git_offline(clone, status)
+
+    assert "uncommitted changes" in status.blocked_reason
+    assert status.remote_sha == ""
 
 
 def test_version_at_logs_an_unreadable_pyproject(pair, monkeypatch, caplog):
@@ -221,12 +232,12 @@ def test_release_lock_tolerates_a_missing_lock(tmp_path, caplog):
 
 
 def test_helper_detaches_with_a_new_session_on_posix():
-    assert update_check._detach_kwargs(windows=False) == {"start_new_session": True}
+    assert update_check._detach_kwargs_posix() == {"start_new_session": True}
 
 
 @pytest.mark.skipif(not hasattr(subprocess, "DETACHED_PROCESS"), reason="Windows-only flags")
 def test_helper_detaches_into_its_own_group_on_windows():
-    flags = update_check._detach_kwargs(windows=True)["creationflags"]
+    flags = update_check._detach_kwargs_windows()["creationflags"]
 
     assert flags & subprocess.CREATE_NEW_PROCESS_GROUP
     assert flags & subprocess.DETACHED_PROCESS

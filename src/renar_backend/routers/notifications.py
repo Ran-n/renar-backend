@@ -2,14 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.426784
-Revised: 2026/09/02 16:41:42.296149
+Revised: 2026/12/01 10:28:27.127563
 
 Notification center endpoints.
 """
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -35,16 +35,22 @@ def _out(n: Notification) -> dict:
     }
 
 
+NOTIFICATION_PAGE_SIZE = 50
+
+
 @router.get("", response_model=list[NotificationOut])
 def list_notifications(
     unread_only: bool = False,
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
     query = db.query(Notification).filter(Notification.user_id == user.id)
     if unread_only:
         query = query.filter(Notification.read.is_(False))
-    return [_out(n) for n in query.order_by(Notification.created_at.desc()).limit(50)]
+    # id breaks ties between notifications made in the same instant, so pages never overlap
+    newest_first = query.order_by(Notification.created_at.desc(), Notification.id.desc())
+    return [_out(n) for n in newest_first.offset(offset).limit(NOTIFICATION_PAGE_SIZE)]
 
 
 @router.get("/unread_count", response_model=UnreadCountOut)

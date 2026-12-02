@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/20 17:00:00.000000
-Revised: 2026/11/25 10:25:59.060552
+Revised: 2026/12/01 10:28:34.203409
 """
 
 import logging
@@ -90,16 +90,16 @@ def test_console_line_is_time_level_short_name_message():
     the package prefix in a fixed column, then the message."""
     import re
 
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
-    line = ConsoleFormatter(use_color=False).format(_record(logging.INFO, "cleanup removed 3 rows"))
+    line = ConsoleFormatter(color=ColorMode.OFF).format(_record(logging.INFO, "cleanup removed 3 rows"))
     assert re.fullmatch(r"\d\d:\d\d:\d\d INFO  social\.notifier {7}cleanup removed 3 rows", line), line
 
 
 def test_console_messages_start_in_the_same_column_for_every_level_and_logger():
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
-    fmt = ConsoleFormatter(use_color=False)
+    fmt = ConsoleFormatter(color=ColorMode.OFF)
     columns = {
         fmt.format(_record(level, "MARK", name)).index("MARK")
         for level in (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL)
@@ -109,9 +109,9 @@ def test_console_messages_start_in_the_same_column_for_every_level_and_logger():
 
 
 def test_console_level_labels():
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
-    fmt = ConsoleFormatter(use_color=False)
+    fmt = ConsoleFormatter(color=ColorMode.OFF)
     labels = [
         fmt.format(_record(level, "x")).split()[1]
         for level in (logging.DEBUG, logging.INFO, logging.WARNING, logging.ERROR, logging.CRITICAL, 25)
@@ -133,27 +133,27 @@ def test_short_name_strips_prefix_pads_and_keeps_the_module_end():
 def test_console_color_only_marks_warnings_and_worse():
     """On a terminal the level is colored on every line, and the message
     itself only from WARNING up; without color there are no escape codes."""
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
-    color = ConsoleFormatter(use_color=True)
+    color = ConsoleFormatter(color=ColorMode.ON)
     info = color.format(_record(logging.INFO, "routine"))
     warning = color.format(_record(logging.WARNING, "look here"))
     assert "\x1b[32mINFO " in info
     assert info.endswith(" routine")
     assert warning.endswith("\x1b[33mlook here\x1b[0m")
-    assert "\x1b[" not in ConsoleFormatter(use_color=False).format(_record(logging.ERROR, "plain"))
+    assert "\x1b[" not in ConsoleFormatter(color=ColorMode.OFF).format(_record(logging.ERROR, "plain"))
 
 
 def test_console_traceback_follows_the_message():
     import sys
 
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
     try:
         raise ValueError("boom")
     except ValueError:
         record = _record(logging.ERROR, "unhandled failure", exc_info=sys.exc_info())
-    lines = ConsoleFormatter(use_color=False).format(record).splitlines()
+    lines = ConsoleFormatter(color=ColorMode.OFF).format(record).splitlines()
     assert lines[0].endswith("unhandled failure")
     assert lines[-1] == "ValueError: boom"
 
@@ -191,11 +191,11 @@ def test_console_handler_uses_the_console_formatter_and_files_stay_plain(configu
 def test_console_line_carries_stack_info():
     """`logger.warning(..., stack_info=True)` keeps its stack on the console,
     under the message."""
-    from renar_backend.logging_setup import ConsoleFormatter
+    from renar_backend.logging_setup import ColorMode, ConsoleFormatter
 
     record = _record(logging.WARNING, "slow sync")
     record.stack_info = "Stack (most recent call last):\n  File notifier.py, line 1"
-    lines = ConsoleFormatter(use_color=False).format(record).splitlines()
+    lines = ConsoleFormatter(color=ColorMode.OFF).format(record).splitlines()
     assert lines[0].endswith("slow sync")
     assert lines[1:] == ["Stack (most recent call last):", "  File notifier.py, line 1"]
 

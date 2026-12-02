@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 09:29:29.055616
+Revised: 2026/12/01 10:28:25.500087
 
 Admin periodic-tasks page: cards grouped by media type (TV Shows, Films,
 Security), one card per background task, each with its own enable toggle,
@@ -85,23 +85,30 @@ _STATUS_DOT = {"ok": "var(--green)", "error": "var(--red)", "skipped": "var(--of
 _STATUS_LABEL = {"ok": "OK", "error": "Error", "skipped": "Skipped"}
 
 
+def _task_interval(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> int:
+    return run.interval_minutes if run is not None and run.interval_minutes is not None else spec.interval_minutes
+
+
+def _task_status(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> tuple[str, str, str, str]:
+    """(status label, dot colour, last-run time, detail line) of one task."""
+    if run is not None and not run.enabled:
+        return "Disabled", "var(--off)", "&mdash;", ""
+    if run is None or run.last_finished_at is None:
+        return "Never run", "var(--off)", "&mdash;", ""
+    status = _STATUS_LABEL.get(run.last_status, (run.last_status or "").title())
+    dot = _STATUS_DOT.get(run.last_status, "var(--off)")
+    detail = html.escape(run.last_detail or "")
+    if run.last_status == "ok":
+        next_run = run.last_finished_at + timedelta(minutes=_task_interval(spec, run))
+        next_note = f"next around {_fmt_ts(next_run)}"
+        detail = f"{detail} &middot; {next_note}" if detail else next_note
+    return status, dot, _fmt_ts(run.last_finished_at), detail
+
+
 def _task_card(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> str:
     enabled = run.enabled if run is not None else True
-    interval = run.interval_minutes if run is not None and run.interval_minutes is not None else spec.interval_minutes
-
-    if not enabled:
-        status, dot, ts, detail = "Disabled", "var(--off)", "&mdash;", ""
-    elif run is None or run.last_finished_at is None:
-        status, dot, ts, detail = "Never run", "var(--off)", "&mdash;", ""
-    else:
-        status = _STATUS_LABEL.get(run.last_status, (run.last_status or "").title())
-        dot = _STATUS_DOT.get(run.last_status, "var(--off)")
-        ts = _fmt_ts(run.last_finished_at)
-        detail = html.escape(run.last_detail or "")
-        if run.last_status == "ok":
-            next_run = run.last_finished_at + timedelta(minutes=interval)
-            next_note = f"next around {_fmt_ts(next_run)}"
-            detail = f"{detail} &middot; {next_note}" if detail else next_note
+    interval = _task_interval(spec, run)
+    status, dot, ts, detail = _task_status(spec, run)
 
     return f"""
       <div class="task-card{"" if enabled else " disabled"}">
@@ -191,7 +198,10 @@ def toggle_periodic_task(
     admin_user: str = Depends(_require_admin),
 ):
     _require_known_task(task_key)
-    task_runs.set_enabled(task_key, value == "1")
+    if value == "1":
+        task_runs.enable_task(task_key)
+    else:
+        task_runs.disable_task(task_key)
     _log.info("admin=%s set periodic task %s enabled=%s", admin_user, task_key, value == "1")
     return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)
 

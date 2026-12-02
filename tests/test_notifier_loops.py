@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/27 11:17:50.226741
-Revised: 2026/11/23 16:26:09.293360
+Revised: 2026/12/01 10:28:34.978279
 
 Covers social/notifier.py's eight periodic-task loops (`_episode_check_loop`,
 `_episode_history_sync_loop`, ...) — previously untested, per TODO.md's
@@ -19,6 +19,7 @@ task that dies once must not stop running forever).
 """
 
 import asyncio
+import threading
 from contextlib import suppress
 
 import pytest
@@ -108,6 +109,31 @@ def test_loop_skips_once_call_when_disabled(monkeypatch, loop_fn, task_key, once
     assert recorded == []
 
 
+@pytest.mark.parametrize("loop_fn,task_key,once_name", _LOOPS)
+def test_loop_keeps_task_state_reads_off_the_event_loop(monkeypatch, loop_fn, task_key, once_name):
+    """task_runs reads the database whenever its cache is stale, so each of
+    its calls must run in a worker thread, never on the loop's own thread."""
+    loop_thread = threading.current_thread()
+    off_loop = []
+
+    def _probe(value):
+        def probe(*_args):
+            off_loop.append(threading.current_thread() is not loop_thread)
+            return value
+
+        return probe
+
+    monkeypatch.setattr(task_runs, "is_enabled", _probe(True))
+    monkeypatch.setattr(task_runs, "get_interval_minutes", _probe(5))
+    monkeypatch.setattr(task_runs, "record_run", _probe(None))
+    monkeypatch.setattr(notifier, once_name, _probe(0))
+
+    _run_one_iteration(monkeypatch, loop_fn)
+
+    assert len(off_loop) >= 4  # is_enabled, the job, record_run, get_interval_minutes
+    assert all(off_loop)
+
+
 def test_start_periodic_tasks_launches_all_eight_loops(monkeypatch):
     async def _drive():
         tasks = notifier.start_periodic_tasks()
@@ -130,13 +156,21 @@ def test_start_periodic_tasks_launches_all_eight_loops(monkeypatch):
 
 
 def test_fetch_show_delegates_to_tmdb_get(monkeypatch):
-    monkeypatch.setattr(notifier, "tmdb_get", lambda path: {"id": 1, "name": "Dark"})
+    asked = []
+    monkeypatch.setattr(
+        notifier, "tmdb_get", lambda path, params=None: asked.append((path, params)) or {"id": 1, "name": "Dark"}
+    )
     assert notifier.fetch_show(70523) == {"id": 1, "name": "Dark"}
+    assert asked == [("/tv/70523", {"append_to_response": "external_ids,credits"})]  # one request, with credits
 
 
 def test_fetch_film_delegates_to_tmdb_get(monkeypatch):
-    monkeypatch.setattr(notifier, "tmdb_get", lambda path: {"id": 2, "title": "Dune"})
+    asked = []
+    monkeypatch.setattr(
+        notifier, "tmdb_get", lambda path, params=None: asked.append((path, params)) or {"id": 2, "title": "Dune"}
+    )
     assert notifier.fetch_film(438631) == {"id": 2, "title": "Dune"}
+    assert asked == [("/movie/438631", {"append_to_response": "external_ids,credits"})]
 
 
 # ---------------------------------------------------------------------------

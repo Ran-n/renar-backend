@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:47.874960
-Revised: 2026/11/26 05:24:55.129091
+Revised: 2026/12/01 10:28:23.036731
 
 Pull prod's nightly backups onto this PC: ``uv run backup-pull``.
 
@@ -67,11 +67,14 @@ def pull_dump(remote: Remote, name: str, dumps: Path) -> None:
         raise BackupError(f"{name}.b3 on prod is empty")
     expected = checksum[0]
     part = dumps / f"{name}.part"
-    remote.copy(f"{REMOTE_DUMP_DIR}/{name}", part)
-    actual = blake3_of(part)
-    if actual != expected:
-        part.unlink()
-        raise BackupError(f"{name}: BLAKE3 {actual} doesn't match prod's {expected}")
+    try:
+        remote.copy(f"{REMOTE_DUMP_DIR}/{name}", part)
+        actual = blake3_of(part)
+        if actual != expected:
+            raise BackupError(f"{name}: BLAKE3 {actual} doesn't match prod's {expected}")
+    except BaseException:
+        part.unlink(missing_ok=True)  # a failed or refused copy never leaves a half dump behind
+        raise
     part.replace(dumps / name)
     (dumps / f"{name}.b3").write_text(f"{expected}  {name}\n", encoding="utf-8")
 
@@ -97,7 +100,8 @@ def local_media(media: Path, prefix: str = "") -> dict[str, RemoteFile]:
             rel = f"{prefix}{entry.name}"
             if entry.is_dir(follow_symlinks=False):
                 files.update(local_media(Path(entry.path), f"{rel}/"))
-            elif entry.is_file(follow_symlinks=False):
+                continue
+            if entry.is_file(follow_symlinks=False):
                 stat = entry.stat(follow_symlinks=False)
                 files[rel] = RemoteFile(rel, stat.st_size, int(stat.st_mtime))
     return files
@@ -109,6 +113,14 @@ def set_aside(media: Path, deleted: Path, rel: str) -> None:
     shutil.move(media / PurePosixPath(rel), target)
 
 
+def _refuse_mass_deletion(have: dict, wanted: dict, gone: list[str]) -> None:
+    """Stop before anything is set aside when prod looks emptied or wiped."""
+    emptied = bool(have) and not wanted  # prod's folder is empty: never a clean sync, whatever the size
+    mostly_gone = len(have) >= MIN_GUARDED_IMAGES and len(gone) > len(have) * MAX_GONE_FRACTION
+    if emptied or mostly_gone:
+        raise BackupError(f"{len(gone)} of {len(have)} images are gone from prod; nothing set aside, check its media")
+
+
 def sync_media(remote: Remote, media: Path, deleted: Path) -> tuple[int, int]:
     """Mirror prod's images; returns (fetched, set aside)."""
     media.mkdir(parents=True, exist_ok=True)
@@ -116,8 +128,7 @@ def sync_media(remote: Remote, media: Path, deleted: Path) -> tuple[int, int]:
     have = local_media(media)
     changed = [p for p, f in wanted.items() if have.get(p) != f]
     gone = [p for p in have if p not in wanted]
-    if len(have) >= MIN_GUARDED_IMAGES and len(gone) > len(have) * MAX_GONE_FRACTION:
-        raise BackupError(f"{len(gone)} of {len(have)} images are gone from prod; nothing set aside, check its media")
+    _refuse_mass_deletion(have, wanted, gone)
     if changed:
         remote.fetch_media(changed, media)
     for rel in gone:
@@ -158,8 +169,8 @@ def prune(dumps: Path, deleted_root: Path, today: dt.date, keep_days: int = KEEP
 
 def pull(remote: Remote, dest: Path, today: dt.date) -> None:
     new = pull_dumps(remote, dest / "dumps")
+    check_fresh(dest / "dumps", today)  # before any media is touched: a stopped prod changes nothing here
     fetched, set_aside_count = sync_media(remote, dest / "media", dest / "media-deleted" / today.isoformat())
-    check_fresh(dest / "dumps", today)
     pruned = prune(dest / "dumps", dest / "media-deleted", today)
     _log.info(
         "backup-pull done: %d new dump(s), %d image(s) fetched, %d set aside, %d old entr(ies) pruned",

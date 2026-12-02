@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/11/25 15:23:16.916760
+Revised: 2026/12/01 10:28:36.962945
 
 Targeted gap-fill tests for tvtime_import.py — covering every uncovered
 line/branch range not already exercised by test_imports.py and test_tvdb_fallback.py.
@@ -10,9 +10,13 @@ Groups: (1) pure unit tests for individual helper functions, (2) integration
 tests using the same _run/_build_zip pattern as test_imports.py.
 """
 
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
+
 import csv
 import io
 import zipfile
+
+from _gdpr_zip import build_gdpr_zip, make_list_row
 
 import renar_backend.users.tvtime_import as imports_mod
 from renar_backend.database import SessionLocal
@@ -32,108 +36,7 @@ def _csv_bytes(rows: list[dict], fieldnames: list[str]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
-def _build_zip(
-    shows: list[dict] | None = None,
-    followed: list[dict] | None = None,
-    for_later: list[dict] | None = None,
-    rates: list[dict] | None = None,
-    episode_events: list[dict] | None = None,
-    movie_events: list[dict] | None = None,
-    show_comments: list[dict] | None = None,
-    episode_comments: list[dict] | None = None,
-    movie_comments: list[dict] | None = None,
-    rewatches: list[dict] | None = None,
-    lists: list[dict] | None = None,
-) -> bytes:
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr(
-            "gdpr-data/user_tv_show_data.csv",
-            _csv_bytes(shows or [], ["tv_show_id", "tv_show_name", "is_favorited"]),
-        )
-        zf.writestr(
-            "gdpr-data/followed_tv_show.csv",
-            _csv_bytes(followed or [], ["tv_show_id", "archived"]),
-        )
-        zf.writestr(
-            "gdpr-data/user_show_special_status.csv",
-            _csv_bytes(for_later or [], ["tv_show_id", "status"]),
-        )
-        zf.writestr(
-            "gdpr-data/tv_show_rate.csv",
-            _csv_bytes(rates or [], ["tv_show_id", "rating"]),
-        )
-        zf.writestr(
-            "gdpr-data/tracking-prod-records-v2.csv",
-            _csv_bytes(episode_events or [], ["s_id", "s_no", "ep_no", "created_at"]),
-        )
-        zf.writestr(
-            "gdpr-data/tracking-prod-records.csv",
-            _csv_bytes(
-                movie_events or [],
-                ["movie_name", "type", "runtime", "release_date", "created_at", "uuid"],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/show_comment.csv",
-            _csv_bytes(show_comments or [], ["id", "parent_comment_id", "tv_show_id", "comment", "created_at"]),
-        )
-        zf.writestr(
-            "gdpr-data/episode_comment.csv",
-            _csv_bytes(
-                episode_comments or [],
-                [
-                    "id",
-                    "parent_comment_id",
-                    "tv_show_name",
-                    "episode_season_number",
-                    "episode_number",
-                    "comment",
-                    "created_at",
-                ],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/comments-prod-comments.csv",
-            _csv_bytes(
-                movie_comments or [],
-                ["uuid", "parent_uuid", "type", "movie_name", "text", "created_at"],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/rewatched_episode.csv",
-            _csv_bytes(
-                rewatches or [],
-                [
-                    "episode_id",
-                    "cpt",
-                    "created_at",
-                    "updated_at",
-                    "tv_show_name",
-                    "episode_season_number",
-                    "episode_number",
-                ],
-            ),
-        )
-        zf.writestr(
-            "gdpr-data/lists-prod-lists.csv",
-            _csv_bytes(
-                lists or [],
-                [
-                    "ordering",
-                    "objects",
-                    "s_key",
-                    "is_public",
-                    "type",
-                    "name",
-                    "created_at",
-                    "user_id",
-                    "description",
-                    "lists",
-                ],
-            ),
-        )
-    return buf.getvalue()
+_build_zip = build_gdpr_zip
 
 
 def _run(user_id: int, zip_bytes: bytes) -> dict:
@@ -150,19 +53,8 @@ def _patch_tmdb(monkeypatch, show_matches=None, movie_match=None):
     monkeypatch.setattr(imports_mod, "_search_movie", lambda name, year: (movie_match, False))
 
 
-def _make_list_row(s_key="my-list", name="", created_at="2023-01-12 00:00:00", objects="", row_type="list") -> dict:
-    return {
-        "ordering": "0",
-        "objects": objects,
-        "s_key": s_key,
-        "is_public": "false",
-        "type": row_type,
-        "name": name,
-        "created_at": created_at,
-        "user_id": "42",
-        "description": "",
-        "lists": "",
-    }
+def _make_list_row(s_key="my-list", **fields: str) -> dict:
+    return make_list_row(s_key=s_key, **fields)
 
 
 def _objects_str(*entries: dict) -> str:
@@ -1133,7 +1025,7 @@ def test_import_ova_fallback_resolves_special_via_episode_split(client, alice, m
 
     monkeypatch.setattr(imports_mod, "_show_episode_pool", _ep_pool)
     # find_title needs the DB title; create it via find_or_create_title directly
-    monkeypatch.setattr(imports_mod, "find_title", lambda db, mt, tid, title: None)
+    monkeypatch.setattr(imports_mod, "find_title", lambda db, spec: None)
 
     zip_bytes = _build_zip(
         movie_events=[
@@ -1171,7 +1063,7 @@ def test_import_ova_fallback_adds_to_still_unmatched_when_no_episode_found(clien
     monkeypatch.setattr(
         imports_mod, "_show_episode_pool", lambda tmdb_id: [{"season": 1, "episode": 1, "name": "Pilot"}]
     )
-    monkeypatch.setattr(imports_mod, "find_title", lambda db, mt, tid, title: None)
+    monkeypatch.setattr(imports_mod, "find_title", lambda db, spec: None)
 
     zip_bytes = _build_zip(
         movie_events=[
@@ -1211,7 +1103,7 @@ def test_import_ova_fallback_auto_completes_show(client, alice, monkeypatch):
     monkeypatch.setattr(
         imports_mod, "_show_episode_pool", lambda tmdb_id: [{"season": 1, "episode": 1, "name": "Pilot"}]
     )
-    monkeypatch.setattr(imports_mod, "find_title", lambda db, mt, tid, title: None)
+    monkeypatch.setattr(imports_mod, "find_title", lambda db, spec: None)
 
     zip_bytes = _build_zip(
         shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
@@ -2010,7 +1902,7 @@ def test_import_ova_fallback_tries_next_split_when_first_show_not_found(client, 
         "_show_episode_pool",
         lambda tmdb_id: [{"season": 1, "episode": 5, "name": "Special Episode"}] if tmdb_id == 555 else [],
     )
-    monkeypatch.setattr(imports_mod, "find_title", lambda db, mt, tid, title: None)
+    monkeypatch.setattr(imports_mod, "find_title", lambda db, spec: None)
 
     # Name splits: "Show Name 2: Special Episode" → rpartition → ("Show Name 2", "Special Episode")
     # and ordinal-stripped → ("Show Name", "Special Episode")
@@ -2092,7 +1984,7 @@ def test_import_ova_fallback_skips_already_seen_episode(client, alice, monkeypat
         "_show_episode_pool",
         lambda tmdb_id: [{"season": 0, "episode": 1, "name": "OVA One"}],
     )
-    monkeypatch.setattr(imports_mod, "find_title", lambda db, mt, tid, title: None)
+    monkeypatch.setattr(imports_mod, "find_title", lambda db, spec: None)
 
     zip_bytes = _build_zip(
         shows=[{"tv_show_id": "100", "tv_show_name": "Dark", "is_favorited": "0"}],
@@ -2130,10 +2022,10 @@ def test_import_ova_fallback_auto_completes_tracked_show(client, alice, monkeypa
     )
 
     # find_title returns the actual title (so entry lookup works)
-    def _find_title_real(db, mt, tid, title):
+    def _find_title_real(db, spec):
         from renar_backend.catalog.titles import find_title as _ft
 
-        return _ft(db, mt, tid, title)
+        return _ft(db, spec)
 
     monkeypatch.setattr(imports_mod, "find_title", _find_title_real)
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 13:30:00.000000
-Revised: 2026/11/25 10:25:56.034148
+Revised: 2026/12/01 10:28:28.110185
 
 Runtime-tunable site settings backed by the `site_settings` singleton row.
 
@@ -16,10 +16,16 @@ The public surface is two callables:
   AbuseGuardMiddleware that run on every request and cannot take a DB hit each
   time.  Opens its own SessionLocal() the same way security.py does for strikes.
 
+- `snapshot()` — the cached row (or defaults) without any database read; the
+  event-loop code path (client_ip included). `keep_fresh()` runs from the app's
+  lifespan and keeps it current whether or not AbuseGuardMiddleware is installed
+  (that middleware is the only other caller of `current()` on the request path).
+
 - `invalidate()` — zero the cache TTL so the next current() call re-reads from
   the database; called by the admin POST handler after committing a change.
 """
 
+import asyncio
 import logging
 import time
 
@@ -29,6 +35,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import SessionLocal
 from .models import SiteSettings
+from .negative_cache import failed_load_stamp
 
 _log = logging.getLogger(__name__)
 
@@ -103,12 +110,30 @@ def is_fresh() -> bool:
     return _cached is not None and time.time() - _cache_ts < _CACHE_TTL
 
 
+def snapshot() -> SiteSettings:
+    """The last loaded settings, never touching the database. Kept current by
+    keep_fresh(); a request path that finds it stale calls current() in a
+    thread first (see is_fresh)."""
+    return _cached if _cached is not None else _make_defaults()
+
+
+async def keep_fresh() -> None:
+    """Refresh the snapshot forever, in a worker thread, so event-loop readers
+    never wait on the database. Started by the app's lifespan, cancelled at
+    shutdown. A failed load is logged by current() and retried on the next tick."""
+    while True:
+        await asyncio.to_thread(current)
+        await asyncio.sleep(_CACHE_TTL / 2)
+
+
 def current() -> SiteSettings:
     """Return site settings, refreshing from DB at most once every 5 seconds.
 
     Falls back to config.py defaults when the site_settings table doesn't
     exist yet (fresh checkout, migration not run) — same defensive pattern as
-    security.py's _load_permabans.
+    security.py's _load_permabans. A failed load stamps a short negative
+    cache (negative_cache.FAILURE_TTL), so a database that is down is retried
+    at most once per second instead of on every request.
     """
     global _cached, _cache_ts
     now = time.time()
@@ -124,7 +149,7 @@ def current() -> SiteSettings:
         _log.exception("could not load site_settings; using config defaults")
         if _cached is None:
             _cached = _make_defaults()
-        # don't advance _cache_ts on error so we retry on the next call
+        _cache_ts = failed_load_stamp(now, _CACHE_TTL)
     return _cached
 
 

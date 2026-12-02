@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:14.175174
-Revised: 2026/11/25 10:25:53.661565
+Revised: 2026/12/01 10:28:29.935038
 
 Premium feature rules: the color palette users may pick from and the
 derivation of the "flair" (badge + colors) every user payload carries.
@@ -13,6 +13,7 @@ and the dark theme. The frontend fetches it from GET /premium/palette
 instead of duplicating the list.
 """
 
+from collections.abc import Collection
 from typing import Literal, get_args
 
 from .. import site_settings
@@ -99,20 +100,20 @@ def premium_active(user: User, feature: PremiumFeature) -> bool:
     return user.is_premium and feature_enabled(feature)
 
 
-def flair(user: User, *, is_reviewer: bool = False) -> dict:
+def flair(user: User, reviewer_ids: Collection[int] = ()) -> dict:
     """Badge + effective colors for public payloads (comments, profiles,
     feed), plus is_reviewer — an orthogonal reviewer-whitelist indicator
     shown alongside (never instead of) the premium/verified badge. Colors
     and the banner are each served only while premium and their own perk are
     active — the stored choice survives a lapse but stops rendering everywhere.
 
-    is_reviewer defaults False and must be passed in by the caller: unlike
-    the other fields here it isn't derivable from `user` alone without a
-    ReviewWhitelist query, and this function stays db-free so callers doing
-    it for a whole list batch that query once (see routers/reviews.py's
+    `reviewer_ids` is the set of user ids on the ReviewWhitelist. It must be
+    passed in by the caller: this function stays db-free, so callers doing it
+    for a whole list batch run that query once (see routers/reviews.py's
     reviewer_ids) instead of once per user.
     """
     active = premium_active(user, "style")
+    is_reviewer = user.id in reviewer_ids
     return {
         "badge": user.badge,
         "ring_color": user.ring_color if active else None,

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 16:49:30.615616
-Revised: 2026/11/23 15:09:10.623526
+Revised: 2026/12/02 14:55:44.186879
 
 Fixtures for tests that need the real app reachable over real HTTP, not
 TestClient's in-process ASGI transport — the main motivating case is
@@ -35,7 +35,7 @@ import pytest
 TEST_PASSWORD = "IntegrationTest123!"
 # Throwaway admin API token the live test server enables (see
 # _test_server.py's ITEST_ADMIN_API_TOKEN handling).
-ITEST_ADMIN_API_TOKEN = "itest-admin-api-token"  # nosec B105 -- throwaway, test server only
+ITEST_ADMIN_API_TOKEN = "itest-admin-api-token"  # nosec B105  # throwaway, test server only
 ITEST_ADMIN_HEADERS = {"Authorization": f"Bearer {ITEST_ADMIN_API_TOKEN}"}
 
 
@@ -100,30 +100,43 @@ def _stop_gracefully(proc: subprocess.Popen, timeout: float = 8.0) -> None:
         proc.wait()
 
 
+@contextlib.contextmanager
+def serving(args: list[str], port: int, env: dict | None = None):
+    """Run ``args`` (a server on ``port``) until the block ends; the base URL.
+
+    A server that fails to start, like one that ran, is stopped and its log
+    deleted before the failure is reported."""
+    proc, log_path, log_file = _spawn_logged(args, env=env)
+    base_url = f"http://127.0.0.1:{port}"
+    started = False
+    try:
+        try:
+            _wait_ready(proc, f"{base_url}/health", log_path)
+        except RuntimeError as exc:
+            pytest.fail(f"live test server failed to start:\n{exc}")
+        started = True
+        yield base_url
+    finally:
+        # Drop the schema through the still-running server rather than relying
+        # on its own atexit-on-CTRL_BREAK path — see renar-frontend's identical
+        # fixture for why that path isn't trusted (observed to skip on Windows).
+        if started:
+            with contextlib.suppress(httpx.TransportError):
+                httpx.post(f"{base_url}/_itest/drop_schema", timeout=10)
+        _stop_gracefully(proc)
+        log_file.close()
+        with contextlib.suppress(PermissionError):
+            log_path.unlink(missing_ok=True)
+
+
 @pytest.fixture(scope="session")
 def live_server():
     """Base URL of the real app on a real socket, isolated Postgres schema,
     torn down (schema dropped) at the end of the session."""
     port = _free_port()
     env = {**os.environ, "ITEST_ADMIN_API_TOKEN": ITEST_ADMIN_API_TOKEN}
-    proc, log_path, log_file = _spawn_logged(
-        [sys.executable, "-m", "renar_backend._test_server", "--port", str(port)], env=env
-    )
-    base_url = f"http://127.0.0.1:{port}"
-    try:
-        _wait_ready(proc, f"{base_url}/health", log_path)
-    except RuntimeError as exc:
-        pytest.fail(f"live test server failed to start:\n{exc}")
-    yield base_url
-    # Drop the schema through the still-running server rather than relying
-    # on its own atexit-on-CTRL_BREAK path — see renar-frontend's identical
-    # fixture for why that path isn't trusted (observed to skip on Windows).
-    with contextlib.suppress(httpx.TransportError):
-        httpx.post(f"{base_url}/_itest/drop_schema", timeout=10)
-    _stop_gracefully(proc)
-    log_file.close()
-    with contextlib.suppress(PermissionError):
-        log_path.unlink(missing_ok=True)
+    with serving([sys.executable, "-m", "renar_backend._test_server", "--port", str(port)], port, env) as base_url:
+        yield base_url
 
 
 @pytest.fixture

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:14.018888
-Revised: 2026/11/25 09:46:42.554930
+Revised: 2026/12/01 10:28:26.884148
 
 Custom lists: user-made collections of titles, independent of LibraryEntry's
 own tracking status. See models.py's List/ListItem docstrings.
@@ -11,10 +11,11 @@ own tracking status. See models.py's List/ListItem docstrings.
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..catalog.titles import find_or_create_title, find_title
+from ..catalog.titles import TitleSpec, find_or_create_title, find_title
 from ..database import get_db
 from ..models import List, ListItem, User
 from ..schemas import ListCreate, ListDetailOut, ListItemCreate, ListItemOut, ListItemReorder, ListOut, ListUpdate
@@ -45,39 +46,45 @@ def _item_out(item: ListItem) -> dict:
     }
 
 
-def _list_out(lst: List, with_items: bool = False) -> dict:
-    out = {
+def _list_out(lst: List, item_count: int | None = None) -> dict:
+    return {
         "id": lst.id,
         "name": lst.name,
-        "item_count": len(lst.items),
+        "item_count": len(lst.items) if item_count is None else item_count,
         "created_at": lst.created_at,
         "updated_at": lst.updated_at,
     }
-    if with_items:
-        out["items"] = [_item_out(item) for item in sorted(lst.items, key=lambda i: i.position)]
+
+
+def _list_detail(lst: List) -> dict:
+    """A list with its items in position order."""
+    out = _list_out(lst)
+    out["items"] = [_item_out(item) for item in sorted(lst.items, key=lambda i: i.position)]
     return out
 
 
-def _get_owned_list(db: Session, list_id: int, me: User, *, with_items: bool = False) -> List:
-    query = db.query(List)
-    if with_items:
-        query = query.options(selectinload(List.items).selectinload(ListItem.title_ref))
+def _owned_list_or_404(db: Session, list_id: int, me: User, query) -> List:
     lst = query.filter(List.id == list_id).first()
     if lst is None or lst.user_id != me.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     return lst
 
 
+def _get_owned_list(db: Session, list_id: int, me: User) -> List:
+    return _owned_list_or_404(db, list_id, me, db.query(List))
+
+
+def _get_owned_list_with_items(db: Session, list_id: int, me: User) -> List:
+    query = db.query(List).options(selectinload(List.items).selectinload(ListItem.title_ref))
+    return _owned_list_or_404(db, list_id, me, query)
+
+
 @router.get("", response_model=list[ListOut])
 def list_lists(db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    lists = (
-        db.query(List)
-        .filter(List.user_id == me.id)
-        .options(selectinload(List.items))
-        .order_by(List.created_at.desc())
-        .all()
-    )
-    return [_list_out(lst) for lst in lists]
+    # Counted in SQL: the overview needs how many items, never the items.
+    count = select(func.count(ListItem.id)).where(ListItem.list_id == List.id).scalar_subquery()
+    rows = db.query(List, count).filter(List.user_id == me.id).order_by(List.created_at.desc(), List.id.desc()).all()
+    return [_list_out(lst, item_count=n) for lst, n in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ListOut)
@@ -91,8 +98,8 @@ def create_list(data: ListCreate, db: Session = Depends(get_db), me: User = Depe
 
 @router.get("/{list_id}", response_model=ListDetailOut)
 def get_list(list_id: int, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    lst = _get_owned_list(db, list_id, me, with_items=True)
-    return _list_out(lst, with_items=True)
+    lst = _get_owned_list_with_items(db, list_id, me)
+    return _list_detail(lst)
 
 
 @router.patch("/{list_id}", response_model=ListOut)
@@ -118,18 +125,18 @@ def add_list_item(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    lst = _get_owned_list(db, list_id, me, with_items=True)
+    lst = _get_owned_list_with_items(db, list_id, me)
     _require_target(data.tmdb_id, data.title)
     if data.tmdb_id is not None and not data.title:
         # a Title row may not exist yet, and one cannot be created nameless
-        target = find_title(db, data.media_type, data.tmdb_id, None)
+        target = find_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id))
         if target is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail="Provide title for a tmdb_id not seen before",
             )
     else:
-        target = find_or_create_title(db, data.media_type, data.tmdb_id, data.title)
+        target = find_or_create_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id, title=data.title))
     already = next((item for item in lst.items if item.title_id == target.id), None)
     if already is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Title already in this list")
@@ -167,9 +174,9 @@ def reorder_list_items(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    lst = _get_owned_list(db, list_id, me, with_items=True)
+    lst = _get_owned_list_with_items(db, list_id, me)
     existing_ids = {item.id for item in lst.items}
-    if set(data.item_ids) != existing_ids:
+    if len(data.item_ids) != len(existing_ids) or set(data.item_ids) != existing_ids:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="item_ids must contain every item in this list exactly once",
@@ -178,4 +185,4 @@ def reorder_list_items(
     for position, item_id in enumerate(data.item_ids):
         items_by_id[item_id].position = position
     db.commit()
-    return _list_out(lst, with_items=True)
+    return _list_detail(lst)

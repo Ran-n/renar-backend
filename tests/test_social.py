@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/11/25 09:46:47.969485
+Revised: 2026/12/01 10:28:35.694752
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
@@ -286,17 +286,6 @@ def test_followers_list_limit_bounds(client, bob):
     assert client.get(f"/users/{bob_user['id']}/followers", params={"limit": 500}, headers=headers).status_code == 200
 
 
-def test_total_watch_minutes_direct_call(alice):
-    """Call _total_watch_minutes() directly to cover lines 77-84 in social.py."""
-    from renar_backend.database import SessionLocal
-    from renar_backend.routers.social import _total_watch_minutes
-
-    user, _ = alice
-    with SessionLocal() as db:
-        result = _total_watch_minutes(user["id"], db)
-    assert result == 0  # no library entries yet
-
-
 def test_user_media_query_count_does_not_grow_with_the_library(client, alice, bob):
     _, headers = alice
     bob_user, bob_headers = bob
@@ -331,3 +320,50 @@ def test_user_media_query_count_does_not_grow_with_the_library(client, alice, bo
     for n in range(2, 6):
         add_show(n)
     assert queries() == one
+
+
+def test_feed_and_user_media_page_with_offset(client, alice, bob, monkeypatch):
+    from renar_backend.routers import social as social_router
+
+    monkeypatch.setattr(social_router, "FEED_PAGE_SIZE", 2)
+    monkeypatch.setattr(social_router, "USER_MEDIA_PAGE_SIZE", 2)
+    _, headers = alice
+    bob_user, bob_headers = bob
+    client.post(f"/users/{bob_user['id']}/follow", headers=headers)
+    for name in ("Alien", "Aliens", "Alien 3"):
+        payload = {"media_type": "film", "title": name, "status": "completed"}
+        assert client.post("/media", json=payload, headers=bob_headers).status_code in (200, 201)
+    feed = [e["title"] for off in (0, 2) for e in client.get("/feed", params={"offset": off}, headers=headers).json()]
+    media_pages = (
+        client.get(f"/users/{bob_user['id']}/media", params={"offset": off}, headers=headers) for off in (0, 2)
+    )
+    media = [e["title"] for page in media_pages for e in page.json()]
+    assert sorted(feed) == sorted(media) == ["Alien", "Alien 3", "Aliens"]
+
+
+def test_watch_minutes_at_the_input_limits_do_not_overflow(client, alice, bob):
+    """Episodes x runtime at the schema maximums is 10**10, past INT32: the
+    per-profile watch-minutes batch must compute it in BIGINT, not overflow."""
+    _, headers = alice
+    bob_user, bob_headers = bob
+    created = client.post(
+        "/media",
+        json={
+            "media_type": "tv_show",
+            "title": "Endless Show",
+            "runtime_minutes": 100_000,
+            "total_episodes": 100_000,
+            "status": "watching",
+            "episodes_watched": 100_000,
+        },
+        headers=bob_headers,
+    )
+    assert created.status_code == 201, created.text
+    assert client.post(f"/users/{bob_user['id']}/follow", headers=headers).status_code == 204
+
+    profile = client.get(f"/users/{bob_user['id']}", headers=headers)
+    assert profile.status_code == 200
+    assert profile.json()["total_watch_minutes"] == 100_000 * 100_000
+    followers = client.get(f"/users/{bob_user['id']}/followers", headers=bob_headers)
+    assert followers.status_code == 200
+    assert [u["username"] for u in followers.json()] == ["alice"]

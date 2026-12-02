@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.880370
-Revised: 2026/11/25 11:01:04.469841
+Revised: 2026/12/01 10:28:32.164342
 
 Admin panel rendering and handler corners: timestamp/chart helpers, invite
 states, the per-endpoint usage breakdown with anonymous traffic, comment
@@ -185,7 +185,7 @@ def test_repeated_failed_sign_in_becomes_a_permanent_ban(client, monkeypatch):
     monkeypatch.setattr(security, "permaban", lambda ip, reason: bans.append((ip, reason)))
     monkeypatch.setattr(security, "note_temp_ban", lambda ip, until: pytest.fail("not a temp ban"))
 
-    login._strike("203.0.113.9")
+    login.strike("203.0.113.9")
 
     assert bans == [("203.0.113.9", "5 repeated offenses: admin login failed")]
 

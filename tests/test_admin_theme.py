@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.683865
-Revised: 2026/11/25 13:46:40.363134
+Revised: 2026/12/01 10:28:32.264129
 
 The admin panel's light and dark palettes: both define every token, every
 text/background pair the pages use reads at WCAG AA contrast in both, and no
@@ -99,8 +99,9 @@ def test_the_page_follows_the_browser():
 
 
 def test_no_page_has_a_color_outside_the_palettes():
-    """A literal color fits one scheme only. The renar mark's own tile and
-    the brand badges (users.py) are the exceptions."""
+    """A literal color fits one scheme only. The renar mark's own tile, the
+    brand badges (users.py) and the enrolment QR code (black on white in both
+    schemes, which scanners need; enrol.py) are the exceptions."""
     admin = Path(login.__file__).parent
     stray = []
     for path in admin.glob("*.py"):
@@ -113,3 +114,14 @@ def test_no_page_has_a_color_outside_the_palettes():
 
 def test_sign_in_page_shows_the_mark_on_its_own_tile(client, admin_enabled):
     assert ".logo.mark { background: #17191a; }" in client.get("/admin/login").text
+
+
+def test_enrolment_page_follows_the_browser_and_keeps_its_qr_scannable():
+    """Both schemes come from the shared CSS; the QR code is black on white in
+    either, since an authenticator app needs that contrast to read it."""
+    from renar_backend.routers.admin import enrol
+
+    page = enrol._page("ada", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
+    assert "@media (prefers-color-scheme: light)" in page and "color-scheme: dark;" in page
+    assert ".qr { align-self: center; background: #fff;" in page
+    assert 'fill="#000"' in page or "#000" in page.split('<div class="qr">', 1)[1]

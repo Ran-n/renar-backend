@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.855061
-Revised: 2026/11/25 10:25:58.745315
+Revised: 2026/12/01 10:28:31.665213
 
 Soft-delete account deletion: DELETE /auth/me starts a grace period instead
 of purging immediately (see users/accounts.py's request_deletion/
@@ -12,7 +12,7 @@ cancel_deletion/purge_expired_deletions and the account_purge periodic task).
 from datetime import timedelta
 
 import pytest
-from conftest import PASSWORD, hard_delete
+from conftest import PASSWORD, hard_delete, register
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import SiteSettings, User, utcnow
@@ -70,6 +70,14 @@ def test_account_deletion_page_renders(client):
     assert r.status_code == 200
     assert "Delete your Renar account" in r.text
     assert 'action="/auth/account-deletion"' in r.text
+
+
+def test_account_deletion_page_may_use_its_own_style_and_form(client):
+    """Its inline <style> and the form posting to itself; still no scripts or frames."""
+    csp = client.get("/auth/account-deletion").headers["Content-Security-Policy"]
+    assert "style-src 'unsafe-inline'" in csp and "form-action 'self'" in csp
+    assert "script-src" not in csp and "default-src 'none'" in csp
+    assert "style-src" not in client.get("/auth/me").headers["Content-Security-Policy"]
 
 
 def test_account_deletion_form_starts_grace_period(client, alice):
@@ -234,3 +242,104 @@ def test_purge_removes_the_profile_banner_image_too(client, alice):
         assert db.query(Image).count() == 0
     finally:
         db.close()
+
+
+# ---------- the comment tree goes in bulk, leaves first ----------
+
+
+def _comment_tree(alice_id: int, bob_id: int) -> dict[str, int]:
+    """alice's root comment, with replies stacked beneath it by both users (a
+    chain four deep), a second reply from bob, and likes and reports on the way."""
+    from renar_backend.models import Comment, CommentLike, CommentReport, MediaType, Title
+
+    db = SessionLocal()
+    try:
+        title = Title(media_type=MediaType.film, tmdb_id=949, title="Heat")
+        db.add(title)
+        db.flush()
+
+        def add(user_id: int, parent: Comment | None = None) -> Comment:
+            comment = Comment(
+                user_id=user_id,
+                text="t",
+                parent_id=parent.id if parent else None,
+                title_id=None if parent else title.id,
+            )
+            db.add(comment)
+            db.flush()
+            return comment
+
+        root = add(alice_id)
+        bob_reply = add(bob_id, root)
+        alice_reply = add(alice_id, bob_reply)
+        deepest = add(bob_id, alice_reply)
+        side = add(bob_id, root)
+        db.add(CommentLike(comment_id=root.id, user_id=bob_id, value=1))
+        db.add(CommentLike(comment_id=deepest.id, user_id=alice_id, value=1))
+        db.add(CommentReport(comment_id=alice_reply.id, user_id=bob_id, reason="spam"))
+        db.commit()
+        return {
+            "root": root.id,
+            "bob_reply": bob_reply.id,
+            "alice_reply": alice_reply.id,
+            "deepest": deepest.id,
+            "side": side.id,
+        }
+    finally:
+        db.close()
+
+
+def _count_rows(model) -> int:
+    db = SessionLocal()
+    try:
+        return db.query(model).count()
+    finally:
+        db.close()
+
+
+def test_deleting_an_account_takes_its_comment_tree_and_their_likes_and_reports(client, alice):
+    from renar_backend.models import Comment, CommentLike, CommentReport
+
+    user, _ = alice
+    bob = register(client, "bob")
+    _comment_tree(user["id"], bob["id"])
+    hard_delete(user["id"])
+
+    assert _count_rows(Comment) == 0
+    assert _count_rows(CommentLike) == 0
+    assert _count_rows(CommentReport) == 0
+    assert _user_row(bob["id"]) is not None  # bob's account is untouched; only his comments went
+
+
+def test_the_comment_tree_is_mapped_with_each_comments_deepest_depth(client, alice):
+    from renar_backend.users import accounts
+
+    user, _ = alice
+    bob = register(client, "bob")
+    ids = _comment_tree(user["id"], bob["id"])
+    db = SessionLocal()
+    try:
+        depths = accounts._comment_depths(db, user["id"])
+    finally:
+        db.close()
+    assert depths == {
+        ids["root"]: 0,
+        ids["bob_reply"]: 1,
+        ids["alice_reply"]: 2,
+        ids["deepest"]: 3,
+        ids["side"]: 1,
+    }
+
+
+def test_bulk_batches_never_delete_a_parent_before_its_replies(client, alice, monkeypatch):
+    """One row per statement: the leaves-first order alone keeps every reply's
+    parent foreign key whole, so the purge still completes."""
+    from renar_backend.models import Comment
+    from renar_backend.users import accounts
+
+    monkeypatch.setattr(accounts, "_DELETE_BATCH", 1)
+    user, _ = alice
+    bob = register(client, "bob")
+    _comment_tree(user["id"], bob["id"])
+    hard_delete(user["id"])
+    assert _count_rows(Comment) == 0

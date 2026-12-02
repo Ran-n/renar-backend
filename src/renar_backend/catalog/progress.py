@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 15:59:25.836736
-Revised: 2026/11/25 09:46:39.073928
+Revised: 2026/12/01 10:28:23.202809
 
 Watch-status rules shared by every path that recomputes a library entry's
 progress: per-episode toggles, imports, and a show's production status
@@ -29,7 +29,7 @@ _log = logging.getLogger(__name__)
 # TMDB's and TVDB's season for specials. They are watched and counted like
 # any episode, but finishing a show doesn't take them and they can't stand
 # in for a regular episode: no episode total includes them.
-_SPECIALS_SEASON = 0
+SPECIALS_SEASON = 0
 
 
 def show_is_airing(title: Title | None) -> bool:
@@ -51,7 +51,7 @@ def caught_up_status(item: LibraryEntry) -> WatchStatus:
 
 def regular_episode_count(watches: Iterable[EpisodeWatch]) -> int:
     """How many of `watches` count toward finishing the show (no specials)."""
-    return sum(1 for watch in watches if watch.season > _SPECIALS_SEASON)
+    return sum(1 for watch in watches if watch.season > SPECIALS_SEASON)
 
 
 def _regular_episodes_watched(item: LibraryEntry, db: Session) -> int:
@@ -59,7 +59,7 @@ def _regular_episodes_watched(item: LibraryEntry, db: Session) -> int:
     entry with none (progress typed in by hand) is taken as it is."""
     specials = (
         db.query(func.count(EpisodeWatch.id))
-        .filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season <= _SPECIALS_SEASON)
+        .filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season <= SPECIALS_SEASON)
         .scalar()
     )
     return item.episodes_watched - specials
@@ -72,7 +72,7 @@ def aired_episode_total(title_id: int, db: Session) -> int | None:
 
     Title.total_episodes comes straight from TMDB's number_of_episodes,
     which can already include an announced episode that hasn't aired."""
-    known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id, Episode.season > _SPECIALS_SEASON)
+    known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id, Episode.season > SPECIALS_SEASON)
     if not known.scalar():
         return None
     return known.filter(Episode.air_date.isnot(None), Episode.air_date <= date.today()).scalar()
@@ -112,16 +112,16 @@ def season_is_complete(db: Session, item: LibraryEntry, season: int) -> bool:
 def resolve_status(item: LibraryEntry, db: Session) -> None:
     """Recompute `item.status` from `item.episodes_watched` (the caller keeps
     that counter current). No commit."""
-    total = aired_episode_total(item.title_id, db)
-    if total is None:
-        total = item.total_episodes
+    apply_status(item, db, aired_episode_total(item.title_id, db))
+
+
+def apply_status(item: LibraryEntry, db: Session, aired: int | None) -> None:
+    """resolve_status with the title's aired-episode total (aired_episode_total)
+    already known: a caller resolving many entries of one title computes it
+    once. None falls back to the flat Title.total_episodes count."""
+    total = aired if aired is not None else item.total_episodes
     if total and _regular_episodes_watched(item, db) >= total:
-        if show_is_airing(item.title_ref):
-            # up to date on an airing show: in progress, not finished
-            if item.status in (WatchStatus.completed, WatchStatus.want_to_watch):
-                item.status = WatchStatus.watching
-        else:
-            item.status = WatchStatus.completed
+        item.status = _caught_up_status(item)
     elif total and item.status == WatchStatus.completed:
         # no longer every episode is watched — undo the auto-promotion.
         # Guarded on `total`: a film has no episode concept (`total` None),
@@ -129,6 +129,16 @@ def resolve_status(item: LibraryEntry, db: Session) -> None:
         item.status = WatchStatus.watching if item.episodes_watched > 0 else WatchStatus.want_to_watch
     elif item.episodes_watched > 0 and item.status == WatchStatus.want_to_watch:
         item.status = WatchStatus.watching
+
+
+def _caught_up_status(item: LibraryEntry) -> WatchStatus:
+    """The status of an entry that has watched every aired episode: an ended
+    show is completed; an airing one is in progress, not finished."""
+    if not show_is_airing(item.title_ref):
+        return WatchStatus.completed
+    if item.status in (WatchStatus.completed, WatchStatus.want_to_watch):
+        return WatchStatus.watching
+    return item.status
 
 
 def refresh_title_entries(db: Session, title: Title) -> None:
@@ -143,9 +153,10 @@ def refresh_title_entries(db: Session, title: Title) -> None:
         )
         .all()
     )
+    aired = aired_episode_total(title.id, db)  # one catalog count for the title, not one per entry
     for entry in entries:
         before = entry.status
-        resolve_status(entry, db)
+        apply_status(entry, db, aired)
         if entry.status != before:
             _log.info(
                 "entry %s of title %s: %s -> %s after show_status changed to %r",

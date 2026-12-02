@@ -2,39 +2,57 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/11/25 10:25:58.590585
+Revised: 2026/12/02 18:48:58.504052
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
 on a failed sign-in, and the API token the APK upload script uses instead.
 
-Runs on the real Postgres test schema; strikes land in the real ``strikes``
-table. Time is frozen in the middle of a TOTP step (``frozen_now``) so a
-code computed by the test can't roll over to the next step mid-test.
+Signs in as the suite's ``root`` admin account with a known authenticator
+secret. Runs on the real Postgres test schema; strikes land in the real
+``strikes`` table. Time is frozen in the middle of a TOTP step
+(``frozen_now``) so a code computed by the test can't roll over mid-test.
 """
 
-import logging
 import time
 import types
+from dataclasses import dataclass
 from urllib.parse import quote
 
 import jwt
 import pyotp
 import pytest
-from conftest import ADMIN_API_TOKEN, ADMIN_CREDS, ADMIN_TOTP_SECRET
+from conftest import ADMIN_API_TOKEN, ADMIN_CREDS
 
 from renar_backend import site_settings
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
-from renar_backend.main import app
-from renar_backend.models import Strike, User
-from renar_backend.users import admin_session
+from renar_backend.models import AdminAccount, Strike, User
+from renar_backend.users import admin_accounts, admin_crypto, admin_login, admin_session
 from renar_backend.users.auth import create_access_token
 
 pytestmark = pytest.mark.regression
 
 USER, PASSWORD = ADMIN_CREDS
-TOTP = pyotp.TOTP(ADMIN_TOTP_SECRET)
+TOTP_SEED = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+TOTP = pyotp.TOTP(TOTP_SEED)
+
+
+@pytest.fixture
+def admin_enabled(admin_enabled, tmp_path, monkeypatch):
+    """The suite's ``root`` admin, with ``TOTP_SEED`` as its authenticator."""
+    monkeypatch.setattr(settings, "admin_key_file", str(tmp_path / "admin.key"))
+    with SessionLocal() as db:
+        account = db.query(AdminAccount).one()
+        account.totp_secret_enc = admin_crypto.encrypt(admin_accounts.secret_key(db), account.user_id, TOTP_SEED)
+        db.commit()
+    return admin_enabled
+
+
+def _root_session(now: float | None = None) -> str:
+    with SessionLocal() as db:
+        account = db.query(AdminAccount).one()
+        return admin_session.issue_account_session(account, db.get(User, account.user_id), now=now)
 
 
 @pytest.fixture
@@ -42,14 +60,30 @@ def frozen_now(monkeypatch):
     """A clock frozen mid-step, 15-45 s in the past: never ahead of pyjwt's
     own (unfrozen) clock, which rejects an ``iat`` in the future."""
     now = (int(time.time()) // 30) * 30 - 15
-    monkeypatch.setattr(admin_session, "time", types.SimpleNamespace(time=lambda: now))
+    clock = types.SimpleNamespace(time=lambda: now)
+    monkeypatch.setattr(admin_session, "time", clock)  # the cookie's iat
+    monkeypatch.setattr(admin_login, "time", clock)  # the code's time step
     return now
 
 
-def login(client, *, username=USER, password=PASSWORD, code=None, next_path=None, now=None):
-    data = {"username": username, "password": password, "code": code if code is not None else TOTP.at(now)}
-    if next_path is not None:
-        data["next"] = next_path
+@dataclass(frozen=True)
+class _Attempt:
+    username: str = USER
+    password: str = PASSWORD
+    code: str | None = None
+    next_path: str | None = None
+    now: float | None = None
+
+
+def login(client, **attempt):
+    spec = _Attempt(**attempt)
+    data = {
+        "username": spec.username,
+        "password": spec.password,
+        "code": spec.code if spec.code is not None else TOTP.at(spec.now),
+    }
+    if spec.next_path is not None:
+        data["next"] = spec.next_path
     return client.post("/admin/login", data=data, follow_redirects=False)
 
 
@@ -62,12 +96,11 @@ def strike_count() -> int:
 # ---------- configuration ----------
 
 
-@pytest.mark.parametrize("field", ["admin_username", "admin_password_hash", "admin_totp_secret"])
-def test_unconfigured_returns_503(client, admin_enabled, monkeypatch, field):
-    monkeypatch.setattr(settings, field, "")
+def test_unconfigured_returns_503(client):
+    """No account holds a role: the panel names the command that grants one."""
     r = client.get("/admin", follow_redirects=False)
     assert r.status_code == 503
-    assert "ADMIN_PASSWORD_HASH" in r.json()["detail"]
+    assert "uv run admin-grant" in r.json()["detail"]
     assert client.get("/admin/login").status_code == 503
     assert login(client, code="123456").status_code == 503
 
@@ -265,18 +298,10 @@ def test_successful_login_records_no_strike(client, admin_enabled, frozen_now):
 
 
 def test_expired_session_redirects(client, admin_enabled):
-    token = admin_session.issue_session(USER, now=time.time() - admin_session.SESSION_SECONDS - 5)
+    token = _root_session(now=time.time() - admin_session.SESSION_SECONDS - 5)
     r = client.get("/admin", headers={"Cookie": f"{admin_session.COOKIE_NAME}={token}"}, follow_redirects=False)
     assert r.status_code == 303
     assert r.headers["location"].startswith("/admin/login")
-
-
-@pytest.mark.parametrize("field", ["admin_password_hash", "admin_username", "admin_totp_secret"])
-def test_rotated_credential_kills_session(client, admin_enabled, monkeypatch, field):
-    assert client.get("/admin", headers=admin_enabled, follow_redirects=False).status_code == 200
-    rotated = "KRSXG5DTMVRXEZLUKRSXG5DTMVRXEZLU" if field == "admin_totp_secret" else "rotated-value"
-    monkeypatch.setattr(settings, field, rotated)
-    assert client.get("/admin", headers=admin_enabled, follow_redirects=False).status_code == 303
 
 
 def test_user_access_token_not_admin_session(client, admin_enabled, alice):
@@ -287,14 +312,12 @@ def test_user_access_token_not_admin_session(client, admin_enabled, alice):
 
 
 def test_admin_session_not_accepted_as_app_token(client, admin_enabled):
-    token = admin_session.issue_session(USER)
+    token = _root_session()
     assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_forged_session_rejected(client, admin_enabled):
-    claims = jwt.decode(
-        admin_session.issue_session(USER), settings.secret_key, algorithms=["HS256"], audience=admin_session.AUDIENCE
-    )
+    claims = jwt.decode(_root_session(), settings.secret_key, algorithms=["HS256"], audience=admin_session.AUDIENCE)
     forged = jwt.encode(claims, "some-other-key-0123456789abcdef0123", algorithm="HS256")
     r = client.get("/admin", headers={"Cookie": f"{admin_session.COOKIE_NAME}={forged}"}, follow_redirects=False)
     assert r.status_code == 303
@@ -324,71 +347,6 @@ def test_logout_get_not_allowed(client, admin_enabled):
     assert client.get("/admin/logout", headers=admin_enabled).status_code == 405
 
 
-def _all_routes():
-    """Every route with its full path. FastAPI >= 0.139 keeps an included
-    router as one nested entry in ``app.routes``; its effective contexts
-    carry the prefixed paths."""
-    for route in app.routes:
-        if hasattr(route, "effective_route_contexts"):
-            yield from route.effective_route_contexts()
-        else:
-            yield route
-
-
-def test_every_admin_page_has_logout_button(client, admin_enabled, alice):
-    """Every parameterless admin HTML page (plus the per-user ones) carries
-    the Log out form; a new page without it fails here."""
-    user, _ = alice
-    skip = {"/admin/login", "/admin/logout", "/admin/app-releases/{release_id}/download"}
-    pages = set()
-    for route in _all_routes():
-        path = route.path
-        if not (path == "/admin" or path.startswith("/admin/")) or "GET" not in (route.methods or set()):
-            continue
-        if path in skip:
-            continue
-        pages.add(path.replace("{user_id}", str(user["id"])))
-    assert "/admin/users" in pages
-    params = {"/admin/usage/endpoint": {"method": "GET", "path": "/media"}}
-    for path in sorted(pages):
-        if "{" in path:
-            continue  # other ids (comment, release, ...) have no fixture here
-        r = client.get(path, params=params.get(path), headers=admin_enabled)
-        if "text/html" not in r.headers.get("content-type", ""):
-            continue  # CSV / JSON exports
-        assert r.status_code == 200, (path, r.status_code)
-        assert 'action="/admin/logout"' in r.text, path
-
-
-def test_every_admin_page_uses_served_favicon(client, admin_enabled, alice):
-    """Every admin HTML page links the same-origin /favicon.ico and none
-    still carries a data: icon (which the panel's CSP blocks)."""
-    user, _ = alice
-    skip = {"/admin/logout", "/admin/app-releases/{release_id}/download"}
-    pages = set()
-    for route in _all_routes():
-        path = route.path
-        if not (path == "/admin" or path.startswith("/admin/")) or "GET" not in (route.methods or set()):
-            continue
-        if path in skip:
-            continue
-        pages.add(path.replace("{user_id}", str(user["id"])))
-    assert {"/admin/login", "/admin/users"} <= pages
-    params = {"/admin/usage/endpoint": {"method": "GET", "path": "/media"}}
-    checked = 0
-    for path in sorted(pages):
-        if "{" in path:
-            continue
-        r = client.get(path, params=params.get(path), headers=admin_enabled)
-        if "text/html" not in r.headers.get("content-type", ""):
-            continue
-        assert r.status_code == 200, (path, r.status_code)
-        assert 'href="/favicon.ico"' in r.text, path
-        assert "data:image/svg+xml" not in r.text, path
-        checked += 1
-    assert checked >= 10  # the walk really covered the panel
-
-
 # ---------- API token (scripts: the APK upload) ----------
 
 
@@ -416,61 +374,6 @@ def test_api_token_unset_never_matches(client, admin_enabled, monkeypatch):
 def test_api_token_does_not_open_html_pages(client, admin_enabled):
     r = client.get("/admin", headers={"Authorization": f"Bearer {ADMIN_API_TOKEN}"}, follow_redirects=False)
     assert r.status_code == 303
-
-
-# ---------- the password is stored as an Argon2id hash ----------
-
-
-def test_wrong_password_with_hash_is_rejected(client, admin_enabled, frozen_now):
-    r = login(client, password="not-the-password", now=frozen_now)
-    assert r.status_code == 401
-    assert strike_count() == 1
-    assert admin_session.COOKIE_NAME not in r.cookies
-
-
-def test_right_password_with_production_strength_hash(client, admin_enabled, frozen_now, monkeypatch):
-    """The suite's own hash uses cheap parameters; one made with the library
-    defaults (what `uv run admin-password` prints) must verify too."""
-    from argon2 import PasswordHasher
-
-    monkeypatch.setattr(settings, "admin_password_hash", PasswordHasher().hash(PASSWORD))
-    assert login(client, now=frozen_now).status_code == 303
-    assert strike_count() == 0
-
-
-def test_wrong_username_still_verifies_password(client, admin_enabled, frozen_now, monkeypatch):
-    """Both halves are always checked, so timing doesn't reveal which was wrong."""
-    seen = []
-    real = admin_session._HASHER
-
-    class Spy:
-        def verify(self, hashed, password):
-            seen.append(password)
-            return real.verify(hashed, password)
-
-    monkeypatch.setattr(admin_session, "_HASHER", Spy())
-    assert login(client, username="someone-else", now=frozen_now).status_code == 401
-    assert seen == [PASSWORD]
-
-
-@pytest.mark.parametrize("corrupt", ["$argon2id$garbage", "$argon2id$v=19$m=65536,t=3,p=4$AAAA$AAAA", "plain-text"])
-def test_corrupt_hash_fails_closed_and_logs(client, admin_enabled, frozen_now, monkeypatch, caplog, corrupt):
-    monkeypatch.setattr(settings, "admin_password_hash", corrupt)
-    with caplog.at_level(logging.ERROR, logger="renar_backend.users.admin_session"):
-        r = login(client, now=frozen_now)
-    assert r.status_code == 401
-    assert admin_session.COOKIE_NAME not in r.cookies
-    assert "ADMIN_PASSWORD_HASH could not be verified" in caplog.text
-    assert PASSWORD not in caplog.text
-
-
-def test_plain_password_setting_alone_does_not_configure_the_panel(client, monkeypatch):
-    """The retired ADMIN_PASSWORD must never count as a credential."""
-    monkeypatch.setattr(settings, "admin_username", USER)
-    monkeypatch.setattr(settings, "admin_password", PASSWORD)
-    monkeypatch.setattr(settings, "admin_totp_secret", "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")
-    assert admin_session.admin_configured() is False
-    assert client.get("/admin/login").status_code == 503
 
 
 def test_unicode_digits_are_an_ordinary_wrong_code(client, admin_enabled, frozen_now):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.152510
-Revised: 2026/11/25 09:29:25.304785
+Revised: 2026/12/01 10:28:24.927772
 
 Admin Decisions page: every recorded moderation decision, newest first,
 with whether its statement of reasons reached the user. A failed, unsent or
@@ -125,7 +125,7 @@ def _render(decisions: list[ModerationDecision], total: int) -> str:
       </table>
       </div>
     </div>"""
-    return _usage_page("Moderation Decisions", _ICON, _P, "Admin", inner)
+    return _usage_page("Moderation Decisions", _ICON, (_P, "Admin"), inner)
 
 
 @router.get("/decisions", response_class=HTMLResponse, include_in_schema=False)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/11/25 09:46:49.622847
+Revised: 2026/12/01 10:28:37.132933
 
 retry_unmatched_titles is the periodic counterpart to tmdb_get's retry/
 backoff and the raw-name-keyed import reconciliation: it's what heals a
@@ -15,7 +15,7 @@ import time as _time
 from renar_backend.database import SessionLocal
 from renar_backend.models import MediaType, Title
 from renar_backend.social import notifier
-from renar_backend.social.notifier import retry_unmatched_titles
+from renar_backend.social.notifier import Fetchers, Matchers, retry_unmatched_titles
 
 
 def _add_unmatched(client, headers, **kwargs) -> dict:
@@ -33,8 +33,10 @@ def test_retry_fixes_unmatched_film(client, alice):
     try:
         n = retry_unmatched_titles(
             db,
-            search_movie=lambda name, year: ({"id": 429, "title": "The Good, the Bad and the Ugly"}, False),
-            fetch_film=lambda tmdb_id: {"poster_path": "/p.jpg", "genres": [{"name": "Western"}]},
+            matchers=Matchers(
+                search_movie=lambda name, year: ({"id": 429, "title": "The Good, the Bad and the Ugly"}, False)
+            ),
+            fetchers=Fetchers(fetch_film=lambda tmdb_id: {"poster_path": "/p.jpg", "genres": [{"name": "Western"}]}),
             pace_seconds=0,
         )
         assert n == 1
@@ -55,8 +57,8 @@ def test_retry_fixes_unmatched_show(client, alice):
     try:
         n = retry_unmatched_titles(
             db,
-            search_tv=lambda name: {"id": 501, "name": "No One Could Live Here"},
-            fetch_show=lambda tmdb_id: {"number_of_episodes": 200},
+            matchers=Matchers(search_tv=lambda name: {"id": 501, "name": "No One Could Live Here"}),
+            fetchers=Fetchers(fetch_show=lambda tmdb_id: {"number_of_episodes": 200}),
             pace_seconds=0,
         )
         assert n == 1
@@ -74,7 +76,7 @@ def test_retry_leaves_entry_alone_when_still_no_match(client, alice):
 
     db = SessionLocal()
     try:
-        n = retry_unmatched_titles(db, search_movie=lambda name, year: (None, False), pace_seconds=0)
+        n = retry_unmatched_titles(db, matchers=Matchers(search_movie=lambda name, year: (None, False)), pace_seconds=0)
         assert n == 0
     finally:
         db.close()
@@ -93,7 +95,9 @@ def test_retry_skips_movie_that_now_resolves_as_a_show(client, alice):
     db = SessionLocal()
     try:
         n = retry_unmatched_titles(
-            db, search_movie=lambda name, year: ({"id": 999, "name": "Ambiguous Title Show"}, True), pace_seconds=0
+            db,
+            matchers=Matchers(search_movie=lambda name, year: ({"id": 999, "name": "Ambiguous Title Show"}, True)),
+            pace_seconds=0,
         )
         assert n == 0
     finally:
@@ -112,7 +116,7 @@ def test_retry_survives_search_failure(client, alice):
 
     db = SessionLocal()
     try:
-        n = retry_unmatched_titles(db, search_movie=broken_search, pace_seconds=0)
+        n = retry_unmatched_titles(db, matchers=Matchers(search_movie=broken_search), pace_seconds=0)
         assert n == 0
     finally:
         db.close()
@@ -127,7 +131,7 @@ def test_retry_ignores_already_matched_titles(client, alice):
 
     db = SessionLocal()
     try:
-        n = retry_unmatched_titles(db, search_movie=fail_if_called, pace_seconds=0)
+        n = retry_unmatched_titles(db, matchers=Matchers(search_movie=fail_if_called), pace_seconds=0)
         assert n == 0
     finally:
         db.close()
@@ -146,8 +150,8 @@ def test_retry_survives_details_fetch_failure_but_keeps_the_match(client, alice)
     try:
         n = retry_unmatched_titles(
             db,
-            search_movie=lambda name, year: ({"id": 111, "title": "Resolved Name"}, False),
-            fetch_film=broken_fetch,
+            matchers=Matchers(search_movie=lambda name, year: ({"id": 111, "title": "Resolved Name"}, False)),
+            fetchers=Fetchers(fetch_film=broken_fetch),
             pace_seconds=0,
         )
         assert n == 1
@@ -171,8 +175,8 @@ def test_retry_sleeps_between_titles_when_pace_nonzero(client, alice, monkeypatc
     try:
         n = retry_unmatched_titles(
             db,
-            search_movie=lambda name, year: ({"id": 555, "title": "Resolved Film"}, False),
-            fetch_film=lambda tmdb_id: {},
+            matchers=Matchers(search_movie=lambda name, year: ({"id": 555, "title": "Resolved Film"}, False)),
+            fetchers=Fetchers(fetch_film=lambda tmdb_id: {}),
             pace_seconds=0.01,
         )
         assert n == 1
@@ -195,7 +199,9 @@ def test_retry_merges_into_a_concurrently_claimed_tmdb_id(client, alice, bob):
     db = SessionLocal()
     try:
         n = retry_unmatched_titles(
-            db, search_movie=lambda name, year: ({"id": 777, "title": "Resolved Name"}, False), pace_seconds=0
+            db,
+            matchers=Matchers(search_movie=lambda name, year: ({"id": 777, "title": "Resolved Name"}, False)),
+            pace_seconds=0,
         )
         assert n == 1
     finally:
@@ -234,8 +240,8 @@ def test_retry_recovers_from_details_that_cannot_be_stored(client, alice, monkey
     with SessionLocal() as db:
         n = retry_unmatched_titles(
             db,
-            search_movie=lambda name, year: ({"id": ids[name], "title": name}, False),
-            fetch_film=lambda tmdb_id: {"poster_path": "/p.jpg"},
+            matchers=Matchers(search_movie=lambda name, year: ({"id": ids[name], "title": name}, False)),
+            fetchers=Fetchers(fetch_film=lambda tmdb_id: {"poster_path": "/p.jpg"}),
             pace_seconds=0,
         )
     assert n == 2
@@ -256,4 +262,9 @@ def test_retry_goes_on_after_a_failing_match(client, alice):
         return {"id": 5, "title": name}, False
 
     with SessionLocal() as db:
-        assert retry_unmatched_titles(db, search_movie=search, fetch_film=lambda i: {}, pace_seconds=0) == 1
+        assert (
+            retry_unmatched_titles(
+                db, matchers=Matchers(search_movie=search), fetchers=Fetchers(fetch_film=lambda i: {}), pace_seconds=0
+            )
+            == 1
+        )

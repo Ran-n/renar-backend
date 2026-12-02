@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/11/25 10:25:53.190080
+Revised: 2026/12/01 10:28:29.571133
 
 Builds a user's personal-data export (GDPR Art. 20 — the right to data
 portability): everything the account's owner gave Renar or made by using it
@@ -49,21 +49,22 @@ def export_path(user_id: int) -> Path:
     return EXPORTS_ROOT / f"{user_id}.7z"
 
 
-def export_expiry_days(is_premium: bool) -> int:
-    return EXPORT_EXPIRY_DAYS_PREMIUM if is_premium else EXPORT_EXPIRY_DAYS_FREE
+def export_expiry_days(user: User) -> int:
+    """How long this account's ready export stays downloadable."""
+    return EXPORT_EXPIRY_DAYS_PREMIUM if user.is_premium else EXPORT_EXPIRY_DAYS_FREE
 
 
-def is_export_expired(completed_at: datetime | None, is_premium: bool = False) -> bool:
+def is_export_expired(completed_at: datetime | None, expiry_days: int = EXPORT_EXPIRY_DAYS_FREE) -> bool:
     """True once `completed_at` is missing or older than this account's
     tier-specific expiry window. Missing (None) covers a job that's
     queued/processing/failed — never "ready", so always treated as
     expired/absent rather than eternally valid."""
     if completed_at is None:
         return True
-    return datetime.now(UTC) - completed_at >= timedelta(days=export_expiry_days(is_premium))
+    return datetime.now(UTC) - completed_at >= timedelta(days=expiry_days)
 
 
-def export_is_ready(job: ExportJob | None, is_premium: bool) -> bool:
+def export_is_ready(job: ExportJob | None, user: User) -> bool:
     """The single source of truth for "ready" that routers/export.py's
     status, download, and cooldown checks all share — a DB row saying
     finished/unexpired is not enough on its own: the row can outlive its
@@ -77,7 +78,7 @@ def export_is_ready(job: ExportJob | None, is_premium: bool) -> bool:
     """
     if job is None or not job.finished or job.error:
         return False
-    if is_export_expired(job.completed_at, is_premium):
+    if is_export_expired(job.completed_at, export_expiry_days(user)):
         return False
     return export_path(job.user_id).is_file()
 
@@ -156,7 +157,7 @@ def purge_expired_exports(db: Session) -> int:
     )
     purged = 0
     for job, user in candidates:
-        if not is_export_expired(job.completed_at, user.is_premium):
+        if not is_export_expired(job.completed_at, export_expiry_days(user)):
             continue
         delete_export(job.user_id)
         export_queue.forget(job.user_id)

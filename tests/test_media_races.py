@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/11/25 10:50:20.606407
+Revised: 2026/12/01 12:52:09.571379
 
 Image store and APK store fallbacks: concurrent inserts of the same image
 row or external-image mapping, an upload racing the collection of the same
@@ -239,10 +239,11 @@ def test_store_upload_removes_the_file_when_the_commit_fails(db, monkeypatch):
         raise RuntimeError("database went away")
 
     monkeypatch.setattr(db, "commit", _fail)
+    # the media folder is shared by the session: earlier tests may have left their own files
+    before = set(app_releases.releases_root().glob("*"))
 
     with pytest.raises(RuntimeError, match="database went away"):
-        app_releases.store_upload(db, io.BytesIO(data), "android-arm64-v8a", "9.9.9", None)
+        app_releases.store_upload(db, io.BytesIO(data), app_releases.UploadMeta("android-arm64-v8a", "9.9.9", None))
 
     assert db.query(AppRelease).count() == 0
-    assert list(app_releases.releases_root().glob("*.apk")) == []
-    assert list(app_releases.releases_root().glob(".upload-*.part")) == []
+    assert set(app_releases.releases_root().glob("*")) == before

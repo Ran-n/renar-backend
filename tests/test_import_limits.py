@@ -2,12 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.709970
-Revised: 2026/11/26 23:15:57.440906
+Revised: 2026/12/01 10:28:33.834481
 
 Uploaded imports are hostile input: archives that unpack to far more than
 they weigh, damaged ones, cells asking for billions of rows, and values the
 API would never accept.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import ast
 import csv
@@ -163,7 +165,7 @@ def test_7z_listing_too_many_files_is_not_opened(caplog):
     """841 bytes could list a million empty files: 300 MB in memory."""
     limit = import_limits.MAX_ARCHIVE_ENTRIES
     assert renar_import.detect(_7z_listing(limit)) is True
-    with caplog.at_level("INFO"):
+    with caplog.at_level("DEBUG"):  # the worker's own reason is logged at DEBUG only
         assert renar_import.detect(_7z_listing(limit + 1)) is False
     assert "numfiles value 50001 exceeds limit 50000" in caplog.text
 
@@ -221,12 +223,13 @@ def test_a_stop_of_the_server_is_not_the_uploads_fault(client, alice, monkeypatc
 
 
 @pytest.mark.regression
-def test_a_worker_that_cannot_start_is_an_error(client, alice, worker_code):
-    """Not the uploader's fault: it must not read as a bad file."""
+def test_a_worker_that_cannot_start_is_an_error(client, alice, worker_code, caplog):
+    """Not the uploader's fault: it must not read as a bad file. Its reason is in the DEBUG log."""
     user, _ = alice
     worker_code("import sys; sys.exit('no py7zr')")
-    with pytest.raises(RuntimeError, match="no py7zr"):
+    with caplog.at_level("DEBUG"), pytest.raises(RuntimeError, match=r"the 7z worker failed \(exit 1\)"):
         renar_import.detect(_export())
+    assert "no py7zr" in caplog.text
     assert _import(user["id"])["error"].startswith("Import failed due to an internal error.")
 
 
@@ -784,3 +787,24 @@ def test_library_index_prefers_the_id_over_the_name():
     assert index.find(MediaType.film, 7, "Dune") is None
     assert index.find(MediaType.film, None, " dune ") == 2
     assert renar_import._row_kind({"media_type": "film", "status": "completed"})[1] is WatchStatus.completed
+
+
+def test_a_worker_failure_keeps_the_names_inside_the_archive_out_of_info_logs(monkeypatch, caplog):
+    """py7zr's stderr names the files in a user's archive: the INFO log and the
+    error carry none of it; DEBUG keeps it for the operator."""
+    import logging
+    import subprocess
+
+    import pytest
+
+    secret = b"my-private-diary.txt"
+    monkeypatch.setattr(archive_reader, "_run", lambda argv, data: subprocess.CompletedProcess(argv, 9, b"", secret))
+    with (
+        caplog.at_level(logging.DEBUG, logger=archive_reader.__name__),
+        pytest.raises(RuntimeError, match=r"the 7z worker failed \(exit 9\)") as exc,
+    ):
+        archive_reader.read(b"7z-bytes", ("profile.json",))
+    info = [record.getMessage() for record in caplog.records if record.levelno == logging.INFO]
+    assert info and not any("my-private-diary" in message for message in info)
+    assert "my-private-diary" not in str(exc.value)
+    assert "my-private-diary" in caplog.text

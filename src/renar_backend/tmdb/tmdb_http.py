@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.357680
-Revised: 2026/11/09 11:50:00.237159
+Revised: 2026/12/01 10:28:28.576524
 
 HTTP layer for TMDB: pooled client, auth, and the short-lived in-memory
 cache. Lives below the router so the notifier and tmdb_store can call TMDB
@@ -17,13 +17,13 @@ Longer-lived persistence for tracked titles is tmdb_store's job.
 """
 
 import logging
-import time
 
 import httpx
 from fastapi import HTTPException, status
 
 from ..config import settings
 from ..media.http_cache import TTLCache
+from ..upstream_retry import send_with_retries
 
 _log = logging.getLogger(__name__)
 
@@ -59,49 +59,38 @@ image_http_client = httpx.Client(
     limits=httpx.Limits(max_connections=100, max_keepalive_connections=30),
 )
 
-# A transient TMDB failure (rate limit, blip) used to raise straight away —
-# during an import's 8-worker burst that permanently degraded the row (see
-# TODO.md's "Transient TMDB failures permanently degrade an entry"):
-# no tmdb_id, poster, or episode counts, ever, unless a later re-import
-# happened to retry with matching title text. Retrying here instead means
-# an import worker only gives up after genuinely exhausting attempts.
-# Bounded to keep worst-case added latency reasonable for the same function
-# also serving live user requests (Explore search, title details): 3
-# attempts, capped backoff, capped Retry-After — a live request stalls at
-# most a few seconds longer than before, not indefinitely.
-_MAX_ATTEMPTS = 3
-_BACKOFF_BASE_SECONDS = 0.5
-_RETRY_AFTER_CAP_SECONDS = 8.0
-_RETRYABLE_STATUS = {429, 500, 502, 503, 504}
+
+def _unreachable(exc: httpx.HTTPError) -> HTTPException:
+    _log.warning("TMDB unreachable: %s", exc)
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach TMDB")
 
 
-def _retry_delay(attempt: int, retry_after_header: str | None) -> float:
-    """Seconds to wait before the next attempt (1-indexed `attempt` is the
-    one that just failed). Honors TMDB's own Retry-After on a 429 when it
-    gives one, capped so a single misbehaving response can't stall a live
-    request for as long as TMDB asks; otherwise exponential backoff."""
-    if retry_after_header is not None:
-        try:
-            return min(float(retry_after_header), _RETRY_AFTER_CAP_SECONDS)
-        except ValueError:
-            pass
-    return _BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
+def _get(path: str, params: dict, headers: dict) -> httpx.Response:
+    """One TMDB GET, retried per upstream_retry.py. Returns the last response
+    (even a failing one, for the caller to map), or raises 502 when TMDB can't
+    be reached at all."""
+    try:
+        return send_with_retries(
+            lambda: http_client.get(f"{TMDB_BASE}{path}", params=params, headers=headers),
+            service="TMDB",
+            path=path,
+            log=_log,
+        )
+    except httpx.HTTPError as exc:  # connection failures after the last attempt, or a timeout
+        raise _unreachable(exc) from exc
 
 
-def tmdb_get(path: str, params: dict | None = None, cache: bool = True) -> dict:
+def _require_api_key() -> None:
     if not settings.tmdb_api_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="TMDB is not configured — set TMDB_API_KEY in the backend .env",
         )
-    params = dict(params or {})
 
-    cache_key = (path, tuple(sorted(params.items())))
-    if cache:
-        hit = _cache.get(cache_key)
-        if hit is not None:
-            return hit
 
+def _fetch_json(path: str, params: dict) -> dict:
+    """One TMDB request with its failures mapped to HTTP errors. A v3 key is
+    added to `params` in place; a v4 token goes in the Authorization header."""
     headers = {}
     # v4 read access tokens are JWTs sent as Bearer; v3 keys go in the query string
     if settings.tmdb_api_key.startswith("eyJ"):
@@ -109,34 +98,7 @@ def tmdb_get(path: str, params: dict | None = None, cache: bool = True) -> dict:
     else:
         params["api_key"] = settings.tmdb_api_key
 
-    last_network_error: httpx.HTTPError | None = None
-    resp: httpx.Response | None = None
-    for attempt in range(1, _MAX_ATTEMPTS + 1):
-        try:
-            resp = http_client.get(f"{TMDB_BASE}{path}", params=params, headers=headers)
-        except httpx.HTTPError as exc:
-            last_network_error = exc
-            resp = None
-        else:
-            last_network_error = None
-            if resp.status_code not in _RETRYABLE_STATUS:
-                break
-        if attempt < _MAX_ATTEMPTS:
-            delay = _retry_delay(attempt, resp.headers.get("Retry-After") if resp is not None else None)
-            _log.warning(
-                "TMDB %s (attempt %d/%d) for %s, retrying in %.1fs",
-                resp.status_code if resp is not None else "network error",
-                attempt,
-                _MAX_ATTEMPTS,
-                path,
-                delay,
-            )
-            time.sleep(delay)
-
-    if resp is None:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach TMDB"
-        ) from last_network_error
+    resp = _get(path, params, headers)
     if resp.status_code == 401:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB rejected the API key")
     if resp.status_code == 404:
@@ -147,7 +109,29 @@ def tmdb_get(path: str, params: dict | None = None, cache: bool = True) -> dict:
             detail=f"TMDB error {resp.status_code}",
         )
 
-    data = resp.json()
-    if cache:
-        _cache.put(cache_key, data)
+    try:
+        return resp.json()
+    except ValueError as exc:  # a 200 whose body isn't JSON is still an upstream failure
+        _log.warning("TMDB sent a non-JSON body for %s", path)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB sent an invalid response") from exc
+
+
+def tmdb_get(path: str, params: dict | None = None) -> dict:
+    """A cached TMDB GET: a hit is served from the in-memory cache, a miss is
+    fetched and kept."""
+    _require_api_key()
+    params = dict(params or {})
+    cache_key = (path, tuple(sorted(params.items())))
+    hit = _cache.get(cache_key)
+    if hit is not None:
+        return hit
+    data = _fetch_json(path, params)
+    _cache.put(cache_key, data)
     return data
+
+
+def tmdb_get_uncached(path: str, params: dict | None = None) -> dict:
+    """A TMDB GET that neither reads nor writes the cache, for data that must
+    be current."""
+    _require_api_key()
+    return _fetch_json(path, dict(params or {}))

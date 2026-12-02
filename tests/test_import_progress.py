@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:44.039976
-Revised: 2026/11/14 00:22:44.039976
+Revised: 2026/12/01 10:28:33.960642
 
 The importers' in-memory progress dicts no longer grow for the life of the
 process: a finished run's entry is dropped once it is older than the TTL,
@@ -96,7 +96,7 @@ def test_status_survives_the_prune_via_the_job_row(client, alice, monkeypatch):
     renar_import.start_job(user["id"])
     summary = {"library_entries": 2}
     renar_import._set(user["id"], stage="Done", finished=True, summary=summary, error=None)
-    renar_import._mark_job(user["id"], finished=True, error=None, summary=summary)
+    renar_import._mark_job_finished(user["id"], None, summary)
     live = client.get("/import/status", headers=headers).json()
     assert (live["stage"], live["finished"], live["summary"]) == ("Done", True, summary)
     assert "finished_at" not in live  # bookkeeping only, never part of the API

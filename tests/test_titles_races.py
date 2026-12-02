@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:25.401369
-Revised: 2026/11/13 15:35:12.433223
+Revised: 2026/12/01 10:28:36.136742
 
 catalog/titles.py's concurrency fallbacks and local-search helpers.
 
@@ -24,6 +24,8 @@ from sqlalchemy.exc import IntegrityError
 
 from renar_backend.catalog import titles
 from renar_backend.catalog.titles import (
+    TitleFill,
+    TitleSpec,
     backfill_title_tmdb_id,
     backfill_title_tvdb_id,
     find_or_create_title,
@@ -169,7 +171,7 @@ _BACKFILLS = [
 def test_backfill_fills_missing_metadata(db, backfill, identity):
     row = _unmatched(db)
 
-    backfill(db, row, 501, poster_url="/p.jpg", runtime_minutes=42, total_episodes=10)
+    backfill(db, row, 501, TitleFill(poster_url="/p.jpg", runtime_minutes=42, total_episodes=10))
 
     assert getattr(row, identity) == 501
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/p.jpg", 42, 10)
@@ -179,7 +181,7 @@ def test_backfill_fills_missing_metadata(db, backfill, identity):
 def test_backfill_never_overwrites_known_metadata(db, backfill, identity):
     row = _unmatched(db, poster_url="/mine.jpg", runtime_minutes=30, total_episodes=8)
 
-    backfill(db, row, 502, poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20)
+    backfill(db, row, 502, TitleFill(poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20))
 
     assert getattr(row, identity) == 502
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/mine.jpg", 30, 8)
@@ -239,7 +241,7 @@ def test_find_or_create_title_returns_the_concurrently_created_row(db, monkeypat
 
     monkeypatch.setattr(titles, "find_title", _miss_first)
 
-    found = find_or_create_title(db, MediaType.film, 600, "Heat")
+    found = find_or_create_title(db, TitleSpec(MediaType.film, tmdb_id=600, title="Heat"))
 
     assert found.id == existing_id
     assert len(calls) == 2
@@ -248,13 +250,34 @@ def test_find_or_create_title_returns_the_concurrently_created_row(db, monkeypat
 
 def test_find_or_create_title_reraises_when_the_collision_cannot_be_resolved(db, monkeypatch):
     """The insert collided but the re-query finds nothing either; the
-    rollback has already undone the caller's other pending work, so the
-    caller has to retry and gets the original error."""
+    savepoint is undone, so the caller gets the original error and can retry."""
     commit_elsewhere(Title(media_type=MediaType.film, tmdb_id=601, title="Alien"))
     monkeypatch.setattr(titles, "find_title", lambda *a, **kw: None)
 
     with pytest.raises(IntegrityError):
-        find_or_create_title(db, MediaType.film, 601, "Alien")
+        find_or_create_title(db, TitleSpec(MediaType.film, tmdb_id=601, title="Alien"))
+
+
+def test_find_or_create_title_keeps_the_callers_pending_work_on_a_collision(db, monkeypatch):
+    """The caller's own unflushed row survives the insert race: only the
+    savepoint around the new Title is undone, not the whole transaction."""
+    (existing_id,) = commit_elsewhere(Title(media_type=MediaType.film, tmdb_id=602, title="Up"))
+    keeper = User(username="pending-keeper", email="pending-keeper@example.com", password_hash="x")
+    db.add(keeper)
+    real_find = titles.find_title
+    calls = []
+
+    def _miss_first(*args, **kwargs):
+        calls.append(args)
+        return None if len(calls) == 1 else real_find(*args, **kwargs)
+
+    monkeypatch.setattr(titles, "find_title", _miss_first)
+
+    found = find_or_create_title(db, TitleSpec(MediaType.film, tmdb_id=602, title="Up"))
+
+    assert found.id == existing_id
+    assert keeper.id is not None
+    assert keeper in db
 
 
 def test_merge_moves_unrated_entry_without_touching_rating_totals(db):

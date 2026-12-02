@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/11/26 23:40:37.489590
+Revised: 2026/12/01 10:28:30.877949
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -39,10 +39,10 @@ os.environ["DEV_TURNSTILE_SITE_KEY"] = ""
 os.environ["DEV_TURNSTILE_SECRET_KEY"] = ""
 # Every registration mails a code; with the .env key that is live mail.
 os.environ["BREVO_API_KEY"] = ""
+# A developer's .env may still carry the retired shared admin login, which
+# stops the server at start-up (users/admin_accounts.py).
 os.environ["ADMIN_USERNAME"] = ""
 os.environ["ADMIN_PASSWORD_HASH"] = ""
-# A developer's .env may still carry the retired plain ADMIN_PASSWORD,
-# which stops Settings() from loading (see config.py).
 os.environ["ADMIN_PASSWORD"] = ""
 os.environ["ADMIN_TOTP_SECRET"] = ""
 os.environ["ADMIN_API_TOKEN"] = ""
@@ -54,16 +54,21 @@ os.environ["CF_ACCESS_AUD"] = ""
 # test_security.py builds its own app to exercise the middleware.
 os.environ["ABUSE_GUARD_ENABLED"] = "false"
 
+import bcrypt  # noqa: E402
 import pytest  # noqa: E402
-from argon2 import PasswordHasher  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import create_engine, text  # noqa: E402
 
+from renar_backend import _test_leftovers  # noqa: E402
 from renar_backend.config import settings  # noqa: E402
 from renar_backend.database import Base, SessionLocal, engine  # noqa: E402
 from renar_backend.main import app  # noqa: E402
 from renar_backend.models import User  # noqa: E402
 
+# Own the schema (an advisory lock held until this process ends) before
+# making it, then clear what killed runs left; a run in another window holds
+# its own lock and is never touched.
+_test_leftovers.take_and_sweep(_PG_BASE_URL, _SCHEMA)
 with create_engine(_PG_BASE_URL).begin() as _conn:
     _conn.execute(text(f'CREATE SCHEMA "{_SCHEMA}"'))
 
@@ -77,42 +82,50 @@ atexit.register(_drop_schema)
 
 PASSWORD = "password123"
 ADMIN_CREDS = ("root", "hunter2secret")
-# Hashed once, with the cheapest parameters argon2 accepts: verifying reads
-# the parameters from the hash, so the suite doesn't pay 64 MiB per sign-in.
-ADMIN_PASSWORD_HASH = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1).hash(ADMIN_CREDS[1])
-ADMIN_TOTP_SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP"
+# bcrypt's cheapest cost: the suite signs the admin in for many tests
+_ADMIN_PASSWORD_HASH = bcrypt.hashpw(ADMIN_CREDS[1].encode(), bcrypt.gensalt(4)).decode()
 ADMIN_API_TOKEN = "test-admin-api-token-0123456789"
 
 
+def _admin_account():
+    """The ``root`` account with the ``admin`` role, made on first use."""
+    from renar_backend.models import AdminAccount
+
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.username == ADMIN_CREDS[0]).first()
+        if user is None:
+            user = User(
+                username=ADMIN_CREDS[0],
+                email="root@example.com",
+                password_hash=_ADMIN_PASSWORD_HASH,
+                email_confirmed=True,
+            )
+            db.add(user)
+            db.flush()
+            db.add(AdminAccount(user_id=user.id, role="admin"))
+            db.commit()
+        return user, db.get(AdminAccount, user.id)
+
+
 def admin_headers() -> dict[str, str]:
-    """Headers carrying a valid admin session cookie for the current settings
+    """Headers carrying a valid session cookie of the ``root`` admin account
     (for helpers that can't take the admin_enabled fixture)."""
     from renar_backend.users import admin_session
 
-    return {"Cookie": f"{admin_session.COOKIE_NAME}={admin_session.issue_session(ADMIN_CREDS[0])}"}
+    user, account = _admin_account()
+    return {"Cookie": f"{admin_session.COOKIE_NAME}={admin_session.issue_account_session(account, user)}"}
 
 
 @pytest.fixture
 def admin_enabled():
-    """Temporarily configure the admin panel (unset by the conftest env).
-
-    Yields request headers carrying a valid admin session cookie, so a test
+    """An admin account (``root``) signed in to the panel, and the API token
+    scripts use set. Yields headers carrying its session cookie, so a test
     calls the panel with ``headers=admin_enabled``. The sign-in flow itself
-    (password + TOTP, strikes, logout) is covered by test_admin_login.py.
+    is covered by test_admin_login.py and test_admin_account_login.py.
     """
-    from renar_backend.users import admin_session
-
-    settings.admin_username = ADMIN_CREDS[0]
-    settings.admin_password_hash = ADMIN_PASSWORD_HASH
-    settings.admin_totp_secret = ADMIN_TOTP_SECRET
     settings.admin_api_token = ADMIN_API_TOKEN
-    admin_session.reset_replay_guard()
     yield admin_headers()
-    settings.admin_username = ""
-    settings.admin_password_hash = ""
-    settings.admin_totp_secret = ""
     settings.admin_api_token = ""
-    admin_session.reset_replay_guard()
 
 
 @pytest.fixture(autouse=True)
@@ -131,7 +144,8 @@ def _fresh_db():
     from renar_backend.routers import svc
     from renar_backend.users import export_queue, renar_import, tvtime_import
 
-    task_runs._enabled_cache = None  # each test gets a fresh schema; don't leak a prior test's cache
+    task_runs._state_cache = None  # each test gets a fresh schema; don't leak a prior test's cache
+    task_runs._state_cache_ts = 0.0
     site_settings._cache_ts = 0.0  # same: don't serve a cached row from the just-dropped schema
     # Every importer/exporter keeps LIVE progress in a process-global dict,
     # keyed by user_id, that survives independently of the DB (a server
@@ -145,6 +159,11 @@ def _fresh_db():
     renar_import._progress.clear()
     tvtime_import._progress.clear()
     svc._auth_failures.clear()
+    # The image proxy's per-IP fetch budget and its remembered TMDB 404s.
+    from renar_backend.routers import tmdb as tmdb_router
+
+    tmdb_router._image_fetches.clear()
+    tmdb_router._missing_images.clear()
     # Temp bans queued by a failed admin sign-in (users/security.py) wait in a
     # module-level dict for the next AbuseGuardMiddleware to pick up; a test
     # building its own guarded app would inherit an earlier test's ban. The
@@ -153,6 +172,9 @@ def _fresh_db():
     from renar_backend.users import security
 
     security._external_temp_bans.clear()
+    from renar_backend.users import admin_devices
+
+    admin_devices.reset()  # pairing codes and challenges live in memory
     security._permabanned.clear()
     security._permabans_loaded = False
     # A test that runs the app's lifespan ends with its shutdown, which stops
@@ -236,3 +258,9 @@ def alice(make_user):
 @pytest.fixture
 def bob(make_user):
     return make_user("bob")
+
+
+# Fixtures for signing in to the admin panel with an account; at the end so
+# the helpers can import this module's PASSWORD and register.
+from _admin_account_helpers import ada, clock  # noqa: E402, F401
+from _admin_device_helpers import enrolled, issued  # noqa: E402, F401

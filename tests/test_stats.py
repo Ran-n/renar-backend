@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.823858
-Revised: 2026/07/18 19:33:28.035486
+Revised: 2026/12/01 12:50:48.120339
 
 Aggregated statistics endpoint + service health routes.
 """
@@ -61,11 +61,13 @@ def test_stats_counts_tv_episodes(client, alice):
         json={"season": 1, "episodes": [1, 2, 3]},
         headers=headers,
     )
+    client.post(f"/media/{show['id']}/episodes/bulk", json={"season": 1, "episodes": [4]}, headers=headers)
     s = client.get("/stats", headers=headers).json()
-    assert s["episodes_watched"] == 3
-    assert s["tv_minutes"] == 3 * 50
+    assert s["episodes_watched"] == 4
+    assert s["tv_minutes"] == 4 * 50
     assert s["shows_watching"] == 1
-    assert s["episodes_last_7_days"] == 3
+    # the three marked together are bulk, left out of activity; the one marked alone counts
+    assert s["episodes_last_7_days"] == 1
     assert s["current_streak_days"] >= 1
 
 

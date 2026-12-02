@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/11/25 09:46:49.142461
+Revised: 2026/12/01 10:28:36.497543
 
 routers/tmdb.py coverage gaps: _map_results/skip, _map_local_titles with
 poster_overrides, search/trending/popular success and fallback paths,
@@ -42,7 +42,7 @@ RAW_FILM = {
 
 
 def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_TV)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(
         "/media",
         json={"media_type": "tv_show", "title": "The Show", "tmdb_id": tmdb_id},
@@ -53,7 +53,7 @@ def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
 
 
 def add_film(client, headers, monkeypatch, tmdb_id: int = 200) -> dict:
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: RAW_FILM)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_FILM)
     r = client.post(
         "/media",
         json={"media_type": "film", "title": "The Film", "tmdb_id": tmdb_id},
@@ -428,7 +428,7 @@ def test_credits_film_returns_directors_and_directed_by_role(client, alice, monk
             {"name": "Eve Editor", "job": "Editor"},
         ],
     }
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: credits_data)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: credits_data)
     r = client.get("/tmdb/credits", params={"media_type": "film", "tmdb_id": 200}, headers=headers)
     assert r.status_code == 200
     body = r.json()
@@ -446,7 +446,7 @@ def test_credits_film_untracked_title_still_works(client, alice, monkeypatch):
         "cast": [],
         "crew": [{"name": "Bob", "job": "Director"}],
     }
-    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None, cache=True: credits_data)
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: credits_data)
     r = client.get("/tmdb/credits", params={"media_type": "film", "tmdb_id": 999}, headers=headers)
     assert r.status_code == 200
     assert r.json()["director_role"] == "Directed by"

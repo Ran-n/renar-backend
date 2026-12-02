@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/11/22 03:03:52.072745
+Revised: 2026/12/01 10:28:34.821774
 
 Schema normalization guard: fails CI the moment a denormalization sneaks
 back into the models.
@@ -96,6 +96,9 @@ ALLOWED_FKLESS_ID_COLUMNS: dict[str, str] = {
     "titles.tvdb_id": "external identity in TheTVDB's keyspace, not a row of ours — see docs/design-decisions.md",
     "titles.imdb_id": "external identity in IMDb's keyspace, not a row of ours — see docs/design-decisions.md",
     "titles.wikidata_id": "external identity in Wikidata's keyspace, not a row of ours — see docs/design-decisions.md",
+    "companies.tmdb_id": "TMDB's production company id, the identity of the company row (item 64)",
+    "networks.tmdb_id": "TMDB's network id, the identity of the network row (item 64)",
+    "people.tmdb_id": "TMDB's person id, the identity of the person row (item 65)",
     "moderation_decisions.target_id": (
         "the removed comment or review (which one the action says); the row is deleted by the "
         "measure itself, so no FK can hold — see docs/design-decisions.md"
@@ -111,6 +114,15 @@ ALLOWED_COPIED_COLUMNS: dict[tuple[str, str], str] = {
         "the username at the time of the decision, kept after it changes or the account is "
         "deleted (user_id goes NULL) so a contested decision can be traced — a snapshot, "
         "not the current username; see docs/design-decisions.md"
+    ),
+    ("status_changes.status", "media_items"): (
+        "the status a title had at a past moment (one row per change), not the current one: "
+        "media_items.status is the latest row's value; same column name, unrelated fact"
+    ),
+    ("episodes.runtime_minutes", "titles"): (
+        "one episode's own runtime (item 62), which can differ from the show's runtime "
+        "(titles.runtime_minutes, the show's typical or total runtime): a different fact, "
+        "NULL when unknown, so the show's value is never copied into it"
     ),
     ("episode_watches.rating", "media_items"): (
         "a per-episode rating, independent of media_items.rating (the show's "
@@ -187,6 +199,21 @@ def test_id_columns_are_foreign_keys():
     )
 
 
+def _copied_through_fk(table, column, own_columns: set[str]) -> list[str]:
+    """Copied columns of `table` that `column`'s foreign key reaches (see the test below)."""
+    found = []
+    for fk in column.foreign_keys:
+        ref_table = fk.column.table
+        if ref_table is table:
+            continue  # self-referential FK (e.g. comments.parent_id)
+        ref_columns = {c.name for c in ref_table.columns} - _STRUCTURAL_COLUMNS
+        for name in (own_columns - {column.name}) & ref_columns:
+            qualified = f"{table.name}.{name}"
+            if (qualified, ref_table.name) not in ALLOWED_COPIED_COLUMNS:
+                found.append(f"{qualified} (via FK {table.name}.{column.name} -> {ref_table.name})")
+    return found
+
+
 def test_no_copied_columns_across_foreign_keys():
     """2NF/3NF/BCNF, mechanized: for every column C on table T that is a
     foreign key to table R, T must carry no *other* column whose name also
@@ -200,16 +227,7 @@ def test_no_copied_columns_across_foreign_keys():
     for table in Base.metadata.tables.values():
         own_columns = {c.name for c in table.columns} - _STRUCTURAL_COLUMNS
         for column in table.columns:
-            for fk in column.foreign_keys:
-                ref_table = fk.column.table
-                if ref_table is table:
-                    continue  # self-referential FK (e.g. comments.parent_id)
-                ref_columns = {c.name for c in ref_table.columns} - _STRUCTURAL_COLUMNS
-                for name in (own_columns - {column.name}) & ref_columns:
-                    qualified = f"{table.name}.{name}"
-                    if (qualified, ref_table.name) in ALLOWED_COPIED_COLUMNS:
-                        continue
-                    offenders.append(f"{qualified} (via FK {table.name}.{column.name} -> {ref_table.name})")
+            offenders += _copied_through_fk(table, column, own_columns)
     assert not offenders, (
         f"columns duplicate an attribute reachable through one of their table's own FKs: {offenders} — "
         "derive the value through the FK instead of storing a copy, or register it in "

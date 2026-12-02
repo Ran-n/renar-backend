@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/11/25 09:46:48.697229
+Revised: 2026/12/01 10:28:36.024046
 
 Shared Title resolution and normalized genres: one Genre row per name,
 linked to titles through title_genres, round-tripped as list[str].
@@ -11,6 +11,8 @@ linked to titles through title_genres, round-tripped as list[str].
 import pytest
 
 from renar_backend.catalog.titles import (
+    TitleFill,
+    TitleSpec,
     backfill_title_tmdb_id,
     backfill_title_tvdb_id,
     escape_like,
@@ -124,7 +126,7 @@ def test_find_title_returns_none_when_no_criteria_match(client):
     """find_title(db, mt, None, None) — all identity fields None — returns None."""
     db = SessionLocal()
     try:
-        result = find_title(db, MediaType.film, None, None)
+        result = find_title(db, TitleSpec(MediaType.film))
         assert result is None
     finally:
         db.close()
@@ -164,7 +166,7 @@ def test_backfill_title_tmdb_id_updates_title_text_when_provided(client):
     db = SessionLocal()
     try:
         t = _make_unmatched(db)
-        backfill_title_tmdb_id(db, t, 100, title="Resolved Title")
+        backfill_title_tmdb_id(db, t, 100, TitleFill(title="Resolved Title"))
         assert t.title == "Resolved Title"
         assert t.tmdb_id == 100
     finally:
@@ -239,7 +241,7 @@ def test_backfill_title_tvdb_id_updates_title_when_provided(client):
     db = SessionLocal()
     try:
         t = _make_unmatched(db)
-        backfill_title_tvdb_id(db, t, tvdb_id=555, title="TVDB Title")
+        backfill_title_tvdb_id(db, t, 555, TitleFill(title="TVDB Title"))
         assert t.title == "TVDB Title"
     finally:
         db.rollback()

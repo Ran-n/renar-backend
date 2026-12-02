@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.560391
-Revised: 2026/11/25 09:29:30.390816
+Revised: 2026/12/01 10:28:25.929152
 
 Admin Server Update: shows the running version and what's newer (the
 incoming commits on origin/master for a git checkout, the latest release
@@ -12,6 +12,7 @@ self_update.py), with automatic rollback. The page polls
 ``/update/status`` while the update runs and reloads when it's done.
 """
 
+import enum
 import html
 import logging
 from datetime import UTC
@@ -152,31 +153,51 @@ def _running_version() -> str:
     return backend_version()
 
 
-def _banner(result: update_check.LastResult | None, running: bool) -> str:
-    if running:
-        return ""
+def _banner(result: update_check.LastResult | None) -> str:
+    """The banner for the last update's result; empty when there is nothing new
+    to say (no result, or one already seen whose outcome is one-shot)."""
     if result is None or (result.seen and result.status in update_check.ONE_SHOT_RESULTS):
         return ""
     log = f" Log: <code>{html.escape(result.log_path)}</code>" if result.log_path else ""
-    if result.status == "ok":
-        return (
-            f'<div class="banner banner-ok">Updated {html.escape(result.from_version)} &rarr; '
-            f"{html.escape(result.to_version)}.</div>"
-        )
-    if result.status == "rolled_back":
-        return (
-            f'<div class="banner banner-warn">Update failed at <b>{html.escape(result.failed_step or "?")}</b>; '
-            f"rolled back to {html.escape(result.from_version)}.{log}</div>"
-        )
-    if result.status == "failed":
-        return (
-            '<div class="banner banner-bad">Update failed and the rollback failed too '
-            f"(at <b>{html.escape(result.failed_step or '?')}</b>); check the server.{log}</div>"
-        )
-    if result.status == "running":
-        # Status says running but no lock: the helper died mid-way.
-        return f'<div class="banner banner-bad">The last update stopped without finishing.{log}</div>'
+    return _BANNER_FOR_STATUS.get(result.status, _unreadable_banner)(result, log)
+
+
+def _ok_banner(result: update_check.LastResult, log: str) -> str:
+    return (
+        f'<div class="banner banner-ok">Updated {html.escape(result.from_version)} &rarr; '
+        f"{html.escape(result.to_version)}.</div>"
+    )
+
+
+def _rolled_back_banner(result: update_check.LastResult, log: str) -> str:
+    return (
+        f'<div class="banner banner-warn">Update failed at <b>{html.escape(result.failed_step or "?")}</b>; '
+        f"rolled back to {html.escape(result.from_version)}.{log}</div>"
+    )
+
+
+def _failed_banner(result: update_check.LastResult, log: str) -> str:
+    return (
+        '<div class="banner banner-bad">Update failed and the rollback failed too '
+        f"(at <b>{html.escape(result.failed_step or '?')}</b>); check the server.{log}</div>"
+    )
+
+
+def _stopped_banner(result: update_check.LastResult, log: str) -> str:
+    # Status says running but no lock: the helper died mid-way.
+    return f'<div class="banner banner-bad">The last update stopped without finishing.{log}</div>'
+
+
+def _unreadable_banner(result: update_check.LastResult, log: str) -> str:
     return f'<div class="banner banner-bad">The last update\'s result file is unreadable.{log}</div>'
+
+
+_BANNER_FOR_STATUS = {
+    "ok": _ok_banner,
+    "rolled_back": _rolled_back_banner,
+    "failed": _failed_banner,
+    "running": _stopped_banner,
+}
 
 
 def _meta(st: update_check.UpdateStatus, version: str) -> str:
@@ -205,20 +226,28 @@ def _meta(st: update_check.UpdateStatus, version: str) -> str:
 def _available_body(st: update_check.UpdateStatus, version: str) -> tuple[str, str, str]:
     """(pill, body, button label) for an available update."""
     if st.mode == update_check.MODE_GIT:
-        n = st.behind_count
-        pill = f'<span class="pill pill-new">{n} new commit{"s" if n != 1 else ""}</span>'
-        items = "".join(
-            f"<li><code>{html.escape(sha)}</code> {html.escape(subject)}</li>"
-            for sha, _, subject in (c.partition(" ") for c in st.behind)
-        )
-        hidden = n - len(st.behind)
-        more = f"<li>and {hidden} more</li>" if hidden > 0 else ""
-        body = f'<div class="update-body">Incoming:<ul>{items}{more}</ul></div>'
-        if st.latest_version and st.latest_version != version:
-            label = f"Update to {html.escape(st.latest_version)}"
-        else:
-            label = f"Update ({n} commit{'s' if n != 1 else ''})"
-        return pill, body, label
+        return _git_available(st, version)
+    return _release_available(st)
+
+
+def _git_available(st: update_check.UpdateStatus, version: str) -> tuple[str, str, str]:
+    n = st.behind_count
+    pill = f'<span class="pill pill-new">{n} new commit{"s" if n != 1 else ""}</span>'
+    items = "".join(
+        f"<li><code>{html.escape(sha)}</code> {html.escape(subject)}</li>"
+        for sha, _, subject in (c.partition(" ") for c in st.behind)
+    )
+    hidden = n - len(st.behind)
+    more = f"<li>and {hidden} more</li>" if hidden > 0 else ""
+    body = f'<div class="update-body">Incoming:<ul>{items}{more}</ul></div>'
+    if st.latest_version and st.latest_version != version:
+        label = f"Update to {html.escape(st.latest_version)}"
+    else:
+        label = f"Update ({n} commit{'s' if n != 1 else ''})"
+    return pill, body, label
+
+
+def _release_available(st: update_check.UpdateStatus) -> tuple[str, str, str]:
     pill = '<span class="pill pill-new">New release</span>'
     notes = (
         f'<pre class="update-notes">{html.escape(st.release_notes.strip())}</pre>' if st.release_notes.strip() else ""
@@ -227,13 +256,18 @@ def _available_body(st: update_check.UpdateStatus, version: str) -> tuple[str, s
     return pill, body, f"Update to {html.escape(st.latest_version or '')}"
 
 
-def _state_card(st: update_check.UpdateStatus, version: str, running: bool) -> str:
-    disabled, label = True, "Update"
-    if running:
-        pill = '<span class="pill pill-new">Updating</span>'
-        body = ""
-    elif st.blocked_reason:
-        pill = '<span class="pill pill-blocked">Blocked</span>'
+class _UpdatePhase(enum.StrEnum):
+    """Whether an update is in progress on the server."""
+
+    IDLE = "idle"
+    RUNNING = "running"
+
+
+def _state_parts(st: update_check.UpdateStatus, version: str, phase: _UpdatePhase) -> tuple[str, str, str, bool]:
+    """(pill, body, button label, button disabled) for the server card."""
+    if phase is _UpdatePhase.RUNNING:
+        return '<span class="pill pill-new">Updating</span>', "", "Update", True
+    if st.blocked_reason:
         dirty = "".join(f"<li><code>{html.escape(p)}</code></li>" for p in st.dirty_paths[:50])
         more = f"<li>and {len(st.dirty_paths) - 50} more</li>" if len(st.dirty_paths) > 50 else ""
         body = (
@@ -241,12 +275,16 @@ def _state_card(st: update_check.UpdateStatus, version: str, running: bool) -> s
             + (f"<ul>{dirty}{more}</ul>" if dirty else "")
             + "</div>"
         )
-    elif st.available:
+        return '<span class="pill pill-blocked">Blocked</span>', body, "Update", True
+    if st.available:
         pill, body, label = _available_body(st, version)
-        disabled = False
-    else:
-        pill = '<span class="pill pill-ok">Up to date</span>'
-        body = ""
+        return pill, body, label, False
+    return '<span class="pill pill-ok">Up to date</span>', "", "Update", True
+
+
+def _state_card(st: update_check.UpdateStatus, version: str, phase: _UpdatePhase) -> str:
+    running = phase is _UpdatePhase.RUNNING
+    pill, body, label, disabled = _state_parts(st, version, phase)
     disabled_attr = " disabled" if disabled else ""
     check_label = "Retry" if st.retryable and not running else "Check now"
     return f"""
@@ -294,8 +332,8 @@ def render_page(st: update_check.UpdateStatus, result: update_check.LastResult |
   </header>
 
   <div class="page">
-    {_banner(result, running)}
-    {_state_card(st, version, running)}
+    {"" if running else _banner(result)}
+    {_state_card(st, version, _UpdatePhase.RUNNING if running else _UpdatePhase.IDLE)}
   </div>
   {_UPDATE_JS.replace("__P__", _P)}
 </body>

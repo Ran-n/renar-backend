@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/11/25 09:29:34.386764
+Revised: 2026/12/01 10:28:31.746207
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -667,13 +669,13 @@ def test_admin_periodic_tasks_interval_requires_auth(client, admin_enabled):
 # ---------- task_runs internal paths ----------
 
 
-def test_task_runs_set_enabled_updates_existing_row(admin_enabled):
-    """set_enabled() on a task that already has a DB row hits the update
+def test_task_runs_enable_disable_updates_existing_row(admin_enabled):
+    """disable_task()/enable_task() on a task that already has a DB row hits the update
     branch (line 189) instead of inserting a new one."""
     from renar_backend import task_runs
 
-    task_runs.set_enabled("episode_check", False)  # creates row
-    task_runs.set_enabled("episode_check", True)  # updates existing row
+    task_runs.disable_task("episode_check")  # creates row
+    task_runs.enable_task("episode_check")  # updates existing row
     assert task_runs.is_enabled("episode_check") is True
 
 
@@ -1082,34 +1084,36 @@ def test_admin_invites_page_labels_expiry_before_exhaustion(client, admin_enable
     assert 'data-status="expired"' in r.text
 
 
+_INVITE_ONLY_SETTINGS = {
+    "registration_open": "1",
+    "invite_only": "1",
+    "rate_limit_per_minute": "600",
+    "flood_ban_per_minute": "2000",
+    "auth_rate_limit_per_minute": "30",
+    "register_per_hour_per_ip": "20",
+    "login_backoff_threshold": "5",
+    "login_backoff_account_threshold": "30",
+    "login_backoff_minutes": "15",
+    "probe_ban_threshold": "12",
+    "probe_window_minutes": "10",
+    "ban_minutes": "60",
+    "strike_ban_threshold": "5",
+    "tmdb_db_cache_hours": "24",
+    "email_sender_name": "Renar",
+    "email_sender_address": "noreply@renar.app",
+    "confirmation_code_ttl_minutes": "15",
+    "email_confirmation_grace_days": "7",
+    "unconfirmed_account_cleanup_days": "14",
+    "username_cooldown_days": "30",
+    "deletion_grace_days": "30",
+}
+
+
 def test_revoked_invite_cannot_register(client, admin_enabled):
     from renar_backend import site_settings
 
     # enable invite-only via the admin panel
-    payload_settings = {
-        "registration_open": "1",
-        "invite_only": "1",
-        "rate_limit_per_minute": "600",
-        "flood_ban_per_minute": "2000",
-        "auth_rate_limit_per_minute": "30",
-        "register_per_hour_per_ip": "20",
-        "login_backoff_threshold": "5",
-        "login_backoff_account_threshold": "30",
-        "login_backoff_minutes": "15",
-        "probe_ban_threshold": "12",
-        "probe_window_minutes": "10",
-        "ban_minutes": "60",
-        "strike_ban_threshold": "5",
-        "tmdb_db_cache_hours": "24",
-        "email_sender_name": "Renar",
-        "email_sender_address": "noreply@renar.app",
-        "confirmation_code_ttl_minutes": "15",
-        "email_confirmation_grace_days": "7",
-        "unconfirmed_account_cleanup_days": "14",
-        "username_cooldown_days": "30",
-        "deletion_grace_days": "30",
-    }
-    client.post("/admin/settings", data=payload_settings, headers=admin_enabled)
+    client.post("/admin/settings", data=_INVITE_ONLY_SETTINGS, headers=admin_enabled)
     site_settings.invalidate()
 
     client.post("/admin/invites/create", data={"max_uses": "1"}, headers=admin_enabled)

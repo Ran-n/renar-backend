@@ -2,13 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/11/25 11:01:03.154231
+Revised: 2026/12/01 10:28:26.188838
 """
+
+# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
 
 import html
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -42,7 +45,8 @@ from ..schemas import (
     UserOut,
 )
 from ..site_settings import get_site_settings
-from ..users import accounts
+from ..users import accounts, admin_devices
+from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
 from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
 from ..users.email_confirmation import cancel_email_change, claim_code, claim_send_slot, create_and_send_code
@@ -53,6 +57,7 @@ from ..users.turnstile import (
     get_widget_token,
     new_widget_session,
     set_widget_token,
+    standalone_widget_html,
     verify_turnstile,
     widget_html,
     widget_session_exists,
@@ -116,21 +121,32 @@ def turnstile_session(request: Request, response: Response, db: Session = Depend
     return TurnstileSession(session_id=new_widget_session(db), site_key=site_key)
 
 
+@dataclass(frozen=True)
+class _WidgetQuery:
+    theme: str
+    standalone: bool
+
+
+def _widget_query(theme: str = "dark", standalone: bool = False) -> _WidgetQuery:
+    return _WidgetQuery(theme, standalone)
+
+
 @router.get("/turnstile-widget/{session_id}", response_class=HTMLResponse, include_in_schema=False)
 def turnstile_widget(
     request: Request,
     session_id: str,
-    response: Response,
+    query: _WidgetQuery = Depends(_widget_query),
     db: Session = Depends(get_db),
-    theme: str = "dark",
-    standalone: bool = False,
 ):
-    response.headers["Cache-Control"] = "no-store"
     if not widget_session_exists(db, session_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session expired — reload the register page")
     ss = get_site_settings(db)
     site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
-    return widget_html(site_key, session_id, theme, standalone=standalone)
+    render = standalone_widget_html if query.standalone else widget_html
+    return HTMLResponse(render(site_key, session_id, query.theme), headers=_NO_STORE)
+
+
+_NO_STORE = {"Cache-Control": "no-store"}
 
 
 @router.post("/turnstile-callback/{session_id}", response_class=PlainTextResponse, include_in_schema=False)
@@ -169,10 +185,12 @@ def _require_registration_allowed(data: UserCreate, request: Request, ss: SiteSe
         raise _rejected(status.HTTP_403_FORBIDDEN, "Registration is currently closed")
     if not data.accepts_terms:
         raise _rejected(status.HTTP_422_UNPROCESSABLE_CONTENT, "You must accept the Terms of Service")
-    secret_key = settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
-    if not verify_turnstile(
-        data.turnstile_token, client_ip(request), enabled=ss.turnstile_enabled, secret_key=secret_key
-    ):
+    secret_key = (
+        settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+        if ss.turnstile_enabled
+        else None
+    )
+    if not verify_turnstile(data.turnstile_token, client_ip(request), secret_key=secret_key):
         raise _rejected(status.HTTP_400_BAD_REQUEST, "Human verification failed — please try again")
 
 
@@ -225,7 +243,7 @@ def register(data: UserCreate, request: Request, background_tasks: BackgroundTas
     db.refresh(user)
     _log.info("new user registered: id=%s invite id=%s", user.id, invite.id if invite is not None else None)
     if ss.email_confirmation_enabled:
-        create_and_send_code(db, user, "register", user.email, background_tasks)
+        create_and_send_code(db, user, "register", background_tasks)
     return user
 
 
@@ -295,7 +313,7 @@ def _confirm_email_code(user: User, code: str, db: Session, background_tasks: Ba
     if purpose == "change_authorize":
         # the OLD address approved the change — not done yet: the NEW
         # (pending) address still has to prove ownership of itself.
-        create_and_send_code(db, user, "change_confirm", user.pending_email, background_tasks)
+        create_and_send_code(db, user, "change_confirm", background_tasks)
         return ConfirmEmailResult(status="change_pending_new_email")
     if purpose == "change_confirm":
         return _complete_email_change(user, db)
@@ -358,7 +376,7 @@ def _change_unconfirmed_email(
     user.email = new_email
     with _conflict_as_409(db, _EMAIL_TAKEN):
         db.flush()
-    create_and_send_code(db, user, "register", user.email, background_tasks)
+    create_and_send_code(db, user, "register", background_tasks)
     return ChangeUnconfirmedEmailResult(email=user.email)
 
 
@@ -421,11 +439,11 @@ def _resend_confirmation(user: User, db: Session, background_tasks: BackgroundTa
             .first()
         )
         if latest and latest.purpose == "change_confirm":
-            create_and_send_code(db, user, "change_confirm", user.pending_email, background_tasks)
+            create_and_send_code(db, user, "change_confirm", background_tasks)
         else:
-            create_and_send_code(db, user, "change_authorize", user.email, background_tasks)
+            create_and_send_code(db, user, "change_authorize", background_tasks)
     else:
-        create_and_send_code(db, user, "register", user.email, background_tasks)
+        create_and_send_code(db, user, "register", background_tasks)
 
 
 @router.post("/resend-confirmation", status_code=status.HTTP_204_NO_CONTENT)
@@ -583,7 +601,7 @@ def update_profile(
     _apply_images(user, data, db)
     _apply_preferences(user, data)
     if send_code:
-        create_and_send_code(db, user, "change_authorize", user.email, background_tasks)
+        create_and_send_code(db, user, "change_authorize", background_tasks)
     else:
         db.commit()
     db.refresh(user)
@@ -602,6 +620,7 @@ def change_password(
     require_current_password(user, data.current_password, client_ip(request))
     user.password_hash = hash_password(data.new_password)
     user.password_changed_at = utcnow()
+    admin_devices.forget_all(db, user.id)  # an admin's paired phones go with the old password
     db.commit()
     # Changing the password invalidates every token issued before this
     # moment (see get_current_user) — including the one this request was
@@ -618,8 +637,11 @@ def delete_account(
     does NOT purge immediately. The account, its token, and its data all
     stay fully usable until the account_purge periodic task removes it past
     SiteSettings.deletion_grace_days, or the user cancels (below) or simply
-    logs back in (login() auto-cancels)."""
-    accounts.request_deletion(user, db)
+    logs back in (login() auto-cancels). 409 for the last admin account."""
+    try:
+        accounts.request_deletion(user, db)
+    except AdminAccountError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
 @router.post("/me/cancel-deletion", response_model=UserOut)
@@ -655,8 +677,7 @@ _ACCOUNT_DELETION_STYLE = """
 """
 
 
-def _account_deletion_page(*, error: str | None = None, done: bool = False) -> str:
-    body = """
+_DELETION_FORM = """
     <h1>Delete your Renar account</h1>
     <p>This starts the same account-deletion process as the in-app option.
     Your account enters a grace period — logging back in during that window
@@ -669,41 +690,53 @@ def _account_deletion_page(*, error: str | None = None, done: bool = False) -> s
       <input id="password" name="password" type="password" autocomplete="current-password" required>
       <button type="submit">Request account deletion</button>
     </form>"""
-    if done:
-        body = """
+
+_DELETION_DONE = """
     <h1>Deletion requested</h1>
     <p class="ok">Your account is now in its deletion grace period. Logging
     back in before it ends cancels the deletion.</p>"""
+
+
+def _account_deletion_page(error: str | None = None) -> str:
     error_html = f'<p class="error">{html.escape(error)}</p>' if error else ""
+    return _deletion_document(_DELETION_FORM + error_html)
+
+
+def _account_deletion_done_page() -> str:
+    return _deletion_document(_DELETION_DONE)
+
+
+def _deletion_document(body: str) -> str:
     return f"""<!doctype html>
 <html><head><meta charset="utf-8">
 <title>Renar — Delete account</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>{_ACCOUNT_DELETION_STYLE}</style></head>
-<body><div class="card">{body}{error_html}</div></body></html>"""
+<body><div class="card">{body}</div></body></html>"""
 
 
 @router.get("/account-deletion", response_class=HTMLResponse, include_in_schema=False)
-def account_deletion_page(response: Response):
-    response.headers["Cache-Control"] = "no-store"
-    return _account_deletion_page()
+def account_deletion_page():
+    return HTMLResponse(_account_deletion_page(), headers=_NO_STORE)
 
 
 @router.post("/account-deletion", response_class=HTMLResponse, include_in_schema=False)
 def account_deletion_submit(
     request: Request,
-    response: Response,
     username: str = Form(...),
     password: str = Form(...),
     db: Session = Depends(get_db),
 ):
-    response.headers["Cache-Control"] = "no-store"
     ip = client_ip(request)
     try:
         user = authenticate(username, password, ip, db)
     except HTTPException as exc:
         # Same generic message regardless of bad username vs. bad password —
         # no account enumeration, matching /auth/login's own error shape.
-        return _account_deletion_page(error=exc.detail if isinstance(exc.detail, str) else "Request failed")
-    accounts.request_deletion(user, db)
-    return _account_deletion_page(done=True)
+        error = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        return HTMLResponse(_account_deletion_page(error=error), headers=_NO_STORE)
+    try:
+        accounts.request_deletion(user, db)
+    except AdminAccountError as exc:
+        return HTMLResponse(_account_deletion_page(error=str(exc)), headers=_NO_STORE)
+    return HTMLResponse(_account_deletion_done_page(), headers=_NO_STORE)

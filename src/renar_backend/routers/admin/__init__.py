@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 09:29:23.172280
+Revised: 2026/12/01 10:28:24.429173
 
 Admin router package.
 
@@ -13,6 +13,9 @@ Sub-module layout
 -----------------
 dashboard        — admin landing page (service tiles, quick links)
 login            — sign-in page (password + authenticator code) and logout
+enrol            — an admin account's authenticator set-up after its first sign-in
+security         — the signed-in admin's recovery codes
+devices          — phones paired with the signed-in admin, and the phone's JSON sign-in
 users            — user list, detail view, library, and the user-action POSTs
 account_moderation — ban/unban, review rights, account deletion (moderation decisions)
 decisions        — the list of moderation decisions and their e-mail status
@@ -30,9 +33,10 @@ _theme           — the panel's dark and light palettes
 _table_js        — the sortable, refreshable table script
 _settings_form   — the site settings form: bounds, parsing, audit lines
 _moderation_form — the reason picker every moderation form shares
+_roles           — what a moderator may open; _guard enforces it on every route
 """
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
 
 from . import (
@@ -41,19 +45,25 @@ from . import (
     app_releases,
     dashboard,
     decisions,
+    devices,
+    enrol,
     invites,
+    legal_notices,
     login,
     moderation,
     periodic_tasks,
     premium,
     reports,
+    security,
     update,
     users,
 )
 from . import settings as settings_panel
+from ._guard import enforce_role
 from ._html import _P
 
-router = APIRouter(prefix=_P, tags=["admin"])
+# Every route passes the role check first (moderators see only their part).
+router = APIRouter(prefix=_P, tags=["admin"], dependencies=[Depends(enforce_role)])
 
 # The admin root path — registered here (not in dashboard.py) because FastAPI
 # rejects including a sub-router that has both an empty prefix AND an empty
@@ -67,6 +77,9 @@ router.add_api_route(
 )
 
 router.include_router(login.router)
+router.include_router(enrol.router)
+router.include_router(security.router)
+router.include_router(devices.router)
 router.include_router(dashboard.router)
 router.include_router(users.router)
 router.include_router(account_moderation.router)
@@ -80,3 +93,4 @@ router.include_router(periodic_tasks.router)
 router.include_router(premium.router)
 router.include_router(app_releases.router)
 router.include_router(update.router)
+router.include_router(legal_notices.router)

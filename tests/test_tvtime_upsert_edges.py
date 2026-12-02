@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:12.124916
-Revised: 2026/11/13 15:35:12.124916
+Revised: 2026/12/01 10:28:37.043141
 
 TV Time importer building blocks on their own: the fuzzy matcher keeping the
 best of several candidates, a list cell with no key:value pairs, and
@@ -48,18 +48,19 @@ def user_id(client):
 
 
 def _upsert(user_id, title, *, tmdb_id=None, existing_map=None):
-    return tvtime._upsert_library_entry(
-        user_id,
-        MediaType.tv_show,
-        tmdb_id,
-        title,
-        {},
-        {"status": WatchStatus.watching, "is_favorite": False, "rating": None},
-        ("tv_show", normalize_title_key(title)),
-        ("tv_show", tmdb_id) if tmdb_id else None,
-        existing_map or {},
-        tvtime._reconcile_show_entry,
+    request = tvtime._EntryRequest(
+        user_id=user_id,
+        media_type=MediaType.tv_show,
+        tmdb_id=tmdb_id,
+        title=title,
+        title_meta={},
+        entry_fields={"status": WatchStatus.watching, "is_favorite": False, "rating": None},
+        title_key=("tv_show", normalize_title_key(title)),
+        tmdb_key=("tv_show", tmdb_id) if tmdb_id else None,
+        existing_map=existing_map or {},
+        reconcile=tvtime._reconcile_show_entry,
     )
+    return tvtime._upsert_library_entry(request)
 
 
 def _tracked(user_id, **title_fields) -> int:

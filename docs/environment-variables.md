@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/09 08:05:52.275749 )
-[//]: # (+ Revised: 	2026/11/25 10:26:00.017018 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/09 08:05:52.275749
++ Revised: 	2026/12/01 10:28:48.499847
+-->
 
 # Environment variables
 
@@ -15,7 +15,7 @@ into that file, so `.env` only needs to override what you care about;
 
 | Variable | Default | What it does |
 |---|---|---|
-| `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a long random value in any environment other than local dev — the app logs a warning at startup if you leave the default in place, since tokens signed with a known key can be forged. |
+| `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a random value of at least 32 characters in every environment: the server refuses to start with the built-in default, the `.env.example` placeholder or anything shorter, since tokens signed with a known key can be forged (it listens on every interface, dev included). `deploy-prod` checks prod's key the same way before it deploys, reading only its length and kind, never the key. |
 | `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `CORS_ORIGINS` | `["http://localhost:8550", "http://127.0.0.1:8550"]` | Browser origins allowed to call the API (JSON list). Add your deployed frontend's URL here; the mobile/desktop app isn't a browser so it isn't affected by CORS. |
@@ -71,12 +71,13 @@ onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` | empty | Sign-in for the admin panel's login page (`<ADMIN_PATH>/login`), together with an authenticator code. `ADMIN_PASSWORD_HASH` is the Argon2id hash of the password, never the password: `uv run admin-password` asks for it twice (12 characters or more) and prints the `.env` line; keep its single quotes, or the hash's `$` signs get expanded. Validated at boot: a value that isn't an Argon2id hash stops the server, and so does a leftover plain `ADMIN_PASSWORD` ("ADMIN_PASSWORD is no longer read"). The panel returns 503 until these **and** `ADMIN_TOTP_SECRET` are set. Changing either signs every admin session out. |
-| `ADMIN_TOTP_SECRET` | empty | Base32 secret for the authenticator-app (TOTP) code the login page asks for. Required for the panel. Generate one with `uv run admin-totp` (prints the secret, a QR code to scan and the `.env` line). Validated at boot: a value that isn't base32 stops the server with `ADMIN_TOTP_SECRET is not valid base32`. Rotating it signs every admin session out. **Stays in `.env`**. |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` / `ADMIN_TOTP_SECRET` | — | **Removed.** The retired shared admin login. Only renar accounts granted a role (`uv run admin-grant <username> admin`) sign in, each with its own authenticator. Any of these lines stops the server at start-up: with no admin account yet, the message says to grant one first; then delete the lines. The commands still load with them, so the grant can be done before. |
 | `ADMIN_API_TOKEN` | empty | Bearer token for the admin routes a script calls (the APK upload and delete renar-frontend's `uv run build apk --split --publish` uses), since a script can't type an authenticator code. Empty means no token is accepted. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. **Stays in `.env`**. |
+| `ADMIN_KEY_FILE` | `admin.key` | The 32-byte key that encrypts each admin account's authenticator secret (AES-256-GCM, `users/admin_crypto.py`), kept outside the database so a dump alone can't make codes. Relative paths are next to `.env`. Created on first use with mode 0600; if encrypted secrets exist and the file is missing, the server refuses with an error naming it instead of making a new key. Back it up apart from the database. Older releases reject unknown `.env` keys, so set it only after updating. **Stays in `.env`**. |
 | `ADMIN_PATH` | `/admin` | URL the admin panel is served at. Renaming it to something unguessable (e.g. `/nimda`, `/panel-x7k2`) is the main defense for this endpoint — see below, the *default* `/admin` path then automatically becomes a honeypot that permabans anyone who requests it. |
 | `CF_ACCESS_TEAM_DOMAIN` | empty | Cloudflare Zero Trust team domain, e.g. `renar.cloudflareaccess.com` (Zero Trust → Settings → Custom Pages shows it). With `CF_ACCESS_AUD`, turns on the check that every request under `ADMIN_PATH` carries Cloudflare Access's signed header; without a valid one the answer is a 404. Empty on dev. Set both or neither: one alone stops the server at boot. |
 | `CF_ACCESS_AUD` | empty | The Access application's Audience (AUD) tag: Zero Trust → Access → Applications → the application → Overview. Empty on dev. |
+| `CF_ACCESS_PHONE_CLIENT_ID` / `CF_ACCESS_PHONE_CLIENT_SECRET` | empty | The Cloudflare Access service token the paired phones use (`renar-admin-phone`, Access → Service credentials), put in the pairing QR code so the admin app gets through Access; the phone's own key is still needed to sign in. Empty on dev. Set both or neither: one alone stops the server at boot. Older releases reject unknown `.env` keys, so set them only after updating. **Stays in `.env`**. |
 | `UPDATE_RELEASE_URL` | `https://api.github.com/repos/Ran-n/renar-backend/releases/latest` | "Latest release" JSON the admin panel's Server Update page reads when the server isn't a git checkout (a checkout follows `origin/master` instead) (GitHub's, or Forgejo/Codeberg's `/api/v1/repos/<owner>/<repo>/releases/latest`, same shape). The update installs that release's `renar_backend-<version>.tar.gz` asset after checking its `.tar.gz.b3` BLAKE3 sum. Point it at a fork's releases to follow that fork. |
 | `INTERNAL_SERVICE_SECRET` | empty | Shared secret for `/svc/bans` (see [anti-abuse.md](anti-abuse.md#sharing-bans-with-the-frontend)), which lets the renar-frontend web server's own anti-abuse guard read and add to this server's `banned_ips` table. Empty means the endpoints stay 404 to everyone, same posture as an unset admin panel. Must match `RENAR_INTERNAL_SECRET` in the frontend's `.env`. |
 

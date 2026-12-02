@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:42:31.539562
-Revised: 2026/11/22 01:52:27.408980
+Revised: 2026/12/01 10:28:33.772560
 
 Fuzz tests (hypothesis): throw a wide range of malformed/random input at a
 few request-parsing endpoints and assert the server never 500s — a 4xx
@@ -14,6 +14,8 @@ and error handling are all actually wired together — e.g. a value that
 passes schema validation but breaks on the way into Postgres (NUL bytes in
 a text column raise at the driver level, not the validator).
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -1653,3 +1655,17 @@ def test_app_release_upload_never_500s_on_malformed_form(client, admin_enabled, 
         headers=admin_enabled,
     )
     assert r.status_code < 500, f"500 on platform={platform!r} version={version!r} notes={notes!r}:\n{r.text}"
+
+
+@_fuzz_settings
+@given(
+    item_id=st.integers(min_value=-(10**9), max_value=10**9),
+    limit=st.integers(min_value=-(10**6), max_value=10**6),
+    offset=st.integers(min_value=-(10**6), max_value=10**6),
+)
+def test_status_history_never_500s_on_any_id_or_paging(client, alice, item_id, limit, offset):
+    _, headers = alice
+    r = client.get(f"/media/{item_id}/status-history", params={"limit": limit, "offset": offset}, headers=headers)
+    assert r.status_code in (200, 404, 422), (
+        f"{r.status_code} for id={item_id} limit={limit} offset={offset}:\n{r.text}"
+    )

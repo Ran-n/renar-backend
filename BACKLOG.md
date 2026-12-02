@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/11/14 16:40:50.586421 )
-[//]: # (+ Revised: 	2026/11/28 18:14:20.578131 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/11/14 16:40:50.586421
++ Revised: 	2026/12/02 15:13:11.396053
+-->
 
 # Backlog
 
@@ -14,9 +14,9 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **31** | **33** |
+| **13** | **35** |
 
-Next backlog number: 38
+Next backlog number: 40
 
 ## Index
 
@@ -44,7 +44,7 @@ Next backlog number: 38
 - [B25. Enforce the clean-code limits with ruff and a file-length check](#b25-enforce-the-clean-code-limits-with-ruff-and-a-file-length-check)
 - [B26. Split `users/tvtime_import.py` into a package by import stage](#b26-split-userstvtime_importpy-into-a-package-by-import-stage)
 - [B27. Split the admin panel page modules](#b27-split-the-admin-panel-page-modules)
-- [B28. Split `models.py` and `schemas.py` by domain](#b28-split-modelspy-and-schemaspy-by-domain)
+- [B28. Split `models.py` by domain](#b28-split-modelspy-by-domain)
 - [B29. Split the remaining files over 500 lines](#b29-split-the-remaining-files-over-500-lines)
 - [B30. Choose a source-tree skeleton for Python FastAPI backends and move to it](#b30-choose-a-source-tree-skeleton-for-python-fastapi-backends-and-move-to-it)
 - [B31. Add the file header to the 48 files that lack it](#b31-add-the-file-header-to-the-48-files-that-lack-it)
@@ -53,6 +53,8 @@ Next backlog number: 38
 - [B35. Warn when the server's own address is listed as a Turnstile dev hostname](#b35-warn-when-the-servers-own-address-is-listed-as-a-turnstile-dev-hostname)
 - [B36. Count only recent episodes as new on Home](#b36-count-only-recent-episodes-as-new-on-home)
 - [B37. Mark test accounts and keep them apart from real users](#b37-mark-test-accounts-and-keep-them-apart-from-real-users)
+- [B38. Run lint and the suite in CI on GitHub and GitLab](#b38-run-lint-and-the-suite-in-ci-on-github-and-gitlab)
+- [B39. Split the test files still over 500 lines](#b39-split-the-test-files-still-over-500-lines)
 
 ## Using the backlog
 
@@ -622,6 +624,9 @@ the number of votes, the way episodes do.
 ## B17. Streaming availability: country, subscribed services and a library filter
 
 **Added:** 2026-11-14 · Area: Features
+
+**Note (2026-12-01):** the `streaming_providers` table and `GET /streaming/providers` (TMDB's movie and TV lists, merged by id) now exist, built for item 66 (a watch's place). What is left here is the user's country, the subscribed services, the regions list and `GET /media?available_only=true`.
+
 **Why:** the app knows what a user wants to watch but not where they can
 watch it. Nothing in the backend stores which streaming services a user
 pays for, which country they are in, or which services carry a title: there
@@ -947,14 +952,15 @@ card), each file under 200 lines.
   login form + TOTP", keeps server-rendered HTML; a template engine
   (Jinja2) would be a new dependency, so record the choice there.
 
-## B28. Split `models.py` and `schemas.py` by domain
+## B28. Split `models.py` by domain
 
 **Added:** 2026-11-21 · Area: Code structure
 **Why:** `~/.claude/memory/feedback_clean_code.md` hard stop of 500 lines
 per file. `models.py` is 1534 lines and `schemas.py` 1258, each holding
 every domain (users, titles, library, social, imports, admin, premium).
-**Goal:** `models/` and `schemas/` packages with one module per domain,
-each under 500 lines, and every import site updated.
+**Goal:** a `models/` package with one module per domain, each under 500 lines, and every import site updated.
+`schemas.py` is already a `schemas/` package split by domain (the `__init__.py` re-exports every name, as the
+sweep required); the no-shim note below applies to `models` only.
 
 ### Notes
 - Found by the standards audit (former item 38). After B25.
@@ -1132,3 +1138,38 @@ the app, a "Test account" badge next to the username tells other users it isn't 
 - Do it together with the 1.0 database wipe (project memory "Wipe the DB at 1.0"): the test accounts are created
   fresh afterwards, not carried over.
 - Related: B22 (live tests against Brevo) should send only to these owned addresses.
+
+## B38. Run lint and the suite in CI on GitHub and GitLab
+
+**Added:** 2026-11-29 · Area: tests, tooling
+**Why:** `~/.claude/memory/feedback_clean_code.md` ("Enforcement") and `feedback_tests.md` want linters and tests to
+fail CI on a violation. There is no `.github/workflows/` and no `.gitlab-ci.yml`: `ruff`, the suite and its 100 %
+coverage gate run only when someone remembers. (Codeberg stays without CI, `feedback_push_all_remotes.md`.)
+**Goal:** every push runs `ruff format --check`, `ruff check` and `uv run pytest -m "not security" --cov` on GitHub
+Actions and GitLab CI, and a failure shows on the commit.
+
+### Notes
+- Python 3.14, `uv sync --locked`. The suite needs Postgres 17: a service container on both forges, with
+  `DATABASE_URL` and a 32+ character `SECRET_KEY` set in the job (tests/conftest.py sets its own, check it still does).
+- The `integration` marker boots a real server on a socket; keep it in if it runs in the container, else say why not.
+- Same shape as renar-frontend's B29, so both repos read alike.
+
+## B39. Split the test files still over 500 lines
+
+**Added:** 2026-11-30 · Area: tests, code structure
+**Why:** `~/.claude/memory/feedback_clean_code.md` caps a file at 500 lines, tests included. Seventeen test
+files are still over it: `tests/test_tvtime_import_gaps.py` (2352), `tests/test_fuzz.py` (1657),
+`tests/test_admin.py` (1628), `tests/test_episodes.py` (1380), `tests/test_imports.py` (1237),
+`tests/test_auth.py` (1210), `tests/test_email_confirmation.py` (1094), `tests/test_media.py` (1031),
+`tests/test_security.py` (956), `tests/test_renar_import.py` (940), `tests/test_premium.py` (846),
+`tests/test_import_limits.py` (810), `tests/test_ranking.py` (683), `tests/test_media_utils.py` (663),
+`tests/test_season_ratings.py` (624), `tests/test_tmdb_store_extra.py` (591), `tests/test_comments.py` (549).
+Each carries a `# File-size reason:` line that names this item.
+**Goal:** split each file by behaviour into modules under 500 lines, then remove its reason line.
+
+### Notes
+- The test helper limits (parameters, bool flags, length, nesting) are met. Pytest-injected fixture arguments
+  are the documented exception: see `docs/design-decisions.md`, "Clean-code limits in tests".
+- Shared helpers already live in `tests/_gdpr_zip.py` and `tests/_update_fixture.py`; split modules should import
+  from there rather than copy them.
+- Found by the clean-code sweep of 2026-11-30.

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:53:25.009536
-Revised: 2026/11/10 13:53:25.009536
+Revised: 2026/12/01 10:28:37.436807
 
 update_check in git mode (a project with .git): every state the Server
 Update page can show on a real git repo pair (bare origin + clone), and how
@@ -140,10 +140,10 @@ def test_prepare_refuses_when_nothing_is_newer(pair):
         update_check.prepare(update_check.check("0.1.0"))
 
 
-@pytest.mark.parametrize("dev_deps", [True, False])
-def test_launch_hands_the_commits_to_the_helper(pair, monkeypatch, dev_deps):
+@pytest.mark.parametrize("deps", ["dev", "prod"])
+def test_launch_hands_the_commits_to_the_helper(pair, monkeypatch, deps):
     tmp, origin, clone = pair
-    write_be_pid(clone, port=8123, scheme="https", dev_deps=dev_deps)
+    write_be_pid(clone, port=8123, scheme="https", deps=deps)
     push_update(tmp, origin, "0.2.0", ["x"])
     st = update_check.check("0.1.0")
     started = {}
@@ -160,7 +160,7 @@ def test_launch_hands_the_commits_to_the_helper(pair, monkeypatch, dev_deps):
     assert args["--to-version"] == "0.2.0" and args["--from-version"] == "0.1.0"
     assert args["--base-url"] == "https://127.0.0.1:8123"
     assert args["--log-path"] == str(log_path)
-    assert ("--no-dev" in cmd) is (not dev_deps)
+    assert ("--no-dev" in cmd) is (deps == "prod")
     assert kwargs["stdin"] is subprocess.DEVNULL
 
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 11:01:03.495984
+Revised: 2026/12/01 10:28:25.318749
 
 Admin moderation: comment review/deletion and banned-IP management.
 """
@@ -11,28 +11,19 @@ import html
 import logging
 from dataclasses import dataclass
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session, aliased, joinedload
+from sqlalchemy.orm import Session, joinedload
 
 from ...database import get_db
 from ...models import BannedIP, Comment, CommentLike, CommentReport, ModerationAction, Strike, Title, User
 from ...moderation.decisions import Measure, comment_reporters, record_and_notify
+from ...social.comment_threads import root_scopes
 from ...users import security as _security
 from ...users.auth import require_admin as _require_admin
-from ._html import (
-    _BASE_CSS,
-    _FAVICON,
-    _P,
-    _PAGE_CSS,
-    _RESPONSIVE_CSS,
-    _fmt_ts,
-    _logout_button,
-    avatar_letter,
-    confirm_attr,
-)
-from ._moderation_form import dismissal_fields, measure_fields, parse_reason
+from ._html import _P, _fmt_ts, admin_document, avatar_letter, confirm_attr
+from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields, parse_reason
 from .reports import count_cell, latest_reasons, reasons_cell
 
 router = APIRouter()
@@ -58,25 +49,6 @@ class _CommentPage:
         return f"?user_id={self.filter_user.id}" if self.filter_user else ""
 
 
-def _root_scopes(db: Session, comment_ids: list[int]) -> dict[int, tuple[int, int | None, int | None]]:
-    """``{comment id: (title_id, season, episode)}`` of each comment's thread.
-    Only a thread's root stores them, so replies walk up to it, all in one
-    query (social/comment_threads.py has the one-comment version)."""
-    base = (
-        select(Comment.id.label("shown_id"), Comment.parent_id, Comment.title_id, Comment.season, Comment.episode)
-        .where(Comment.id.in_(comment_ids))
-        .cte(name="shown_ancestry", recursive=True)
-    )
-    parent = aliased(Comment)
-    ancestry = base.union_all(
-        select(base.c.shown_id, parent.parent_id, parent.title_id, parent.season, parent.episode).where(
-            parent.id == base.c.parent_id
-        )
-    )
-    rows = db.execute(select(ancestry).where(ancestry.c.title_id.isnot(None))).all()
-    return {r.shown_id: (r.title_id, r.season, r.episode) for r in rows}
-
-
 def _target_cell(c: Comment, title: Title | None, scope: tuple[int, int | None, int | None]) -> str:
     """Human-readable target cell: media-type pill + title (+ SxEy scope)."""
     _, season, episode = scope
@@ -92,7 +64,9 @@ def _target_cell(c: Comment, title: Title | None, scope: tuple[int, int | None, 
 def _comment_targets(db: Session, comments: list[Comment]) -> dict[int, str]:
     """Every shown comment's target cell, in two queries however many there
     are. A comment deleted since the page read it has none."""
-    scopes = _root_scopes(db, [c.id for c in comments])
+    # root_scopes trusts the rows it is given: check they still exist first
+    live = {cid for (cid,) in db.query(Comment.id).filter(Comment.id.in_([c.id for c in comments]))}
+    scopes = root_scopes(db, [c for c in comments if c.id in live])
     title_ids = {title_id for title_id, _, _ in scopes.values()}
     titles = {t.id: t for t in db.query(Title).filter(Title.id.in_(title_ids)).all()}
     shown = [c for c in comments if c.id in scopes]
@@ -140,52 +114,29 @@ def _comment_row(c: Comment, page: _CommentPage) -> str:
         </tr>"""
 
 
-def _render_comments(page: _CommentPage) -> str:
-    rows = "".join(_comment_row(c, page) for c in page.comments if c.id in page.targets)
-    comments, total, filter_user = page.comments, page.total, page.filter_user
-
-    empty_row = '<tr><td colspan="7" class="empty">No comments</td></tr>' if not rows else ""
+def _comment_pills(page: _CommentPage) -> str:
     filter_pill = ""
-    if filter_user:
+    if page.filter_user:
         filter_pill = (
-            f'<span class="pill">by {html.escape(filter_user.username)}</span>'
+            f'<span class="pill">by {html.escape(page.filter_user.username)}</span>'
             f'<a class="admin-pill" href="{_P}/comments">Clear filter</a>'
         )
     truncated_pill = (
-        f'<span class="pill">showing {len(comments)}, reported ones first</span>' if len(comments) < total else ""
+        f'<span class="pill">showing {len(page.comments)}, reported ones first</span>'
+        if len(page.comments) < page.total
+        else ""
     )
+    return f'<span class="pill">{page.total} total</span>{truncated_pill}{filter_pill}'
 
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Comment Manager &middot; renar</title>
-  <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_RESPONSIVE_CSS}</style>
-</head>
-<body>
 
-  <header class="topbar">
-    <a class="topbar-brand-link" href="{_P}">
-      <div class="logo">&#x1F4AC;</div>
-      <div class="brand">
-        <span class="brand-name">Comment Manager</span>
-        <span class="brand-sub">renar</span>
-      </div>
-    </a>
-    <div class="topbar-fill"></div>
-    <a class="admin-pill" href="{_P}">Admin</a>
-    {_logout_button()}
-  </header>
-
-  <div class="page">
+def _render_comments(page: _CommentPage) -> str:
+    rows = "".join(_comment_row(c, page) for c in page.comments if c.id in page.targets)
+    empty_row = '<tr><td colspan="7" class="empty">No comments</td></tr>' if not rows else ""
+    body = f"""
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Comments</h2>
-        <span class="pill">{total} total</span>
-        {truncated_pill}
-        {filter_pill}
+        {_comment_pills(page)}
       </div>
       <div style="overflow-x:auto">
       <table>
@@ -205,20 +156,14 @@ def _render_comments(page: _CommentPage) -> str:
         </tbody>
       </table>
       </div>
-    </div>
-  </div>
-
-</body>
-</html>"""
+    </div>"""
+    return admin_document("Comment Manager", "&#x1F4AC;", body)
 
 
-def _render_bans(bans: list[BannedIP]) -> str:
-    rows = ""
-    for b in sorted(bans, key=lambda b: b.created_at or "", reverse=True):
-        ip_esc = html.escape(b.ip)
-        rows += f"""
+def _ban_row(b: BannedIP) -> str:
+    return f"""
         <tr>
-          <td class="td-label">{ip_esc}</td>
+          <td class="td-label">{html.escape(b.ip)}</td>
           <td class="td-email">{html.escape(b.reason)}</td>
           <td class="td-ts">{_fmt_ts(b.created_at)}</td>
           <td><div class="td-actions">
@@ -230,40 +175,19 @@ def _render_bans(bans: list[BannedIP]) -> str:
           </div></td>
         </tr>"""
 
-    empty_row = '<tr><td colspan="4" class="empty">No banned IPs</td></tr>' if not rows else ""
 
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Banned IPs &middot; renar</title>
-  <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_PAGE_CSS}{_RESPONSIVE_CSS}</style>
-</head>
-<body>
-
-  <header class="topbar">
-    <a class="topbar-brand-link" href="{_P}">
-      <div class="logo">
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+_BANS_ICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
           <line x1="9" y1="9" x2="15" y2="15"/>
           <line x1="15" y1="9" x2="9" y2="15"/>
-        </svg>
-      </div>
-      <div class="brand">
-        <span class="brand-name">Banned IPs</span>
-        <span class="brand-sub">renar</span>
-      </div>
-    </a>
-    <div class="topbar-fill"></div>
-    <a class="admin-pill" href="{_P}">Admin</a>
-    {_logout_button()}
-  </header>
+        </svg>"""
 
-  <div class="page">
+
+def _render_bans(bans: list[BannedIP]) -> str:
+    rows = "".join(_ban_row(b) for b in sorted(bans, key=lambda b: b.created_at or "", reverse=True))
+    empty_row = '<tr><td colspan="4" class="empty">No banned IPs</td></tr>' if not rows else ""
+    body = f"""
     <div class="card">
       <div class="card-header">
         <h2 class="card-title">Permanently banned IPs</h2>
@@ -279,11 +203,8 @@ def _render_bans(bans: list[BannedIP]) -> str:
         </tbody>
       </table>
       </div>
-    </div>
-  </div>
-
-</body>
-</html>"""
+    </div>"""
+    return admin_document("Banned IPs", _BANS_ICON, body)
 
 
 @router.get("/comments", response_class=HTMLResponse, include_in_schema=False)
@@ -340,24 +261,38 @@ def _back_to_comments(user_id: int | None) -> RedirectResponse:
     return RedirectResponse(f"{_P}/comments" + (f"?user_id={user_id}" if user_id else ""), status_code=303)
 
 
+@dataclass(frozen=True)
+class _CommentDecision:
+    """A comment decision POST: the decision fields plus the moderation
+    list filter to return to."""
+
+    form: DecisionForm
+    user_id: int | None
+
+
+def _comment_decision(
+    form: DecisionForm = Depends(decision_form),
+    user_id: int | None = Query(default=None, ge=1),
+) -> _CommentDecision:
+    return _CommentDecision(form=form, user_id=user_id)
+
+
 @router.post("/comments/{comment_id}/delete", include_in_schema=False)
 def delete_comment(
     comment_id: int,
     background_tasks: BackgroundTasks,
-    reason: str = Form(default=""),
-    details: str = Form(default=""),
-    user_id: int | None = Query(default=None, ge=1),
-    admin_user: str = Depends(_require_admin),
+    decision: _CommentDecision = Depends(_comment_decision),
     db: Session = Depends(get_db),
 ):
+    admin_user = decision.form.admin_user
     comment = _comment_or_404(db, comment_id)
     action = ModerationAction.comment_removed
     measure = Measure(
         action=action,
-        reason=parse_reason(action, reason),
+        reason=parse_reason(action, decision.form.reason),
         moderator=admin_user,
         user=comment.author,
-        details=details,
+        details=decision.form.details,
         target_id=comment.id,
         content=comment.text,
         reporters=comment_reporters(db, comment.id),
@@ -365,22 +300,20 @@ def delete_comment(
     record_and_notify(db, measure, background_tasks)
     db.delete(comment)  # ORM delete cascades the comment's likes, reports and reply subtree
     db.commit()
-    _log.info("admin=%s deleted comment id=%s author=%s", admin_user, comment_id, measure.user.username)
-    return _back_to_comments(user_id)
+    _log.info("admin=%s deleted comment id=%s author id=%s", admin_user, comment_id, measure.user.id)
+    return _back_to_comments(decision.user_id)
 
 
 @router.post("/comments/{comment_id}/dismiss-reports", include_in_schema=False)
 def dismiss_comment_reports(
     comment_id: int,
     background_tasks: BackgroundTasks,
-    reason: str = Form(default=""),
-    details: str = Form(default=""),
-    user_id: int | None = Query(default=None, ge=1),
-    admin_user: str = Depends(_require_admin),
+    decision: _CommentDecision = Depends(_comment_decision),
     db: Session = Depends(get_db),
 ):
     """Keep the comment, clear its reports, and tell each reporter no rule
     was broken (DSA art. 16(5))."""
+    admin_user = decision.form.admin_user
     comment = _comment_or_404(db, comment_id)
     reporters = comment_reporters(db, comment.id)
     if not reporters:
@@ -388,10 +321,10 @@ def dismiss_comment_reports(
     action = ModerationAction.comment_report_dismissed
     measure = Measure(
         action=action,
-        reason=parse_reason(action, reason),
+        reason=parse_reason(action, decision.form.reason),
         moderator=admin_user,
         user=comment.author,
-        details=details,
+        details=decision.form.details,
         target_id=comment.id,
         content=comment.text,
         reporters=reporters,
@@ -400,7 +333,7 @@ def dismiss_comment_reports(
     db.query(CommentReport).filter(CommentReport.comment_id == comment.id).delete(synchronize_session=False)
     db.commit()
     _log.info("admin=%s dismissed %d report(s) on comment id=%s", admin_user, len(reporters), comment_id)
-    return _back_to_comments(user_id)
+    return _back_to_comments(decision.user_id)
 
 
 @router.get("/bans", response_class=HTMLResponse, include_in_schema=False)

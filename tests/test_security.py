@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/11/25 10:25:58.437746
+Revised: 2026/12/01 10:28:35.507483
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -10,6 +10,8 @@ important for a commercial deployment — what must never be flagged.
 The main app runs with the guard disabled (see conftest), so these tests
 build a minimal app of their own with the middleware attached.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 from pathlib import Path
 
@@ -500,7 +502,7 @@ def test_client_ip_reads_x_forwarded_for_when_trust_proxy_enabled():
         db.commit()
     finally:
         db.close()
-    _ss._cache_ts = 0.0  # invalidate cache so next call re-reads
+    _ss.current()  # reload: snapshot() only reads what is cached
 
     class _FakeHeaders(dict):
         def get(self, key, default=None):
@@ -508,7 +510,7 @@ def test_client_ip_reads_x_forwarded_for_when_trust_proxy_enabled():
 
     class _FakeRequest:
         headers = _FakeHeaders({"x-forwarded-for": "203.0.113.1, 10.0.0.1"})
-        client = type("c", (), {"host": "10.0.0.1"})()
+        client = type("c", (), {"host": "10.9.9.9"})()  # the proxy itself: must not be returned
 
     assert client_ip(_FakeRequest()) == "10.0.0.1"
 
@@ -528,7 +530,7 @@ def test_client_ip_falls_back_to_client_host_when_no_forwarded_header():
         db.commit()
     finally:
         db.close()
-    _ss._cache_ts = 0.0
+    _ss.current()
 
     class _FakeHeaders(dict):
         def get(self, key, default=None):

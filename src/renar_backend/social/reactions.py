@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.813271
-Revised: 2026/11/14 00:22:43.813271
+Revised: 2026/12/01 10:28:28.320688
 
 Like/dislike reactions, shared by every reactable thing (comments, reviews).
 
@@ -12,6 +12,7 @@ second one, so a user can never both like and dislike the same target.
 """
 
 import logging
+from dataclasses import dataclass
 from typing import Any
 
 from sqlalchemy.exc import IntegrityError
@@ -23,38 +24,51 @@ LIKE = 1
 DISLIKE = -1
 
 
-def set_reaction(db: Session, model: type, target_column: Any, target_id: int, user_id: int, value: int) -> bool:
-    """Upsert `user_id`'s reaction on `target_id` to `value`. Commits.
+@dataclass(frozen=True)
+class ReactionTarget:
+    """The thing being reacted to: its reaction table (`model`), the FK column
+    of that table naming the thing (`column`, e.g. `CommentLike.comment_id`),
+    and the thing's id."""
 
-    `model` is the reaction table's class and `target_column` its FK column
-    to the thing reacted to (e.g. `CommentLike`, `CommentLike.comment_id`).
+    model: type
+    column: Any
+    target_id: int
+
+
+def set_reaction(db: Session, target: ReactionTarget, user_id: int, value: int) -> bool:
+    """Upsert `user_id`'s reaction on `target` to `value`. Commits.
+
     Returns whether anything changed, so the caller knows whether to
     announce it. The caller checks the target exists first.
     """
-    existing = db.query(model).filter(target_column == target_id, model.user_id == user_id).first()
+    model = target.model
+    existing = db.query(model).filter(target.column == target.target_id, model.user_id == user_id).first()
     if existing is not None:
         if existing.value == value:
             return False
         existing.value = value
         db.commit()
         return True
-    db.add(model(**{target_column.key: target_id, "user_id": user_id, "value": value}))
+    db.add(model(**{target.column.key: target.target_id, "user_id": user_id, "value": value}))
     try:
         db.commit()
     except IntegrityError:
         # the same user's concurrent request inserted the row first: the
         # reaction exists, which is what this call wanted
         db.rollback()
-        _log.info("concurrent %s reaction by user %s on %s: kept the first", model.__tablename__, user_id, target_id)
+        _log.info(
+            "concurrent %s reaction by user %s on %s: kept the first", model.__tablename__, user_id, target.target_id
+        )
         return False
     return True
 
 
-def clear_reaction(db: Session, model: type, target_column: Any, target_id: int, user_id: int, value: int) -> bool:
-    """Remove `user_id`'s reaction on `target_id`, but only if it currently
+def clear_reaction(db: Session, target: ReactionTarget, user_id: int, value: int) -> bool:
+    """Remove `user_id`'s reaction on `target`, but only if it currently
     is `value`: un-liking must not retract an existing dislike. Commits.
     Returns whether a row was removed."""
-    reaction = db.query(model).filter(target_column == target_id, model.user_id == user_id).first()
+    model = target.model
+    reaction = db.query(model).filter(target.column == target.target_id, model.user_id == user_id).first()
     if reaction is None or reaction.value != value:
         return False
     db.delete(reaction)

@@ -2,31 +2,35 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/11/25 09:29:26.893145
+Revised: 2026/12/01 10:28:25.128874
 
 Admin sign-in page: username, password and the 6-digit authenticator code
-(TOTP). A correct triple sets the ``renar_admin`` session cookie (see
-users/admin_session.py); a wrong one re-renders the page with one generic
-error and records an abuse strike for the IP, unless it is in
-``site_settings.exempt_ips``.
+(TOTP), for a renar account with a role (see users/admin_login.py). A correct triple sets the ``renar_admin`` session
+cookie (users/admin_session.py); an account without an authenticator yet
+gets an enrol session and goes to the enrolment page (enrol.py). A wrong one
+re-renders the page with one generic error and records an abuse strike for
+the IP, unless it is in ``site_settings.exempt_ips``.
 """
 
 import html
 import logging
+from dataclasses import dataclass
 from urllib.parse import quote
 
-from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from sqlalchemy.orm import Session
 
 from ... import site_settings
-from ...config import settings
-from ...users import admin_session, security
+from ...database import get_db
+from ...models import AdminAccount, User
+from ...users import admin_login, admin_session, security
 from ._html import _BASE_CSS, _FAVICON, _LOGO_MARK_SVG, _P, _RESPONSIVE_CSS
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
 
-_LOGIN_CSS = """
+LOGIN_CSS = """
     .login-wrap { min-height: calc(100vh - 60px); display: flex; align-items: center; justify-content: center;
       padding: 1.5rem 1rem; }
     .login-card { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--border);
@@ -56,7 +60,7 @@ def login_url(next_path: str) -> str:
     return f"{_P}/login?next={quote(next_path, safe='')}"
 
 
-def _topbar() -> str:
+def topbar() -> str:
     """The sign-in screens' topbar: the renar mark and the panel's name.
     One helper for the sign-in and the session-expired page, so the two
     can't drift apart."""
@@ -78,10 +82,10 @@ def _page(*, username: str = "", next_path: str = _P, error: str | None = None) 
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in &middot; renar admin</title>
   <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_LOGIN_CSS}{_RESPONSIVE_CSS}</style>
+  <style>{_BASE_CSS}{LOGIN_CSS}{_RESPONSIVE_CSS}</style>
 </head>
 <body>
-  {_topbar()}
+  {topbar()}
   <main class="login-wrap">
     <form class="login-card" method="post" action="{_P}/login">
       <h1>Sign in</h1>
@@ -104,23 +108,40 @@ def _page(*, username: str = "", next_path: str = _P, error: str | None = None) 
 </html>"""
 
 
-def _require_configured() -> None:
-    if not admin_session.admin_configured():
+WRONG_CREDENTIALS = "Wrong username, password or code."
+NOT_CONFIGURED = "Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`"
+
+
+def require_configured(db: Session) -> None:
+    if not admin_session.panel_configured(db):
         raise HTTPException(
             status_code=503,
-            detail="Admin panel not configured (ADMIN_USERNAME, ADMIN_PASSWORD_HASH, ADMIN_TOTP_SECRET)",
+            detail=NOT_CONFIGURED,
         )
 
 
+def set_session_cookie(response: Response, request: Request, token: str) -> None:
+    response.set_cookie(
+        admin_session.COOKIE_NAME,
+        token,
+        max_age=admin_session.SESSION_SECONDS,
+        path=_P,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+    )
+
+
 @router.get("/login", response_class=HTMLResponse, include_in_schema=False)
-def login_page(request: Request, next: str | None = None):
-    _require_configured()
-    if admin_session.read_session(request.cookies.get(admin_session.COOKIE_NAME)):
-        return RedirectResponse(_P, status_code=303)
+def login_page(request: Request, next: str | None = None, db: Session = Depends(get_db)):
+    require_configured(db)
+    admin = admin_session.read_any_session(request.cookies.get(admin_session.COOKIE_NAME), db)
+    if admin is not None:
+        return RedirectResponse(_P if admin.stage == admin_session.STAGE_FULL else f"{_P}/enrol", status_code=303)
     return HTMLResponse(_page(next_path=safe_next(next)))
 
 
-def _strike(ip: str) -> None:
+def strike(ip: str) -> None:
     """Record a failed sign-in as an abuse strike (temp ban, permaban once it
     repeats), never for an exempt IP."""
     if ip in site_settings.current().exempt_ips:
@@ -133,35 +154,48 @@ def _strike(ip: str) -> None:
         _log.warning("BANNED %s until %d (offense #%d): admin login failed", ip, until, count)
 
 
-@router.post("/login", response_class=HTMLResponse, include_in_schema=False)
-def login_submit(
-    request: Request,
+@dataclass(frozen=True)
+class _LoginForm:
+    username: str
+    password: str
+    code: str
+    next: str
+
+
+def _login_form(
     username: str = Form(""),
     password: str = Form(""),
     code: str = Form(""),
     next: str = Form(""),
-):
-    _require_configured()
+) -> _LoginForm:
+    return _LoginForm(username, password, code, next)
+
+
+def _session_for(db: Session, sign_in: admin_login.SignIn) -> str:
+    user, account = db.get(User, sign_in.user_id), db.get(AdminAccount, sign_in.user_id)
+    return admin_session.issue_account_session(account, user, admin_session.SessionKind(stage=sign_in.stage))
+
+
+@router.post("/login", response_class=HTMLResponse, include_in_schema=False)
+def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: Session = Depends(get_db)):
+    require_configured(db)
     ip = security.client_ip(request)
-    target = safe_next(next)
-    if not admin_session.verify_login(username, password, code):
+    target = safe_next(form.next)
+    sign_in = admin_login.check_login(db, form.username, form.password, form.code)
+    if sign_in is None:
         # not the typed username: a password lands in that field now and then
         _log.warning("admin login failed ip=%s", ip)
-        _strike(ip)
-        return HTMLResponse(
-            _page(username=username, next_path=target, error="Wrong username, password or code."), status_code=401
-        )
-    _log.info("admin login ok ip=%s", ip)
+        strike(ip)
+        return HTMLResponse(_page(username=form.username, next_path=target, error=WRONG_CREDENTIALS), status_code=401)
+    if sign_in.stage == admin_session.STAGE_ENROL:
+        _log.warning("admin %s signed in to set up an authenticator ip=%s", sign_in.username, ip)
+        target = f"{_P}/enrol"
+    elif sign_in.recovery_left is not None:
+        target = f"{_P}/security?used=1"  # shows how many codes are left
+    else:
+        _log.info("admin %s signed in ip=%s", sign_in.username, ip)
     response = RedirectResponse(target, status_code=303)
-    response.set_cookie(
-        admin_session.COOKIE_NAME,
-        admin_session.issue_session(settings.admin_username),
-        max_age=admin_session.SESSION_SECONDS,
-        path=_P,
-        httponly=True,
-        samesite="strict",
-        secure=request.url.scheme == "https",
-    )
+    set_session_cookie(response, request, _session_for(db, sign_in))
     return response
 
 
@@ -182,15 +216,46 @@ def session_expired_page() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Session expired &middot; renar admin</title>
   <link rel="icon" href="{_FAVICON}">
-  <style>{_BASE_CSS}{_LOGIN_CSS}{_RESPONSIVE_CSS}</style>
+  <style>{_BASE_CSS}{LOGIN_CSS}{_RESPONSIVE_CSS}</style>
 </head>
 <body>
-  {_topbar()}
+  {topbar()}
   <main class="login-wrap">
     <div class="login-card">
       <h1>Session expired — sign in again</h1>
       <p style="color:var(--text-2);font-size:.85rem;margin:0">Nothing was changed. Sign in, then repeat the action.</p>
       <a class="login-btn" style="text-align:center;text-decoration:none" href="{_P}/login">Sign in</a>
+    </div>
+  </main>
+</body>
+</html>"""
+
+
+def admins_only_page(needs_password: bool = False) -> str:
+    """What a moderator sees on a page or action reserved for admins, or a
+    phone's session on one that needs a password + code sign-in."""
+    title = "Sign in with your password" if needs_password else "Admins only"
+    text = (
+        "This needs a sign-in with your password and authenticator code, not a paired phone."
+        if needs_password
+        else "Your role can't open this page or do this action."
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{title} &middot; renar admin</title>
+  <link rel="icon" href="{_FAVICON}">
+  <style>{_BASE_CSS}{LOGIN_CSS}{_RESPONSIVE_CSS}</style>
+</head>
+<body>
+  {topbar()}
+  <main class="login-wrap">
+    <div class="login-card">
+      <h1>{title}</h1>
+      <p style="color:var(--text-2);font-size:.85rem;margin:0">{text} Nothing was changed.</p>
+      <a class="login-btn" style="text-align:center;text-decoration:none" href="{_P}">Back to the panel</a>
     </div>
   </main>
 </body>

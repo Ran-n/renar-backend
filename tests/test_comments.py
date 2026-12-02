@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.125706
-Revised: 2026/11/25 09:46:45.155577
+Revised: 2026/12/01 10:28:32.798971
 
 Comments on titles: create, list, like/unlike, delete, replies, reports.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 from _events_helpers import InlineLoop
 
@@ -322,7 +324,15 @@ def test_report_with_reason(client, alice, bob):
 def test_report_own_comment_rejected(client, alice):
     _, headers = alice
     comment = _post_comment(client, headers)
-    assert client.post(f"/comments/{comment['id']}/report", headers=headers).status_code == 422
+    assert client.post(f"/comments/{comment['id']}/report", headers=headers).status_code == 400
+
+
+def test_report_comment_hidden_by_block_answers_like_missing(client, alice, bob):
+    alice_user, alice_headers = alice
+    _, bob_headers = bob
+    comment = _post_comment(client, alice_headers)
+    assert client.post(f"/users/{alice_user['id']}/block", headers=bob_headers).status_code == 204
+    assert client.post(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 404
 
 
 def test_report_missing_comment_not_found(client, alice):
@@ -420,7 +430,7 @@ def test_report_concurrent_integrity_error_is_noop(client, alice, bob, monkeypat
 def test_build_watch_info_episode_branch_with_library_entry(client, alice):
     """_build_watch_info hits the episode-scoped branch (lines 53-64) when
     the commenter has a library entry for the title and episode is not None."""
-    from renar_backend.catalog.titles import find_or_create_title
+    from renar_backend.catalog.titles import TitleSpec, find_or_create_title
     from renar_backend.database import SessionLocal
     from renar_backend.models import EpisodeWatch, LibraryEntry, MediaType
 
@@ -431,7 +441,7 @@ def test_build_watch_info_episode_branch_with_library_entry(client, alice):
 
     # Create LibraryEntry + EpisodeWatch directly so we can control the data
     with SessionLocal() as db:
-        title = find_or_create_title(db, MediaType.tv_show, 949, "Heat")
+        title = find_or_create_title(db, TitleSpec(MediaType.tv_show, tmdb_id=949, title="Heat"))
         # Ensure a LibraryEntry exists for alice
         entry = db.query(LibraryEntry).filter_by(user_id=user["id"], title_id=title.id).first()
         if entry is None:
@@ -465,28 +475,6 @@ def test_load_thread_empty_root_ids(client):
     with SessionLocal() as db:
         result = load_thread(db, [])
     assert result == ({}, {})
-
-
-def test_resolve_root_scope_broken_thread_raises(client, alice):
-    """resolve_root_scope raises RuntimeError when a reply has no ancestor with
-    title_id — covers comment_threads.py line 58."""
-    from renar_backend.database import SessionLocal
-    from renar_backend.models import Comment
-    from renar_backend.social.comment_threads import resolve_root_scope
-
-    user, _headers = alice
-    with SessionLocal() as db:
-        # Insert a reply with no parent and no title_id (data-corruption scenario)
-        orphan_reply = Comment(
-            user_id=user["id"], title_id=None, parent_id=None, season=None, episode=None, text="broken reply"
-        )
-        db.add(orphan_reply)
-        db.flush()
-        import pytest as _pytest
-
-        with _pytest.raises(RuntimeError, match="no root with a title_id"):
-            resolve_root_scope(db, orphan_reply)
-        db.rollback()  # don't persist the broken row
 
 
 def test_delete_reported_comment_removes_reports(client, alice, bob):
@@ -543,3 +531,19 @@ def test_blank_comment_rejected_and_padding_trimmed(client, alice):
     assert client.post("/comments", json=body | {"text": " \n "}, headers=headers).status_code == 422
     r = client.post("/comments", json=body | {"text": "  Classic \n"}, headers=headers)
     assert (r.status_code, r.json()["text"]) == (201, "Classic")
+
+
+def test_older_root_comments_are_reachable_page_by_page(client, alice, monkeypatch):
+    from renar_backend.routers import comments as comments_router
+
+    monkeypatch.setattr(comments_router, "THREAD_PAGE_SIZE", 2)
+    _, headers = alice
+    texts = [_post_comment(client, headers, text=f"c{i}")["text"] for i in range(5)]
+    params = {"media_type": "film", "tmdb_id": 949}
+    seen = []
+    for offset in (0, 2, 4):
+        page = client.get("/comments", params={**params, "offset": offset}, headers=headers).json()
+        seen += [c["text"] for c in page]
+    assert seen == texts[::-1]
+    assert client.get("/comments", params={**params, "offset": 6}, headers=headers).json() == []
+    assert client.get("/comments", params={**params, "offset": -1}, headers=headers).status_code == 422

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.128466
-Revised: 2026/11/25 10:25:52.093314
+Revised: 2026/12/01 10:28:29.755791
 
 The library part of a personal-data export (users/export.py): the tracked
 titles with their watches, ratings and custom images. See export_data.py for
@@ -17,10 +17,29 @@ from ..models import EpisodeCustomStill, LibraryEntry, User
 from .export_format import image_ref, iso
 
 
+def _place_fields(watch) -> dict:
+    """Where a watch happened (item 66): the place, and the streaming service's id and name
+    (both null unless the place is streaming)."""
+    provider = watch.provider
+    return {
+        "place": watch.place,
+        "provider_id": watch.provider_id,
+        "provider_name": provider.name if provider is not None else None,
+    }
+
+
 def _watches(item: LibraryEntry) -> dict:
     return {
         "episode_watches": [
-            {"season": w.season, "episode": w.episode, "rating": w.rating, "watched_at": iso(w.watched_at)}
+            {
+                "season": w.season,
+                "episode": w.episode,
+                "rating": w.rating,
+                "watched_at": iso(w.watched_at),
+                "utc_offset_minutes": w.utc_offset_minutes,
+                "date_origin": w.date_origin,
+                **_place_fields(w),
+            }
             for w in item.episode_watches
         ],
         "watch_events": [
@@ -30,10 +49,18 @@ def _watches(item: LibraryEntry) -> dict:
                 "rating": e.rating,
                 "watched_at": iso(e.watched_at),
                 "is_first_watch": bool(e.is_initial),
+                "utc_offset_minutes": e.utc_offset_minutes,
+                "date_origin": e.date_origin,
+                **_place_fields(e),
             }
             for e in item.watch_events
         ],
         "season_ratings": [{"season": r.season, "rating": r.rating} for r in item.season_ratings],
+        # newest first, as GET /media/{id}/status-history answers; the dateless row is last
+        "status_history": [
+            {"status": c.status.value, "changed_at": iso(c.changed_at)}
+            for c in sorted(item.status_changes, key=lambda c: c.id, reverse=True)
+        ],
         "episode_stills": [
             {"season": s.season, "episode": s.episode, "image": image_ref(s.still_image)}
             for s in item.episode_custom_stills
@@ -74,6 +101,7 @@ def library_entries(user: User, db: Session) -> list[LibraryEntry]:
             joinedload(LibraryEntry.title_ref),
             selectinload(LibraryEntry.episode_watches),
             selectinload(LibraryEntry.season_ratings),
+            selectinload(LibraryEntry.status_changes),
             selectinload(LibraryEntry.watch_events),
             selectinload(LibraryEntry.custom_poster_image),
             selectinload(LibraryEntry.custom_backdrop_image),

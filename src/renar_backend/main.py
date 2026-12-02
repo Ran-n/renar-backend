@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/11/25 14:41:21.530324
+Revised: 2026/12/01 10:28:23.980664
 """
 
 import asyncio
@@ -19,10 +19,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from sqlalchemy.exc import DataError, DBAPIError
 
-from . import update_check
+from . import site_settings, update_check
 from ._devserver import exit_when_orphaned
 from .config import settings
-from .database import engine
+from .database import SessionLocal, engine
 from .routers import (
     admin,
     app_releases,
@@ -42,14 +42,17 @@ from .routers import (
     seasons,
     social,
     stats,
+    streaming,
     svc,
     tmdb,
     upcoming,
 )
 from .routers.admin import login as admin_login
+from .routers.admin._roles import AdminForbidden
 from .schemas import HealthOut, RootOut
+from .secret_key import MIN_SECRET_KEY_CHARS, PLACEHOLDER_SECRET_KEY_PREFIXES
 from .social import notifier
-from .users import archive_reader
+from .users import admin_accounts, archive_reader
 from .users.auth import AdminLoginRequired
 from .users.cf_access import CloudflareAccessMiddleware
 from .users.request_limits import BodyLimitMiddleware
@@ -72,6 +75,9 @@ _log = logging.getLogger(__name__)
 # Read once at import: a missing icon is a packaging bug and should fail
 # loudly here (FileNotFoundError names the path), not as a broken tab icon.
 _FAVICON_BYTES = (Path(__file__).parent / "static" / "favicon.ico").read_bytes()
+# The publisher's original logo, unchanged from the Breren site, for the
+# admin panel's About card (an <img>, so its own light/dark colours apply).
+_BREREN_LOGO_BYTES = (Path(__file__).parent / "static" / "breren-logo.svg").read_bytes()
 
 
 def backend_version() -> str:
@@ -87,6 +93,29 @@ def backend_version() -> str:
     except (OSError, KeyError):
         _log.warning("backend version unknown: no dist metadata or pyproject.toml")
         return "unknown"
+
+
+# What .env.example ships and what config.py falls back to: anyone can read
+# them, so a server signing with either hands out forgeable app tokens and
+# admin cookies. 32 characters is the floor for a key typed by hand.
+def refuse_a_forgeable_secret_key(secret_key: str) -> None:
+    """Stop the start-up (the server listens on every interface) when
+    SECRET_KEY is a published placeholder or too short to be secret."""
+    if secret_key.startswith(PLACEHOLDER_SECRET_KEY_PREFIXES) or len(secret_key) < MIN_SECRET_KEY_CHARS:
+        _log.critical("SECRET_KEY is a placeholder or under %d characters; not starting", MIN_SECRET_KEY_CHARS)
+        raise RuntimeError(
+            f"Set SECRET_KEY in .env to a random string of at least {MIN_SECRET_KEY_CHARS} characters "
+            '(python -c "import secrets; print(secrets.token_urlsafe(48))")'
+        )
+
+
+def refuse_a_leftover_admin_login() -> None:
+    """Stop the start-up while .env still holds the retired shared admin login."""
+    with SessionLocal() as db:
+        problem = admin_accounts.leftover_login_problem(db)
+    if problem:
+        _log.critical("not starting: %s", problem)
+        raise RuntimeError(problem)
 
 
 @asynccontextmanager
@@ -106,13 +135,13 @@ async def lifespan(app: FastAPI):
     # this pool mainly serves everything else; still raised from the default
     # for headroom under concurrent users.
     anyio.to_thread.current_default_thread_limiter().total_tokens = 80
-    if settings.secret_key.startswith("dev-only-"):
-        _log.warning(
-            "SECRET_KEY is the built-in dev default — tokens are forgeable. "
-            "Set SECRET_KEY in .env before exposing this server."
-        )
+    refuse_a_forgeable_secret_key(settings.secret_key)
+    await asyncio.to_thread(refuse_a_leftover_admin_login)
     archive_reader.allow()
-    checkers = notifier.start_periodic_tasks()
+    # The settings every event-loop reader takes its snapshot from (client_ip
+    # too, guard or no guard): loaded before the first request, then kept fresh.
+    await asyncio.to_thread(site_settings.current)
+    checkers = [asyncio.create_task(site_settings.keep_fresh()), *notifier.start_periodic_tasks()]
     yield
     archive_reader.stop()  # nothing else would: an upload being read would hold the shutdown up
     for checker in checkers:
@@ -132,8 +161,9 @@ app = FastAPI(
 )
 
 
-def install_middleware(target: FastAPI, *, abuse_guard: bool) -> None:
-    """Add the middleware stack, innermost first.
+def install_middleware(target: FastAPI, abuse_guard: type[AbuseGuardMiddleware] | None) -> None:
+    """Add the middleware stack, innermost first. `abuse_guard` is the guard
+    class to install, or None to leave it out.
 
     UsageTrackingMiddleware is added (and therefore wrapped) before
     AbuseGuard, so AbuseGuard sits outside it: a banned/flooded request is
@@ -152,8 +182,8 @@ def install_middleware(target: FastAPI, *, abuse_guard: bool) -> None:
     target.add_middleware(BodyLimitMiddleware)
     target.add_middleware(UsageTrackingMiddleware)
     target.add_middleware(CloudflareAccessMiddleware)
-    if abuse_guard:
-        target.add_middleware(AbuseGuardMiddleware)
+    if abuse_guard is not None:
+        target.add_middleware(abuse_guard)
     target.add_middleware(SecurityHeadersMiddleware)
     target.add_middleware(OriginCheckMiddleware)
     target.add_middleware(
@@ -161,11 +191,13 @@ def install_middleware(target: FastAPI, *, abuse_guard: bool) -> None:
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-UTC-Offset"],
+        # GET /media's page size after the plan cap (routers/media.py)
+        expose_headers=["X-Page-Size"],
     )
 
 
-install_middleware(app, abuse_guard=settings.abuse_guard_enabled)
+install_middleware(app, abuse_guard=AbuseGuardMiddleware if settings.abuse_guard_enabled else None)
 
 app.include_router(auth.router)
 # reviews.router uses literal /media/reviews paths and must be registered
@@ -176,6 +208,7 @@ app.include_router(media.router)
 app.include_router(seasons.router)
 app.include_router(tmdb.router)
 app.include_router(stats.router)
+app.include_router(streaming.router)
 # before social: GET /users/blocked must win over GET /users/{user_id}
 app.include_router(blocks.router)
 app.include_router(social.router)
@@ -201,6 +234,11 @@ def home():
     return {"status": "ok", "message": "Connection to Renar OK", "version": app.version}
 
 
+@app.get("/breren-logo.svg", include_in_schema=False)
+def breren_logo():
+    return Response(_BREREN_LOGO_BYTES, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+
+
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
     """The renar tile for the browser tab, on the API root and every admin
@@ -219,7 +257,7 @@ def health():
 # `alembic upgrade head`) invalidates plans already cached on this app's own
 # pooled connections from before the migration ran — the next query on one of
 # those connections raises "cached plan must not change result type" (see
-# TODO.md). Rather than requiring a manual app restart after every
+# docs/design-decisions.md). Rather than requiring a manual app restart after every
 # migration, disposing the pool here self-heals it: only this one in-flight
 # request (which was going to fail either way) gets a 503, and every request
 # after it gets a fresh connection with no stale plan.
@@ -234,6 +272,11 @@ async def _handle_admin_login_required(request: Request, exc: AdminLoginRequired
     if exc.method in ("GET", "HEAD"):
         return RedirectResponse(admin_login.login_url(exc.path_with_query), status_code=303)
     return HTMLResponse(admin_login.session_expired_page(), status_code=401)
+
+
+@app.exception_handler(AdminForbidden)
+async def _handle_admin_forbidden(request: Request, exc: AdminForbidden) -> Response:
+    return HTMLResponse(admin_login.admins_only_page(exc.needs_password), status_code=403)
 
 
 @app.exception_handler(DBAPIError)

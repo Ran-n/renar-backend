@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:53.369566
-Revised: 2026/11/22 01:52:27.914560
+Revised: 2026/12/01 10:28:35.306724
 
 Reporting reviews and profiles to the moderators: report/unreport,
 `reported_by_me`, cleanup on review and account deletion, and the two admin
@@ -225,10 +225,7 @@ def test_concurrent_report_keeps_the_first(alice, bob, monkeypatch, caplog):
         with caplog.at_level(logging.INFO, logger="renar_backend.social.reports"):
             stored = reports.add_report(
                 db,
-                UserReport,
-                UserReport.reported_user_id,
-                bob_user["id"],
-                UserReport.reporter_id,
+                reports.ReportTarget(UserReport, UserReport.reported_user_id, bob_user["id"], UserReport.reporter_id),
                 alice_user["id"],
                 "",
             )

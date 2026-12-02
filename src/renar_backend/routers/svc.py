@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 17:00:30.032438
-Revised: 2026/11/25 10:25:55.086913
+Revised: 2026/12/01 10:28:27.779430
 
 Machine-to-machine endpoints so the renar-frontend web server's own
 anti-abuse guard (renar-frontend/src/renar_frontend/anti_abuse.py) can
@@ -20,12 +20,14 @@ IPs, keeping this frontend-initiated and the backend still unaware the
 frontend exists.
 """
 
+import ipaddress
 import logging
+import threading
 import time
 from collections import defaultdict, deque
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.orm import Session
 
 from .. import site_settings
@@ -52,6 +54,8 @@ _log = logging.getLogger(__name__)
 _MINUTE = 60.0
 _FAIL_LIMIT_PER_MINUTE = 5
 _auth_failures: dict[str, deque[float]] = defaultdict(deque)
+# The secret check is a sync dependency, so it runs on the thread pool.
+_auth_failures_lock = threading.Lock()
 
 
 # Above this many tracked callers, the ones with nothing left in the window
@@ -81,12 +85,14 @@ def _note_auth_failure(ip: str) -> None:
     if ip in site_settings.current().exempt_ips:
         return
     now = time.time()
-    _forget_idle_callers(now)
-    failures = _auth_failures[ip]
-    while failures and failures[0] < now - _MINUTE:
-        failures.popleft()
-    failures.append(now)
-    if len(failures) > _FAIL_LIMIT_PER_MINUTE:
+    with _auth_failures_lock:
+        _forget_idle_callers(now)
+        failures = _auth_failures[ip]
+        while failures and failures[0] < now - _MINUTE:
+            failures.popleft()
+        failures.append(now)
+        over_limit = len(failures) > _FAIL_LIMIT_PER_MINUTE
+    if over_limit:
         _strike(ip, f"repeated invalid /svc auth: >{_FAIL_LIMIT_PER_MINUTE}/min")
 
 
@@ -104,14 +110,27 @@ def _require_internal_secret(request: Request, x_internal_secret: str | None = H
     raise HTTPException(status_code=404)
 
 
-class BanRequest(BaseModel):
+class _IpRequest(BaseModel):
     ip: SafeStr
     reason: SafeStr
 
+    @field_validator("ip")
+    @classmethod
+    def _real_address(cls, value: str) -> str:
+        """Only an IPv4/IPv6 address is ever banned, in its canonical form,
+        so a typo or a hostname can't land in the ban list."""
+        try:
+            return str(ipaddress.ip_address(value.strip()))
+        except ValueError:
+            raise ValueError("ip must be an IPv4 or IPv6 address") from None
 
-class StrikeRequest(BaseModel):
-    ip: SafeStr
-    reason: SafeStr
+
+class BanRequest(_IpRequest):
+    pass
+
+
+class StrikeRequest(_IpRequest):
+    pass
 
 
 @router.get("/bans", dependencies=[Depends(_require_internal_secret)], response_model=BansOut)

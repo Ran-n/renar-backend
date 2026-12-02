@@ -2,16 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/11/25 10:34:18.655314
+Revised: 2026/12/01 10:28:23.528028
 """
 
-import base64
-import binascii
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
-from pydantic_core import PydanticCustomError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repo root in the src layout (src/renar_backend/config.py -> two up).
@@ -21,7 +18,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 _ROOT = Path(__file__).resolve().parents[2]
 
 # What every hash made by `uv run admin-password` starts with.
-ARGON2ID_PREFIX = "$argon2id$"
 
 
 class Settings(BaseSettings):
@@ -87,21 +83,27 @@ class Settings(BaseSettings):
     email_confirmation_grace_days: int = 7  # days before an unconfirmed account is blocked at login
     unconfirmed_account_cleanup_days: int = 14  # days before an unconfirmed account is deleted
     media_dir: str = "./media"  # root of the content-addressed file store
-    # The admin panel stays 503 until all three are set: username, the
-    # Argon2id hash of the password (make it with `uv run admin-password`)
-    # and the base32 TOTP secret for the authenticator-app code (generate one
-    # with `uv run admin-totp`). Changing any of them signs every admin
-    # session out (see users/admin_session.py).
-    admin_username: str = ""
+    # The retired shared admin login. No longer read: only accounts granted a
+    # role (`uv run admin-grant`) sign in. Kept so a leftover line stops the
+    # server at boot (users/admin_accounts.py's leftover_login_problem)
+    # instead of being silently ignored; the commands still load with them,
+    # so the owner can grant an account before deleting them.
+    admin_username: str = Field(default="", repr=False)
     admin_password_hash: str = Field(default="", repr=False)
-    # No longer read. Kept only so a leftover plain-text ADMIN_PASSWORD stops
-    # the server at boot instead of silently leaving the panel unconfigured.
     admin_password: str = Field(default="", repr=False)
     admin_totp_secret: str = Field(default="", repr=False)
     # Bearer token for the admin routes scripts call (the APK upload from
     # renar-frontend's `uv run build apk --split --publish`), which can't type
     # an authenticator code. Empty disables that way in.
     admin_api_token: str = Field(default="", repr=False)
+    # The 32-byte key that encrypts each admin account's authenticator secret
+    # (users/admin_crypto.py). Kept outside the database so a dump alone can't
+    # make codes; created on first use with mode 0600. Relative = next to .env.
+    admin_key_file: str = "admin.key"
+    # The Cloudflare Access service token of the admin phone app (renar-admin-phone),
+    # put in the pairing QR so a paired phone gets past Access; set both or neither.
+    cf_access_phone_client_id: str = Field(default="", repr=False)
+    cf_access_phone_client_secret: str = Field(default="", repr=False)
     # Where the admin panel lives. Rename it (e.g. /panel-x7k2) and the
     # default /admin location automatically becomes a honeypot.
     admin_path: str = "/admin"
@@ -164,25 +166,6 @@ class Settings(BaseSettings):
     def _upper_log_level(cls, value: object) -> object:
         return value.strip().upper() if isinstance(value, str) else value
 
-    @field_validator("admin_password")
-    @classmethod
-    def _reject_plain_password(cls, value: str) -> str:
-        if value:
-            # Never echo the value: pydantic would otherwise print it.
-            raise PydanticCustomError(
-                "admin_password_plain",
-                "ADMIN_PASSWORD is no longer read: run `uv run admin-password` and set ADMIN_PASSWORD_HASH instead",
-            )
-        return ""
-
-    @field_validator("admin_password_hash")
-    @classmethod
-    def _check_password_hash(cls, value: str) -> str:
-        value = value.strip()
-        if value and not value.startswith(ARGON2ID_PREFIX):
-            raise PydanticCustomError("admin_password_hash_format", "ADMIN_PASSWORD_HASH is not an Argon2id hash")
-        return value
-
     @field_validator("cf_access_team_domain")
     @classmethod
     def _bare_team_domain(cls, value: str) -> str:
@@ -198,26 +181,15 @@ class Settings(BaseSettings):
     def _cf_access_both_or_neither(self):
         if bool(self.cf_access_team_domain) != bool(self.cf_access_aud):
             raise ValueError("set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD, or neither")
+        if bool(self.cf_access_phone_client_id) != bool(self.cf_access_phone_client_secret):
+            raise ValueError("set both CF_ACCESS_PHONE_CLIENT_ID and CF_ACCESS_PHONE_CLIENT_SECRET, or neither")
         return self
 
-    @field_validator("admin_totp_secret")
+    @field_validator("media_dir", "admin_key_file")
     @classmethod
-    def _check_totp_secret(cls, value: str) -> str:
-        """Fail loudly at boot on a mistyped secret, not with a 503 at login."""
-        secret = value.replace(" ", "").upper()
-        if not secret:
-            return ""
-        try:
-            base64.b32decode(secret + "=" * (-len(secret) % 8), casefold=False)
-        except (binascii.Error, ValueError) as exc:
-            raise ValueError("ADMIN_TOTP_SECRET is not valid base32") from exc
-        return secret
-
-    @field_validator("media_dir")
-    @classmethod
-    def _anchor_media_dir(cls, value: str) -> str:
-        """A relative MEDIA_DIR means "relative to the repo root", not to
-        whatever directory the server happened to be launched from."""
+    def _anchor_to_root(cls, value: str) -> str:
+        """A relative MEDIA_DIR or ADMIN_KEY_FILE means "relative to the repo
+        root", not to whatever directory the server happened to be launched from."""
         path = Path(value)
         return str(path if path.is_absolute() else (_ROOT / path).resolve())
 

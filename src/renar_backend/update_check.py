@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.387223
-Revised: 2026/11/25 09:29:32.885203
+Revised: 2026/12/02 14:55:44.022195
 
 The server's side of the admin panel's one-click update: whether an update
 is available or blocked (``check``), getting it ready (``prepare``),
@@ -17,8 +17,10 @@ Two sources, picked by what the project directory is:
   uncommitted work (a second editor often has some in a checkout), and an
   update must never create a merge commit.
 * anything else (a tarball deploy, like prod) installs the latest release's
-  ``renar_backend-<version>.tar.gz``, refused unless it matches the
-  ``.tar.gz.b3`` BLAKE3 sum published with it. ``prepare`` downloads,
+  ``renar_backend-<version>.tar.gz``, refused unless its ``.tar.gz.minisig``
+  is signed with a built-in release key (release_signature.py) and states
+  the ``.tar.gz.b3`` BLAKE3 sum published with it, and the bytes match both.
+  ``prepare`` checks the signature before downloading the tarball, then
   checks and unpacks it before the helper starts.
 
 The server must be running under ``uv run be`` (uvicorn's reloader), which
@@ -28,24 +30,28 @@ on any OS. Each worker writes logs/be-worker.json on startup so the helper
 can tell a fresh worker from the old one.
 """
 
+# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
+
 import importlib.util
 import json
 import logging
 import os
 import shutil
-import subprocess  # nosec B404 -- fixed argv lists only, never a shell
+import subprocess  # nosec B404  # fixed argv lists only, never a shell
 import sys
 import tarfile
 import time
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 import blake3
 import httpx
 
-from . import self_update
+from . import release_signature, self_update
 from .config import settings
 
 _log = logging.getLogger(__name__)
@@ -54,6 +60,8 @@ REPO = Path(__file__).resolve().parents[2]
 PACKAGE = "renar_backend"
 HTTP_TIMEOUT_SECONDS = 20
 MAX_TARBALL_BYTES = 100 * 1024 * 1024
+_MIB = 1024 * 1024
+MAX_UNPACKED_BYTES = 300 * _MIB  # a release is source and lock files: a few MB
 MAX_NOTES_CHARS = 4000
 STALE_LOCK_SECONDS = 15 * 60
 SERVER_PID_FILE = "be.pid"
@@ -95,6 +103,7 @@ class UpdateStatus:
     release_notes: str = ""
     tarball_url: str = ""
     checksum_url: str = ""
+    signature_url: str = ""
     # git mode
     branch: str = ""
     head_sha: str = ""
@@ -149,7 +158,7 @@ def _http() -> httpx.Client:
 # ---- check ------------------------------------------------------------------
 
 
-def check(current_version: str, repo: Path | None = None, *, fetch: bool = True) -> UpdateStatus:
+def check(current_version: str, repo: Path | None = None) -> UpdateStatus:
     """The update state of ``repo``: against origin/master for a git
     checkout, against the latest release otherwise. Every problem becomes
     ``blocked_reason``; a failed check is never "Up to date"."""
@@ -172,33 +181,50 @@ def check(current_version: str, repo: Path | None = None, *, fetch: bool = True)
         )
         return status
     if status.mode == MODE_GIT:
-        _check_git(repo, status, fetch=fetch)
+        _check_git(repo, status)
     else:
         _check_release(status)
     return status
 
 
-def _check_git(repo: Path, status: UpdateStatus, *, fetch: bool) -> None:
+def _checked_out_clean(repo: Path, status: UpdateStatus) -> bool:
+    """False, with ``blocked_reason`` set, when the checkout can't be updated as it stands."""
     if status.branch != BRANCH:
         status.blocked_reason = f"Checked out on {status.branch}; switch to {BRANCH} to update."
-        return
+        return False
     try:
         porcelain = _git(repo, "status", "--porcelain")
     except GitError as exc:
         status.blocked_reason = str(exc)
-        return
+        return False
     status.dirty_paths = [line[3:] for line in porcelain.splitlines() if line.strip()]
     if status.dirty_paths:
         status.blocked_reason = "The working tree has uncommitted changes; commit or discard them first."
+        return False
+    return True
+
+
+def _check_git(repo: Path, status: UpdateStatus) -> None:
+    """Fetch origin's branch, then compare the checkout with it."""
+    if not _checked_out_clean(repo, status):
         return
-    if fetch:
-        try:
-            _git(repo, "fetch", REMOTE, BRANCH)
-        except GitError as exc:
-            _log.error("git fetch failed: %s", exc)
-            status.blocked_reason = f"Couldn't check for updates: {exc}"
-            status.retryable = True
-            return
+    try:
+        _git(repo, "fetch", REMOTE, BRANCH)
+    except GitError as exc:
+        _log.error("git fetch failed: %s", exc)
+        status.blocked_reason = f"Couldn't check for updates: {exc}"
+        status.retryable = True
+        return
+    _compare_with_remote(repo, status)
+
+
+def _check_git_offline(repo: Path, status: UpdateStatus) -> None:
+    """Compare the checkout with the origin branch already on disk, no fetch."""
+    if _checked_out_clean(repo, status):
+        _compare_with_remote(repo, status)
+
+
+def _compare_with_remote(repo: Path, status: UpdateStatus) -> None:
     ref = f"{REMOTE}/{BRANCH}"
     try:
         status.remote_sha = _git(repo, "rev-parse", ref).strip()
@@ -231,7 +257,7 @@ def _git_exe() -> str:
 
 def _git(repo: Path, *args: str) -> str:
     try:
-        proc = subprocess.run(  # nosec B603 -- fixed argv, no shell
+        proc = subprocess.run(  # nosec B603  # fixed argv, no shell
             [_git_exe(), *args],
             cwd=repo,
             capture_output=True,
@@ -281,18 +307,29 @@ def _read_release(release: object, status: UpdateStatus) -> None:
     parse_version(version)
     status.latest_version = version
     status.release_url = str(release.get("html_url") or "")
-    notes = str(release.get("body") or "")
-    status.release_notes = notes if len(notes) <= MAX_NOTES_CHARS else notes[:MAX_NOTES_CHARS] + "\n…"
-    assets = {
-        a.get("name"): a.get("browser_download_url")
-        for a in release.get("assets") or []
-        if isinstance(a, dict) and a.get("browser_download_url")
-    }
+    status.release_notes = _clip_notes(str(release.get("body") or ""))
+    assets = _asset_urls(release.get("assets") or [])
     name = tarball_name(version)
     if name not in assets or f"{name}.b3" not in assets:
         raise UpdateError(f"Release {version} has no {name} with its {name}.b3 checksum.")
+    if f"{name}.minisig" not in assets:
+        raise UpdateError(f"Blocked: the release isn't signed with this server's key (no {name}.minisig).")
     status.tarball_url = assets[name]
     status.checksum_url = assets[f"{name}.b3"]
+    status.signature_url = assets[f"{name}.minisig"]
+
+
+def _clip_notes(notes: str) -> str:
+    return notes if len(notes) <= MAX_NOTES_CHARS else notes[:MAX_NOTES_CHARS] + "\n…"
+
+
+def _asset_urls(assets: list) -> dict:
+    """Download URL by asset name, for the entries that carry one."""
+    return {
+        a.get("name"): a.get("browser_download_url")
+        for a in assets
+        if isinstance(a, dict) and a.get("browser_download_url")
+    }
 
 
 # ---- prepare ----------------------------------------------------------------
@@ -317,17 +354,18 @@ def prepare(status: UpdateStatus, repo: Path | None = None) -> Path | None:
     try:
         with _http() as client:
             expected = _expected_sum(client, status.checksum_url, tarball.name)
-            actual = _download(client, status.tarball_url, tarball)
+            signed = _signed_statement(client, status, tarball.name, expected)
+            actual, blake2b = _download(client, status.tarball_url, tarball)
+        if actual != expected:
+            raise UpdateError(f"{tarball.name} doesn't match its BLAKE3 sum (got {actual}, expected {expected}).")
+        _check_signed_file(signed, blake2b, tarball.name)
     except httpx.HTTPError as exc:
         tarball.unlink(missing_ok=True)
         raise UpdateError(f"Couldn't download the release: {exc}") from exc
     except UpdateError:
         tarball.unlink(missing_ok=True)
         raise
-    if actual != expected:
-        tarball.unlink()
-        raise UpdateError(f"{tarball.name} doesn't match its BLAKE3 sum (got {actual}, expected {expected}).")
-    _log.info("downloaded %s, BLAKE3 %s", tarball.name, actual)
+    _log.info("downloaded %s, BLAKE3 %s, signature checked", tarball.name, actual)
     try:
         _unpack(tarball, stage, status.latest_version)
     except Exception:
@@ -351,19 +389,61 @@ def _expected_sum(client: httpx.Client, url: str, name: str) -> str:
     raise UpdateError(f"{name}.b3 has no sum for {name}.")
 
 
-def _download(client: httpx.Client, url: str, dest: Path) -> str:
-    hasher = blake3.blake3()
-    size = 0
+def _signed_statement(
+    client: httpx.Client, status: UpdateStatus, name: str, blake3_hex: str
+) -> tuple[release_signature.Minisig, release_signature.ReleaseKey]:
+    """The release's signature, checked to be by a built-in key and to state
+    this version, file and sum, before a byte of the tarball is fetched."""
+    response = client.get(status.signature_url)
+    response.raise_for_status()
+    if len(response.content) > release_signature.MAX_SIGNATURE_BYTES:
+        raise UpdateError(f"{name}.minisig is over {release_signature.MAX_SIGNATURE_BYTES} bytes.")
+    try:
+        return release_signature.check_statement(response.text, status.latest_version, name, blake3_hex)
+    except release_signature.SignatureError as exc:
+        raise UpdateError(f"Blocked: the release isn't signed with this server's key ({exc}).") from exc
+
+
+def _check_signed_file(
+    signed: tuple[release_signature.Minisig, release_signature.ReleaseKey], blake2b: bytes, name: str
+) -> None:
+    try:
+        release_signature.check_file(*signed, blake2b)
+    except release_signature.SignatureError as exc:
+        raise UpdateError(f"{name}: {exc}.") from exc
+
+
+def _download(client: httpx.Client, url: str, dest: Path) -> tuple[str, bytes]:
     with client.stream("GET", url) as response:
         response.raise_for_status()
         with dest.open("wb") as f:
-            for chunk in response.iter_bytes():
-                size += len(chunk)
-                if size > MAX_TARBALL_BYTES:
-                    raise UpdateError(f"{dest.name} is over {MAX_TARBALL_BYTES // (1024 * 1024)} MB.")
-                hasher.update(chunk)
-                f.write(chunk)
-    return hasher.hexdigest()
+            return _copy_capped(response.iter_bytes(), f, dest.name)
+
+
+def _copy_capped(chunks: Iterable[bytes], sink: BinaryIO, name: str) -> tuple[str, bytes]:
+    """Write every chunk to ``sink`` and return their BLAKE3 hex digest and
+    BLAKE2b-512 digest (what the signature covers), refusing once the total
+    passes MAX_TARBALL_BYTES."""
+    b3, b2 = blake3.blake3(), release_signature.new_blake2b()
+    size = 0
+    for chunk in chunks:
+        size += len(chunk)
+        if size > MAX_TARBALL_BYTES:
+            raise UpdateError(f"{name} is over {MAX_TARBALL_BYTES // (1024 * 1024)} MB.")
+        b3.update(chunk)
+        b2.update(chunk)
+        sink.write(chunk)
+    return b3.hexdigest(), b2.digest()
+
+
+def _refuse_a_bomb(tar: tarfile.TarFile) -> None:
+    """The download is capped, but a few MB of gzip can unpack to far more:
+    the members' own sizes are added up before anything is written."""
+    total = sum(member.size for member in tar.getmembers())
+    if total > MAX_UNPACKED_BYTES:
+        raise UpdateError(
+            f"the release would unpack to {total // _MIB} MB, over the {MAX_UNPACKED_BYTES // _MIB} MB limit"
+        )
 
 
 def _unpack(tarball: Path, stage: Path, version: str) -> None:
@@ -371,7 +451,8 @@ def _unpack(tarball: Path, stage: Path, version: str) -> None:
     shutil.rmtree(unpacked, ignore_errors=True)
     try:
         with tarfile.open(tarball, "r:gz") as tar:
-            tar.extractall(unpacked, filter="data")  # nosec B202 -- "data" refuses links and paths outside
+            _refuse_a_bomb(tar)
+            tar.extractall(unpacked, filter="data")  # "data" refuses links and paths outside the folder
     except (tarfile.TarError, OSError) as exc:
         shutil.rmtree(unpacked, ignore_errors=True)
         raise UpdateError(f"Couldn't unpack {tarball.name}: {exc}") from exc
@@ -510,6 +591,25 @@ def _uv_exe() -> str | None:
     return os.environ.get("UV") or shutil.which("uv")
 
 
+def _helper_interpreter() -> list[str]:
+    """The base interpreter in isolated mode, running self_update.py: outside
+    the venv (its packages can be replaced by `uv sync`), no user site, no cwd
+    on sys.path. self_update.py imports only the standard library."""
+    return [getattr(sys, "_base_executable", sys.executable), "-I", str(Path(self_update.__file__).resolve())]
+
+
+def _popen_kwargs(repo: Path) -> dict:
+    """Popen options for the helper: silent, in the repo, detached."""
+    return {
+        "cwd": repo,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.DEVNULL,
+        "stderr": subprocess.DEVNULL,
+        "close_fds": True,
+        **_detach_kwargs(),
+    }
+
+
 def launch(status: UpdateStatus, stage: Path | None, repo: Path | None = None) -> Path:
     """Start the detached helper (on the unpacked ``stage`` in tarball
     mode); the caller holds the lock (take_lock), which the helper releases
@@ -526,12 +626,7 @@ def launch(status: UpdateStatus, stage: Path | None, repo: Path | None = None) -
     scheme = server.get("scheme", "http")
     port = server.get("port", 8000)
     cmd = [
-        # The base interpreter in isolated mode: outside the venv (its
-        # packages can be replaced by `uv sync`), no user site, no cwd on
-        # sys.path. self_update.py imports only the standard library.
-        getattr(sys, "_base_executable", sys.executable),
-        "-I",
-        str(Path(self_update.__file__).resolve()),
+        *_helper_interpreter(),
         "--repo",
         str(repo),
         "--uv",
@@ -550,26 +645,26 @@ def launch(status: UpdateStatus, stage: Path | None, repo: Path | None = None) -
     ]
     if not server.get("dev_deps", True):
         cmd.append("--no-dev")
-    kwargs: dict = {
-        "cwd": repo,
-        "stdin": subprocess.DEVNULL,
-        "stdout": subprocess.DEVNULL,
-        "stderr": subprocess.DEVNULL,
-        "close_fds": True,
-    }
-    kwargs.update(_detach_kwargs(windows=os.name == "nt"))
-    subprocess.Popen(cmd, **kwargs)  # nosec B603 -- fixed argv, no shell
+    # a call inside ** makes bandit warn about this line's marker even though it applies
+    popen_options = _popen_kwargs(repo)
+    subprocess.Popen(cmd, **popen_options)  # nosec B603  # fixed argv, no shell
     target = status.remote_sha[:8] if status.mode == MODE_GIT else status.latest_version
     _log.warning("self-update (%s) started: %s -> %s, log %s", status.mode, status.current_version, target, log_path)
     return log_path
 
 
-def _detach_kwargs(*, windows: bool) -> dict:
+def _detach_kwargs() -> dict:
     """Popen options that let the helper outlive the worker that starts it."""
-    if windows:
-        # Own process group, no console: survives the worker being replaced
-        # and never receives the console's Ctrl+C.
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+    return _detach_kwargs_windows() if os.name == "nt" else _detach_kwargs_posix()
+
+
+def _detach_kwargs_windows() -> dict:
+    # Own process group, no console: survives the worker being replaced
+    # and never receives the console's Ctrl+C.
+    return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS}
+
+
+def _detach_kwargs_posix() -> dict:
     return {"start_new_session": True}
 
 

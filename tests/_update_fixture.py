@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:40:09.511339
-Revised: 2026/11/10 13:53:25.492745
+Revised: 2026/12/01 10:28:30.788536
 
 Throwaway projects for the self-update tests, laid out like this one
 (pyproject.toml, uv.lock, alembic/, src/renar_backend/), for both sources:
@@ -26,6 +26,9 @@ from pathlib import Path
 
 import blake3
 import httpx
+
+from renar_backend import release_signature
+from renar_backend.release_sign import release_key
 
 FEED_URL = "https://forge.test/api/repos/renar-backend/releases/latest"
 
@@ -53,6 +56,7 @@ def make_project(tmp_path: Path, version: str = "0.1.0") -> Path:
     (project / "logs").mkdir()
     (project / "media").mkdir()
     (project / "media" / "poster.jpg").write_bytes(b"jpg")
+    (project / "admin.key").write_bytes(b"k" * 32)  # ADMIN_KEY_FILE's default place
     (project / ".env").write_text("SECRET=1\n", encoding="utf-8")
     return project
 
@@ -74,6 +78,27 @@ def build_tarball(tmp_path: Path, version: str, *, extra: dict[str, bytes] | Non
     return buf.getvalue()
 
 
+# A throwaway release key the tests sign with; trust_test_key makes the
+# updater accept it in place of the real ones.
+TEST_SECRET = bytes(range(32))
+TEST_KEY = release_key(release_signature.public_key(TEST_SECRET))
+
+
+def trust_test_key(monkeypatch) -> None:
+    monkeypatch.setattr(release_signature, "RELEASE_KEYS", (TEST_KEY,))
+
+
+def minisig(data: bytes, version: str, blake3_hex: str | None = None, secret: bytes = TEST_SECRET) -> str:
+    """A ``.minisig`` for ``data`` released as ``version``, stating
+    ``blake3_hex`` (the data's own sum by default)."""
+    name = f"renar_backend-{version}.tar.gz"
+    key = release_key(release_signature.public_key(secret))
+    b2 = release_signature.new_blake2b()
+    b2.update(data)
+    comment = release_signature.trusted_comment(version, name, blake3_hex or blake3.blake3(data).hexdigest())
+    return release_signature.sign(secret, key, b2.digest(), comment)
+
+
 def b3_line(data: bytes, name: str) -> str:
     return f"{blake3.blake3(data).hexdigest()}  {name}\n"
 
@@ -86,6 +111,7 @@ class FakeForge:
         self.version = version
         self.tarball = build_tarball(tmp_path, version)
         self.checksum = b3_line(self.tarball, f"renar_backend-{version}.tar.gz")
+        self.signature: str | None = None  # None: a good one for the tarball and checksum served
         self.feed_status = 200
         self.feed: dict | None = None  # None: the default feed for self.version
         self.requests: list[str] = []
@@ -99,6 +125,7 @@ class FakeForge:
             "assets": [
                 {"name": name, "browser_download_url": f"https://forge.test/dl/{name}"},
                 {"name": f"{name}.b3", "browser_download_url": f"https://forge.test/dl/{name}.b3"},
+                {"name": f"{name}.minisig", "browser_download_url": f"https://forge.test/dl/{name}.minisig"},
                 {"name": f"renar_backend-{self.version}-py3-none-any.whl", "browser_download_url": "https://x/w"},
             ],
         }
@@ -116,6 +143,10 @@ class FakeForge:
             return httpx.Response(200, content=self.tarball)
         if url.endswith(".tar.gz.b3"):
             return httpx.Response(200, text=self.checksum)
+        if url.endswith(".tar.gz.minisig"):
+            # by default the release's own signer signed the sum the .b3 states
+            signature = self.signature or minisig(self.tarball, self.version, self.checksum.split()[0])
+            return httpx.Response(200, text=signature)
         return httpx.Response(404)
 
     def client(self) -> httpx.Client:
@@ -176,9 +207,9 @@ def push_update(tmp_path: Path, origin: Path, version: str, subjects: list[str])
     return git(other, "rev-parse", "HEAD")
 
 
-def write_be_pid(project: Path, *, port: int = 8000, scheme: str = "http", dev_deps: bool = True) -> None:
+def write_be_pid(project: Path, *, port: int = 8000, scheme: str = "http", deps: str = "dev") -> None:
     (project / "logs" / "be.pid").write_text(
-        json.dumps({"pid": os.getpid(), "port": port, "scheme": scheme, "reload": True, "dev_deps": dev_deps}),
+        json.dumps({"pid": os.getpid(), "port": port, "scheme": scheme, "reload": True, "dev_deps": deps == "dev"}),
         encoding="utf-8",
     )
 

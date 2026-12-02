@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/11/22 01:35:03.615756 )
-[//]: # (+ Revised: 	2026/11/24 08:23:37.928428 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/11/22 01:35:03.615756
++ Revised: 	2026/12/01 10:28:48.597743
+-->
 
 # Política de privacidad — Renar
 
@@ -44,10 +44,10 @@ de perfil y una imagen de fondo que subas. Toda imagen subida se recodifica en n
 servidor, lo que elimina los metadatos incrustados, como los datos de la cámara o la
 ubicación.
 
-**Datos de la biblioteca.** Los títulos que sigues, su estado de visionado, tus valoraciones
+**Datos de la biblioteca.** Los títulos que sigues, su estado de visionado y cuándo cambió cada estado, tus valoraciones
 (incluidas las valoraciones por temporada y por episodio), notas, un enlace opcional que
 asocies a una entrada, favoritos, el progreso por episodio, y tu historial de visionados y
-de re-visionados con sus fechas. Si estableces un póster, un fondo o una imagen de episodio
+de re-visionados con sus fechas, el desfase horario (respecto a UTC) de tu dispositivo en ese momento y, si lo indicas, dónde lo viste (un servicio de streaming, un cine, una televisión, un disco, un archivo u otro). Si estableces un póster, un fondo o una imagen de episodio
 personalizados (una función premium), esa imagen también se almacena. También tus listas y
 las notificaciones dentro de la aplicación que creamos sobre nuevos episodios y estrenos de
 los títulos que sigues.

@@ -2,11 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.607537
-Revised: 2026/11/25 10:25:57.795764
+Revised: 2026/12/01 10:28:35.064282
 
 Premium accounts: badge derivation, style colors, verification requests,
 custom posters (upload + GC) and the admin grant/revoke/verify actions.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import base64
 import io
@@ -36,13 +38,19 @@ def _set_premium(user_id: int, days: int = 30) -> None:
         db.close()
 
 
-def _set_verified(user_id: int, value: bool = True) -> None:
+def _update_user(user_id: int, **fields) -> None:
     db = SessionLocal()
     try:
-        db.get(User, user_id).verified = value
+        user = db.get(User, user_id)
+        for name, value in fields.items():
+            setattr(user, name, value)
         db.commit()
     finally:
         db.close()
+
+
+def _set_verified(user_id: int) -> None:
+    _update_user(user_id, verified=True)
 
 
 def _png_b64(color: tuple[int, int, int] = (200, 30, 30)) -> str:

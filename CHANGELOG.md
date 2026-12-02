@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/07/09 08:05:51.980396 )
-[//]: # (+ Revised: 	2026/11/28 20:09:36.790787 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/07/09 08:05:51.980396
++ Revised: 	2026/12/02 15:13:25.348981
+-->
 
 # Changelog
 
@@ -11,6 +11,42 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Removed
+
+- **Breaking:** the shared admin login in `.env` (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`, `ADMIN_TOTP_SECRET`) and the `admin-totp` and `admin-password` commands. Only accounts granted a role sign in; the server refuses to start while those lines remain. Before updating, grant your account with `uv run admin-grant <username> admin`, then delete the lines and install the release in one restart (not the Update button)
+
+### Added
+
+- Watches record where their date comes from
+- Episode runtimes are stored
+- App releases keep and serve their signature
+- Titles store their countries, language, studios and networks
+- Titles store their main cast, directors and creators
+- A watch can say where it was watched
+- The date of a watch can be set and corrected
+- Every status change of a title is recorded with its date
+- Admin and moderator roles on accounts (`uv run admin-grant`, `admin-revoke`, `admin-list`); the admin panel accepts these accounts, each setting up its own authenticator at its first sign-in (`uv run admin-reset-totp` clears a lost one), with one-time recovery codes shown at the set-up and replaceable from the new Security page. Moderators can open only the moderation and user pages. Set the new `ADMIN_KEY_FILE` only after updating, since older releases refuse unknown `.env` keys
+- The one-click update installs only releases signed with the project's release key; each release attaches a `.minisig`, made with the new `uv run renar-backend-sign`
+- Users are told in the app and by e-mail when the legal texts change (admin panel: Legal notices)
+- Pair a phone with an admin account from the new Phones page: the phone signs in with its own key, each phone can be removed alone, and a new phone shows on the dashboard for a week
+
+### Changed
+
+- Activity stats leave out watches marked in bulk
+- Watch time counts each episode's own runtime when TMDB or TheTVDB gives one, not the show's
+- `GET /media` returns at most 60 entries per request to free accounts and 240 to premium ones
+- Named the license version (PayBack License v2.0) in the README and the contributing guide
+- Updated the libraries the server is built on (bcrypt 5.1, httpx 0.29, uvicorn 0.55, pyotp 2.12.2)
+
+### Fixed
+
+- Imports keep film dates and rewatches
+- Unmarking or grading an episode no longer moves its show to the top of Home
+- Stats count streaks and days by the local time of each watch
+- A renewed certificate was not picked up until the next restart
+- Test runs remove the database schemas and temporary folders that killed runs left behind
+- The self-update no longer rolls back when the server misses the first reload request; it asks again every 10 seconds
 
 ## [0.25.0] - 2026-11-28
 

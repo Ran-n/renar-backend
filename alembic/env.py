@@ -2,10 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 10:19:09.196421
-Revised: 2026/11/15 11:01:41.837600
+Revised: 2026/12/01 10:28:22.548440
 """
 
+import importlib.util
 from logging.config import fileConfig
+from pathlib import Path
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -23,6 +25,15 @@ if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
 target_metadata = Base.metadata
+
+
+def _load_preflight():
+    """preflight.py next to this file, by path: alembic doesn't put this
+    folder on sys.path, and the app package may be an older release."""
+    spec = importlib.util.spec_from_file_location("renar_alembic_preflight", Path(__file__).with_name("preflight.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def run_migrations_offline() -> None:
@@ -43,6 +54,8 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
     with connectable.connect() as connection:
+        _load_preflight().check(connection)
+        connection.commit()  # end the check's implicit transaction before alembic opens its own
         context.configure(
             connection=connection,
             target_metadata=target_metadata,

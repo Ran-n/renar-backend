@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.223079
-Revised: 2026/11/25 09:29:32.431054
+Revised: 2026/12/02 14:55:44.117363
 
 The admin panel's one-click server update, as a detached helper process.
 
@@ -51,14 +51,17 @@ command's output in logs/self-update-<timestamp>.log, and the lock
 logs/self-update.lock is removed at the end either way.
 """
 
+# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
+
 import argparse
+import http.client
 import json
 import logging
 import os
 import shutil
 import signal
 import ssl
-import subprocess  # nosec B404 -- fixed argv lists only, never a shell
+import subprocess  # nosec B404  # fixed argv lists only, never a shell
 import sys
 import time
 import urllib.error
@@ -66,6 +69,7 @@ import urllib.request
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 _log = logging.getLogger("renar_backend.self_update")
 
@@ -83,9 +87,24 @@ WORKER_MARKER = "be-worker.json"
 STEP_TIMEOUT_SECONDS = 600
 KILL_TIMEOUT_SECONDS = 30
 HEALTH_TIMEOUT_SECONDS = 120
+# The reloader may not yet watch the folder renamed in by the swap when the
+# first touch lands, and then misses it (prod, 2026-11-23: rolled back after
+# 120 s). While the old worker keeps answering, touch again this often.
+RETOUCH_SECONDS = 10
+# What a probe reports when the worker that answered predates the touch.
+_OLD_WORKER_ANSWERED = "no new worker started"
 _LOG_FORMAT = "%(asctime)s [%(levelname)-8s] %(name)s: %(message)s"
 
 Runner = Callable[[list[str], str], str]
+
+
+def _loopback_context() -> ssl.SSLContext:
+    """Loopback liveness check only: the cert (if any) is for the public
+    hostname, never 127.0.0.1, so hostname/chain checks can't apply."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE  # nosec B501  # loopback health probe, see above
+    return context
 
 
 class StepFailed(Exception):
@@ -110,7 +129,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
     """Kill the command and everything it started: ``uv run alembic`` killed
     alone leaves alembic migrating while the update rolls back."""
     if os.name == "nt":
-        subprocess.run(  # nosec B603 B607 -- fixed argv, the system's own taskkill
+        subprocess.run(  # nosec B603 B607  # fixed argv, the system's own taskkill
             ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
             capture_output=True,
             timeout=KILL_TIMEOUT_SECONDS,
@@ -122,7 +141,7 @@ def _kill_tree(proc: subprocess.Popen) -> None:
 
 def _run_command(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
     """``subprocess.run`` with a timeout that takes the whole process tree."""
-    with subprocess.Popen(  # nosec B603 -- fixed argv, no shell
+    with subprocess.Popen(  # nosec B603  # fixed argv, no shell
         cmd,
         cwd=cwd,
         stdin=subprocess.DEVNULL,
@@ -144,12 +163,20 @@ def _run_command(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
 # ---- sources: where the new files come from ---------------------------------
 
 
+class GitRefs(NamedTuple):
+    """The git binary and the commits a fast-forward moves between."""
+
+    git: str
+    from_sha: str
+    to_sha: str
+
+
 class GitSource:
     """Fast-forward of a clean checkout to ``to_sha``."""
 
-    def __init__(self, repo: Path, run: Runner, git: str, from_sha: str, to_sha: str):
-        self.repo, self.run, self.git = repo, run, git
-        self.from_sha, self.to_sha = from_sha, to_sha
+    def __init__(self, repo: Path, run: Runner, refs: GitRefs):
+        self.repo, self.run = repo, run
+        self.git, self.from_sha, self.to_sha = refs.git, refs.from_sha, refs.to_sha
 
     def record(self) -> dict:
         return {"from_sha": self.from_sha, "to_sha": self.to_sha}
@@ -261,7 +288,7 @@ class Updater:
         self.from_revision: str | None = None
         self.migrated = False
         if args.mode == MODE_GIT:
-            self.source = GitSource(self.repo, self.run, args.git, args.from_sha, args.to_sha)
+            self.source = GitSource(self.repo, self.run, GitRefs(args.git, args.from_sha, args.to_sha))
         else:
             self.source = TarballSource(self.repo, Path(args.stage).resolve())
 
@@ -357,31 +384,49 @@ class Updater:
     def wait_healthy(self, expected_version: str, since: float, step: str) -> None:
         """A worker started after ``since`` answers ``GET /`` with ``expected_version``."""
         self.renew_lock()
-        deadline = time.monotonic() + self.health_timeout
-        # Loopback liveness check only: the cert (if any) is for the public
-        # hostname, never 127.0.0.1, so hostname/chain checks can't apply.
-        context = ssl.create_default_context()
-        context.check_hostname = False
-        context.verify_mode = ssl.CERT_NONE  # nosec B501 -- loopback health probe, see above
-        last_problem = "no new worker started"
+        last_touch = time.monotonic()
+        deadline = last_touch + self.health_timeout
+        last_problem = _OLD_WORKER_ANSWERED
         while time.monotonic() < deadline:
-            try:
-                with urllib.request.urlopen(f"{self.base_url}/", timeout=5, context=context) as response:  # nosec B310 -- fixed loopback URL
-                    version = json.loads(response.read().decode("utf-8")).get("version")
-            except (OSError, ValueError, urllib.error.URLError) as exc:
-                last_problem = f"GET / failed: {exc}"
-            else:
-                started = self._worker_started_at()
-                if started is None or started < since:
-                    last_problem = "no new worker started"  # the old worker answered
-                elif version != expected_version:
-                    last_problem = f"server reports version {version!r}, expected {expected_version!r}"
-                else:
-                    _log.info("[%s] server is back on %s", step, version)
-                    return
+            problem = self._health_problem(expected_version, since)
+            if problem is None:
+                _log.info("[%s] server is back on %s", step, expected_version)
+                return
+            last_problem = problem
+            last_touch = self._retouch_if_due(problem, last_touch, step)
             time.sleep(1)
         _log.error("[%s] %s after %d s", step, last_problem, self.health_timeout)
         raise StepFailed(step, last_problem)
+
+    def _retouch_if_due(self, problem: str, last_touch: float, step: str) -> float:
+        """Touch again when the old worker still answers ``RETOUCH_SECONDS`` after
+        the last touch; a silent server is restarting and is left alone.
+        Returns the time of the latest touch."""
+        now = time.monotonic()
+        if problem != _OLD_WORKER_ANSWERED or now - last_touch < RETOUCH_SECONDS:
+            return last_touch
+        _log.warning("[%s] the old worker still answers; asking for the reload again", step)
+        self.touch_reload(step)
+        return now
+
+    def _health_problem(self, expected_version: str, since: float) -> str | None:
+        """None when the worker answers as ``expected_version``, else why not."""
+        try:
+            with urllib.request.urlopen(  # nosec B310  # fixed loopback URL
+                f"{self.base_url}/", timeout=5, context=_loopback_context()
+            ) as response:
+                answer = json.loads(response.read().decode("utf-8"))
+            version = answer.get("version") if isinstance(answer, dict) else None
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException) as exc:
+            # HTTPException: a half-written reply (BadStatusLine, IncompleteRead)
+            # from a worker restarting mid-answer; it isn't an OSError.
+            return f"GET / failed: {exc!r}"
+        started = self._worker_started_at()
+        if started is None or started < since:
+            return _OLD_WORKER_ANSWERED
+        if version != expected_version:
+            return f"server reports version {version!r}, expected {expected_version!r}"
+        return None
 
     def _worker_started_at(self) -> float | None:
         try:

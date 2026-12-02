@@ -2,13 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:55:31.503656
-Revised: 2026/11/25 09:46:47.535078
+Revised: 2026/12/01 10:28:35.166146
 
 Watch-time leaderboard (/stats/ranking): the users.total_watch_minutes
 column maintained by a Postgres trigger (migration a7c2e9f4b816, mirrored
 for tests by models.py registering the same DDL against LibraryEntry's
 "after_create" event), and the ranking endpoint that reads it.
 """
+
+# File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 from datetime import timedelta
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.904543
-Revised: 2026/11/25 16:04:04.661886
+Revised: 2026/12/01 10:28:33.709493
 
 What a personal-data export holds (every category the account's owner made),
 and that nothing the export worker meets can end it or strand a file.
@@ -194,3 +194,41 @@ def test_two_first_requests_at_once_conflict_instead_of_failing(client, alice, m
     monkeypatch.setattr(Session, "commit", _lose_the_race)
     r = client.post("/export/data", headers=headers)
     assert (r.status_code, r.json()["detail"]) == (409, "An export is already in progress")
+
+
+def test_exported_replies_carry_their_root_s_scope_in_a_fixed_number_of_queries(client, alice):
+    """Each reply names the title/season/episode of its thread's root,
+    however deep, and the export doesn't query per comment."""
+    from sqlalchemy import event
+
+    from renar_backend.database import engine
+    from renar_backend.users import export_data
+
+    user, headers = alice
+
+    def thread(text: str, depth: int, **scope) -> None:
+        body = {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": text, **scope}
+        parent = client.post("/comments", json=body, headers=headers).json()["id"]
+        for level in range(depth):
+            reply = {**body, "text": f"{text} reply {level}", "parent_id": parent}
+            parent = client.post("/comments", json=reply, headers=headers).json()["id"]
+
+    def export_comments() -> tuple[list[dict], int]:
+        seen = []
+        listener = lambda *args: seen.append(args[2])  # noqa: E731
+        event.listen(engine, "before_cursor_execute", listener)
+        try:
+            with SessionLocal() as db:
+                rows = export_data.comments(db.get(User, user["id"]), db)
+        finally:
+            event.remove(engine, "before_cursor_execute", listener)
+        return rows, len(seen)
+
+    thread("show", 3)
+    _, few = export_comments()
+    thread("episode", 4, season=1, episode=2)
+    rows, more = export_comments()
+    assert more == few
+    replies = [r for r in rows if r["is_reply"]]
+    assert len(replies) == 7
+    assert {(r["title"], r["season"], r["episode"]) for r in replies} == {("Dark", None, None), ("Dark", 1, 2)}

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/13 09:21:11.000000
-Revised: 2026/11/25 09:46:49.857425
+Revised: 2026/12/01 10:28:37.208426
 
 /upcoming/history: past aired episodes and released films for tracked
 titles. Episode data is backfilled lazily (through the same TMDB season
@@ -19,7 +19,7 @@ from PIL import Image as PILImage
 from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, LibraryEntry, User, utcnow
 from renar_backend.routers import upcoming as upcoming_router
-from renar_backend.tmdb import tmdb_store
+from renar_backend.tmdb import tmdb_episodes, tmdb_store
 
 
 def _set_premium(user_id: int, days: int = 30) -> None:
@@ -74,7 +74,7 @@ def test_history_lists_past_tv_episode(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired.isoformat())),
+        lambda path, params=None: _season_payload((1, "Pilot", aired.isoformat())),
     )
     out = client.get("/upcoming/history", headers=headers).json()
     assert len(out) == 1
@@ -91,7 +91,7 @@ def test_history_excludes_dropped_show(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload((1, "Pilot", "2020-01-01")),
+        lambda path, params=None: _season_payload((1, "Pilot", "2020-01-01")),
     )
     assert client.get("/upcoming/history", headers=headers).json() == []
 
@@ -101,9 +101,7 @@ def test_history_excludes_future_episode(client, alice, monkeypatch):
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     future = (date.today() + timedelta(days=5)).isoformat()
-    monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Next", future))
-    )
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Next", future)))
     assert client.get("/upcoming/history", headers=headers).json() == []
 
 
@@ -116,7 +114,7 @@ def test_history_excludes_episode_airing_today(client, alice, monkeypatch):
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     today = date.today().isoformat()
     monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Today's Episode", today))
+        tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Today's Episode", today))
     )
     assert client.get("/upcoming/history", headers=headers).json() == []
 
@@ -126,9 +124,7 @@ def test_history_media_type_filter(client, alice, monkeypatch):
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     aired = (date.today() - timedelta(days=3)).isoformat()
-    monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired))
-    )
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
     _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=10))
 
@@ -183,9 +179,7 @@ def test_history_status_filter(client, alice, monkeypatch):
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     aired = (date.today() - timedelta(days=3)).isoformat()
-    monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired))
-    )
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
     _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=10))
 
@@ -221,7 +215,7 @@ def test_history_second_call_does_not_refetch_fully_aired_season(client, alice, 
 
     calls = {"n": 0}
 
-    def fetch(path, params=None, cache=True):
+    def fetch(path, params=None):
         calls["n"] += 1
         return _season_payload((1, "Pilot", aired))
 
@@ -229,7 +223,7 @@ def test_history_second_call_does_not_refetch_fully_aired_season(client, alice, 
     client.get("/upcoming/history", headers=headers)
     assert calls["n"] == 1
 
-    def forbidden(path, params=None, cache=True):
+    def forbidden(path, params=None):
         raise AssertionError("a fully-aired season must not be refetched")
 
     monkeypatch.setattr(tmdb_store, "tmdb_get", forbidden)
@@ -244,7 +238,7 @@ def test_sync_show_episodes_upserts_episode_rows(client, alice, monkeypatch):
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
-        lambda path, params=None, cache=True: _season_payload((1, "Pilot", "2020-01-05"), (2, "Secrets", "2020-01-12")),
+        lambda path, params=None: _season_payload((1, "Pilot", "2020-01-05"), (2, "Secrets", "2020-01-12")),
     )
     client.get("/upcoming/history", headers=headers)
 
@@ -275,7 +269,7 @@ def test_sync_show_episodes_expired_deadline_skips_tmdb_call(client, alice, monk
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=2)
 
-    def forbidden(path, params=None, cache=True):
+    def forbidden(path, params=None):
         raise AssertionError("an already-expired deadline must not start a new TMDB fetch")
 
     monkeypatch.setattr(tmdb_store, "tmdb_get", forbidden)
@@ -283,7 +277,7 @@ def test_sync_show_episodes_expired_deadline_skips_tmdb_call(client, alice, monk
     db = SessionLocal()
     try:
         entry = db.get(LibraryEntry, show["id"])
-        tmdb_store.sync_show_episodes(db, entry.title_ref, deadline=time.monotonic() - 1)
+        tmdb_episodes.sync_show_episodes(db, entry.title_ref, deadline=time.monotonic() - 1)
     finally:
         db.close()
 
@@ -301,14 +295,12 @@ def test_sync_show_episodes_no_deadline_is_unaffected(client, alice, monkeypatch
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     aired = (date.today() - timedelta(days=3)).isoformat()
-    monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired))
-    )
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
 
     db = SessionLocal()
     try:
         entry = db.get(LibraryEntry, show["id"])
-        tmdb_store.sync_show_episodes(db, entry.title_ref)
+        tmdb_episodes.sync_show_episodes(db, entry.title_ref)
     finally:
         db.close()
 
@@ -330,9 +322,7 @@ def test_history_tiny_budget_defers_to_background_then_shows_up_next_call(client
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
     aired = (date.today() - timedelta(days=3)).isoformat()
-    monkeypatch.setattr(
-        tmdb_store, "tmdb_get", lambda path, params=None, cache=True: _season_payload((1, "Pilot", aired))
-    )
+    monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     monkeypatch.setattr(upcoming_router, "_HISTORY_SYNC_BUDGET_S", -1.0)  # already-expired for every title
 
     first = client.get("/upcoming/history", headers=headers).json()

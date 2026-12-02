@@ -1,3 +1,9 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/11/30 21:46:27.950731
+#+ Revised: 	2026/11/30 21:46:27.950731
+# ------------------------------------------------------------------------------
+
 __pycache__/
 *.pyc
 .env
@@ -6,11 +12,13 @@ __pycache__/
 .venv/
 venv/
 /media/
+/admin.key
 /logs/
 /certs/
 t3.py
 .coverage
 .coverage.*
+/.coverage-data/
 .pytest_cache/
 htmlcov/
 dist/

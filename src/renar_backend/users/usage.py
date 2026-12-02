@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:30:00.000000
-Revised: 2026/11/25 10:25:54.297094
+Revised: 2026/12/01 10:28:30.594470
 
 Per-endpoint usage tracking.
 
@@ -20,6 +20,8 @@ the numbers it shows.
 """
 
 import logging
+from datetime import datetime
+from typing import NamedTuple
 
 import anyio
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -49,58 +51,43 @@ def _bearer_user_id(request: Request) -> int | None:
 def _record(method: str, path: str, user_id: int | None) -> None:
     """Atomically bump the (method, path, user) counter, inserting it if new.
 
-    For authenticated requests the unique constraint (method, path, user_id) is
-    fully non-nullable, so a true PostgreSQL INSERT … ON CONFLICT DO UPDATE
-    upsert is safe and serialises concurrent inserts without losing any count.
-
-    For anonymous requests (user_id IS NULL) PostgreSQL unique constraints treat
-    NULL values as distinct, so ON CONFLICT never fires against a NULL key — we
-    fall back to UPDATE-or-INSERT for that minority path.  Anonymous endpoint
-    traffic is inherently low-concurrency (rate-limited before it reaches here),
-    so the residual race is acceptable and mirrors the previous behaviour.
+    One upsert serves authenticated and anonymous calls alike: the key is
+    UNIQUE NULLS NOT DISTINCT (migration 46cd91af5c18), so an anonymous call
+    (user_id NULL) conflicts with the existing anonymous row exactly as an
+    authenticated one does. Two racing first calls merge into one row instead
+    of inserting two and splitting the count.
     """
     with SessionLocal() as db:
         now = utcnow()
+        if user_id is not None and db.get(User, user_id) is None:
+            # Self-delete race: DELETE /auth/me removes the user before this
+            # post-response hook runs; the trailing request is attributed to no one.
+            user_id = None
+        _upsert_endpoint_stat(db, _Hit(method, path, user_id, now))
         if user_id is not None:
-            # Self-delete guard: a DELETE /auth/me removes the user before this
-            # post-response hook runs; check once here so both upserts can skip
-            # cleanly without each doing their own existence query.
-            user_exists = db.get(User, user_id) is not None
-            if not user_exists:
-                user_id = None  # attribute the trailing request to no one
-
-        if user_id is not None:
-            # True atomic upsert: concurrent inserts on the same key are merged
-            # by Postgres rather than racing to a UniqueViolation.
-            stmt = (
-                pg_insert(EndpointStat)
-                .values(method=method, path=path, user_id=user_id, count=1, last_at=now)
-                .on_conflict_do_update(
-                    constraint="uq_endpoint_stat",
-                    set_={
-                        "count": EndpointStat.count + 1,
-                        "last_at": now,
-                    },
-                )
-            )
-            db.execute(stmt)
             _record_request_day(db, user_id)
-        else:
-            updated = (
-                db.query(EndpointStat)
-                .filter(
-                    EndpointStat.method == method,
-                    EndpointStat.path == path,
-                    EndpointStat.user_id.is_(None),
-                )
-                .update(
-                    {EndpointStat.count: EndpointStat.count + 1, EndpointStat.last_at: now},
-                    synchronize_session=False,
-                )
-            )
-            if not updated:
-                db.add(EndpointStat(method=method, path=path, user_id=None, count=1, last_at=now))
         db.commit()
+
+
+class _Hit(NamedTuple):
+    """One tracked request: the endpoint counter it bumps, and when."""
+
+    method: str
+    path: str
+    user_id: int | None
+    at: datetime
+
+
+def _upsert_endpoint_stat(db: Session, hit: _Hit) -> None:
+    stmt = (
+        pg_insert(EndpointStat)
+        .values(method=hit.method, path=hit.path, user_id=hit.user_id, count=1, last_at=hit.at)
+        .on_conflict_do_update(
+            constraint="uq_endpoint_stat",
+            set_={"count": EndpointStat.count + 1, "last_at": hit.at},
+        )
+    )
+    db.execute(stmt)
 
 
 def _record_request_day(db: Session, user_id: int) -> None:

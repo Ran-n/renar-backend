@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/11/25 10:25:53.348733
+Revised: 2026/12/01 10:28:29.854067
 
 Priority queue for building personal-data exports (see users/export.py).
 
@@ -30,7 +30,7 @@ _log = logging.getLogger(__name__)
 
 _lock = threading.Lock()
 _not_empty = threading.Condition(_lock)
-_heap: list[tuple[int, int, int]] = []  # (priority, seq, user_id) — 0=premium, 1=free
+_heap: list[tuple[int, int, int]] = []  # (priority, seq, user_id) — see PRIORITY_*
 _counter = itertools.count()
 _queued_user_ids: set[int] = set()
 _worker_started = False
@@ -55,11 +55,19 @@ def forget(user_id: int) -> None:
     _progress.pop(user_id, None)
 
 
-def enqueue(user_id: int, *, is_premium: bool) -> None:
+PRIORITY_PREMIUM = 0
+PRIORITY_FREE = 1
+
+
+def priority_for(user: User) -> int:
+    """Premium exports are dequeued first; see the module docstring."""
+    return PRIORITY_PREMIUM if user.is_premium else PRIORITY_FREE
+
+
+def enqueue(user_id: int, priority: int) -> None:
     """Queue (or re-queue) this user's export. A repeat request while one is
     already queued just leaves it queued once — no point building the same
     export twice back to back."""
-    priority = 0 if is_premium else 1
     with _not_empty:
         _progress[user_id] = {"state": "queued"}
         if user_id not in _queued_user_ids:

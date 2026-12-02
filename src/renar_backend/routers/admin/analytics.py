@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/11/25 09:29:24.397142
+Revised: 2026/12/01 10:28:24.723268
 
 Admin usage & analytics: site-wide API usage overview and per-endpoint
 caller breakdown.
@@ -25,6 +25,7 @@ from ._html import (
     _P,
     _daily_counts,
     _endpoint_item,
+    _HbarsStyle,
     _render_daily_chart,
     _render_endpoint_bars,
     _render_hbars,
@@ -58,19 +59,19 @@ def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list,
         f'<div class="charts-grid">{charts}</div>'
         f'<div style="margin-top:1.25rem">{endpoint_card}</div>'
     )
-    return _usage_page("Usage & Analytics", "&#x1F4CA;", _P, "Admin", inner)
+    return _usage_page("Usage & Analytics", "&#x1F4CA;", (_P, "Admin"), inner)
 
 
 def _render_endpoint_detail(method: str, path: str, user_items: list[tuple], total: int) -> str:
     label = html.escape(f"{method} {path}")
-    callers = _render_hbars("Callers", user_items, "requests", empty="No requests recorded")
+    callers = _render_hbars("Callers", user_items, "requests", _HbarsStyle(empty="No requests recorded"))
     inner = (
         f'<div class="detail-head"><div class="detail-id">'
         f'<div class="detail-name">{label}</div>'
         f'<div class="detail-meta">{total} requests &middot; {len(user_items)} distinct callers</div>'
         f"</div></div>{callers}"
     )
-    return _usage_page(f"{method} {path}", "&#x1F517;", f"{_P}/usage", "Usage", inner)
+    return _usage_page(f"{method} {path}", "&#x1F517;", (f"{_P}/usage", "Usage"), inner)
 
 
 @router.get("/usage", response_class=HTMLResponse, include_in_schema=False)
