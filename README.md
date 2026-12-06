@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/01 11:32:24.334393
++ Revised: 	2026/12/06 21:51:03.875622
 -->
 
 # Renar Backend
@@ -391,7 +391,8 @@ API docs: http://127.0.0.1:8000/docs
 Only renar accounts with a role sign in; there is no shared login in `.env`.
 On the server host (over SSH on prod):
 
-1. Register an account in the app (or use yours), then
+1. Register an account in the app (or use yours), or make one on the server
+   with `uv run user-create <username> <email>`, then
    `uv run admin-grant <username> admin`.
 2. Sign in at `<ADMIN_PATH>/login` with that username and password. The
    first time, the panel asks you to set up an authenticator: scan the QR
@@ -401,6 +402,15 @@ On the server host (over SSH on prod):
    (or one recovery code).
 3. For `--publish` uploads, also set `ADMIN_API_TOKEN` (see
    [docs/environment-variables.md](docs/environment-variables.md#admin-panel)).
+
+`uv run user-create <username> <email>` makes an account from the server
+shell, with the register form's rules (name, address, password length) but
+without the human check, invite, closed registration or emailed code. It asks
+for the password twice, reads one line from stdin when piped, or with
+`--generate-password` makes a random one and prints it once. The address
+counts as confirmed without proof, so the Users page shows it as bypassed,
+and no Terms acceptance is recorded. A taken name or address exits 1 with
+the reason.
 
 The commands: `uv run admin-grant <username> admin|moderator` gives an
 account a role or changes it, `uv run admin-revoke <username>` takes it away,

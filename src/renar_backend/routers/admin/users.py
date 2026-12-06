@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:26.042188
+Revised: 2026/12/06 21:51:04.084730
 
 Admin user-management: list, detail, library drill-down, and all user
 action endpoints (ban/unban, premium, verify, edit, password, delete).
@@ -147,7 +147,7 @@ def _email_title(user: User) -> str:
     if not user.email_confirmed:
         return "email not confirmed"
     if user.email_confirmation_bypassed:
-        return "email confirmed (bypassed: OTP was off at signup or when disabled)"
+        return "email confirmed (bypassed: OTP was off at signup or when disabled, or made with user-create)"
     return "email confirmed"
 
 

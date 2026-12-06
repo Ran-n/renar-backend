@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/02 23:13:08.045262
++ Revised: 	2026/12/06 23:13:54.560972
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- `uv run user-create <username> <email>` makes an account from the server shell, with the register form's rules but no human check, invite or emailed code; the password is typed twice, piped, or generated with `--generate-password`
 
 ## [0.26.0] - 2026-12-02
 

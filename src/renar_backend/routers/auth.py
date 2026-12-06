@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/01 10:28:26.188838
+Revised: 2026/12/06 21:49:28.743622
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -16,7 +16,6 @@ from dataclasses import dataclass
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, Response, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -45,7 +44,7 @@ from ..schemas import (
     UserOut,
 )
 from ..site_settings import get_site_settings
-from ..users import accounts, admin_devices
+from ..users import accounts, admin_devices, registration
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
 from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
@@ -211,8 +210,7 @@ def _locked_invite(code: str | None, db: Session) -> InviteCode:
 
 
 def _require_identity_free(username: str, email: str, db: Session) -> None:
-    taken = db.query(User.id).filter(or_(User.username == username, User.email == email)).first()
-    if taken is not None or username_on_cooldown(username, db):
+    if registration.identity_taken(username, email, db):
         raise _rejected(status.HTTP_409_CONFLICT, _IDENTITY_TAKEN)
 
 
@@ -221,19 +219,14 @@ def register(data: UserCreate, request: Request, background_tasks: BackgroundTas
     ss = get_site_settings(db)
     _require_registration_allowed(data, request, ss)
     invite = _locked_invite(data.invite_code, db) if ss.invite_only else None
-    email = normalize_email(data.email)
-    _require_identity_free(data.username, email, db)
-    user = User(
-        username=data.username,
-        email=email,
-        password_hash=hash_password(data.password),
+    _require_identity_free(data.username, data.email, db)
+    user = registration.new_user(data.username, data.email, data.password)
+    user.terms_accepted_at = utcnow()
+    if not ss.email_confirmation_enabled:
         # Feature disabled: skip the confirmation step entirely rather than
         # creating an account that can never be gated on it (see
         # SiteSettings.email_confirmation_enabled's docstring in models.py).
-        email_confirmed=not ss.email_confirmation_enabled,
-        email_confirmation_bypassed=not ss.email_confirmation_enabled,
-        terms_accepted_at=utcnow(),
-    )
+        registration.skip_email_confirmation(user)
     db.add(user)
     if invite is not None:
         invite.uses += 1

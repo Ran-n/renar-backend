@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/01 11:22:37.577789
++ Revised: 	2026/12/06 21:51:03.933152
 -->
 
 # Design decisions
@@ -3807,6 +3807,25 @@ outside the database so a dump alone can't make codes, and binding each
 ciphertext to its user id stops a row copied onto another account from
 working. A missing key while sealed secrets exist is an error naming the
 file, never a new key, since a new one would silently lock every admin out.
+
+### The operator makes accounts from the shell through the register path
+
+`uv run user-create <username> <email>` (`user_cli.py`) makes an account
+through `users/registration.py`, the same code `POST /auth/register` uses:
+the `AccountDetails` checks, the taken-and-cooldown check, the address's
+normal form and the password hash. It skips only what guards against
+strangers: the human check, invites, the closed-registration switch and the
+emailed code. The address is stored confirmed and bypassed, like accounts
+made while email confirmation is off, and `terms_accepted_at` stays empty.
+The password never goes on the command line: it is typed twice, read from
+stdin, or generated and printed once.
+
+**Why:** the owner wants a server command for every account task, and on a
+fresh prod with no admin yet the panel can't make one. One creation path
+keeps the shell and the app from drifting apart on what a valid account is.
+Marking the address bypassed keeps the panel honest that nobody proved it;
+recording no Terms acceptance keeps the record true, since nobody ticked the
+box.
 
 ### The shared .env admin login is gone
 

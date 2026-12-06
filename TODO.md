@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/02 16:09:19.045790
++ Revised: 	2026/12/06 23:14:20.436994
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **13** | **35** |
+| **14** | **35** |
 
-Next item number: 71
+Next item number: 72
 
 ## Index
 
@@ -42,6 +42,7 @@ Next item number: 71
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
+- [71. Give every panel action a server command](#71-give-every-panel-action-a-server-command)
 
 ## Adding an item
 
@@ -836,3 +837,61 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
 
+## 71. Give every panel action a server command
+
+[Blocking for 1.0]
+
+Area: Admin / CLI
+
+**Goal:** every account and admin task the panel (or the app) can do can also be done from the server shell with one
+`uv run <command>`, so prod can be run over SSH alone (a fresh prod with no admin yet, a broken panel, a script).
+
+**Why:** the owner asked for "commands for everything" (2026-12-06), when no command could make an account and the
+first admin had to be registered through the app. `user-create` (0.27.0) was the first; this item covers the rest.
+
+**Today:** the commands are `admin-unban <ip>`, `admin-grant`, `admin-revoke`, `admin-list`, `admin-reset-totp`
+(`admin_cli.py`), `user-create` (`user_cli.py`), `backup-pull`, `deploy-prod` and `renar-backend-sign`. The panel's
+write routes (`src/renar_backend/routers/admin/`) with no command yet:
+- Users: delete (`/users/{id}/delete`), ban and unban, edit (username/email), set a password (`/password`), cancel a
+  deletion, reset the login limit, reset onboarding, verify / unverify / deny verification, whitelist and unwhitelist
+  reviews, give and revoke premium.
+- Invites: create, revoke, delete, restore, reset uses, restore expiry.
+- Moderation: delete or dismiss a reported comment, review or user; resend a decision email; delete a ban.
+- Site: change a setting (`/settings`), toggle a periodic task and set its interval, toggle premium for everyone,
+  send the legal-notice email, list and delete app releases.
+
+### Behaviour
+- Each command calls the same function the panel route calls (move the route's logic into a `users/` or
+  service module first where it lives inside the route), so the shell and the panel can't drift apart.
+- Naming: `user-<verb>` for one account (`user-delete <username>`, `user-ban <username> [--reason]`,
+  `user-password <username>`, `user-premium <username> --until <date>|--forever|--revoke`, …), `invite-<verb>`,
+  `site-setting <name> [<value>]` (no value prints it), `app-release-list` / `app-release-delete <id>`.
+- Same conventions as `admin_cli.py`: result on stdout, a refusal as one line on stderr with exit 1, usage errors
+  exit 2; a password is never an argument (typed twice, stdin, or `--generate-password`, as `user-create`).
+- Each one logs what it did with the account id (never a password or an email), as the panel's action log does; if
+  the panel records the acting admin, the command records `shell` as the actor.
+- Destructive ones (`user-delete`, `invite-delete`, `app-release-delete`) ask `Type the username to confirm` on a
+  terminal and take `--yes` for scripts.
+
+### Implementation
+1. Group the commands by subject in modules beside `user_cli.py` (`invite_cli.py`, `moderation_cli.py`,
+   `site_cli.py`), each under 200 lines; add each to `[project.scripts]`.
+2. For each route listed above: extract its logic if needed, call it from the route and the command.
+3. `README.md`: one table of every server command (name, what it does, example) in the admin section, replacing the
+   prose list.
+
+### Tests
+- Per command, on the real Postgres schema: it does the same thing as its panel route (assert the same rows), each
+  refusal exits 1 with its line, `--help` exits 0 through the entry point; a confirm prompt answered wrong changes
+  nothing.
+- A test that lists the panel's write routes and fails when one has no command (a mapping route → command in the test,
+  so a new route without a command breaks the build).
+
+### Docs
+- `README.md` command table; `docs/design-decisions.md`: why every panel action has a command and both share one
+  function; Changelog: one line per new command group.
+
+### Done when
+- [ ] Every route listed above has a command, and the route-coverage test passes.
+- [ ] The README table lists every command.
+- [ ] The full suite passes with the coverage gate.

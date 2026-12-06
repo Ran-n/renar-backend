@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.680452
-Revised: 2026/12/01 10:28:22.862223
+Revised: 2026/12/06 21:49:28.689950
 
 Admin command-line tools, run on the server host (over SSH on prod).
 
@@ -18,6 +18,7 @@ takes it away and ``uv run admin-list`` shows who has one.
 lost phone): it sets one up again at its next sign-in. Each refuses with
 a one-line reason and exit code 1: an unknown username, a banned account,
 one pending deletion, or a change that would leave no ``admin``.
+Making the account itself is ``uv run user-create`` (user_cli.py).
 
 Output goes through ``sys.stdout.write``: it is the command's result, not a
 log line. Errors go through ``logging``.

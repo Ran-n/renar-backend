@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.243507
-Revised: 2026/11/30 00:50:15.832872
+Revised: 2026/12/06 21:49:28.823497
 
 Auth, account and profile schemas: sign-up, email confirmation, tokens, profile and premium styling.
 """
@@ -19,10 +19,17 @@ from .common import _HEX_COLOR_RE, CROP_EDGE_SLACK, SafeStr, Username, _password
 # ---------- auth ----------
 
 
-class UserCreate(BaseModel):
+class AccountDetails(BaseModel):
+    """The fields every new account has: the register form's and the server's user-create command's."""
+
     username: Username = Field(min_length=3, max_length=50)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
+
+    _password_len = field_validator("password")(_password_fits_bcrypt)
+
+
+class UserCreate(AccountDetails):
     invite_code: str | None = None
     # Empty when Turnstile isn't configured server-side (see
     # users/turnstile.py::verify_turnstile) — not required in that case.
@@ -32,8 +39,6 @@ class UserCreate(BaseModel):
     # true; older app builds don't send it and are refused on purpose, since
     # they can't show the Terms.
     accepts_terms: bool = False
-
-    _password_len = field_validator("password")(_password_fits_bcrypt)
 
 
 class RegistrationStatus(BaseModel):
