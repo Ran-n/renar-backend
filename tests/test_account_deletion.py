@@ -2,20 +2,23 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.855061
-Revised: 2026/12/01 10:28:31.665213
+Revised: 2026/12/07 15:39:14.555286
 
 Soft-delete account deletion: DELETE /auth/me starts a grace period instead
 of purging immediately (see users/accounts.py's request_deletion/
 cancel_deletion/purge_expired_deletions and the account_purge periodic task).
 """
 
+import base64
+import io
 from datetime import timedelta
 
 import pytest
 from conftest import PASSWORD, hard_delete, register
+from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import SiteSettings, User, utcnow
+from renar_backend.models import Image, SiteSettings, User, utcnow
 from renar_backend.social.notifier import purge_expired_deletions_once
 
 pytestmark = pytest.mark.regression
@@ -182,22 +185,10 @@ def test_hard_delete_still_works_regardless_of_pending_deletion_flag(client, ali
 def test_delete_account_gcs_custom_poster_image(client, alice):
     """Deleting an account with a custom poster GCs the image file — covers
     accounts.py's image GC loop (line 124) for poster_image_ids."""
-    import base64
-    import io
-
-    from PIL import Image as PILImage
-
-    from renar_backend.database import SessionLocal
-    from renar_backend.models import Image
-
     user, headers = alice
 
     # Grant premium so we can upload a poster
     with SessionLocal() as db:
-        from datetime import timedelta
-
-        from renar_backend.models import utcnow
-
         db.get(User, user["id"]).premium_until = utcnow() + timedelta(days=30)
         db.commit()
 

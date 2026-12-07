@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/01 10:28:30.227538
+Revised: 2026/12/07 15:39:13.140522
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -242,7 +242,7 @@ def strike_and_maybe_ban(ip: str, reason: str) -> tuple[int, float | None]:
     now_dt = datetime.now(UTC)
     try:
         with SessionLocal() as db:
-            strike = _locked_strike(db, ip, reason, now_dt)
+            strike = _locked_strike(db, ip, reason, now_dt=now_dt)
             if strike is None:
                 return 1, time.time() + site_settings.current().ban_minutes * _MINUTE
             return _record_strike(db, strike, now_dt)
@@ -251,7 +251,7 @@ def strike_and_maybe_ban(ip: str, reason: str) -> tuple[int, float | None]:
         return 1, time.time() + site_settings.current().ban_minutes * _MINUTE
 
 
-def _locked_strike(db: Session, ip: str, reason: str, now_dt: datetime) -> Strike | None:
+def _locked_strike(db: Session, ip: str, reason: str, *, now_dt: datetime) -> Strike | None:
     """The IP's strike row, locked and with this offense counted. None when a
     racing insert left no row to find (logged)."""
     # with_for_update() serialises concurrent offenses from the same IP:
@@ -326,10 +326,10 @@ def _cleanup_old_strikes(now: float) -> None:
         with SessionLocal() as db:
             deleted = db.query(Strike).filter(Strike.last_offense_at < cutoff).delete(synchronize_session=False)
             db.commit()
-        task_runs.record_run("strike_cleanup", started, "ok", f"{deleted} strikes dropped")
+        task_runs.record_run("strike_cleanup", started, "ok", detail=f"{deleted} strikes dropped")
     except Exception:
         _log.exception("could not clean up old strikes")
-        task_runs.record_run("strike_cleanup", started, "error", "cleanup failed, see server logs")
+        task_runs.record_run("strike_cleanup", started, "error", detail="cleanup failed, see server logs")
 
 
 # ---------------------------------------------------------------------------

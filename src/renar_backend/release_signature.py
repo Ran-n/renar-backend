@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:51.574454
-Revised: 2026/12/01 10:28:40.643537
+Revised: 2026/12/07 15:39:09.727990
 
 Release signatures in minisign's format, as the updater standard asks:
 anyone can check a release tarball with ``minisign -Vm <file> -P <key>``.
@@ -136,8 +136,17 @@ def _holds(public: bytes, signature: bytes, data: bytes) -> bool:
     return True
 
 
+@dataclass(frozen=True)
+class Statement:
+    """What a release signature states: the version, the file and its BLAKE3 sum."""
+
+    version: str
+    file_name: str
+    blake3_hex: str
+
+
 def check_statement(
-    text: str, version: str, file_name: str, blake3_hex: str, keys: tuple[ReleaseKey, ...] | None = None
+    text: str, statement: Statement, *, keys: tuple[ReleaseKey, ...] | None = None
 ) -> tuple[Minisig, ReleaseKey]:
     """Before the download: the signature is by a trusted key (``keys``, the
     built-in ones by default) and states this version, file and hash. Returns
@@ -149,7 +158,7 @@ def check_statement(
         raise SignatureError("not signed with this server's release key: unknown key id")
     if not _holds(key.public, sig.comment_signature, sig.file_signature + sig.trusted_comment.encode("utf-8")):
         raise SignatureError("not signed with this server's release key: the trusted comment's signature doesn't hold")
-    expected = trusted_comment(version, file_name, blake3_hex)
+    expected = trusted_comment(statement.version, statement.file_name, statement.blake3_hex)
     if sig.trusted_comment != expected:
         raise SignatureError(f"the signature is for another release: {sig.trusted_comment!r}")
     return sig, key
@@ -171,7 +180,7 @@ def public_key(secret: bytes) -> bytes:
     return Ed25519PrivateKey.from_private_bytes(secret).public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
 
 
-def sign(secret: bytes, key: ReleaseKey, blake2b_512: bytes, comment: str) -> str:
+def sign(secret: bytes, key: ReleaseKey, blake2b_512: bytes, *, comment: str) -> str:
     """A ``.minisig`` text for a file whose BLAKE2b-512 hash is ``blake2b_512``."""
     if "\n" in comment or "\r" in comment:
         raise ValueError("a trusted comment is one line")

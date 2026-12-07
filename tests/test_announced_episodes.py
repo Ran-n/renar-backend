@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 11:49:59.650423
-Revised: 2026/12/01 12:50:48.168496
+Revised: 2026/12/07 15:39:15.396435
 
 Episodes TMDB adds to a season after all the ones it listed have aired: the
 show's details announce them, and the catalog must fetch the season again
@@ -49,7 +49,7 @@ def _weekly_show(db, announced: dict | None, known=(1, 2)) -> Title:
             )
         )
     if announced is not None:
-        tmdb_store.upsert_cache(db, title.id, tmdb_store.CacheSlot("details", NO_SEASON), announced)
+        tmdb_store.upsert_cache(db, title.id, tmdb_store.CacheSlot("details", NO_SEASON), payload=announced)
     db.commit()
     return title
 
@@ -117,13 +117,13 @@ def test_season_page_older_than_the_announcement_is_refetched_once(db, monkeypat
     """A season page cached before the announcement is refetched although
     it's "fresh"; one fetched after it, still without the episode, is not."""
     title = _weekly_show(db, None)
-    tmdb_store.upsert_cache(db, title.id, tmdb_store.CacheSlot("season", 1), {"episodes": []})
+    tmdb_store.upsert_cache(db, title.id, tmdb_store.CacheSlot("season", 1), payload={"episodes": []})
     db.commit()
     tmdb_store.upsert_cache(
         db,
         title.id,
         tmdb_store.CacheSlot("details", NO_SEASON),
-        {"last_episode_to_air": {"season_number": 1, "episode_number": 3}},
+        payload={"last_episode_to_air": {"season_number": 1, "episode_number": 3}},
     )
     db.commit()
     calls = _serve_season(monkeypatch, 1, 2)
@@ -177,7 +177,7 @@ def test_sync_episodes_losing_an_insert_race_keeps_the_rest(db, monkeypatch, cap
     monkeypatch.setattr(db, "execute", race_first)
     data = {"episodes": [{"episode_number": 1, "name": "Ours"}, {"episode_number": 2, "name": "Second"}]}
     with caplog.at_level("INFO", logger=tmdb_store.__name__):
-        tmdb_episodes.sync_episodes(db, title, 1, data)
+        tmdb_episodes.sync_episodes(db, title, 1, data=data)
     db.commit()
     assert _numbers(db, title) == [1, 2]
     assert db.query(Episode).filter_by(title_id=title.id, episode_number=1).one().name == "Theirs"
@@ -187,7 +187,7 @@ def test_sync_episodes_losing_an_insert_race_keeps_the_rest(db, monkeypatch, cap
 # ---------- from the background check to Home ----------
 
 
-def _caught_up_show(client, headers, show: tuple[str, int], last_watched) -> None:
+def _caught_up_show(client, headers, show: tuple[str, int], *, last_watched) -> None:
     """A one-season show (`show` = title, tmdb_id) in progress whose two known episodes are watched."""
     title, tmdb_id = show
     body = {"media_type": "tv_show", "status": "watching", "title": title, "tmdb_id": tmdb_id}
@@ -204,7 +204,7 @@ def _caught_up_show(client, headers, show: tuple[str, int], last_watched) -> Non
         db.commit()
 
 
-def _film_in_progress(client, headers, title: str, last_watched) -> None:
+def _film_in_progress(client, headers, title: str, *, last_watched) -> None:
     body = {"media_type": "film", "status": "watching", "title": title}
     r = client.post("/media", json=body, headers=headers)
     assert r.status_code == 201, r.text
@@ -224,9 +224,9 @@ def test_background_check_puts_a_new_episode_on_home(client, alice, monkeypatch)
     Home at #2, its new episode having just aired."""
     _, headers = alice
     now = utcnow()
-    _film_in_progress(client, headers, "Last Watched", now)
-    _film_in_progress(client, headers, "Older", now - timedelta(days=1))
-    _caught_up_show(client, headers, ("Weekly", 1), now - timedelta(days=9))
+    _film_in_progress(client, headers, "Last Watched", last_watched=now)
+    _film_in_progress(client, headers, "Older", last_watched=now - timedelta(days=1))
+    _caught_up_show(client, headers, ("Weekly", 1), last_watched=now - timedelta(days=9))
     assert _watch_next(client, headers) == ["Last Watched", "Older"]
 
     aired = (date.today() - timedelta(days=1)).isoformat()

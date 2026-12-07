@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:51.185249
-Revised: 2026/12/01 10:28:44.991877
+Revised: 2026/12/07 16:08:30.437767
 
 Telling accounts that the legal texts changed (legal_notices.py): accounts
 from before the texts' date are told once in the app and by e-mail, in their
@@ -32,7 +32,7 @@ class Outbox(list):
         super().__init__()
         self.fail: set[str] = set()
 
-    def deliver(self, to, subject, html, text):
+    def deliver(self, to, subject, html, *, text):
         if to in self.fail:
             return MailStatus.failed
         self.append((to, subject, text))
@@ -98,11 +98,11 @@ def test_a_run_stopped_half_way_goes_on_where_it_was(client, mail, monkeypatch):
     real = legal_notices._record
     calls = []
 
-    def stop_after_one(db, user, today, outcome):
+    def stop_after_one(db, user, today, *, outcome):
         if calls:
             raise RuntimeError("killed")
         calls.append(user.id)
-        real(db, user, today, outcome)
+        real(db, user, today, outcome=outcome)
 
     monkeypatch.setattr(legal_notices, "_record", stop_after_one)
     with pytest.raises(RuntimeError):
@@ -205,7 +205,7 @@ def test_a_row_another_run_wrote_first_is_left_alone(client, mail):
     outcome = legal_notices.Outcome()
     with SessionLocal() as db:
         user = db.get(User, user_id)
-        legal_notices._record(db, user, TODAY, outcome)
-        legal_notices._record(db, db.get(User, user_id), TODAY, outcome)  # the other run's turn
+        legal_notices._record(db, user, TODAY, outcome=outcome)
+        legal_notices._record(db, db.get(User, user_id), TODAY, outcome=outcome)  # the other run's turn
     assert (outcome.recorded, outcome.notified) == (1, 1)
     assert len(_notices(user_id)) == 1

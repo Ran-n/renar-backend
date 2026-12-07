@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.713668
-Revised: 2026/12/01 10:28:27.702967
+Revised: 2026/12/07 15:39:11.625224
 
 Watch-time and library statistics for the current user.
 """
@@ -200,6 +200,7 @@ def _stats_payload(
     items: list[LibraryEntry],
     watches: list[tuple[datetime, int | None, DateOrigin | None]],
     corrections: dict[int, int],
+    *,
     clock: _Clock,
 ) -> dict:
     items_by_id = {item.id: item for item in items}
@@ -254,7 +255,7 @@ def get_stats(
             .where(LibraryEntry.user_id == user.id)
         )
     ]
-    return _stats_payload(items, watches, corrections_by_item(db, user.id), _Clock(datetime.now(UTC), utc_offset))
+    return _stats_payload(items, watches, corrections_by_item(db, user.id), clock=_Clock(datetime.now(UTC), utc_offset))
 
 
 def _total_watch_minutes_by_user(db: Session, user_id: int | None = None) -> dict[int, int]:

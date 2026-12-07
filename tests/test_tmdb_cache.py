@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.246595
-Revised: 2026/12/01 10:28:36.234427
+Revised: 2026/12/07 15:39:18.514779
 
 TMDB write-through cache: persistence for tracked titles, freshness
 window, offline fallback, typed Title columns, notifier integration and
@@ -73,7 +73,7 @@ def db():
     session.close()
 
 
-def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
+def add_show(client, headers, monkeypatch, *, tmdb_id: int = 100) -> dict:
     """Track a TV show; the add itself syncs details from (patched) TMDB."""
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(

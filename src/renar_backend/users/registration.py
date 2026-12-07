@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.988054
-Revised: 2026/12/06 21:49:33.988054
+Revised: 2026/12/07 15:39:13.002953
 
 Making an account: the one path behind POST /auth/register and the server's
 ``user-create`` command, so both keep the same username rules, email
@@ -67,7 +67,7 @@ def skip_email_confirmation(user: User) -> None:
     user.email_confirmation_bypassed = True
 
 
-def create_for_operator(db: Session, username: str, email: str, password: str) -> User:
+def create_for_operator(db: Session, username: str, email: str, *, password: str) -> User:
     """The server operator's account creation (``user-create``): the form's checks, none of a stranger's gates.
 
     No human check, invite or closed-registration switch applies, and no code is emailed: the operator vouches

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.607537
-Revised: 2026/12/01 10:28:35.064282
+Revised: 2026/12/07 15:39:17.454794
 
 Premium accounts: badge derivation, style colors, verification requests,
 custom posters (upload + GC) and the admin grant/revoke/verify actions.
@@ -68,7 +68,7 @@ def _image_count() -> int:
         db.close()
 
 
-def _add_film(client, headers, title: str = "Heat", tmdb_id: int = 949) -> dict:
+def _add_film(client, headers, title: str = "Heat", *, tmdb_id: int = 949) -> dict:
     r = client.post("/media", json={"media_type": "film", "title": title, "tmdb_id": tmdb_id}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()

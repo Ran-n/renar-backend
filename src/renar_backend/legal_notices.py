@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:49.693546
-Revised: 2026/12/01 10:28:40.080393
+Revised: 2026/12/07 15:39:09.476630
 
 Telling accounts that the legal texts changed: an in-app notification and
 an e-mail, in each account's language, to every account created before
@@ -109,7 +109,7 @@ def _unmailed():
     )
 
 
-def _record(db: Session, user: User, today: date, outcome: Outcome) -> None:
+def _record(db: Session, user: User, today: date, *, outcome: Outcome) -> None:
     """Write one account's row and, unless it is banned, its notification,
     together; a row another run wrote first means it was told already."""
     applies_on = today + timedelta(days=NOTICE_DAYS)
@@ -137,9 +137,9 @@ def _record(db: Session, user: User, today: date, outcome: Outcome) -> None:
     outcome.recorded += 1
 
 
-def _email_one(db: Session, notice: LegalNotice, user: User, outcome: Outcome) -> None:
+def _email_one(db: Session, notice: LegalNotice, user: User, *, outcome: Outcome) -> None:
     m = message(user.language, user.username, notice.applies_on)
-    status = mailer.deliver(user.email, m.subject, m.html, m.text)
+    status = mailer.deliver(user.email, m.subject, m.html, text=m.text)
     if status != MailStatus.sent:
         db.rollback()
         outcome.email_failed += 1
@@ -155,7 +155,7 @@ def _record_all(db: Session, today: date, outcome: Outcome) -> None:
     while users := list(db.scalars(_untold().where(User.id > last).limit(BATCH))):
         for user in users:
             last = user.id  # never the same account twice in one run, whatever happened to it
-            _record(db, user, today, outcome)
+            _record(db, user, today, outcome=outcome)
 
 
 def _email_all(db: Session, outcome: Outcome) -> None:
@@ -173,7 +173,7 @@ def _email_all(db: Session, outcome: Outcome) -> None:
             return
         notice, user = row
         last = user.id
-        _email_one(db, notice, user, outcome)
+        _email_one(db, notice, user, outcome=outcome)
 
 
 def send_all(db: Session, today: date | None = None) -> Outcome:

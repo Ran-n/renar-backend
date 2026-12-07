@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:28:08.025461
-Revised: 2026/12/02 14:36:54.885107
+Revised: 2026/12/07 15:39:19.348606
 
 Item 63: the cost of the correction triggers on a bulk mark of 500 episodes, the
 measure the item names: `POST /media/{id}/episodes/bulk` with 500 episodes, timed with the
@@ -60,7 +60,7 @@ def _switch_corrections(switch: str) -> None:
             conn.execute(text(f"ALTER TABLE episode_watches {switch} TRIGGER {name}"))
 
 
-def _timed_mark(client, headers, item_id: int, switch: str) -> float:
+def _timed_mark(client, headers, item_id: int, *, switch: str) -> float:
     """One timed bulk mark of every episode with the corrections ENABLEd or DISABLEd, then undone."""
     _switch_corrections(switch)
     episodes = list(range(1, BULK + 1))
@@ -76,12 +76,12 @@ def _timed_mark(client, headers, item_id: int, switch: str) -> float:
 def _best_times(client, headers, item_id: int) -> tuple[float, float]:
     """The best (without, with) time over interleaved runs, after warm-up runs of both."""
     for _ in range(WARM_UP_RUNS):
-        _timed_mark(client, headers, item_id, "DISABLE")
-        _timed_mark(client, headers, item_id, "ENABLE")
+        _timed_mark(client, headers, item_id, switch="DISABLE")
+        _timed_mark(client, headers, item_id, switch="ENABLE")
     without, with_corrections = [], []
     for _ in range(RUNS):
-        without.append(_timed_mark(client, headers, item_id, "DISABLE"))
-        with_corrections.append(_timed_mark(client, headers, item_id, "ENABLE"))
+        without.append(_timed_mark(client, headers, item_id, switch="DISABLE"))
+        with_corrections.append(_timed_mark(client, headers, item_id, switch="ENABLE"))
     return min(without), min(with_corrections)
 
 

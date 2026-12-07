@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/01 11:22:08.768526
+Revised: 2026/12/07 15:39:13.074494
 
 Import a Renar-native export (users/export.py's .7z of profile/library/
 comments/social JSON) back into an account — the write side of GDPR Art.
@@ -352,7 +352,7 @@ def _place_and_service(db: Session, row: dict, dropped: Counter[str]) -> tuple[W
     return place, provider_id
 
 
-def _import_watch_events(db: Session, item_id: int, rows: list, dropped: Counter[str]) -> int:
+def _import_watch_events(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> int:
     """Add the export's watch events the entry doesn't have yet and return how
     many. An event is the same when entry, season, episode and watched_at are,
     counted as a multiset: the n-th file row with one key is added only when the
@@ -373,44 +373,56 @@ def _import_watch_events(db: Session, item_id: int, rows: list, dropped: Counter
         if added >= MAX_IMPORT_REWATCHES:
             dropped["watch events over the import limit"] += 1
             break
-        season, episode = row.get("season"), row.get("episode")
-        if season is None and episode is None:
-            season_no = episode_no = None
-        else:
-            season_no, episode_no = episode_number(season), episode_number(episode)
-            if season_no is None or episode_no is None:
-                dropped["watch events without a usable number"] += 1
-                continue
-        watched_at = _parse_iso(row.get("watched_at"))
-        if watched_at is None:
-            dropped["watch events without a date"] += 1
+        key = _event_key(row, dropped)
+        if key is None:
             continue
-        if watched_at.tzinfo is None:
-            watched_at = watched_at.replace(tzinfo=UTC)
-        key = (season_no, episode_no, watched_at)
         in_file[key] += 1
         if in_file[key] <= existing[key]:
             continue
-        place, provider_id = _place_and_service(db, row, dropped)
-        db.add(
-            WatchEvent(
-                media_item_id=item_id,
-                season=season_no,
-                episode=episode_no,
-                watched_at=watched_at,
-                rating=_rating(row, dropped),
-                is_initial=True if row.get("is_first_watch") is True else None,
-                utc_offset_minutes=_utc_offset(row.get("utc_offset_minutes")),
-                date_origin=_origin(row.get("date_origin")),
-                place=place,
-                provider_id=provider_id,
-            )
-        )
+        db.add(WatchEvent(media_item_id=item_id, **_event_fields(db, row, key, dropped=dropped)))
         added += 1
     return added
 
 
-def _import_episode_watches(db: Session, item_id: int, rows: list, dropped: Counter[str]) -> int:
+def _event_key(row: dict, dropped: Counter[str]) -> tuple | None:
+    """(season, episode, watched_at) of an exported watch event, both numbers
+    None for a film's; None (and counted in ``dropped``) when a number or the
+    date is unusable. A date without a time zone is UTC."""
+    season, episode = row.get("season"), row.get("episode")
+    if season is None and episode is None:
+        season_no = episode_no = None
+    else:
+        season_no, episode_no = episode_number(season), episode_number(episode)
+        if season_no is None or episode_no is None:
+            dropped["watch events without a usable number"] += 1
+            return None
+    watched_at = _parse_iso(row.get("watched_at"))
+    if watched_at is None:
+        dropped["watch events without a date"] += 1
+        return None
+    if watched_at.tzinfo is None:
+        watched_at = watched_at.replace(tzinfo=UTC)
+    return season_no, episode_no, watched_at
+
+
+def _event_fields(db: Session, row: dict, key: tuple, *, dropped: Counter[str]) -> dict:
+    """The columns of the WatchEvent an exported row makes, beside its entry."""
+    season_no, episode_no, watched_at = key
+    place, provider_id = _place_and_service(db, row, dropped)
+    return {
+        "season": season_no,
+        "episode": episode_no,
+        "watched_at": watched_at,
+        "rating": _rating(row, dropped),
+        "is_initial": True if row.get("is_first_watch") is True else None,
+        "utc_offset_minutes": _utc_offset(row.get("utc_offset_minutes")),
+        "date_origin": _origin(row.get("date_origin")),
+        "place": place,
+        "provider_id": provider_id,
+    }
+
+
+def _import_episode_watches(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> int:
     """Add the export's episode watches the entry doesn't have yet and return
     how many. No commit."""
     seen = {
@@ -445,7 +457,7 @@ def _import_episode_watches(db: Session, item_id: int, rows: list, dropped: Coun
     return len(seen) - before
 
 
-def _import_season_ratings(db: Session, item_id: int, rows: list, dropped: Counter[str]) -> None:
+def _import_season_ratings(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> None:
     """Add the export's season grades the account doesn't have yet. An
     existing grade wins (same "never overwrite" rule as the entry's own
     rating); a malformed row is skipped. No commit."""
@@ -555,12 +567,12 @@ class _LibraryImport:
             item_id = self._add_entry(library_row)
         elif not self._reconcile_existing(item_id, row):
             return
-        added = _import_episode_watches(self.db, item_id, row.get("episode_watches"), self.dropped)
+        added = _import_episode_watches(self.db, item_id, row.get("episode_watches"), dropped=self.dropped)
         if added:
             self.touched_items.add(item_id)
             self.summary["episodes"] += added
-        _import_watch_events(self.db, item_id, row.get("watch_events"), self.dropped)
-        _import_season_ratings(self.db, item_id, row.get("season_ratings"), self.dropped)
+        _import_watch_events(self.db, item_id, row.get("watch_events"), dropped=self.dropped)
+        _import_season_ratings(self.db, item_id, row.get("season_ratings"), dropped=self.dropped)
         self.db.commit()
 
     def _add_entry(self, item: _LibraryRow) -> int:
@@ -611,7 +623,7 @@ class _LibraryImport:
             self.db.commit()
 
 
-def _import_library(db: Session, user_id: int, rows: list[dict], summary: dict) -> None:
+def _import_library(db: Session, user_id: int, rows: list[dict], *, summary: dict) -> None:
     """Each existing row is locked (`with_for_update`) and committed
     individually rather than batched into one transaction spanning the whole
     file. Every row already carries a full field snapshot read from this
@@ -748,7 +760,7 @@ class _CommentImport:
         return True
 
 
-def _import_comments(db: Session, user_id: int, rows: list[dict], summary: dict) -> None:
+def _import_comments(db: Session, user_id: int, rows: list[dict], *, summary: dict) -> None:
     _set(user_id, stage="Importing comments", done=0, total=len(rows))
     rows = _dicts(rows)
     job = _CommentImport(db, user_id, summary)
@@ -769,7 +781,7 @@ def _account_id(db: Session, username: object) -> int | None:
     return db.query(User.id).filter(User.username == name).scalar() if name else None
 
 
-def _import_blocks(db: Session, user_id: int, social: dict, summary: dict) -> None:
+def _import_blocks(db: Session, user_id: int, social: dict, *, summary: dict) -> None:
     """Re-apply the export's block list. Losing it would quietly put blocked
     people back in view, so it is restored like any other own decision."""
     dropped: Counter[str] = Counter()
@@ -783,8 +795,8 @@ def _import_blocks(db: Session, user_id: int, social: dict, summary: dict) -> No
     log_dropped(user_id, "block list", dropped)
 
 
-def _import_social(db: Session, user_id: int, social: dict, summary: dict) -> None:
-    _import_blocks(db, user_id, social, summary)
+def _import_social(db: Session, user_id: int, social: dict, *, summary: dict) -> None:
+    _import_blocks(db, user_id, social, summary=summary)
     blocked = blocked_pair_ids(db, user_id)
     following = social.get("following")
     following = following if isinstance(following, list) else []
@@ -828,7 +840,7 @@ def _empty_summary() -> dict:
     }
 
 
-def _import_archive(db: Session, user_id: int, archive_bytes: bytes, summary: dict) -> None:
+def _import_archive(db: Session, user_id: int, archive_bytes: bytes, *, summary: dict) -> None:
     members = archive_reader.read(archive_bytes, _MEMBERS)
     profile = load_json(members, "profile.json") or {}
     library = load_json(members, "library.json") or []
@@ -840,12 +852,12 @@ def _import_archive(db: Session, user_id: int, archive_bytes: bytes, summary: di
     _apply_profile(user, profile)
     db.commit()
 
-    _import_library(db, user_id, library, summary)
+    _import_library(db, user_id, library, summary=summary)
     # Home orders by last_watched_at, which the library rows don't carry
     restamp_last_watched(db, user_id)
     db.commit()
-    _import_comments(db, user_id, comments, summary)
-    _import_social(db, user_id, social, summary)
+    _import_comments(db, user_id, comments, summary=summary)
+    _import_social(db, user_id, social, summary=summary)
 
 
 def _log_finished(user_id: int, summary: dict) -> None:
@@ -863,7 +875,7 @@ def run(user_id: int, archive_bytes: bytes) -> None:
     db: Session = SessionLocal()
     summary = _empty_summary()
     try:
-        _import_archive(db, user_id, archive_bytes, summary)
+        _import_archive(db, user_id, archive_bytes, summary=summary)
         _set(user_id, stage="Done", finished=True, summary=summary, error=None)
         _mark_job_finished(user_id, None, summary)
         _log_finished(user_id, summary)

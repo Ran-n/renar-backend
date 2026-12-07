@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/06 23:14:20.465687
++ Revised: 	2026/12/07 23:06:07.221480
 -->
 
 # Backlog
@@ -14,7 +14,7 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **14** | **35** |
+| **15** | **34** |
 
 Next backlog number: 40
 
@@ -41,7 +41,6 @@ Next backlog number: 40
 - [B22. Add live tests against TMDB, TheTVDB, Brevo and Turnstile](#b22-add-live-tests-against-tmdb-thetvdb-brevo-and-turnstile)
 - [B23. Add rendered browser tests for the admin panel](#b23-add-rendered-browser-tests-for-the-admin-panel)
 - [B24. Fetch TMDB in parallel in the notifier checks and the translation warm-up](#b24-fetch-tmdb-in-parallel-in-the-notifier-checks-and-the-translation-warm-up)
-- [B25. Enforce the clean-code limits with ruff and a file-length check](#b25-enforce-the-clean-code-limits-with-ruff-and-a-file-length-check)
 - [B26. Split `users/tvtime_import.py` into a package by import stage](#b26-split-userstvtime_importpy-into-a-package-by-import-stage)
 - [B27. Split the admin panel page modules](#b27-split-the-admin-panel-page-modules)
 - [B28. Split `models.py` by domain](#b28-split-modelspy-by-domain)
@@ -886,32 +885,6 @@ time.
   session per title").
 - Tests: ordering, one failure among successes, the cap honoured.
 
-## B25. Enforce the clean-code limits with ruff and a file-length check
-
-**Added:** 2026-11-21 · Area: Code quality
-**Why:** `~/.claude/memory/feedback_clean_code.md` (Enforcement) wants the
-size and complexity limits checked by the linter, and
-`~/.claude/memory/reference_lint_configs.md` gives the Python settings:
-select `C901`, `PLR0911`-`PLR0917`, `PLR1702`, `RUF100`, `PGH004`, with
-`max-complexity = 10`, `max-args = 4`, `max-positional-args = 3`,
-`max-statements = 25`, `max-branches = 10`, `max-nested-blocks = 3`,
-`max-locals = 10`, plus `pylint --disable=all --enable=C0302
---max-module-lines=500` for file length and a check that every `# noqa`
-carries a reason. `pyproject.toml` selects only `E, F, I, B, UP, SIM`.
-Run with those limits on 2026-11-21, ruff reports 330 findings in `src/`
-(123 PLR0917, 57 PLR0913, 30 PLR1702, 30 PLR0915, 17 PLR0914, 16 C901,
-14 PLR0912, 3 PLR0911, plus 40 boolean-flag FBT findings); 75 functions
-are over 40 lines and 14 files over 500 lines.
-**Goal:** `uv run ruff check` enforces the limits; every existing violation
-is either fixed by items B26-B29 or carries a `# noqa: <CODE> <reason>`.
-
-### Notes
-- Found by the standards audit (former item 38).
-- Land the config with per-file ignores for the files B26-B29 will split,
-  and remove each ignore with its split, so the repo is never red.
-- The two existing `# noqa: UP037` lines (`models.py` 885, `schemas.py`
-  945) already carry reasons.
-
 ## B26. Split `users/tvtime_import.py` into a package by import stage
 
 **Added:** 2026-11-21 · Area: Code structure
@@ -925,7 +898,7 @@ library, lists, progress), each under 200 lines, with the same behaviour
 and tests.
 
 ### Notes
-- Found by the standards audit (former item 38). After B25.
+- Found by the standards audit (former item 38). B25 (the limits enforced) is done.
 - Tests: `tests/test_imports.py` (1395 lines) and
   `tests/test_tvtime_import_gaps.py` (2460 lines) pin it; split them along
   the same lines. Grep every importer of `tvtime_import` first
@@ -946,7 +919,7 @@ separate modules (a template per page, or small render functions per
 card), each file under 200 lines.
 
 ### Notes
-- Found by the standards audit (former item 38). After B25; B23's rendered
+- Found by the standards audit (former item 38). B25 is done; B23's rendered
   tests should exist first so the split can be checked visually.
 - `docs/design-decisions.md`, "Admin panel: server-rendered HTML behind a
   login form + TOTP", keeps server-rendered HTML; a template engine
@@ -963,7 +936,7 @@ every domain (users, titles, library, social, imports, admin, premium).
 sweep required); the no-shim note below applies to `models` only.
 
 ### Notes
-- Found by the standards audit (former item 38). After B25.
+- Found by the standards audit (former item 38). B25 (the limits enforced) is done.
 - No re-export shims: the rule forbids renaming re-exports and code in
   `__init__.py`, so every importer changes (grep `from .models import`,
   `from renar_backend.models import`, Alembic's `env.py`).
@@ -975,18 +948,19 @@ sweep required); the no-shim note below applies to `models` only.
 
 **Added:** 2026-11-21 · Area: Code structure
 **Why:** `~/.claude/memory/feedback_clean_code.md` hard stop of 500 lines
-per file, 40 per function. Besides B26-B28: `routers/media.py` 1504 lines
+per file, 40 per function (each file below carries a `# File-size reason`
+until it is split; `tests/test_code_limits.py` checks). Besides B26-B28: `routers/media.py` 1504 lines
 (`list_media` 101), `routers/auth.py` 781 (`register` 136),
 `update_check.py` 616, `users/security.py` 603, `social/notifier.py` 608,
 `users/renar_import.py` 550 (`_import_library` 101), `routers/tmdb.py`
-509. Also over 40 lines: `_test_server.py::main` 171,
+509, `db_triggers.py` 683, `self_update.py` 523. Also over 40 lines: `_test_server.py::main` 171,
 `routers/upcoming.py::get_upcoming_history` 126,
 `routers/stats.py::get_stats` 114.
 **Goal:** each of these files is split by responsibility, under 500 lines,
 and each listed function under 40, with behaviour unchanged.
 
 ### Notes
-- Found by the standards audit (former item 38). After B25. Can be done one
+- Found by the standards audit (former item 38). B25 (the limits enforced) is done. Can be done one
   file per sitting; promote one file at a time.
 
 ## B30. Choose a source-tree skeleton for Python FastAPI backends and move to it

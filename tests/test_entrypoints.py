@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.076048
-Revised: 2026/12/01 10:28:33.420596
+Revised: 2026/12/07 15:39:15.834816
 
 Process entrypoints, with the server itself stubbed: `be` picking up the TLS
 certificate and the uvicorn options it passes, the admin console-script
@@ -157,11 +157,10 @@ def test_middleware_stack_puts_the_abuse_guard_outside_usage_tracking(abuse_guar
     assert names == expected
 
 
-def test_lifespan_keeps_the_settings_snapshot_fresh_with_the_abuse_guard_off(monkeypatch):
-    """client_ip reads site_settings.snapshot(). With ABUSE_GUARD_ENABLED=false
-    nothing else refreshes it, so the lifespan must: load it before the first
-    request, then keep_fresh() picks up a later change. The config default
-    (trust_proxy_headers off) is what a stale snapshot would still show."""
+@pytest.fixture
+def lifespan_without_guard(monkeypatch):
+    """The app's lifespan with the abuse guard off and its background work
+    stubbed, and a settings cache that refreshes every 10 ms."""
     monkeypatch.setattr(settings, "secret_key", "a-real-production-secret-0123456789")
     monkeypatch.setattr(settings, "abuse_guard_enabled", False)
     monkeypatch.setattr(main, "exit_when_orphaned", lambda: None)
@@ -171,27 +170,33 @@ def test_lifespan_keeps_the_settings_snapshot_fresh_with_the_abuse_guard_off(mon
     monkeypatch.setattr(site_settings, "_cached", None)
     monkeypatch.setattr(site_settings, "_cache_ts", 0.0)
 
-    def store_trust(**fields) -> None:
-        with SessionLocal() as db:
-            for name, value in fields.items():
-                setattr(get_site_settings(db), name, value)
-            db.commit()
 
+def _store_trust(value: bool) -> None:
+    with SessionLocal() as db:
+        get_site_settings(db).trust_proxy_headers = value
+        db.commit()
+
+
+async def _snapshot_follows_a_change() -> None:
+    async with main.lifespan(main.app):
+        assert site_settings.snapshot().trust_proxy_headers is True  # loaded before any request
+        _store_trust(False)
+        for _ in range(500):
+            if not site_settings.snapshot().trust_proxy_headers:
+                return
+            await asyncio.sleep(0.01)
+        raise AssertionError("keep_fresh never refreshed the snapshot")
+
+
+def test_lifespan_keeps_the_settings_snapshot_fresh_with_the_abuse_guard_off(lifespan_without_guard):
+    """client_ip reads site_settings.snapshot(). With ABUSE_GUARD_ENABLED=false
+    nothing else refreshes it, so the lifespan must: load it before the first
+    request, then keep_fresh() picks up a later change. The config default
+    (trust_proxy_headers off) is what a stale snapshot would still show."""
     with SessionLocal() as db:
         original = get_site_settings(db).trust_proxy_headers
-    store_trust(trust_proxy_headers=True)
-
-    async def _scenario():
-        async with main.lifespan(main.app):
-            assert site_settings.snapshot().trust_proxy_headers is True  # loaded before any request
-            store_trust(trust_proxy_headers=False)
-            for _ in range(500):
-                if not site_settings.snapshot().trust_proxy_headers:
-                    return
-                await asyncio.sleep(0.01)
-            raise AssertionError("keep_fresh never refreshed the snapshot")
-
+    _store_trust(True)
     try:
-        asyncio.run(_scenario())
+        asyncio.run(_snapshot_follows_a_change())
     finally:
-        store_trust(trust_proxy_headers=original)
+        _store_trust(original)

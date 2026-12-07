@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:55.818208
-Revised: 2026/12/01 10:28:25.697572
+Revised: 2026/12/07 15:39:10.806310
 
 Admin moderation of user reports: reported reviews (with delete) and
 reported users (with a link to the user's admin page, where ban and edit
@@ -52,7 +52,7 @@ def reasons_cell(reasons: list[str]) -> str:
     return "<br>".join(shown) if shown else "&mdash;"
 
 
-def latest_reasons(db: Session, model: type, target_column, target_ids: list[int]) -> dict[int, list[str]]:
+def latest_reasons(db: Session, model: type, target_column, *, target_ids: list[int]) -> dict[int, list[str]]:
     """`{target_id: [reason, ...]}` newest first, for the targets on the page
     (one query, not one per row)."""
     reasons: dict[int, list[str]] = {}
@@ -124,7 +124,7 @@ def _render_reported_reviews(reviews: list[tuple[Review, int]], reasons: dict[in
         </tr>"""
     headers = ["Author", "Title", "Review", "Reports", "Latest reasons", "Posted", ""]
     inner = _table("Reported reviews", len(reviews), _ReportRows(headers, rows, "No reported reviews"))
-    return _usage_page("Reported Reviews", _FLAG_ICON, (_P, "Admin"), inner)
+    return _usage_page("Reported Reviews", _FLAG_ICON, (_P, "Admin"), inner=inner)
 
 
 def _render_reported_users(users: list[tuple[User, int]], reasons: dict[int, list[str]]) -> str:
@@ -146,7 +146,7 @@ def _render_reported_users(users: list[tuple[User, int]], reasons: dict[int, lis
         </tr>"""
     headers = ["User", "Reports", "Latest reasons", "Joined", ""]
     inner = _table("Reported users", len(users), _ReportRows(headers, rows, "No reported users"))
-    return _usage_page("Reported Users", _FLAG_ICON, (_P, "Admin"), inner)
+    return _usage_page("Reported Users", _FLAG_ICON, (_P, "Admin"), inner=inner)
 
 
 @router.get("/reported-reviews", response_class=HTMLResponse, include_in_schema=False)
@@ -172,7 +172,7 @@ def list_reported_reviews(
     }
     # one deleted between the two queries is simply gone from the list
     reviews = [(reviews_by_id[review_id], n) for review_id, n in counts if review_id in reviews_by_id]
-    return _render_reported_reviews(reviews, latest_reasons(db, ReviewReport, ReviewReport.review_id, ids))
+    return _render_reported_reviews(reviews, latest_reasons(db, ReviewReport, ReviewReport.review_id, target_ids=ids))
 
 
 def _review_or_404(db: Session, review_id: int) -> Review:
@@ -182,7 +182,7 @@ def _review_or_404(db: Session, review_id: int) -> Review:
     return review
 
 
-def _review_measure(db: Session, review: Review, action: ModerationAction, decision: DecisionForm) -> Measure:
+def _review_measure(db: Session, review: Review, action: ModerationAction, *, decision: DecisionForm) -> Measure:
     return Measure(
         action=action,
         reason=parse_reason(action, decision.reason),
@@ -203,7 +203,7 @@ def delete_reported_review(
     db: Session = Depends(get_db),
 ):
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_removed, decision)
+    measure = _review_measure(db, review, ModerationAction.review_removed, decision=decision)
     record_and_notify(db, measure, background_tasks)
     db.delete(review)  # ORM delete cascades the review's reactions and reports
     db.commit()
@@ -221,7 +221,7 @@ def dismiss_review_reports(
     """Keep the review, clear its reports, and tell each reporter no rule
     was broken (DSA art. 16(5))."""
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_report_dismissed, decision)
+    measure = _review_measure(db, review, ModerationAction.review_report_dismissed, decision=decision)
     if not measure.reporters:
         raise HTTPException(status_code=404, detail="This review has no reports")
     record_and_notify(db, measure, background_tasks)
@@ -247,7 +247,7 @@ def list_reported_users(
     ids = [user_id for user_id, _n in counts]
     users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_(ids)).all()}
     users = [(users_by_id[user_id], n) for user_id, n in counts if user_id in users_by_id]
-    return _render_reported_users(users, latest_reasons(db, UserReport, UserReport.reported_user_id, ids))
+    return _render_reported_users(users, latest_reasons(db, UserReport, UserReport.reported_user_id, target_ids=ids))
 
 
 @router.post("/reported-users/{user_id}/dismiss", include_in_schema=False)

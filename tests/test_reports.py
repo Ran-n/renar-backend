@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:53.369566
-Revised: 2026/12/01 10:28:35.306724
+Revised: 2026/12/07 15:39:17.799986
 
 Reporting reviews and profiles to the moderators: report/unreport,
 `reported_by_me`, cleanup on review and account deletion, and the two admin
@@ -227,7 +227,7 @@ def test_concurrent_report_keeps_the_first(alice, bob, monkeypatch, caplog):
                 db,
                 reports.ReportTarget(UserReport, UserReport.reported_user_id, bob_user["id"], UserReport.reporter_id),
                 alice_user["id"],
-                "",
+                reason="",
             )
     assert stored is False
     assert "kept the first" in caplog.text

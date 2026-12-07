@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/12/01 10:28:29.475071
+Revised: 2026/12/07 15:57:13.116566
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -127,7 +127,7 @@ def verify_code(code: str, code_hash: str) -> bool:
         return False
 
 
-def send_confirmation_email(to_address: str, code: str, purpose: str, user_id: int) -> None:
+def send_confirmation_email(to_address: str, code: str, purpose: str, *, user_id: int) -> None:
     """Without BREVO_API_KEY nothing is sent; the code is then only readable
     in the log at LOG_LEVEL=DEBUG (a development machine), never with the
     address it belongs to."""
@@ -141,7 +141,7 @@ def send_confirmation_email(to_address: str, code: str, purpose: str, user_id: i
         to_address,
         _SUBJECTS.get(purpose, "Confirm your Renar email"),
         _HTML_TEMPLATE.format(intro=intro, code=code, ttl=ss.confirmation_code_ttl_minutes, logo_url=_LOGO_URL),
-        f"{intro}\n\nYour confirmation code is: {code}\n\n"
+        text=f"{intro}\n\nYour confirmation code is: {code}\n\n"
         f"This code expires in {ss.confirmation_code_ttl_minutes} minutes.",
     )
 
@@ -167,7 +167,7 @@ def _target_email(user: User, purpose: str) -> str:
     return user.pending_email if purpose == "change_confirm" else user.email
 
 
-def create_and_send_code(db: Session, user: User, purpose: str, background_tasks) -> None:
+def create_and_send_code(db: Session, user: User, purpose: str, *, background_tasks) -> None:
     """Invalidates any prior un-consumed code of this purpose for `user`,
     inserts a new one, commits, and schedules the send. Synchronous DB write
     (the caller/tests can rely on the row existing immediately after this
@@ -184,7 +184,7 @@ def create_and_send_code(db: Session, user: User, purpose: str, background_tasks
         )
     )
     db.commit()
-    background_tasks.add_task(send_confirmation_email, _target_email(user, purpose), code, purpose, user.id)
+    background_tasks.add_task(send_confirmation_email, _target_email(user, purpose), code, purpose, user_id=user.id)
 
 
 def _rejected(detail: str) -> HTTPException:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.937725
-Revised: 2026/12/01 11:22:08.501804
+Revised: 2026/12/07 15:39:17.518414
 
 Property-based tests (hypothesis) for the watch history items:
 - 58: for any sequence of statuses, the stored history is that sequence without
@@ -91,7 +91,7 @@ _steps = st.lists(
 )
 
 
-def _apply(client, headers, item_id: int, step: tuple[str, int, int]) -> None:
+def _apply(client, headers, item_id: int, *, step: tuple[str, int, int]) -> None:
     action, episode, days_ago = step
     url = f"/media/{item_id}/episodes/1/{episode}"
     if action == "mark":
@@ -114,7 +114,7 @@ def test_last_watched_is_the_newest_watch_after_any_sequence(client, alice, step
         "/media", json={"media_type": "tv_show", "title": "Prop Show", "total_episodes": 3}, headers=headers
     ).json()
     for step in steps:
-        _apply(client, headers, show["id"], step)
+        _apply(client, headers, show["id"], step=step)
     with SessionLocal() as db:
         watches = [w for (w,) in db.query(EpisodeWatch.watched_at).filter(EpisodeWatch.media_item_id == show["id"])]
         stamp = db.get(LibraryEntry, show["id"]).last_watched_at

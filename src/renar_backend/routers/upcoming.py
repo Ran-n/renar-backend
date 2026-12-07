@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/12/01 10:28:27.939426
+Revised: 2026/12/07 15:39:11.758171
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
@@ -73,7 +73,7 @@ def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
     }
 
 
-def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None, media_type: MediaType | None):
+def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None, *, media_type: MediaType | None):
     query = (
         db.query(LibraryEntry, Title)
         .join(Title, LibraryEntry.title_id == Title.id)
@@ -108,7 +108,7 @@ def get_upcoming(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    rows = _upcoming_query(db, user.id, status_filter, media_type).all()
+    rows = _upcoming_query(db, user.id, status_filter, media_type=media_type).all()
     today = date.today()
     # Next-episode/release-date data is synced onto Title in the background
     # (notifier.run_periodic) and on add/visit (refresh_title_details), so
@@ -221,7 +221,7 @@ def _ranked_episodes(db: Session, title_ids, cut: _HistoryCut) -> list[Episode]:
     return db.query(RankedEpisode).filter(ranked.c.rank <= cut.limit).all()
 
 
-def _tv_history(db: Session, background_tasks: BackgroundTasks, user_id: int, cut: _HistoryCut) -> list[dict]:
+def _tv_history(db: Session, background_tasks: BackgroundTasks, user_id: int, *, cut: _HistoryCut) -> list[dict]:
     tv_query = (
         db.query(LibraryEntry, Title)
         .join(Title, LibraryEntry.title_id == Title.id)
@@ -309,7 +309,7 @@ def get_upcoming_history(
     cut = _HistoryCut(query.status_filter, _history_cutoff(query.before, today), today, query.limit)
     out = []
     if query.media_type is None or query.media_type == MediaType.tv_show:
-        out.extend(_tv_history(db, background_tasks, user.id, cut))
+        out.extend(_tv_history(db, background_tasks, user.id, cut=cut))
     if query.media_type is None or query.media_type == MediaType.film:
         out.extend(_film_history(db, user.id, cut))
     out.sort(key=lambda e: e["date"], reverse=True)

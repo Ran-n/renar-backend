@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/12/01 10:28:31.746207
+Revised: 2026/12/07 15:39:14.614740
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -580,7 +580,7 @@ def test_admin_periodic_tasks_shows_recorded_run(client, admin_enabled):
     from renar_backend import task_runs
     from renar_backend.models import utcnow
 
-    task_runs.record_run("episode_check", utcnow(), "ok", "3 new notifications")
+    task_runs.record_run("episode_check", utcnow(), "ok", detail="3 new notifications")
     r = client.get("/admin/periodic-tasks", headers=admin_enabled)
     assert "3 new notifications" in r.text
     assert "OK" in r.text
@@ -590,7 +590,7 @@ def test_admin_periodic_tasks_shows_error_status(client, admin_enabled):
     from renar_backend import task_runs
     from renar_backend.models import utcnow
 
-    task_runs.record_run("strike_cleanup", utcnow(), "error", "db timeout")
+    task_runs.record_run("strike_cleanup", utcnow(), "error", detail="db timeout")
     r = client.get("/admin/periodic-tasks", headers=admin_enabled)
     assert "db timeout" in r.text
     assert "Error" in r.text
@@ -695,8 +695,8 @@ def test_task_runs_record_run_updates_existing_row(admin_enabled):
     from renar_backend import task_runs
     from renar_backend.models import PeriodicTaskRun, utcnow
 
-    task_runs.record_run("strike_cleanup", utcnow(), "ok", "first run")
-    task_runs.record_run("strike_cleanup", utcnow(), "ok", "second run")
+    task_runs.record_run("strike_cleanup", utcnow(), "ok", detail="first run")
+    task_runs.record_run("strike_cleanup", utcnow(), "ok", detail="second run")
 
     with SessionLocal() as db:
         rows = db.query(PeriodicTaskRun).filter(PeriodicTaskRun.task_key == "strike_cleanup").all()
@@ -716,7 +716,7 @@ def test_task_runs_record_run_swallows_db_error(admin_enabled, monkeypatch):
 
     monkeypatch.setattr(tr_mod, "SessionLocal", _exploding_session)
     # Must not raise:
-    task_runs.record_run("episode_check", utcnow(), "ok", "ignored")
+    task_runs.record_run("episode_check", utcnow(), "ok", detail="ignored")
 
 
 def test_task_runs_list_runs_raises_when_the_table_cant_be_read(admin_enabled, monkeypatch):

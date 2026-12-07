@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.044778
-Revised: 2026/12/01 10:28:27.853966
+Revised: 2026/12/07 15:39:11.691065
 
 Proxy against TMDB so the API key never reaches clients.
 
@@ -70,7 +70,7 @@ def _locale_params(language: str) -> dict | None:
     return {"language": locale} if locale else None
 
 
-def _poster_overrides(db: Session, user: User, media_type: str, tmdb_ids: set[int]) -> dict[int, str]:
+def _poster_overrides(db: Session, user: User, media_type: str, *, tmdb_ids: set[int]) -> dict[int, str]:
     """tmdb_id -> custom poster URL for this premium user's library entries.
 
     Explore/Search/Trending otherwise build poster_url straight from TMDB's
@@ -153,13 +153,13 @@ def _check_tmdb_down(exc: HTTPException) -> None:
         raise exc
 
 
-def _local_response(db: Session, user: User, media_type: str, titles: list[Title]) -> list[dict]:
-    overrides = _poster_overrides(db, user, media_type, {t.tmdb_id for t in titles})
+def _local_response(db: Session, user: User, media_type: str, *, titles: list[Title]) -> list[dict]:
+    overrides = _poster_overrides(db, user, media_type, tmdb_ids={t.tmdb_id for t in titles})
     return _map_local_titles(titles, poster_overrides=overrides)
 
 
-def _tmdb_response(db: Session, user: User, media_type: str, shown: list[dict]) -> list[dict]:
-    overrides = _poster_overrides(db, user, media_type, {r["id"] for r in shown})
+def _tmdb_response(db: Session, user: User, media_type: str, *, shown: list[dict]) -> list[dict]:
+    overrides = _poster_overrides(db, user, media_type, tmdb_ids={r["id"] for r in shown})
     return _map_results(shown, poster_overrides=overrides)
 
 
@@ -193,8 +193,8 @@ def search_tmdb(
         _check_tmdb_down(exc)
         _log.warning("TMDB search unreachable (%s), falling back to local catalog for %r", exc.detail, params.query)
         titles = search_local_titles(db, MediaType(params.media_type), params.query, limit=10)
-        return _local_response(db, user, params.media_type, titles)
-    return _tmdb_response(db, user, params.media_type, data.get("results", [])[:10])
+        return _local_response(db, user, params.media_type, titles=titles)
+    return _tmdb_response(db, user, params.media_type, shown=data.get("results", [])[:10])
 
 
 @router.get("/trending", response_model=list[TmdbResultOut])
@@ -209,8 +209,8 @@ def trending_tmdb(
     except HTTPException as exc:
         _check_tmdb_down(exc)
         _log.warning("TMDB trending unreachable (%s), falling back to local catalog", exc.detail)
-        return _local_response(db, user, media_type, popular_local_titles(db, MediaType(media_type), limit=20))
-    return _tmdb_response(db, user, media_type, data.get("results", [])[:20])
+        return _local_response(db, user, media_type, titles=popular_local_titles(db, MediaType(media_type), limit=20))
+    return _tmdb_response(db, user, media_type, shown=data.get("results", [])[:20])
 
 
 @router.get("/popular", response_model=list[TmdbResultOut])
@@ -225,8 +225,8 @@ def popular_tmdb(
     except HTTPException as exc:
         _check_tmdb_down(exc)
         _log.warning("TMDB popular unreachable (%s), falling back to local catalog", exc.detail)
-        return _local_response(db, user, media_type, popular_local_titles(db, MediaType(media_type), limit=20))
-    return _tmdb_response(db, user, media_type, data.get("results", [])[:20])
+        return _local_response(db, user, media_type, titles=popular_local_titles(db, MediaType(media_type), limit=20))
+    return _tmdb_response(db, user, media_type, shown=data.get("results", [])[:20])
 
 
 def _year_text(value: str) -> int | None:
@@ -345,7 +345,7 @@ def details_tmdb(
 ):
     path = f"/{TMDB_KIND[query.media_type]}/{query.tmdb_id}"
     fetch = TmdbFetch("details", path, language=query.language)
-    data = cached_tmdb(db, MediaType(query.media_type), query.tmdb_id, fetch)
+    data = cached_tmdb(db, MediaType(query.media_type), query.tmdb_id, fetch=fetch)
     return _map_details(query.media_type, query.tmdb_id, data)
 
 
@@ -383,7 +383,7 @@ def _fetch_and_store_image(size: str, filename: str, key: str) -> bytes:
             _missing_images.add(key)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     with SessionLocal() as db:
-        store_external_image(db, "tmdb", key, resp.content)
+        store_external_image(db, "tmdb", key, data=resp.content)
     return resp.content
 
 
@@ -553,11 +553,11 @@ def _crew(data: dict) -> list[dict]:
     ]
 
 
-def _directors_of(db: Session, media_type: str, tmdb_id: int, data: dict) -> tuple[list[dict], str]:
+def _directors_of(db: Session, media_type: str, tmdb_id: int, *, data: dict) -> tuple[list[dict], str]:
     """The film's director, or the show's creators, with the role line naming them."""
     if media_type == "film":
         return [_person(c) for c in data.get("crew", []) if c.get("job") == "Director"], "Directed by"
-    details = cached_tmdb(db, MediaType(media_type), tmdb_id, TmdbFetch("details", f"/tv/{tmdb_id}"))
+    details = cached_tmdb(db, MediaType(media_type), tmdb_id, fetch=TmdbFetch("details", f"/tv/{tmdb_id}"))
     return [_person(p) for p in details.get("created_by", [])], "Created by"
 
 
@@ -569,8 +569,8 @@ def credits_tmdb(
     user: User = Depends(get_current_user),
 ):
     kind = TMDB_KIND[media_type]
-    data = cached_tmdb(db, MediaType(media_type), tmdb_id, TmdbFetch("credits", f"/{kind}/{tmdb_id}/credits"))
-    directors, role = _directors_of(db, media_type, tmdb_id, data)
+    data = cached_tmdb(db, MediaType(media_type), tmdb_id, fetch=TmdbFetch("credits", f"/{kind}/{tmdb_id}/credits"))
+    directors, role = _directors_of(db, media_type, tmdb_id, data=data)
     return {"cast": _cast(data), "crew": _crew(data), "directors": directors, "director_role": role}
 
 
@@ -623,5 +623,5 @@ def season_tmdb(
 ):
     path = f"/tv/{query.tmdb_id}/season/{query.season_number}"
     fetch = TmdbFetch("season", path, season=query.season_number, language=query.language)
-    data = cached_tmdb(db, MediaType.tv_show, query.tmdb_id, fetch)
+    data = cached_tmdb(db, MediaType.tv_show, query.tmdb_id, fetch=fetch)
     return [_map_episode(query.season_number, e) for e in data.get("episodes", [])]

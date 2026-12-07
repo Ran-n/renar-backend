@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.387223
-Revised: 2026/12/02 14:55:44.022195
+Revised: 2026/12/07 15:39:12.345643
 
 The server's side of the admin panel's one-click update: whether an update
 is available or blocked (``check``), getting it ready (``prepare``),
@@ -351,10 +351,25 @@ def prepare(status: UpdateStatus, repo: Path | None = None) -> Path | None:
         shutil.rmtree(stage)  # left over from an update that never launched
     work.mkdir(parents=True, exist_ok=True)
     tarball = work / tarball_name(status.latest_version)
+    _fetch_checked(status, tarball)
+    try:
+        _unpack(tarball, stage, status.latest_version)
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    finally:
+        tarball.unlink(missing_ok=True)
+    return stage
+
+
+def _fetch_checked(status: UpdateStatus, tarball: Path) -> None:
+    """Download the release tarball to ``tarball`` after its signature is
+    checked to state its sum, and check the bytes against both; on any
+    problem the partial file is gone and UpdateError raised."""
     try:
         with _http() as client:
             expected = _expected_sum(client, status.checksum_url, tarball.name)
-            signed = _signed_statement(client, status, tarball.name, expected)
+            signed = _signed_statement(client, status, tarball.name, blake3_hex=expected)
             actual, blake2b = _download(client, status.tarball_url, tarball)
         if actual != expected:
             raise UpdateError(f"{tarball.name} doesn't match its BLAKE3 sum (got {actual}, expected {expected}).")
@@ -366,14 +381,6 @@ def prepare(status: UpdateStatus, repo: Path | None = None) -> Path | None:
         tarball.unlink(missing_ok=True)
         raise
     _log.info("downloaded %s, BLAKE3 %s, signature checked", tarball.name, actual)
-    try:
-        _unpack(tarball, stage, status.latest_version)
-    except Exception:
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    finally:
-        tarball.unlink(missing_ok=True)
-    return stage
 
 
 def _expected_sum(client: httpx.Client, url: str, name: str) -> str:
@@ -390,7 +397,7 @@ def _expected_sum(client: httpx.Client, url: str, name: str) -> str:
 
 
 def _signed_statement(
-    client: httpx.Client, status: UpdateStatus, name: str, blake3_hex: str
+    client: httpx.Client, status: UpdateStatus, name: str, *, blake3_hex: str
 ) -> tuple[release_signature.Minisig, release_signature.ReleaseKey]:
     """The release's signature, checked to be by a built-in key and to state
     this version, file and sum, before a byte of the tarball is fetched."""
@@ -399,7 +406,8 @@ def _signed_statement(
     if len(response.content) > release_signature.MAX_SIGNATURE_BYTES:
         raise UpdateError(f"{name}.minisig is over {release_signature.MAX_SIGNATURE_BYTES} bytes.")
     try:
-        return release_signature.check_statement(response.text, status.latest_version, name, blake3_hex)
+        statement = release_signature.Statement(status.latest_version, name, blake3_hex)
+        return release_signature.check_statement(response.text, statement)
     except release_signature.SignatureError as exc:
         raise UpdateError(f"Blocked: the release isn't signed with this server's key ({exc}).") from exc
 

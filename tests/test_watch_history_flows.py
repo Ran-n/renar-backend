@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:02.038749
-Revised: 2026/12/01 11:22:08.579353
+Revised: 2026/12/07 15:39:19.542894
 
 Watch history where it shows (items 58, 59 and 60): a title merge keeps the surviving
 entry's status history; a film's diary day follows the clock of its newest watch; an
@@ -30,8 +30,7 @@ def _statuses(db, item_id: int) -> list[WatchStatus]:
 def test_a_title_merge_keeps_the_surviving_entrys_history_and_moves_a_solo_one(client, alice, bob):
     alice_user, _ = alice
     bob_user, _ = bob
-    db = SessionLocal()
-    try:
+    with SessionLocal() as db:  # never committed: closing it rolls everything back
         winner = Title(media_type=MediaType.film, tmdb_id=949, title="Heat")
         loser = Title(media_type=MediaType.film, title="Heat (raw)", title_key="heat-raw")
         db.add_all([winner, loser])
@@ -41,8 +40,7 @@ def test_a_title_merge_keeps_the_surviving_entrys_history_and_moves_a_solo_one(c
         solo = LibraryEntry(user_id=bob_user["id"], title_id=loser.id, status=WatchStatus.watching)
         db.add_all([kept, dropped, solo])
         db.flush()
-        kept.status = WatchStatus.completed
-        solo.status = WatchStatus.dropped
+        kept.status, solo.status = WatchStatus.completed, WatchStatus.dropped
         db.flush()
         dropped_id = dropped.id
 
@@ -52,9 +50,6 @@ def test_a_title_merge_keeps_the_surviving_entrys_history_and_moves_a_solo_one(c
         assert _statuses(db, kept.id) == [WatchStatus.watching, WatchStatus.completed]
         assert _statuses(db, solo.id) == [WatchStatus.watching, WatchStatus.dropped]
         assert _statuses(db, dropped_id) == []
-    finally:
-        db.rollback()
-        db.close()
 
 
 def test_a_films_diary_day_follows_the_clock_of_its_newest_watch(client, alice):

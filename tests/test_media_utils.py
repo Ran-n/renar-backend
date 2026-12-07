@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/12/01 10:28:34.733298
+Revised: 2026/12/07 15:39:16.523439
 
 Unit tests for the media utility modules:
   media/http_cache.py   — TTLCache get/put with eviction
@@ -271,7 +271,7 @@ def test_stored_external_image_returns_none_when_file_missing(client):
     raw = _make_jpeg()
     db = SessionLocal()
     try:
-        path = store_external_image(db, "tmdb", "orphan-key", raw)
+        path = store_external_image(db, "tmdb", "orphan-key", data=raw)
         # Physically remove the stored file to simulate manual cleanup
         path.unlink()
         result = stored_external_image(db, "tmdb", "orphan-key")
@@ -286,8 +286,8 @@ def test_store_external_image_is_idempotent(client):
     raw = _make_jpeg()
     db = SessionLocal()
     try:
-        p1 = store_external_image(db, "tmdb", "dedup-key", raw)
-        p2 = store_external_image(db, "tmdb", "dedup-key", raw)
+        p1 = store_external_image(db, "tmdb", "dedup-key", data=raw)
+        p2 = store_external_image(db, "tmdb", "dedup-key", data=raw)
         assert p1 == p2
         assert db.query(ExternalImage).filter_by(source="tmdb", key="dedup-key").count() == 1
     finally:
@@ -301,9 +301,9 @@ def test_store_external_image_skips_insert_when_row_already_exists(client):
     db = SessionLocal()
     try:
         # First call creates row and file
-        store_external_image(db, "tmdb", "race-key", raw)
+        store_external_image(db, "tmdb", "race-key", data=raw)
         # Second call finds the existing row (existing is not None path)
-        path = store_external_image(db, "tmdb", "race-key", raw)
+        path = store_external_image(db, "tmdb", "race-key", data=raw)
         assert path.is_file()
     finally:
         db.close()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:46:49.418067
-Revised: 2026/12/01 10:46:49.418067
+Revised: 2026/12/07 16:08:30.242675
 
 Item 63, races: concurrent marks and a runtime change on the same show, each in its own
 session and transaction, must leave the trigger-kept total equal to the recomputed one."""
@@ -24,7 +24,7 @@ def _setup() -> tuple[int, int]:
     db = SessionLocal()
     try:
         user = make_user(db)
-        title = make_show(db, "Race", 40, [None] * EPISODES)
+        title = make_show(db, "Race", 40, episodes=[None] * EPISODES)
         make_entry(db, user, title)
         db.commit()
         return user.id, title.id
@@ -32,7 +32,7 @@ def _setup() -> tuple[int, int]:
         db.close()
 
 
-def _mark(user_id: int, title_id: int, episode: int, errors: list) -> None:
+def _mark(user_id: int, title_id: int, episode: int, *, errors: list) -> None:
     db = SessionLocal()
     try:
         item = db.query(LibraryEntry).filter(LibraryEntry.user_id == user_id, LibraryEntry.title_id == title_id).one()
@@ -61,7 +61,10 @@ def _retime(title_id: int, minutes: int, errors: list) -> None:
 def test_concurrent_marks_and_a_runtime_change_leave_the_total_right():
     user_id, title_id = _setup()
     errors: list = []
-    workers = [threading.Thread(target=_mark, args=(user_id, title_id, n, errors)) for n in range(1, EPISODES + 1)]
+    workers = [
+        threading.Thread(target=_mark, args=(user_id, title_id, n), kwargs={"errors": errors})
+        for n in range(1, EPISODES + 1)
+    ]
     workers.append(threading.Thread(target=_retime, args=(title_id, 75, errors)))
     for worker in workers:
         worker.start()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:26:37.017272
-Revised: 2026/12/01 10:28:45.781117
+Revised: 2026/12/07 15:39:17.672777
 
 Release signatures (release_signature.py) and the ``renar-backend-sign``
 command (release_sign.py): a signature verifies; a changed byte, another key,
@@ -34,7 +34,8 @@ def _b2(data: bytes) -> bytes:
 
 
 def _statement(text: str):
-    return release_signature.check_statement(text, "1.2.3", NAME, blake3.blake3(DATA).hexdigest(), (TEST_KEY,))
+    statement = release_signature.Statement("1.2.3", NAME, blake3.blake3(DATA).hexdigest())
+    return release_signature.check_statement(text, statement, keys=(TEST_KEY,))
 
 
 def test_a_good_signature_verifies():
@@ -88,7 +89,7 @@ def test_a_tampered_trusted_comment_fails():
 
 def test_a_comment_is_one_line():
     with pytest.raises(ValueError, match="one line"):
-        release_signature.sign(TEST_SECRET, TEST_KEY, _b2(DATA), "a\nb")
+        release_signature.sign(TEST_SECRET, TEST_KEY, _b2(DATA), comment="a\nb")
 
 
 # ---------- the built-in keys ----------

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.846659
-Revised: 2026/12/01 10:28:24.788947
+Revised: 2026/12/07 15:39:10.197041
 
 Admin App Releases: the JSON upload route renar-frontend's
 ``uv run build apk --split --publish`` calls, and an HTML page listing every
@@ -61,6 +61,7 @@ def _upload_meta(
     platform: Annotated[AppReleasePlatform, Form()],
     version: Annotated[str, Form(pattern=_VERSION_PATTERN)],
     notes: Annotated[str | None, Form(max_length=_NOTES_MAX)] = None,
+    *,
     signature: Annotated[str | None, Form(max_length=_SIGNATURE_MAX)] = None,
 ) -> app_releases.UploadMeta:
     return app_releases.UploadMeta(platform, version, notes, signature)

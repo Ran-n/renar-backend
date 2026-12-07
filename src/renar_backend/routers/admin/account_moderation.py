@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.060053
-Revised: 2026/12/01 10:28:24.649044
+Revised: 2026/12/07 15:39:10.043406
 
 Admin measures on a whole account: ban and unban, withdraw and restore the
 right to post reviews, and delete the account. Each measure records a
@@ -38,7 +38,7 @@ def _user_or_404(db: Session, user_id: int) -> User:
     return user
 
 
-def _profile_measure(db: Session, user: User, action: ModerationAction, decision: DecisionForm) -> Measure:
+def _profile_measure(db: Session, user: User, action: ModerationAction, *, decision: DecisionForm) -> Measure:
     """A measure on ``user``'s account; anyone who reported the profile is
     told the outcome, and their reports are then cleared by the caller."""
     return Measure(
@@ -60,7 +60,7 @@ def ban_user(
 ):
     admin_user = decision.admin_user
     user = _user_or_404(db, user_id)
-    measure = _profile_measure(db, user, ModerationAction.account_suspended, decision)
+    measure = _profile_measure(db, user, ModerationAction.account_suspended, decision=decision)
     record_and_notify(db, measure, background_tasks)
     user.banned = True
     user.ban_reason = f"banned by admin={admin_user}"
@@ -146,7 +146,7 @@ def delete_user(
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     action = ModerationAction.account_closed
     if optional_reason(action, decision.reason) is not None:
-        measure = _profile_measure(db, user, action, decision)
+        measure = _profile_measure(db, user, action, decision=decision)
         record_and_notify(db, measure, background_tasks)
     accounts.delete_account(user, db)
     _log.info("admin=%s deleted user id=%s", admin_user, user_id)

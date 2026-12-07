@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.530491
-Revised: 2026/12/02 14:36:54.860012
+Revised: 2026/12/07 15:39:09.658713
 
 ``uv run renar-backend-sign``: makes and checks the release signatures the
 one-click update trusts (minisign's format, see release_signature.py).
@@ -81,7 +81,7 @@ def checkout_version(pyproject: Path = Path("pyproject.toml")) -> str:
         return tomllib.load(f)["project"]["version"]
 
 
-def signature_text(secret: bytes, tarball: Path, version: str, keys: tuple[ReleaseKey, ...] | None = None) -> str:
+def signature_text(secret: bytes, tarball: Path, version: str, *, keys: tuple[ReleaseKey, ...] | None = None) -> str:
     """The ``.minisig`` text for ``tarball``, stating ``version`` and its file name."""
     if tarball.name != f"{_PACKAGE}-{version}.tar.gz":
         raise SystemExit(f"{tarball.name}: the tarball of {version} is named {_PACKAGE}-{version}.tar.gz")
@@ -90,14 +90,15 @@ def signature_text(secret: bytes, tarball: Path, version: str, keys: tuple[Relea
         raise SystemExit("this secret key is not one of the built-in release keys")
     blake3_hex, blake2b = file_hashes(tarball)
     comment = release_signature.trusted_comment(version, tarball.name, blake3_hex)
-    return release_signature.sign(secret, key, blake2b, comment)
+    return release_signature.sign(secret, key, blake2b, comment=comment)
 
 
 def verify_asset(tarball: Path, version: str, keys: tuple[ReleaseKey, ...] | None = None) -> None:
     """Both checks the update makes, against the built-in keys; SignatureError when one fails."""
     text = Path(f"{tarball}.minisig").read_text(encoding="utf-8")
     blake3_hex, blake2b = file_hashes(tarball)
-    sig, key = release_signature.check_statement(text, version, tarball.name, blake3_hex, keys)
+    statement = release_signature.Statement(version, tarball.name, blake3_hex)
+    sig, key = release_signature.check_statement(text, statement, keys=keys)
     release_signature.check_file(sig, key, blake2b)
 
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 16:50:51.784964
-Revised: 2026/12/01 10:28:31.368666
+Revised: 2026/12/07 16:08:30.024998
 
 Opens GET /events for real and reads the live stream — the one path
 tests/test_events.py explicitly can't reach: TestClient is sync and
@@ -31,7 +31,7 @@ def _forward_events(lines, stop: threading.Event, out: queue.Queue) -> None:
             out.put(line.removeprefix("event:").strip())
 
 
-def _read_events(client: httpx.Client, headers: dict, out: queue.Queue, stop: threading.Event) -> None:
+def _read_events(client: httpx.Client, headers: dict, out: queue.Queue, *, stop: threading.Event) -> None:
     try:
         with client.stream("GET", "/events", headers=headers, timeout=30) as resp:
             _forward_events(resp.iter_lines(), stop, out)
@@ -51,7 +51,9 @@ def test_stream_delivers_settings_changed_from_a_concurrent_request(live_server)
     received: queue.Queue = queue.Queue()
     stop = threading.Event()
     stream_client = httpx.Client(base_url=live_server)
-    reader = threading.Thread(target=_read_events, args=(stream_client, headers, received, stop), daemon=True)
+    reader = threading.Thread(
+        target=_read_events, args=(stream_client, headers, received), kwargs={"stop": stop}, daemon=True
+    )
     reader.start()
     try:
         # No signal for "subscribed yet" from the server — the stream's

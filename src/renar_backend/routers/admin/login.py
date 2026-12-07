@@ -2,14 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/01 10:28:25.128874
+Revised: 2026/12/07 15:39:10.647842
 
-Admin sign-in page: username, password and the 6-digit authenticator code
-(TOTP), for a renar account with a role (see users/admin_login.py). A correct triple sets the ``renar_admin`` session
-cookie (users/admin_session.py); an account without an authenticator yet
-gets an enrol session and goes to the enrolment page (enrol.py). A wrong one
-re-renders the page with one generic error and records an abuse strike for
-the IP, unless it is in ``site_settings.exempt_ips``.
+Admin sign-in, first step: username and password, for a renar account with a
+role (see users/admin_login.py). A correct pair gets a short ``code`` session
+and goes to the code step (login_code.py) when the account has an
+authenticator, or an enrol session and the enrolment page (enrol.py) when it
+has none yet: every admin signs in with one. A wrong pair re-renders the page
+with one generic error and records an abuse strike for the IP, unless it is
+in ``site_settings.exempt_ips``.
 """
 
 import html
@@ -45,6 +46,7 @@ LOGIN_CSS = """
     .login-btn { background: var(--accent); color: var(--bg); border: none; border-radius: 8px;
       padding: .6rem; font-size: .88rem; font-weight: 650; cursor: pointer; font-family: inherit; }
     .login-btn:hover { opacity: .9; }
+    .hint { color: var(--text-2); font-size: .8rem; margin: 0; line-height: 1.45; }
 """
 
 
@@ -97,10 +99,6 @@ def _page(*, username: str = "", next_path: str = _P, error: str | None = None) 
       <label>Password
         <input name="password" type="password" autocomplete="current-password" required>
       </label>
-      <label>Authenticator code
-        <input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]{{6,7}}"
-               maxlength="7" required>
-      </label>
       <button class="login-btn" type="submit">Sign in</button>
     </form>
   </main>
@@ -108,7 +106,10 @@ def _page(*, username: str = "", next_path: str = _P, error: str | None = None) 
 </html>"""
 
 
-WRONG_CREDENTIALS = "Wrong username, password or code."
+WRONG_CREDENTIALS = "Wrong username or password."
+WRONG_CODE = "Wrong code."
+# where a signed-in session that isn't a full one yet goes: its own sign-in step
+STAGE_PAGES = {admin_session.STAGE_CODE: f"{_P}/login/code", admin_session.STAGE_ENROL: f"{_P}/enrol"}
 NOT_CONFIGURED = "Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`"
 
 
@@ -137,7 +138,7 @@ def login_page(request: Request, next: str | None = None, db: Session = Depends(
     require_configured(db)
     admin = admin_session.read_any_session(request.cookies.get(admin_session.COOKIE_NAME), db)
     if admin is not None:
-        return RedirectResponse(_P if admin.stage == admin_session.STAGE_FULL else f"{_P}/enrol", status_code=303)
+        return RedirectResponse(STAGE_PAGES.get(admin.stage, _P), status_code=303)
     return HTMLResponse(_page(next_path=safe_next(next)))
 
 
@@ -158,20 +159,14 @@ def strike(ip: str) -> None:
 class _LoginForm:
     username: str
     password: str
-    code: str
     next: str
 
 
-def _login_form(
-    username: str = Form(""),
-    password: str = Form(""),
-    code: str = Form(""),
-    next: str = Form(""),
-) -> _LoginForm:
-    return _LoginForm(username, password, code, next)
+def _login_form(username: str = Form(""), password: str = Form(""), next: str = Form("")) -> _LoginForm:
+    return _LoginForm(username, password, next)
 
 
-def _session_for(db: Session, sign_in: admin_login.SignIn) -> str:
+def session_for(db: Session, sign_in: admin_login.SignIn) -> str:
     user, account = db.get(User, sign_in.user_id), db.get(AdminAccount, sign_in.user_id)
     return admin_session.issue_account_session(account, user, admin_session.SessionKind(stage=sign_in.stage))
 
@@ -181,7 +176,7 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
     require_configured(db)
     ip = security.client_ip(request)
     target = safe_next(form.next)
-    sign_in = admin_login.check_login(db, form.username, form.password, form.code)
+    sign_in = admin_login.check_password(db, form.username, form.password)
     if sign_in is None:
         # not the typed username: a password lands in that field now and then
         _log.warning("admin login failed ip=%s", ip)
@@ -189,13 +184,12 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
         return HTMLResponse(_page(username=form.username, next_path=target, error=WRONG_CREDENTIALS), status_code=401)
     if sign_in.stage == admin_session.STAGE_ENROL:
         _log.warning("admin %s signed in to set up an authenticator ip=%s", sign_in.username, ip)
-        target = f"{_P}/enrol"
-    elif sign_in.recovery_left is not None:
-        target = f"{_P}/security?used=1"  # shows how many codes are left
+        target = STAGE_PAGES[admin_session.STAGE_ENROL]
     else:
-        _log.info("admin %s signed in ip=%s", sign_in.username, ip)
+        _log.info("admin %s passed the password step ip=%s", sign_in.username, ip)
+        target = f"{STAGE_PAGES[admin_session.STAGE_CODE]}?next={quote(target, safe='')}"
     response = RedirectResponse(target, status_code=303)
-    set_session_cookie(response, request, _session_for(db, sign_in))
+    set_session_cookie(response, request, session_for(db, sign_in))
     return response
 
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.948966
-Revised: 2026/12/01 10:28:37.345524
+Revised: 2026/12/07 15:39:18.895597
 
 update_check.py's failure handling: git commands that fail, time out, can't
 start or aren't installed; a check without fetching; a remote pyproject the
@@ -117,7 +117,7 @@ def test_check_git_blocks_when_the_remote_ref_cannot_be_read(pair, monkeypatch):
 
 def test_check_git_without_fetch_uses_the_last_fetched_state(pair, monkeypatch):
     tmp_path, origin, clone = pair
-    push_update(tmp_path, origin, "0.2.0", ["feat: new"])  # pushed, but never fetched here
+    push_update(tmp_path, origin, "0.2.0", subjects=["feat: new"])  # pushed, but never fetched here
     calls = []
     real = update_check._git
     monkeypatch.setattr(update_check, "_git", lambda repo, *args: calls.append(args[0]) or real(repo, *args))

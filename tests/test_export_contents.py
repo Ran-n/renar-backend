@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.904543
-Revised: 2026/12/01 10:28:33.709493
+Revised: 2026/12/07 15:39:16.019242
 
 What a personal-data export holds (every category the account's owner made),
 and that nothing the export worker meets can end it or strand a file.
@@ -13,6 +13,7 @@ import json
 
 import py7zr
 import pytest
+from _query_count import recorded_queries
 from _race_helpers import integrity_error
 from test_auth import _png_b64_auth
 from test_export import _set_premium, _wait_for_ready
@@ -33,7 +34,7 @@ from renar_backend.models import (
     UserReport,
     WatchEvent,
 )
-from renar_backend.users import accounts, export, export_queue
+from renar_backend.users import accounts, export, export_data, export_queue
 
 
 def _read(archive_bytes: bytes) -> dict[str, bytes]:
@@ -55,6 +56,15 @@ def busy(client, alice, bob):
     """alice having used everything the export covers; returns her id."""
     (user, headers), (other, _) = alice, bob
     _set_premium(user["id"])
+    item_id = _use_the_api(client, headers)
+    comment_id = _add_rows(item_id, user["id"], other["id"])
+    client.post(f"/comments/{comment_id}/report", json={"reason": "off topic"}, headers=headers)
+    client.put(f"/comments/{comment_id}/like", json={"value": 1}, headers=headers)
+    return user["id"]
+
+
+def _use_the_api(client, headers) -> int:
+    """A show watched, a profile changed and a list made through the API; the show's entry id."""
     item = client.post(
         "/media", json={"media_type": "tv_show", "title": "Dark", "url": "https://x.example"}, headers=headers
     ).json()
@@ -62,31 +72,34 @@ def busy(client, alice, bob):
     client.put(f"/media/{item['id']}/episodes/1/1", json={"watched": True}, headers=headers).raise_for_status()
     lst = client.post("/lists", json={"name": "Best"}, headers=headers).json()
     client.post(f"/lists/{lst['id']}/items", json={"media_type": "tv_show", "title": "Dark"}, headers=headers)
+    return item["id"]
+
+
+def _add_rows(item_id: int, user_id: int, other_id: int) -> int:
+    """The rows the API can't make directly (another user's comment, reviews,
+    images, reports, a notification, a login); the other user's comment id."""
     with SessionLocal() as db:
-        entry = db.get(LibraryEntry, item["id"])
-        comment = Comment(user_id=other["id"], title_id=entry.title_id, text="theirs")
-        mine = Review(user_id=user["id"], title_id=entry.title_id, text="mine", rating=90)
-        theirs = Review(user_id=other["id"], title_id=entry.title_id, text="theirs", rating=10)
+        entry = db.get(LibraryEntry, item_id)
+        comment = Comment(user_id=other_id, title_id=entry.title_id, text="theirs")
+        theirs = Review(user_id=other_id, title_id=entry.title_id, text="theirs", rating=10)
         picked = Image(hash="b" * 64, source_url="https://image.tmdb.org/t/p/original/p.jpg")
         lost = Image(hash="c" * 64)
-        db.add_all([comment, mine, theirs, picked, lost])
+        db.add_all([comment, Review(user_id=user_id, title_id=entry.title_id, text="mine", rating=90), theirs])
+        db.add_all([picked, lost])
         db.flush()
         entry.custom_poster_image_id = picked.id
         entry.custom_backdrop_image_id = lost.id
         db.add_all([
             EpisodeCustomStill(media_item_id=entry.id, season=1, episode=1, still_image_id=picked.id),
             WatchEvent(media_item_id=entry.id, season=1, episode=1, rating=70),
-            ReviewLike(review_id=theirs.id, user_id=user["id"], value=-1),
-            ReviewReport(review_id=theirs.id, reporter_id=user["id"], reason="rude"),
-            UserReport(reported_user_id=other["id"], reporter_id=user["id"], reason="spam"),
-            Notification(user_id=user["id"], title="New", body="Episode"),
-            LoginEvent(user_id=user["id"]),
+            ReviewLike(review_id=theirs.id, user_id=user_id, value=-1),
+            ReviewReport(review_id=theirs.id, reporter_id=user_id, reason="rude"),
+            UserReport(reported_user_id=other_id, reporter_id=user_id, reason="spam"),
+            Notification(user_id=user_id, title="New", body="Episode"),
+            LoginEvent(user_id=user_id),
         ])
         db.commit()
-        comment_id = comment.id
-    client.post(f"/comments/{comment_id}/report", json={"reason": "off topic"}, headers=headers)
-    client.put(f"/comments/{comment_id}/like", json={"value": 1}, headers=headers)
-    return user["id"]
+        return comment.id
 
 
 def test_export_covers_everything_the_owner_made(busy):
@@ -196,38 +209,30 @@ def test_two_first_requests_at_once_conflict_instead_of_failing(client, alice, m
     assert (r.status_code, r.json()["detail"]) == (409, "An export is already in progress")
 
 
+def _thread(client, headers, text: str, *, depth: int, **scope) -> None:
+    """A root comment on Dark and ``depth`` nested replies under it."""
+    body = {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": text, **scope}
+    parent = client.post("/comments", json=body, headers=headers).json()["id"]
+    for level in range(depth):
+        reply = {**body, "text": f"{text} reply {level}", "parent_id": parent}
+        parent = client.post("/comments", json=reply, headers=headers).json()["id"]
+
+
+def _export_comments(user_id: int) -> tuple[list[dict], int]:
+    """The exported comments, and how many queries the export ran."""
+    with recorded_queries() as seen, SessionLocal() as db:
+        rows = export_data.comments(db.get(User, user_id), db)
+    return rows, len(seen)
+
+
 def test_exported_replies_carry_their_root_s_scope_in_a_fixed_number_of_queries(client, alice):
     """Each reply names the title/season/episode of its thread's root,
     however deep, and the export doesn't query per comment."""
-    from sqlalchemy import event
-
-    from renar_backend.database import engine
-    from renar_backend.users import export_data
-
     user, headers = alice
-
-    def thread(text: str, depth: int, **scope) -> None:
-        body = {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": text, **scope}
-        parent = client.post("/comments", json=body, headers=headers).json()["id"]
-        for level in range(depth):
-            reply = {**body, "text": f"{text} reply {level}", "parent_id": parent}
-            parent = client.post("/comments", json=reply, headers=headers).json()["id"]
-
-    def export_comments() -> tuple[list[dict], int]:
-        seen = []
-        listener = lambda *args: seen.append(args[2])  # noqa: E731
-        event.listen(engine, "before_cursor_execute", listener)
-        try:
-            with SessionLocal() as db:
-                rows = export_data.comments(db.get(User, user["id"]), db)
-        finally:
-            event.remove(engine, "before_cursor_execute", listener)
-        return rows, len(seen)
-
-    thread("show", 3)
-    _, few = export_comments()
-    thread("episode", 4, season=1, episode=2)
-    rows, more = export_comments()
+    _thread(client, headers, "show", depth=3)
+    _, few = _export_comments(user["id"])
+    _thread(client, headers, "episode", depth=4, season=1, episode=2)
+    rows, more = _export_comments(user["id"])
     assert more == few
     replies = [r for r in rows if r["is_reply"]]
     assert len(replies) == 7

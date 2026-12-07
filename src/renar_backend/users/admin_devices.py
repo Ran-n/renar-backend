@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.479870
-Revised: 2026/12/01 10:28:42.438662
+Revised: 2026/12/07 15:39:12.483032
 
 Phones paired with admin accounts: a phone proves it is the paired one by
 signing a fresh challenge with its own P-256 key, made inside its secure
@@ -130,7 +130,7 @@ def _device_count(db: Session, user_id: int) -> int:
     return db.scalar(select(func.count()).where(AdminDevice.user_id == user_id)) or 0
 
 
-def pair(db: Session, code: str, name: str, public_key_b64: str) -> AdminDevice:
+def pair(db: Session, code: str, name: str, *, public_key_b64: str) -> AdminDevice:
     """Pair the phone holding ``public_key_b64`` with the account ``code`` was
     made for. Commits."""
     user_id = _pairing_codes.take(code)
@@ -170,9 +170,20 @@ def signed_message(host: str, device_id: int, challenge: str) -> bytes:
     return b"\0".join((_SIGNED_PREFIX, host.encode(), str(device_id).encode(), challenge.encode()))
 
 
-def check_signature(db: Session, host: str, device_id: int, challenge: str, signature_b64: str) -> AdminDevice:
+@dataclass(frozen=True)
+class SignedChallenge:
+    """A phone's answer: its device id, the challenge it was given, and its
+    signature of it (base64url)."""
+
+    device_id: int
+    challenge: str
+    signature_b64: str
+
+
+def check_signature(db: Session, host: str, answer: SignedChallenge) -> AdminDevice:
     """The device whose key signed this one-use challenge for ``host``. Commits
     its last use."""
+    device_id, challenge, signature_b64 = answer.device_id, answer.challenge, answer.signature_b64
     owner = _challenges.take(challenge)
     if owner != device_id:
         raise DeviceRefused(f"challenge was for device id={owner}, not {device_id}")

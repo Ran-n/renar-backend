@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:53.939838
-Revised: 2026/12/01 10:28:28.417829
+Revised: 2026/12/07 15:39:11.952879
 
 Reports to the moderators, shared by everything reportable (comments,
 reviews, profiles).
@@ -35,7 +35,7 @@ class ReportTarget:
     reporter_column: Any
 
 
-def add_report(db: Session, target: ReportTarget, reporter_id: int, reason: str) -> bool:
+def add_report(db: Session, target: ReportTarget, reporter_id: int, *, reason: str) -> bool:
     """Record `reporter_id`'s report on `target`. Commits.
 
     Returns whether a new report was stored. The caller checks the target

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:28.495368
+Revised: 2026/12/07 15:39:12.015226
 
 Periodic-task tracking: each background task (see TASKS) is independently
 enabled, independently scheduled, and reports its own run status — one
@@ -217,7 +217,7 @@ def set_interval_minutes(task_key: str, minutes: int) -> None:
     _invalidate()
 
 
-def record_run(task_key: str, started_at: datetime, status: str, detail: str) -> None:
+def record_run(task_key: str, started_at: datetime, status: str, *, detail: str) -> None:
     """Upsert the latest outcome for `task_key`. Never raises — a tracking
     failure must not take down the task loop that called it."""
     try:

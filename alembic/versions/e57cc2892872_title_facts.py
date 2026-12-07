@@ -59,6 +59,7 @@ def _backfill_organisations(table: str, link: str, key: str) -> list[str]:
     ]
 
 
+# Size reason: an applied migration's table definitions, one after another; frozen history, not refactored.
 def upgrade() -> None:
     op.create_table(
         "companies",

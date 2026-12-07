@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.265832
-Revised: 2026/12/01 10:28:33.893584
+Revised: 2026/12/07 15:39:16.146162
 
 Renar-export import corners (an airing show exported as completed, an entry
 deleted mid-import, long reply threads, re-imported and empty replies),
@@ -37,7 +37,7 @@ def _export(*, library=None, comments=None) -> bytes:
     return buf.getvalue()
 
 
-def _import(client, headers, data: bytes, timeout: float = 60.0) -> dict:
+def _import(client, headers, data: bytes, *, timeout: float = 60.0) -> dict:
     r = client.post("/import", files={"file": ("x.7z", data, "application/x-7z-compressed")}, headers=headers)
     assert r.status_code == 202, r.text
     deadline = time.time() + timeout

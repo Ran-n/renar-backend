@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:46:06.339959
-Revised: 2026/12/01 10:28:45.905581
+Revised: 2026/12/07 15:39:18.061092
 
 Status history (item 58): every status a library entry has had, with the
 moment it got it, written by the trigger on media_items and read through
@@ -35,7 +35,7 @@ def _show(client, headers, **overrides) -> dict:
     return r.json()
 
 
-def _set_status(client, headers, item_id: int, status: str) -> None:
+def _set_status(client, headers, item_id: int, *, status: str) -> None:
     r = client.patch(f"/media/{item_id}", json={"status": status}, headers=headers)
     assert r.status_code == 200, r.text
 
@@ -62,9 +62,9 @@ def test_adding_a_title_records_its_first_status_with_a_moment(client, alice):
 def test_watch_drop_resume_gives_three_dated_rows_newest_first(client, alice):
     _, headers = alice
     item = _film(client, headers)
-    _set_status(client, headers, item["id"], "watching")
-    _set_status(client, headers, item["id"], "dropped")
-    _set_status(client, headers, item["id"], "watching")
+    _set_status(client, headers, item["id"], status="watching")
+    _set_status(client, headers, item["id"], status="dropped")
+    _set_status(client, headers, item["id"], status="watching")
     rows = _history(client, headers, item["id"])
     assert _sequence(rows) == ["want_to_watch", "watching", "dropped", "watching"]
     assert all(row["changed_at"] is not None for row in rows)
@@ -75,7 +75,7 @@ def test_watch_drop_resume_gives_three_dated_rows_newest_first(client, alice):
 def test_setting_the_same_status_again_adds_no_row(client, alice):
     _, headers = alice
     item = _film(client, headers, status="watching")
-    _set_status(client, headers, item["id"], "watching")
+    _set_status(client, headers, item["id"], status="watching")
     assert len(_history(client, headers, item["id"])) == 1
 
 
@@ -84,7 +84,7 @@ def test_every_status_changes_to_every_other(client, alice):
     statuses = ["want_to_watch", "watching", "paused", "completed", "dropped"]
     item = _film(client, headers, status=statuses[0])
     for status in statuses[1:]:
-        _set_status(client, headers, item["id"], status)
+        _set_status(client, headers, item["id"], status=status)
     assert _sequence(_history(client, headers, item["id"])) == statuses
 
 
@@ -153,8 +153,8 @@ def test_signed_out_is_unauthorized(client, alice):
 def test_paging_takes_a_slice_newest_first(client, alice):
     _, headers = alice
     item = _film(client, headers)
-    _set_status(client, headers, item["id"], "watching")
-    _set_status(client, headers, item["id"], "completed")
+    _set_status(client, headers, item["id"], status="watching")
+    _set_status(client, headers, item["id"], status="completed")
     page = _history(client, headers, item["id"], limit=1, offset=1)
     assert _sequence(page) == ["watching"]
 
@@ -179,7 +179,7 @@ def test_any_sequence_of_statuses_gives_that_sequence_without_repeats(client, al
     item = _film(client, headers)
     chosen = [rng.choice(statuses) for _ in range(25)]
     for status in chosen:
-        _set_status(client, headers, item["id"], status)
+        _set_status(client, headers, item["id"], status=status)
     expected = ["want_to_watch"]
     for status in chosen:
         if status != expected[-1]:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:53:25.110297
-Revised: 2026/11/10 13:53:25.110297
+Revised: 2026/12/07 15:39:17.937251
 
 The self-update helper (self_update.py) in git mode, end to end on a real
 git repo pair, with ``uv`` replaced by a fake executable that records its
@@ -23,7 +23,7 @@ from renar_backend import self_update
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     origin, clone = make_pair(tmp_path)
-    to_sha = push_update(tmp_path, origin, "0.2.0", ["add feature", "bump to 0.2.0"])
+    to_sha = push_update(tmp_path, origin, "0.2.0", subjects=["add feature", "bump to 0.2.0"])
     git(clone, "fetch", "origin", "master")
     monkeypatch.setenv("FAKE_UV_RECORD", str(tmp_path / "uv-calls.jsonl"))
     monkeypatch.delenv("FAKE_UV_FAIL", raising=False)

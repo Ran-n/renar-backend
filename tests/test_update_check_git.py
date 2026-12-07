@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:53:25.009536
-Revised: 2026/12/01 10:28:37.436807
+Revised: 2026/12/07 15:39:18.960608
 
 update_check in git mode (a project with .git): every state the Server
 Update page can show on a real git repo pair (bare origin + clone), and how
@@ -46,7 +46,7 @@ def test_up_to_date(pair):
 
 def test_behind_lists_commits_and_remote_version(pair):
     tmp, origin, _ = pair
-    to_sha = push_update(tmp, origin, "0.2.0", ["first change", "second change", "bump"])
+    to_sha = push_update(tmp, origin, "0.2.0", subjects=["first change", "second change", "bump"])
     st = update_check.check("0.1.0")
     assert st.available
     assert st.behind_count == 3
@@ -57,7 +57,7 @@ def test_behind_lists_commits_and_remote_version(pair):
 
 def test_new_commits_without_a_version_bump_are_still_an_update(pair):
     tmp, origin, _ = pair
-    push_update(tmp, origin, "0.1.0", ["fix only"])
+    push_update(tmp, origin, "0.1.0", subjects=["fix only"])
     st = update_check.check("0.1.0")
     assert st.available
     assert st.latest_version == "0.1.0"
@@ -66,7 +66,7 @@ def test_new_commits_without_a_version_bump_are_still_an_update(pair):
 def test_behind_list_capped(pair, monkeypatch):
     tmp, origin, _ = pair
     monkeypatch.setattr(update_check, "MAX_LISTED_COMMITS", 2)
-    push_update(tmp, origin, "0.2.0", ["a", "b", "c"])
+    push_update(tmp, origin, "0.2.0", subjects=["a", "b", "c"])
     st = update_check.check("0.1.0")
     assert st.behind_count == 3
     assert len(st.behind) == 2
@@ -74,7 +74,7 @@ def test_behind_list_capped(pair, monkeypatch):
 
 def test_dirty_tree_blocks_with_paths(pair):
     tmp, origin, clone = pair
-    push_update(tmp, origin, "0.2.0", ["x"])
+    push_update(tmp, origin, "0.2.0", subjects=["x"])
     (clone / "src" / "renar_backend" / "wip.py").write_text("# wip\n", encoding="utf-8")
     (clone / "uv.lock").write_text("edited\n", encoding="utf-8")
     st = update_check.check("0.1.0")
@@ -99,7 +99,7 @@ def test_wrong_branch_blocks(pair):
 
 def test_local_commits_block(pair):
     tmp, origin, clone = pair
-    push_update(tmp, origin, "0.2.0", ["remote"])
+    push_update(tmp, origin, "0.2.0", subjects=["remote"])
     (clone / "local.txt").write_text("x\n", encoding="utf-8")
     git(clone, "add", "local.txt")
     git(clone, "commit", "-m", "local only")
@@ -130,7 +130,7 @@ def test_missing_server_pid_blocks(pair):
 
 def test_prepare_has_nothing_to_stage(pair):
     tmp, origin, clone = pair
-    push_update(tmp, origin, "0.2.0", ["x"])
+    push_update(tmp, origin, "0.2.0", subjects=["x"])
     assert update_check.prepare(update_check.check("0.1.0")) is None
     assert not (clone / self_update.WORK_DIR).exists()
 
@@ -144,7 +144,7 @@ def test_prepare_refuses_when_nothing_is_newer(pair):
 def test_launch_hands_the_commits_to_the_helper(pair, monkeypatch, deps):
     tmp, origin, clone = pair
     write_be_pid(clone, port=8123, scheme="https", deps=deps)
-    push_update(tmp, origin, "0.2.0", ["x"])
+    push_update(tmp, origin, "0.2.0", subjects=["x"])
     st = update_check.check("0.1.0")
     started = {}
     monkeypatch.setattr(subprocess, "Popen", lambda cmd, **kw: started.update(cmd=cmd, kwargs=kw))

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.866780
-Revised: 2026/11/25 09:29:31.797126
+Revised: 2026/12/07 15:57:13.208611
 
 Records moderation decisions and sends their e-mails.
 
@@ -147,12 +147,12 @@ def record_and_notify(db: Session, measure: Measure, background_tasks) -> Modera
         len(measure.reporters),
     )
     user = None if dismissal else Recipient.of(measure.user)
-    background_tasks.add_task(send_statements, decision.id, user, measure.reporters, measure.new_username)
+    background_tasks.add_task(send_statements, decision.id, user, measure.reporters, new_username=measure.new_username)
     return decision
 
 
 def send_statements(
-    decision_id: int, user: Recipient | None, reporters: tuple[Recipient, ...], new_username: str = ""
+    decision_id: int, user: Recipient | None, reporters: tuple[Recipient, ...], *, new_username: str = ""
 ) -> None:
     """Send the decision's e-mails and store the results on its row, the
     user's one as soon as it's known. The claim ends either way, so a send
@@ -203,18 +203,18 @@ def purge_expired_decisions(db: Session, now: datetime) -> int:
     return count
 
 
-def _reporters(db: Session, reporter_column, target_column, target_id: int) -> tuple[Recipient, ...]:
+def _reporters(db: Session, reporter_column, target_column, *, target_id: int) -> tuple[Recipient, ...]:
     users = db.query(User).filter(User.id.in_(db.query(reporter_column).filter(target_column == target_id))).all()
     return tuple(Recipient.of(u) for u in sorted(users, key=lambda u: u.id))
 
 
 def comment_reporters(db: Session, comment_id: int) -> tuple[Recipient, ...]:
-    return _reporters(db, CommentReport.user_id, CommentReport.comment_id, comment_id)
+    return _reporters(db, CommentReport.user_id, CommentReport.comment_id, target_id=comment_id)
 
 
 def review_reporters(db: Session, review_id: int) -> tuple[Recipient, ...]:
-    return _reporters(db, ReviewReport.reporter_id, ReviewReport.review_id, review_id)
+    return _reporters(db, ReviewReport.reporter_id, ReviewReport.review_id, target_id=review_id)
 
 
 def profile_reporters(db: Session, user_id: int) -> tuple[Recipient, ...]:
-    return _reporters(db, UserReport.reporter_id, UserReport.reported_user_id, user_id)
+    return _reporters(db, UserReport.reporter_id, UserReport.reported_user_id, target_id=user_id)

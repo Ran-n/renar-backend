@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/01 10:28:43.734748
+Revised: 2026/12/07 15:39:14.867215
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -22,8 +22,8 @@ from renar_backend.users import admin_devices
 # ---------- pairing and signing in ----------
 
 
-def test_a_paired_phone_signs_in_and_opens_the_panel(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_paired_phone_signs_in_and_opens_the_panel(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
 
     r = phone_sign_in(client, phone)
 
@@ -34,8 +34,8 @@ def test_a_paired_phone_signs_in_and_opens_the_panel(client, enrolled, clock, is
         assert device.name == "Pixel" and device.last_used_at is not None
 
 
-def test_the_phones_page_lists_and_removes_phones(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued, name="<b>Pixel</b>")
+def test_the_phones_page_lists_and_removes_phones(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing, name="<b>Pixel</b>")
     page = client.get("/admin/devices").text
     assert "&lt;b&gt;Pixel&lt;/b&gt;" in page and "<b>Pixel" not in page
 
@@ -51,7 +51,7 @@ def test_the_qr_code_holds_the_server_and_the_access_token(client, enrolled, clo
     payloads = []
     monkeypatch.setattr(devices_router, "qr_payload", lambda *a: payloads.append(_qr(*a)) or payloads[-1])
 
-    pair_code(client, enrolled, clock, issued)
+    pair_code(client, enrolled, clock, issued=issued)
 
     assert payloads == [
         {
@@ -73,8 +73,8 @@ def test_pairing_needs_a_current_authenticator_code(client, enrolled, clock, iss
     assert r.status_code == 401 and not issued and strikes() == before + 1
 
 
-def test_a_new_phone_shows_on_the_dashboard_for_a_week(client, enrolled, clock, issued):
-    paired(client, enrolled, clock, issued, name="Pixel 9")
+def test_a_new_phone_shows_on_the_dashboard_for_a_week(client, enrolled, clock, issued, pairing):
+    paired(client, pairing, name="Pixel 9")
     assert "New phone paired: Pixel 9" in client.get("/admin/").text
 
     with SessionLocal() as db:
@@ -84,9 +84,9 @@ def test_a_new_phone_shows_on_the_dashboard_for_a_week(client, enrolled, clock, 
     assert "New phone paired" not in client.get("/admin/").text
 
 
-def test_an_account_pairs_at_most_five_phones(client, enrolled, clock, issued):
+def test_an_account_pairs_at_most_five_phones(client, enrolled, clock, issued, pairing):
     for n in range(admin_devices.MAX_DEVICES):
-        paired(client, enrolled, clock, issued, name=f"Phone {n}")
+        paired(client, pairing, name=f"Phone {n}")
     assert "the most one account can pair" in client.get("/admin/devices").text
 
     with SessionLocal() as db:  # a code from before the fifth phone
@@ -97,11 +97,11 @@ def test_an_account_pairs_at_most_five_phones(client, enrolled, clock, issued):
 # ---------- logs ----------
 
 
-def test_nothing_secret_reaches_the_logs(client, enrolled, clock, issued, caplog, monkeypatch):
+def test_nothing_secret_reaches_the_logs(client, enrolled, clock, issued, caplog, monkeypatch, pairing):
     monkeypatch.setattr(devices_router.settings, "cf_access_phone_client_secret", "s3cret-in-qr")
     monkeypatch.setattr(devices_router.settings, "cf_access_phone_client_id", "id.access")
     with caplog.at_level(logging.DEBUG, logger="renar_backend"):
-        phone = paired(client, enrolled, clock, issued)
+        phone = paired(client, pairing)
         phone_sign_in(client, phone)
         refused(pair(client, Phone(), issued[-1]))
     for secret in (issued[-1], phone.public_key(), "s3cret-in-qr"):

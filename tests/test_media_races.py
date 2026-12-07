@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/12/01 12:52:09.571379
+Revised: 2026/12/07 15:39:16.454050
 
 Image store and APK store fallbacks: concurrent inserts of the same image
 row or external-image mapping, an upload racing the collection of the same
@@ -196,7 +196,7 @@ def test_store_external_image_tolerates_a_concurrent_mapping(db):
         other.close()
     hide_selects(db, ExternalImage, times=1)
 
-    path = store_external_image(db, "tmdb", "w500/x.jpg", data)
+    path = store_external_image(db, "tmdb", "w500/x.jpg", data=data)
 
     assert path.is_file()
     assert db.query(ExternalImage).filter_by(source="tmdb", key="w500/x.jpg").count() == 1

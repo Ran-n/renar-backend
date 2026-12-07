@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.482192
-Revised: 2026/12/01 10:28:26.512794
+Revised: 2026/12/07 15:39:11.251787
 
 Diary: the caller's watch log, newest first — every watched episode and
 every watched film, each with the date it was watched and its rating.
@@ -222,7 +222,7 @@ def _diary_episode_names(db: Session, rows, entries: dict[int, LibraryEntry]) ->
 
 
 def _diary_translations(
-    db: Session, background_tasks: BackgroundTasks, entries: dict[int, LibraryEntry], lang: str | None
+    db: Session, background_tasks: BackgroundTasks, entries: dict[int, LibraryEntry], *, lang: str | None
 ) -> dict[int, str]:
     """Localized titles for the page, in `lang`; titles not translated yet
     are queued for warming after the response."""
@@ -236,7 +236,7 @@ def _diary_translations(
     return translations
 
 
-def _diary_item(row, entry: LibraryEntry, translations: dict[int, str], episode_names: dict) -> dict:
+def _diary_item(row, entry: LibraryEntry, translations: dict[int, str], *, episode_names: dict) -> dict:
     title = entry.title_ref
     return {
         "type": row.kind,
@@ -290,5 +290,5 @@ def list_diary(
         return []
     entries = _diary_entries(db, rows)
     episode_names = _diary_episode_names(db, rows, entries)
-    translations = _diary_translations(db, background_tasks, entries, query.lang)
-    return [_diary_item(row, entries[row.item_id], translations, episode_names) for row in rows]
+    translations = _diary_translations(db, background_tasks, entries, lang=query.lang)
+    return [_diary_item(row, entries[row.item_id], translations, episode_names=episode_names) for row in rows]

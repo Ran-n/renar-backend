@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:24.723268
+Revised: 2026/12/07 15:39:10.120930
 
 Admin usage & analytics: site-wide API usage overview and per-endpoint
 caller breakdown.
@@ -39,7 +39,7 @@ _log = logging.getLogger(__name__)
 _SHOWN_ENDPOINTS = 25
 
 
-def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list, signup_series: list) -> str:
+def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list, *, signup_series: list) -> str:
     tiles = "".join([
         _stat_tile("API requests", totals["requests"]),
         _stat_tile("Logins", totals["logins"]),
@@ -59,19 +59,19 @@ def _render_usage(totals: dict, endpoint_items: list[tuple], login_series: list,
         f'<div class="charts-grid">{charts}</div>'
         f'<div style="margin-top:1.25rem">{endpoint_card}</div>'
     )
-    return _usage_page("Usage & Analytics", "&#x1F4CA;", (_P, "Admin"), inner)
+    return _usage_page("Usage & Analytics", "&#x1F4CA;", (_P, "Admin"), inner=inner)
 
 
-def _render_endpoint_detail(method: str, path: str, user_items: list[tuple], total: int) -> str:
+def _render_endpoint_detail(method: str, path: str, user_items: list[tuple], *, total: int) -> str:
     label = html.escape(f"{method} {path}")
-    callers = _render_hbars("Callers", user_items, "requests", _HbarsStyle(empty="No requests recorded"))
+    callers = _render_hbars("Callers", user_items, "requests", style=_HbarsStyle(empty="No requests recorded"))
     inner = (
         f'<div class="detail-head"><div class="detail-id">'
         f'<div class="detail-name">{label}</div>'
         f'<div class="detail-meta">{total} requests &middot; {len(user_items)} distinct callers</div>'
         f"</div></div>{callers}"
     )
-    return _usage_page(f"{method} {path}", "&#x1F517;", (f"{_P}/usage", "Usage"), inner)
+    return _usage_page(f"{method} {path}", "&#x1F517;", (f"{_P}/usage", "Usage"), inner=inner)
 
 
 @router.get("/usage", response_class=HTMLResponse, include_in_schema=False)
@@ -99,7 +99,7 @@ def usage_overview(
     }
     login_ts = [r[0] for r in db.query(LoginEvent.created_at).filter(LoginEvent.created_at >= cutoff)]
     signup_ts = [r[0] for r in db.query(User.created_at).filter(User.created_at >= cutoff)]
-    return _render_usage(totals, endpoint_items, _daily_counts(login_ts), _daily_counts(signup_ts))
+    return _render_usage(totals, endpoint_items, _daily_counts(login_ts), signup_series=_daily_counts(signup_ts))
 
 
 @router.get("/usage/endpoint", response_class=HTMLResponse, include_in_schema=False)
@@ -126,4 +126,4 @@ def endpoint_detail(
         else:
             items.append((names.get(uid, f"user #{uid}"), c, f"{_P}/users/{uid}"))
     items.sort(key=lambda r: r[1], reverse=True)
-    return _render_endpoint_detail(method, path, items, total)
+    return _render_endpoint_detail(method, path, items, total=total)

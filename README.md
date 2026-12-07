@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/06 21:51:03.875622
++ Revised: 	2026/12/07 01:04:06.188309
 -->
 
 # Renar Backend
@@ -337,8 +337,9 @@ API docs: http://127.0.0.1:8000/docs
   web-server anti-abuse guard share this server's persisted ban/strike state
   (see [docs/anti-abuse.md](docs/anti-abuse.md)); deliberately not under `/internal/`,
   which is honeypot bait
-- `GET /admin` — HTML admin panel behind a login page (password +
-  authenticator code, then an 8-hour session cookie; Log out on every page);
+- `GET /admin` — HTML admin panel behind a login page (password, then the
+  authenticator code on a second page, then an 8-hour session cookie; Log out
+  on every page);
   returns 503 until an account is granted a role with `uv run admin-grant`
   (see [Setting up admin sign-in](#setting-up-admin-sign-in)).
   Tiles:
@@ -394,12 +395,13 @@ On the server host (over SSH on prod):
 1. Register an account in the app (or use yours), or make one on the server
    with `uv run user-create <username> <email>`, then
    `uv run admin-grant <username> admin`.
-2. Sign in at `<ADMIN_PATH>/login` with that username and password. The
-   first time, the panel asks you to set up an authenticator: scan the QR
+2. Sign in at `<ADMIN_PATH>/login` with that username and password. Every
+   admin needs an authenticator: the first time, the next page sets one
+   up: scan the QR
    code with an authenticator app (Aegis, Google Authenticator, 1Password, …)
    and type the code it shows. It then shows ten one-time recovery codes
-   once; save them. From then on, sign-in asks for the authenticator code
-   (or one recovery code).
+   once; save them. From then on, the page after the password asks for
+   the authenticator code (or one recovery code), within ten minutes.
 3. For `--publish` uploads, also set `ADMIN_API_TOKEN` (see
    [docs/environment-variables.md](docs/environment-variables.md#admin-panel)).
 
@@ -482,14 +484,32 @@ uv run pytest -m security           # bandit (SAST) + pip-audit (needs network)
 uv run pytest -m load               # short headless locust burst
 ```
 
+Lint and the clean-code limits (complexity, statements, locals, nesting, and
+in `tests/test_code_limits.py` parameters, function and file length, and a
+reason on every `# noqa`; see docs/design-decisions.md, "How the limits are
+enforced"):
+
+```powershell
+uv run ruff format; uv run ruff check
+uv run pytest tests/test_code_limits.py
+```
+
 Coverage is measured on a full run: every marker except `security`, so the
 integration tests' live server (a subprocess) is measured too. The run fails
 if branch coverage drops below `fail_under` (100%) in `pyproject.toml`; new
 code needs tests, or goes if it can't run:
 
 ```powershell
-uv run pytest -m "not security" --cov
+uv run pytest -m "not security" --cov -n 4
 ```
+
+`-n 4` (pytest-xdist) runs four workers. `-n auto` (one per CPU core)
+is faster, about 27 minutes instead of 80 on the dev PC, but every worker
+holds a full copy of the app and it once ran the PC out of memory. Each worker is its own process, so it gets its
+own Postgres schema and temp folder (`tests/conftest.py`), and coverage
+merges the workers' data. Leave it out to run in one process, e.g. to read
+a failure's output in order. Hypothesis tests draw other examples per
+worker, so a line only a random example reaches gets a direct test.
 
 Mutation testing (`mutmut`, config in `pyproject.toml`'s `[tool.mutmut]`)
 needs WSL or Linux — it has no native Windows support and isn't runnable

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/25 00:00:00.000000
-Revised: 2026/12/01 10:28:31.601699
+Revised: 2026/12/07 15:39:14.478957
 
 Stresses the `users/renar_import.py` reconcile-lock fix (`with_for_update` +
 per-row commit — see docs/design-decisions.md's "Renar-export reconcile
@@ -72,7 +72,7 @@ class _HammerRun:
     errors: list[str]
 
 
-def _patch_once(patch_client: httpx.Client, run: _HammerRun, tmdb_id: int, entry_id: int) -> str | None:
+def _patch_once(patch_client: httpx.Client, run: _HammerRun, tmdb_id: int, *, entry_id: int) -> str | None:
     """One favorite PATCH; returns the failure to record, or None when it landed."""
     try:
         resp = patch_client.patch(f"/media/{entry_id}", json={"is_favorite": True}, headers=run.headers)
@@ -88,7 +88,7 @@ def _hammer(run: _HammerRun, tmdb_id: int, entry_id: int) -> None:
         for _ in range(_PATCH_ATTEMPTS_PER_SHOW):
             if run.stop.is_set():
                 return
-            error = _patch_once(patch_client, run, tmdb_id, entry_id)
+            error = _patch_once(patch_client, run, tmdb_id, entry_id=entry_id)
             if error is not None:
                 run.errors.append(error)
 

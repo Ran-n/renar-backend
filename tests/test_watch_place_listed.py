@@ -2,13 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.762058
-Revised: 2026/12/01 11:22:08.368375
+Revised: 2026/12/07 15:39:19.662193
 
 Item 66, regression: a service taken from GET /streaming/providers can be set as a watch's
 place even though no import stored it before (the frontend got 422 "Unknown streaming
 service"). The first use stores TMDB's row; an id TMDB doesn't list is still refused, and
 setting the same service again adds no second row.
 """
+
+from typing import NamedTuple
 
 import pytest
 from _place_helpers import episode_places, list_services, user_id
@@ -39,10 +41,17 @@ def _watched_show(client, headers, episodes: int = 1) -> int:
     return show["id"]
 
 
-def _set_streaming(client, headers, show_id: int, provider_id: int, episode: int = 1):
+class _Episode(NamedTuple):
+    """An episode of season 1 of a show in the library."""
+
+    show_id: int
+    number: int = 1
+
+
+def _set_streaming(client, headers, episode: _Episode, *, provider_id: int):
     return client.put(
-        f"/media/{show_id}/watch-place",
-        json={"season": 1, "episode": episode, "place": "streaming", "provider_id": provider_id},
+        f"/media/{episode.show_id}/watch-place",
+        json={"season": 1, "episode": episode.number, "place": "streaming", "provider_id": provider_id},
         headers=headers,
     )
 
@@ -59,7 +68,7 @@ def test_a_listed_service_never_stored_before_can_be_set_and_reads_back(client, 
     listed_id = client.get("/streaming/providers", headers=headers).json()[0]["id"]
     show_id = _watched_show(client, headers)
     # When the app sets it as the episode's place
-    r = _set_streaming(client, headers, show_id, listed_id)
+    r = _set_streaming(client, headers, _Episode(show_id), provider_id=listed_id)
     # Then it is stored with TMDB's name and comes back on the episode
     assert r.status_code == 200, r.text
     watched = client.get(f"/media/{show_id}/episodes", headers=headers).json()["watched"][0]
@@ -71,7 +80,7 @@ def test_an_unlisted_service_is_still_refused_and_nothing_is_stored(client, alic
     _, headers = alice
     list_services(monkeypatch, {LISTED})
     show_id = _watched_show(client, headers)
-    r = _set_streaming(client, headers, show_id, UNLISTED)
+    r = _set_streaming(client, headers, _Episode(show_id), provider_id=UNLISTED)
     assert r.status_code == 422
     assert r.json()["detail"] == "Unknown streaming service"
     assert _stored_services() == []
@@ -82,8 +91,8 @@ def test_setting_the_same_service_twice_stores_one_row(client, alice, monkeypatc
     _, headers = alice
     list_services(monkeypatch, {LISTED})
     show_id = _watched_show(client, headers, episodes=2)
-    assert _set_streaming(client, headers, show_id, LISTED, episode=1).status_code == 200
-    assert _set_streaming(client, headers, show_id, LISTED, episode=2).status_code == 200
+    assert _set_streaming(client, headers, _Episode(show_id, 1), provider_id=LISTED).status_code == 200
+    assert _set_streaming(client, headers, _Episode(show_id, 2), provider_id=LISTED).status_code == 200
     assert _stored_services() == [(LISTED, "Listed")]
     assert episode_places(user_id(client, headers)) == [("streaming", LISTED), ("streaming", LISTED)]
 
@@ -108,7 +117,7 @@ def test_with_tmdb_down_a_service_not_stored_is_refused(client, alice, monkeypat
     _, headers = alice
     show_id = _watched_show(client, headers)
     monkeypatch.setattr(watch_providers, "all_providers", _tmdb_down)
-    assert _set_streaming(client, headers, show_id, LISTED).status_code == 422
+    assert _set_streaming(client, headers, _Episode(show_id), provider_id=LISTED).status_code == 422
     assert _stored_services() == []
 
 

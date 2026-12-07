@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:06:01.471236
-Revised: 2026/12/01 10:28:41.990097
+Revised: 2026/12/07 15:39:12.143938
 
 Item 65: a title's main cast, directors and creators, stored as rows.
 
@@ -88,7 +88,7 @@ def _upsert_people(db: Session, members: list[_Member]) -> dict[int, int]:
     return {tmdb_id: person_id for person_id, tmdb_id in db.execute(upsert).all()}
 
 
-def _replace_role(db: Session, title_id: int, role: PersonRole, members: list[_Member]) -> None:
+def _replace_role(db: Session, title_id: int, role: PersonRole, *, members: list[_Member]) -> None:
     if not members:
         return
     ids = _upsert_people(db, members)
@@ -106,16 +106,16 @@ def _replace_role(db: Session, title_id: int, role: PersonRole, members: list[_M
     db.execute(pg_insert(TitlePerson).values(rows).on_conflict_do_nothing())
 
 
-def sync_title_people(db: Session, title: Title, details: dict, credits: dict | None) -> None:
+def sync_title_people(db: Session, title: Title, details: dict, *, credits: dict | None) -> None:
     """Store the cast (from credits), a film's directors (from credits) and a show's
     creators (from the details). A missing credits payload leaves the cast and directors."""
     if title.id is None:
         db.flush()
     if isinstance(credits, dict):
-        _replace_role(db, title.id, PersonRole.cast, _members(credits.get("cast"), "cast", limit=CAST_LIMIT))
+        _replace_role(db, title.id, PersonRole.cast, members=_members(credits.get("cast"), "cast", limit=CAST_LIMIT))
         if title.media_type == MediaType.film:
             directors = _members(credits.get("crew"), "crew", job=DIRECTOR_JOB)
-            _replace_role(db, title.id, PersonRole.director, directors)
+            _replace_role(db, title.id, PersonRole.director, members=directors)
     if title.media_type != MediaType.film:
         creators = _members(details.get("created_by"), "creator")
-        _replace_role(db, title.id, PersonRole.creator, creators)
+        _replace_role(db, title.id, PersonRole.creator, members=creators)

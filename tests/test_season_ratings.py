@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:44.159221
-Revised: 2026/12/01 10:28:35.441545
+Revised: 2026/12/07 15:39:17.870759
 
 Per-season ratings: a season can be rated once every aired episode of it is
 watched; the grade is one editable fact per (library entry, season), shown
@@ -62,14 +62,14 @@ class _EpisodeRef(NamedTuple):
 
 
 def _watch(client, headers, ref: _EpisodeRef, **body) -> dict:
-    return _put_episode(client, headers, ref, {"watched": True, **body})
+    return _put_episode(client, headers, ref, payload={"watched": True, **body})
 
 
 def _unwatch(client, headers, ref: _EpisodeRef) -> dict:
-    return _put_episode(client, headers, ref, {"watched": False})
+    return _put_episode(client, headers, ref, payload={"watched": False})
 
 
-def _put_episode(client, headers, ref: _EpisodeRef, payload: dict) -> dict:
+def _put_episode(client, headers, ref: _EpisodeRef, *, payload: dict) -> dict:
     r = client.put(f"/media/{ref.item_id}/episodes/{ref.season}/{ref.episode}", json=payload, headers=headers)
     assert r.status_code == 200, r.text
     return r.json()
@@ -80,7 +80,7 @@ class _SeasonRef(NamedTuple):
     season: int
 
 
-def _rate(client, headers, ref: _SeasonRef, rating: int):
+def _rate(client, headers, ref: _SeasonRef, *, rating: int):
     return client.put(f"/media/{ref.item_id}/seasons/{ref.season}/rating", json={"rating": rating}, headers=headers)
 
 
@@ -147,7 +147,7 @@ def test_season_unknown_to_the_catalog_is_never_complete(client, alice):
     item = _show(client, headers, tmdb_id=None, title="Home video")
     assert _watch(client, headers, _EpisodeRef(item["id"], 1, 1))["season_completed"] is False
     assert _episodes(client, headers, item["id"])["completed_seasons"] == []
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 80).status_code == 409
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=80).status_code == 409
 
 
 def test_undated_episodes_alone_do_not_make_a_season(client, alice):
@@ -209,7 +209,7 @@ def test_rate_a_completed_season_and_read_it_back(client, show):
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2), rating=30)  # the finale's grade must not leak in
     assert _episodes(client, headers, item["id"])["season_ratings"] == []
-    r = _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    r = _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     assert r.status_code == 200, r.text
     assert r.json() == {"season": 1, "rating": 88}
     assert _episodes(client, headers, item["id"])["season_ratings"] == [{"season": 1, "rating": 88}]
@@ -219,8 +219,8 @@ def test_rerating_updates_the_one_row(client, show):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 60).json() == {"season": 1, "rating": 60}
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=60).json() == {"season": 1, "rating": 60}
     db = SessionLocal()
     try:
         assert db.query(SeasonRating).count() == 1
@@ -231,7 +231,7 @@ def test_rerating_updates_the_one_row(client, show):
 def test_rating_an_unfinished_season_is_refused(client, show):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
-    r = _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    r = _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     assert r.status_code == 409
     assert "every aired episode" in r.json()["detail"]
     assert _episodes(client, headers, item["id"])["season_ratings"] == []
@@ -242,23 +242,23 @@ def test_out_of_range_rating_rejected(client, show, rating):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating).status_code == 422
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=rating).status_code == 422
 
 
 def test_rating_bounds_accepted(client, show):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 1).status_code == 200
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 100).status_code == 200
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=1).status_code == 200
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=100).status_code == 200
 
 
 def test_season_ratings_are_per_season(client, show):
     item, headers = show
     for season, episode in ((1, 1), (1, 2), (2, 1)):
         _watch(client, headers, _EpisodeRef(item["id"], season, episode))
-    _rate(client, headers, _SeasonRef(item["id"], 2), 70)
-    _rate(client, headers, _SeasonRef(item["id"], 1), 90)
+    _rate(client, headers, _SeasonRef(item["id"], 2), rating=70)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=90)
     assert _episodes(client, headers, item["id"])["season_ratings"] == [
         {"season": 1, "rating": 90},
         {"season": 2, "rating": 70},
@@ -268,13 +268,13 @@ def test_season_ratings_are_per_season(client, show):
 def test_film_has_no_seasons(client, alice):
     _, headers = alice
     film = client.post("/media", json={"media_type": "film", "title": "Heat"}, headers=headers).json()
-    assert _rate(client, headers, _SeasonRef(film["id"], 1), 80).status_code == 422
+    assert _rate(client, headers, _SeasonRef(film["id"], 1), rating=80).status_code == 422
 
 
 def test_other_users_show_not_found(client, show, bob):
     item, _ = show
     _, b = bob
-    assert _rate(client, b, _SeasonRef(item["id"], 1), 80).status_code == 404
+    assert _rate(client, b, _SeasonRef(item["id"], 1), rating=80).status_code == 404
     assert client.delete(f"/media/{item['id']}/seasons/1/rating", headers=b).status_code == 404
 
 
@@ -286,14 +286,14 @@ def test_season_rating_needs_auth(client, show):
 
 def test_negative_season_rejected(client, show):
     item, headers = show
-    assert _rate(client, headers, _SeasonRef(item["id"], -1), 80).status_code == 422
+    assert _rate(client, headers, _SeasonRef(item["id"], -1), rating=80).status_code == 422
 
 
 def test_clear_rating(client, show):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     assert client.delete(f"/media/{item['id']}/seasons/1/rating", headers=headers).status_code == 204
     assert _episodes(client, headers, item["id"])["season_ratings"] == []
     # nothing left to remove: still fine
@@ -307,12 +307,12 @@ def test_rating_survives_unwatching_but_season_is_no_longer_rateable(client, sho
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     _unwatch(client, headers, _EpisodeRef(item["id"], 1, 2))
     body = _episodes(client, headers, item["id"])
     assert body["season_ratings"] == [{"season": 1, "rating": 88}]
     assert body["completed_seasons"] == []
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 50).status_code == 409
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=50).status_code == 409
     # clearing is still allowed
     assert client.delete(f"/media/{item['id']}/seasons/1/rating", headers=headers).status_code == 204
 
@@ -325,7 +325,7 @@ def test_set_and_clear_publish_library_changed(client, show, monkeypatch):
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
     events = []
     monkeypatch.setattr(seasons, "publish_event", lambda user_id, name: events.append(name))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     client.delete(f"/media/{item['id']}/seasons/1/rating", headers=headers)
     client.delete(f"/media/{item['id']}/seasons/1/rating", headers=headers)  # no-op: no event
     assert events == ["library_changed", "library_changed"]
@@ -356,7 +356,7 @@ def test_concurrent_first_rating_updates_instead_of_failing(client, show, monkey
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
-    r = _rate(client, headers, _SeasonRef(item["id"], 1), 77)
+    r = _rate(client, headers, _SeasonRef(item["id"], 1), rating=77)
     assert r.status_code == 200, r.text
     assert r.json() == {"season": 1, "rating": 77}
     monkeypatch.undo()
@@ -381,7 +381,7 @@ def test_first_rating_racing_a_set_then_clear_asks_to_retry(client, show, monkey
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
-    r = _rate(client, headers, _SeasonRef(item["id"], 1), 77)
+    r = _rate(client, headers, _SeasonRef(item["id"], 1), rating=77)
     assert r.status_code == 409
     assert r.json()["detail"] == "Try again"
     monkeypatch.undo()
@@ -409,7 +409,7 @@ def test_deleting_the_show_removes_its_season_ratings(client, show):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     assert client.delete(f"/media/{item['id']}", headers=headers).status_code == 204
     db = SessionLocal()
     try:
@@ -425,7 +425,7 @@ def test_deleting_the_account_removes_its_season_ratings(client, show, alice):
     user, _ = alice
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     hard_delete(user["id"])
     db = SessionLocal()
     try:
@@ -437,7 +437,7 @@ def test_deleting_the_account_removes_its_season_ratings(client, show, alice):
 # ---------- export / import ----------
 
 
-def _wait(client, headers, url: str, done) -> dict:
+def _wait(client, headers, url: str, *, done) -> dict:
     deadline = time.monotonic() + 60.0
     while time.monotonic() < deadline:
         body = client.get(url, headers=headers).json()
@@ -454,7 +454,7 @@ def _import(client, headers, rows: list[dict]) -> dict:
         zf.writestr(json.dumps(rows), "library.json")
     r = client.post("/import", files={"file": ("x.7z", buf.getvalue(), "application/x-7z-compressed")}, headers=headers)
     assert r.status_code == 202, r.text
-    body = _wait(client, headers, "/import/status", lambda b: b["finished"])
+    body = _wait(client, headers, "/import/status", done=lambda b: b["finished"])
     assert body["error"] is None, body
     return body
 
@@ -463,9 +463,9 @@ def test_export_carries_season_ratings(client, show, tmp_path):
     item, headers = show
     _watch(client, headers, _EpisodeRef(item["id"], 1, 1))
     _watch(client, headers, _EpisodeRef(item["id"], 1, 2))
-    _rate(client, headers, _SeasonRef(item["id"], 1), 88)
+    _rate(client, headers, _SeasonRef(item["id"], 1), rating=88)
     assert client.post("/export/data", headers=headers).status_code == 202
-    _wait(client, headers, "/export/data/status", lambda b: b["state"] in ("ready", "failed"))
+    _wait(client, headers, "/export/data/status", done=lambda b: b["state"] in ("ready", "failed"))
     r = client.get("/export/data/download", headers=headers)
     assert r.status_code == 200, r.text
     with py7zr.SevenZipFile(io.BytesIO(r.content), "r") as zf:
@@ -552,7 +552,7 @@ def fresh_show(client, alice):
 def _tmdb_up(monkeypatch) -> list:
     calls: list = []
 
-    def fake(db, media_type, tmdb_id, fetch):
+    def fake(db, media_type, tmdb_id, *, fetch):
         calls.append(fetch.season)
         return SEASON_ONE
 
@@ -575,7 +575,7 @@ def test_new_show_syncs_its_catalog_on_the_first_episode_write(client, fresh_sho
     assert _watch(client, headers, _EpisodeRef(item["id"], 1, 1))["season_completed"] is False
     assert _watch(client, headers, _EpisodeRef(item["id"], 1, 2))["season_completed"] is True
     assert calls == [1]  # synced once; later writes find the rows
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 80).status_code == 200
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=80).status_code == 200
 
 
 def test_episode_write_survives_tmdb_being_down_and_list_syncs_later(client, fresh_show, monkeypatch):
@@ -593,9 +593,9 @@ def test_rating_syncs_the_catalog_before_refusing(client, fresh_show, monkeypatc
     _tmdb_down(monkeypatch)
     for number in (1, 2):
         _watch(client, headers, _EpisodeRef(item["id"], 1, number))
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 80).status_code == 409
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=80).status_code == 409
     _tmdb_up(monkeypatch)
-    assert _rate(client, headers, _SeasonRef(item["id"], 1), 80).status_code == 200
+    assert _rate(client, headers, _SeasonRef(item["id"], 1), rating=80).status_code == 200
 
 
 def test_ensure_seasons_synced_only_syncs_when_a_season_is_missing(client, show, monkeypatch):

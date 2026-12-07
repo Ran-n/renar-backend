@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.854054
-Revised: 2026/11/25 09:29:35.549829
+Revised: 2026/12/07 15:57:13.004011
 
 Moderation decisions (moderation/decisions.py and the admin pages that call
 it): every moderation action records one decision and e-mails the statement
@@ -41,7 +41,7 @@ def sent(monkeypatch):
     """Fake mail server: records (to, subject, text) and answers ``status``."""
     box = {"status": MailStatus.sent, "mails": []}
 
-    def deliver(to_address, subject, html, text):
+    def deliver(to_address, subject, html, *, text):
         box["mails"].append((to_address, subject, text))
         return box["status"]
 
@@ -317,18 +317,18 @@ def test_statement_for_a_deleted_account_cant_be_resent(client, admin_enabled, a
     assert _post(client, admin_enabled, f"/decisions/{d.id}/resend").status_code == 409
 
 
-def _lose_the_mail(client, admin, headers, monkeypatch) -> ModerationDecision:
+def _lose_the_mail(client, admin, headers, *, monkeypatch) -> ModerationDecision:
     """A comment removal whose process died before its e-mail went out."""
     comment = _comment(client, headers)
     with monkeypatch.context() as m:
-        m.setattr(decisions, "send_statements", lambda *a: None)
+        m.setattr(decisions, "send_statements", lambda *a, **k: None)
         _post(client, admin, f"/comments/{comment['id']}/delete", reason="spam")
     [d] = _decisions()
     return d
 
 
 def test_a_statement_lost_to_a_restart_can_be_sent_again(client, admin_enabled, alice, sent, monkeypatch):
-    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch)
+    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch=monkeypatch)
     # this process still holds the claim: the e-mail may be on its way
     page = client.get("/admin/decisions", headers=admin_enabled).text
     assert "Sending" in page and "Send again" not in page
@@ -343,7 +343,7 @@ def test_a_statement_lost_to_a_restart_can_be_sent_again(client, admin_enabled, 
 
 
 def test_a_claim_that_never_ran_expires(client, admin_enabled, alice, sent, monkeypatch):
-    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch)
+    d = _lose_the_mail(client, admin_enabled, alice[1], monkeypatch=monkeypatch)
     assert decisions.sending(d.id) and not decisions.claim_send(d.id)
     monkeypatch.setattr(decisions, "SEND_CLAIM_SECONDS", -1)
     assert not decisions.sending(d.id) and decisions.claim_send(d.id)
@@ -457,15 +457,15 @@ class _Response:
 
 def test_mailer_reports_sent_failed_and_not_configured(monkeypatch):
     monkeypatch.setattr(settings, "brevo_api_key", "")
-    assert mailer.deliver("a@example.com", "s", "<p>h</p>", "t") is MailStatus.not_configured
+    assert mailer.deliver("a@example.com", "s", "<p>h</p>", text="t") is MailStatus.not_configured
     monkeypatch.setattr(settings, "brevo_api_key", "key")
     monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: _Response(200))
-    assert mailer.deliver("a@example.com", "s", "<p>h</p>", "t") is MailStatus.sent
+    assert mailer.deliver("a@example.com", "s", "<p>h</p>", text="t") is MailStatus.sent
     monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: _Response(500))
-    assert mailer.deliver("a@example.com", "s", "<p>h</p>", "t") is MailStatus.failed
+    assert mailer.deliver("a@example.com", "s", "<p>h</p>", text="t") is MailStatus.failed
 
     def _down(*a, **kw):
         raise httpx.ConnectError("down")
 
     monkeypatch.setattr(mailer.http_client, "post", _down)
-    assert mailer.deliver("a@example.com", "s", "<p>h</p>", "t") is MailStatus.failed
+    assert mailer.deliver("a@example.com", "s", "<p>h</p>", text="t") is MailStatus.failed

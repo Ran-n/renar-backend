@@ -29,6 +29,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+# Size reason: an applied migration's table definitions, one after another; frozen history, not refactored.
 def upgrade() -> None:
     op.create_table(
         "user_blocks",

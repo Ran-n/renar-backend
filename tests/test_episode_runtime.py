@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.622173
-Revised: 2026/12/01 11:22:08.879217
+Revised: 2026/12/07 15:39:15.895049
 
 Episode runtimes (item 62): what a TMDB season payload stores, what an empty
 answer keeps, and when an aired season without runtimes is asked again.
@@ -50,7 +50,7 @@ def test_a_season_payload_stores_each_runtime_and_empty_ones_stay_empty(client, 
     item_id = _show(client, headers)
     with SessionLocal() as db:
         title = db.get(LibraryEntry, item_id).title_ref
-        tmdb_episodes.sync_episodes(db, title, 1, _season_payload((1, 42), (2, 0), (3, None), (4, -3)))
+        tmdb_episodes.sync_episodes(db, title, 1, data=_season_payload((1, 42), (2, 0), (3, None), (4, -3)))
         db.commit()
     with SessionLocal() as db:
         stored = {e.episode_number: e.runtime_minutes for e in db.query(Episode).order_by(Episode.episode_number)}
@@ -62,9 +62,9 @@ def test_an_empty_answer_never_erases_a_known_runtime(client, alice):
     item_id = _show(client, headers)
     with SessionLocal() as db:
         title = db.get(LibraryEntry, item_id).title_ref
-        tmdb_episodes.sync_episodes(db, title, 1, _season_payload((1, 50)))
+        tmdb_episodes.sync_episodes(db, title, 1, data=_season_payload((1, 50)))
         db.commit()
-        tmdb_episodes.sync_episodes(db, title, 1, _season_payload((1, None)))
+        tmdb_episodes.sync_episodes(db, title, 1, data=_season_payload((1, None)))
         db.commit()
         episode = db.query(Episode).filter(Episode.title_id == title.id).one()
         assert episode.runtime_minutes == 50
@@ -75,7 +75,7 @@ def test_a_season_with_no_runtime_is_asked_again_only_after_thirty_days(client, 
     item_id = _show(client, headers)
     with SessionLocal() as db:
         title = db.get(LibraryEntry, item_id).title_ref
-        tmdb_episodes.sync_episodes(db, title, 1, _season_payload((1, None)))
+        tmdb_episodes.sync_episodes(db, title, 1, data=_season_payload((1, None)))
         db.commit()
         assert _season_needs_runtimes(db, title, 1) is True  # no cache row yet
         db.add(
@@ -102,7 +102,7 @@ def test_a_season_with_a_runtime_is_not_asked_again(client, alice):
     item_id = _show(client, headers)
     with SessionLocal() as db:
         title = db.get(LibraryEntry, item_id).title_ref
-        tmdb_episodes.sync_episodes(db, title, 1, _season_payload((1, 40)))
+        tmdb_episodes.sync_episodes(db, title, 1, data=_season_payload((1, 40)))
         db.commit()
         assert _season_needs_runtimes(db, title, 1) is False
 

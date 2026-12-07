@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/06 23:14:20.436994
++ Revised: 	2026/12/07 23:07:09.018692
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **14** | **35** |
+| **15** | **34** |
 
-Next item number: 72
+Next item number: 78
 
 ## Index
 
@@ -43,6 +43,7 @@ Next item number: 72
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
 - [71. Give every panel action a server command](#71-give-every-panel-action-a-server-command)
+- [77. Authenticator code at app login: optional for users, required for admins](#77-authenticator-code-at-app-login-optional-for-users-required-for-admins)
 
 ## Adding an item
 
@@ -894,4 +895,70 @@ write routes (`src/renar_backend/routers/admin/`) with no command yet:
 ### Done when
 - [ ] Every route listed above has a command, and the route-coverage test passes.
 - [ ] The README table lists every command.
+- [ ] The full suite passes with the coverage gate.
+
+## 77. Authenticator code at app login: optional for users, required for admins
+
+Area: Auth / Security
+
+**Goal:** any account can turn on an authenticator in the app; once it has one, signing in to the app asks for its
+code (or a recovery code) after the password. Every admin (any account with a role) must have one: an admin without
+one is made to set it up at the app's next sign-in, as the panel already does.
+
+**Why:** the owner asked for it on 2026-12-07 ("if an admin account has otp then require it on the normal login
+too"; "otp is asked to those that have it setup or required for admins"). Today an admin's password alone can't open
+the panel, but it opens the same account in the app: its library and profile, and changing the email or the password
+there takes the account away from its owner, admin role included.
+
+**Today:** `POST /auth/login` (`routers/auth.py`) returns a `Token` after the password alone. The only authenticator
+is the panel's, stored per admin in `admin_accounts.totp_secret_enc` (sealed, `users/admin_crypto.py`), with
+`totp_last_step` (replay lock) and the recovery codes in `users/admin_recovery.py`; the panel's two-step sign-in is in
+`routers/admin/login.py` and `login_code.py`. Other routes that hand out a token: `POST /auth/change_password`, and the
+email-confirmation flow; `GET|POST /auth/account-deletion` takes a password.
+
+### Behaviour
+- One authenticator per account, shared by the panel and the app: setting it up in either place covers both;
+  `admin-reset-totp` clears it for both.
+- `POST /auth/login` for an account with an authenticator answers `401 {"detail": "code_required", "challenge": …}`
+  instead of a token; a short-lived challenge (ten minutes, one account) plus the code at `POST /auth/login/code` gives
+  the token. A wrong code is a login failure (same per-account limit and IP strike as a wrong password); a used time
+  step is never accepted again; a recovery code works once.
+- An account with a role and no authenticator gets `403 {"detail": "authenticator_required", "challenge": …}`; the
+  challenge opens only the set-up endpoints (`POST /auth/authenticator/begin` → secret + otpauth URI,
+  `POST /auth/authenticator/confirm` with a code → token + the ten recovery codes, shown once).
+- A signed-in user can set one up, see how many recovery codes are left, make new ones (needs a current code) and
+  turn it off (needs a current code; refused for an account with a role).
+- No route hands out a token on the password alone for an account with an authenticator: change_password, the
+  email-confirmation result and the account-deletion page all need the code too.
+- Granting a role to an account without one doesn't block the grant; the next sign-in (panel or app) forces set-up.
+
+### Out of scope
+- The app's screens (renar-frontend's matching item).
+- Email or SMS codes: authenticator apps only.
+
+### Implementation
+1. Migration: move `totp_secret_enc`, `totp_version`, `totp_last_step` and the recovery codes from `admin_accounts` to
+   a per-user table (`user_authenticators`, BCNF, one row per user), keeping every admin's current secret; the panel
+   reads it from there.
+2. `users/authenticator.py`: the shared set-up, check (step lock) and recovery logic now in `admin_login.py`,
+   `admin_enrol.py` and `admin_recovery.py`, used by the panel and `routers/auth.py`.
+3. `routers/auth.py`: the code step, the set-up and management routes, the challenge token (its own JWT audience).
+4. The token-issuing routes listed under Today: check the code where the account has one.
+
+### Tests
+- Login: no authenticator → token; with one → `code_required`, right code → token, wrong → 401 + strike, replayed
+  step → 401, recovery code once; an admin without one → `authenticator_required`, set-up → token + codes.
+- The challenge opens nothing else and expires; a full token can't be used as a challenge, nor the reverse.
+- Panel set-up then app login needs the same code (and the reverse); `admin-reset-totp` clears both.
+- Turning it off: needs a code; refused with a role. Every token route refuses the password alone.
+- The migration keeps an existing admin's secret: the same code works before and after.
+
+### Docs
+- `README.md` (auth endpoints, admin sign-in), `docs/design-decisions.md` (one authenticator per account, why admins
+  must have one), `docs/anti-abuse.md` (code failures). Changelog: "Accounts can turn on an authenticator; the app's
+  login then asks for its code, and admins must have one".
+
+### Done when
+- [ ] An admin signing in to the app with only the right password gets no token.
+- [ ] A user can turn the authenticator on and off, and login asks for it only while it is on.
 - [ ] The full suite passes with the coverage gate.

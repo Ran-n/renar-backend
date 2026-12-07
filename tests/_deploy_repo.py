@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.663571
-Revised: 2026/12/01 10:28:42.884275
+Revised: 2026/12/07 15:39:14.101783
 
 A throwaway git repo with a tagged release, for the deploy-prod tests.
 """
@@ -17,7 +17,7 @@ version = "1.2.3"
 
 
 def git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # noqa: S603 S607
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)  # fixed argv, no shell
 
 
 def commit(repo: Path, message: str) -> None:

@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.921047
-Revised: 2026/12/01 12:59:40.921047
+Revised: 2026/12/07 15:39:19.472255
 
 Watch dates and places: the rarer branches.
 
 A rewatch of an episode marked before initial events existed, an initial episode
 event dated directly, a film finished after a newer rewatch, a place already named,
-and an unknown service on a rewatch.
+an unknown service on a rewatch, and a season sent without its episode (or the
+reverse).
 """
 
 from datetime import UTC, datetime, timedelta
@@ -72,7 +73,7 @@ def test_a_moment_without_a_time_zone_is_refused():
 def test_a_film_never_watched_has_no_first_date_to_check_a_rewatch_against(client, alice):
     film_id = _film(client, alice[1])
     with SessionLocal() as db:
-        watch_dates.check_rewatch_date(db, film_id, Scope(None, None), OLD)  # nothing to be before
+        watch_dates.check_rewatch_date(db, film_id, Scope(None, None), when=OLD)  # nothing to be before
 
 
 def test_without_an_initial_event_a_rewatch_is_checked_against_the_episode_row(client, alice):
@@ -80,8 +81,8 @@ def test_without_an_initial_event_a_rewatch_is_checked_against_the_episode_row(c
     _drop_initial_event(show_id)
     with SessionLocal() as db:
         with pytest.raises(WatchDateError, match="before its first watch"):
-            watch_dates.check_rewatch_date(db, show_id, Scope(1, 1), OLD - timedelta(days=1))
-        watch_dates.check_rewatch_date(db, show_id, Scope(1, 1), OLD + timedelta(days=1))
+            watch_dates.check_rewatch_date(db, show_id, Scope(1, 1), when=OLD - timedelta(days=1))
+        watch_dates.check_rewatch_date(db, show_id, Scope(1, 1), when=OLD + timedelta(days=1))
 
 
 def test_dating_an_initial_episode_event_also_dates_its_episode_row(client, alice):
@@ -104,7 +105,7 @@ def test_an_initial_episode_event_whose_episode_row_is_gone_is_dated_alone(clien
         item = db.get(LibraryEntry, show_id)
         event = _initial_event(db, show_id)
         db.query(EpisodeWatch).filter_by(media_item_id=show_id).delete()
-        watch_dates.set_event_date(db, item, event, WatchMoment(OLD), datetime.now(UTC))
+        watch_dates.set_event_date(db, item, event, moment=WatchMoment(OLD))
         assert event.watched_at == OLD
         db.rollback()
 
@@ -160,3 +161,12 @@ def test_an_unlisted_service_on_a_rewatch_event_is_422(client, alice, monkeypatc
     )
     assert r.status_code == 422
     assert r.json()["detail"] == "Unknown streaming service"
+
+
+@pytest.mark.parametrize("scope", [{"season": 1}, {"episode": 1}], ids=["season-only", "episode-only"])
+def test_season_and_episode_come_together(client, alice, scope):
+    _, headers = alice
+    show_id = _watched_episode(client, headers)
+    r = client.put(f"/media/{show_id}/watch-place", json={**scope, "place": "tv"}, headers=headers)
+    assert r.status_code == 422
+    assert r.json()["detail"] == "season and episode must be given together"

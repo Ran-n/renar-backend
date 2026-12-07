@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/01 10:28:23.358178
+Revised: 2026/12/07 15:39:09.200238
 
 Shared Title resolution: every place that addresses a global title by
 (media_type, tmdb_id-or-title text) — library adds, imports, comments,
@@ -127,7 +127,7 @@ def escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search_local_titles(db: Session, media_type: MediaType, query: str, limit: int = 10) -> list[Title]:
+def search_local_titles(db: Session, media_type: MediaType, query: str, *, limit: int = 10) -> list[Title]:
     """Fallback for /tmdb/search when TMDB is unreachable: substring match
     against titles Renar already knows about (tmdb_id required — these feed
     the same add/detail flow as live TMDB results, which key off it)."""
@@ -194,7 +194,7 @@ def _settle_collision(db: Session, title_row: Title, claim: TitleSpec) -> None:
         )
 
 
-def backfill_title_tmdb_id(db: Session, title_row: Title, tmdb_id: int, fill: TitleFill = _NO_FILL) -> None:
+def backfill_title_tmdb_id(db: Session, title_row: Title, tmdb_id: int, *, fill: TitleFill = _NO_FILL) -> None:
     """Fill in tmdb_id (and any metadata the row is still missing) on a Title
     that was created without a match — e.g. a TV Time import row that
     resolved to nothing at the time, later re-imported after a transient
@@ -226,7 +226,7 @@ def backfill_title_tmdb_id(db: Session, title_row: Title, tmdb_id: int, fill: Ti
         _settle_collision(db, title_row, TitleSpec(title_row.media_type, tmdb_id=tmdb_id))
 
 
-def backfill_title_tvdb_id(db: Session, title_row: Title, tvdb_id: int, fill: TitleFill = _NO_FILL) -> None:
+def backfill_title_tvdb_id(db: Session, title_row: Title, tvdb_id: int, *, fill: TitleFill = _NO_FILL) -> None:
     """TVDB counterpart to backfill_title_tmdb_id: attaches TheTVDB's own
     fallback identity to a Title that has neither tmdb_id nor tvdb_id yet —
     the case where TMDB itself has no match at all for a show TV Time gave

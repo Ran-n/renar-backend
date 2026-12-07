@@ -35,10 +35,7 @@ depends_on: str | Sequence[str] | None = None
 _MEDIATYPE = postgresql.ENUM("film", "tv_show", "youtube", "book", name="mediatype", create_type=False)
 
 
-def upgrade() -> None:
-    """Upgrade schema."""
-    bind = op.get_bind()
-
+def _genres_to_table(bind: sa.engine.Connection) -> None:
     # ---------- 1. genres: comma-separated string -> association table ----------
     op.create_table(
         "genres",
@@ -83,6 +80,8 @@ def upgrade() -> None:
     with op.batch_alter_table("titles", schema=None) as batch_op:
         batch_op.drop_column("genres")
 
+
+def _comments_to_title_ids(bind: sa.engine.Connection) -> None:
     # ---------- 2. comments: duplicated title identity -> title_id FK ----------
     with op.batch_alter_table("comments", schema=None) as batch_op:
         batch_op.add_column(sa.Column("title_id", sa.Integer(), nullable=True))
@@ -120,6 +119,11 @@ def upgrade() -> None:
     if unresolved:
         raise RuntimeError(f"{unresolved} comments could not be linked to a title; aborting migration")
 
+    _lock_comment_title_id()
+
+
+def _lock_comment_title_id() -> None:
+    """title_id becomes required and the copied identity columns go."""
     with op.batch_alter_table("comments", schema=None) as batch_op:
         batch_op.alter_column("title_id", existing_type=sa.Integer(), nullable=False)
         batch_op.create_foreign_key("fk_comments_title_id_titles", "titles", ["title_id"], ["id"])
@@ -130,6 +134,8 @@ def upgrade() -> None:
         batch_op.drop_column("tmdb_id")
         batch_op.drop_column("title_key")
 
+
+def _drop_user_counters() -> None:
     # ---------- 3. users: drop counters derivable from login_events / request_days ----------
     with op.batch_alter_table("users", schema=None) as batch_op:
         batch_op.drop_column("login_count")
@@ -137,16 +143,15 @@ def upgrade() -> None:
         batch_op.drop_column("request_count")
 
 
-def downgrade() -> None:
-    """Downgrade schema.
-
-    Best-effort: the users counters are recomputed from login_events /
-    request_days, so logins that predated the login_events table (already
-    unrecoverable on upgrade) stay lost, and request_count comes back on the
-    middleware's counting basis rather than the old per-authenticated-call one.
-    """
+def upgrade() -> None:
+    """Upgrade schema."""
     bind = op.get_bind()
+    _genres_to_table(bind)
+    _comments_to_title_ids(bind)
+    _drop_user_counters()
 
+
+def _restore_user_counters(bind: sa.engine.Connection) -> None:
     # ---------- 3. users counters ----------
     with op.batch_alter_table("users", schema=None) as batch_op:
         batch_op.add_column(sa.Column("login_count", sa.Integer(), nullable=True))
@@ -172,6 +177,8 @@ def downgrade() -> None:
         batch_op.alter_column("login_count", existing_type=sa.Integer(), nullable=False)
         batch_op.alter_column("request_count", existing_type=sa.Integer(), nullable=False)
 
+
+def _restore_comment_identity(bind: sa.engine.Connection) -> None:
     # ---------- 2. comments ----------
     with op.batch_alter_table("comments", schema=None) as batch_op:
         batch_op.add_column(sa.Column("media_type", _MEDIATYPE, nullable=True))
@@ -195,6 +202,8 @@ def downgrade() -> None:
         batch_op.drop_constraint("fk_comments_title_id_titles", type_="foreignkey")
         batch_op.drop_column("title_id")
 
+
+def _restore_genre_strings(bind: sa.engine.Connection) -> None:
     # ---------- 1. genres ----------
     with op.batch_alter_table("titles", schema=None) as batch_op:
         batch_op.add_column(sa.Column("genres", sa.String(length=300), nullable=True))
@@ -214,3 +223,17 @@ def downgrade() -> None:
     with op.batch_alter_table("genres", schema=None) as batch_op:
         batch_op.drop_index(batch_op.f("ix_genres_name"))
     op.drop_table("genres")
+
+
+def downgrade() -> None:
+    """Downgrade schema.
+
+    Best-effort: the users counters are recomputed from login_events /
+    request_days, so logins that predated the login_events table (already
+    unrecoverable on upgrade) stay lost, and request_count comes back on the
+    middleware's counting basis rather than the old per-authenticated-call one.
+    """
+    bind = op.get_bind()
+    _restore_user_counters(bind)
+    _restore_comment_identity(bind)
+    _restore_genre_strings(bind)

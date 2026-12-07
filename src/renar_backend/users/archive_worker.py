@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 13:46:37.906449
-Revised: 2026/12/01 10:28:29.228710
+Revised: 2026/12/07 15:39:12.733115
 
 Reads an uploaded 7z in a process of its own (see archive_reader.py, the only
 caller), so that what a hostile archive does to py7zr costs no more than the
@@ -88,7 +88,7 @@ class _Stream:
         self._out.flush()
 
 
-def _read(archive: py7zr.SevenZipFile, wanted: list[str], limits: dict[str, int], out: BinaryIO) -> None:
+def _read(archive: py7zr.SevenZipFile, wanted: list[str], limits: dict[str, int], *, out: BinaryIO) -> None:
     _check(archive.list(), wanted, limits)
     factory = BytesIOFactory(limits["read_bytes"])
     archive.extract(targets=wanted, factory=factory)
@@ -110,7 +110,7 @@ def run(argv: list[str], data: bytes, out: BinaryIO) -> int:
     with py7zr.SevenZipFile(io.BytesIO(data)) as archive:
         if command == "holds":
             return EXIT_OK if set(wanted) <= set(archive.getnames()) else EXIT_MISSING
-        _read(archive, wanted, limits, out)
+        _read(archive, wanted, limits, out=out)
     return EXIT_OK
 
 

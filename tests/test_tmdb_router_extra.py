@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/12/01 10:28:36.497543
+Revised: 2026/12/07 15:39:18.591499
 
 routers/tmdb.py coverage gaps: _map_results/skip, _map_local_titles with
 poster_overrides, search/trending/popular success and fallback paths,
@@ -41,7 +41,7 @@ RAW_FILM = {
 }
 
 
-def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
+def add_show(client, headers, monkeypatch, *, tmdb_id: int = 100) -> dict:
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(
         "/media",
@@ -52,7 +52,7 @@ def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
     return r.json()
 
 
-def add_film(client, headers, monkeypatch, tmdb_id: int = 200) -> dict:
+def add_film(client, headers, monkeypatch, *, tmdb_id: int = 200) -> dict:
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_FILM)
     r = client.post(
         "/media",

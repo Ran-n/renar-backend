@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/01 10:28:26.367220
+Revised: 2026/12/07 15:39:11.189955
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -157,7 +157,7 @@ class ThreadQuery:
     offset: Annotated[int, Query(ge=0)] = 0
 
 
-def _root_page(db: Session, title_id: int, q: ThreadQuery, blocked: set[int]) -> list[int]:
+def _root_page(db: Session, title_id: int, q: ThreadQuery, *, blocked: set[int]) -> list[int]:
     """The ids of one page of top-level comments, in ``q.sort`` order. Blocked
     authors are filtered in SQL so the page limit counts visible comments only."""
     roots = db.query(Comment.id).filter(
@@ -189,7 +189,7 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     if target is None:  # nobody has tracked or commented on this title yet
         return []
     blocked = blocked_pair_ids(db, me.id)
-    root_ids = _root_page(db, target.id, q, blocked)
+    root_ids = _root_page(db, target.id, q, blocked=blocked)
     if not root_ids:
         return []
     by_id, children_by_parent = load_thread(db, root_ids)
@@ -218,7 +218,7 @@ def _comment_target(db: Session, data: CommentCreate) -> Title:
     return find_or_create_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id, title=data.title))
 
 
-def _check_reply_parent(db: Session, me: User, data: CommentCreate, target: Title) -> None:
+def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: Title) -> None:
     """Refuse a reply whose parent is missing, blocked, outside this thread,
     or already at the nesting limit."""
     parent = db.get(Comment, data.parent_id)
@@ -248,7 +248,7 @@ def create_comment(
     _require_target(data.tmdb_id, data.title)
     target = _comment_target(db, data)
     if data.parent_id is not None:
-        _check_reply_parent(db, me, data, target)
+        _check_reply_parent(db, me, data, target=target)
     comment = Comment(
         user_id=me.id,
         # Only root comments (parent_id is None) store scope directly; a
@@ -288,19 +288,19 @@ def delete_comment(
     publish_event(me.id, "comment_changed")
 
 
-def _set_reaction(db: Session, comment_id: int, me: User, value: int) -> None:
+def _set_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None:
     """Set the caller's reaction (see social/reactions.py) on a comment that
     must exist, and tell the caller's other sessions when it changed. A
     comment hidden by a block answers like a missing one."""
     comment = db.get(Comment, comment_id)
     if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value):
+    if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
         publish_event(me.id, "comment_changed")
 
 
-def _clear_reaction(db: Session, comment_id: int, me: User, value: int) -> None:
-    if clear_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value):
+def _clear_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None:
+    if clear_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
         publish_event(me.id, "comment_changed")
 
 
@@ -310,7 +310,7 @@ def like_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _set_reaction(db, comment_id, me, LIKE)
+    _set_reaction(db, comment_id, me, value=LIKE)
 
 
 @router.delete("/{comment_id}/like", status_code=status.HTTP_204_NO_CONTENT)
@@ -319,7 +319,7 @@ def unlike_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _clear_reaction(db, comment_id, me, LIKE)
+    _clear_reaction(db, comment_id, me, value=LIKE)
 
 
 @router.post("/{comment_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -328,7 +328,7 @@ def dislike_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _set_reaction(db, comment_id, me, DISLIKE)
+    _set_reaction(db, comment_id, me, value=DISLIKE)
 
 
 @router.delete("/{comment_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -337,7 +337,7 @@ def undislike_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _clear_reaction(db, comment_id, me, DISLIKE)
+    _clear_reaction(db, comment_id, me, value=DISLIKE)
 
 
 @router.post("/{comment_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -357,7 +357,7 @@ def report_comment(
         db,
         ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id),
         me.id,
-        data.reason if data else "",
+        reason=data.reason if data else "",
     )
 
 

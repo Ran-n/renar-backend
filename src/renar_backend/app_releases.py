@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.056305
-Revised: 2026/12/01 10:28:22.938905
+Revised: 2026/12/07 15:39:08.853621
 
 Android APK hosting for in-app updates.
 
@@ -100,6 +100,31 @@ class UploadMeta:
     signature: str | None = None
 
 
+def _same_version_again(db: Session, existing: AppRelease, meta: UploadMeta, *, digest: str) -> AppRelease:
+    """A version already stored: the same bytes again return it (filling in a
+    missing signature, never replacing one); other bytes are a 409."""
+    if existing.blake3 != digest:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail="Version already published with different content; bump the version",
+        )
+    if existing.signature is None and meta.signature is not None:
+        existing.signature = meta.signature
+        db.commit()
+    _log.info("app release %s %s re-uploaded with the same content", meta.platform, meta.version)
+    return existing
+
+
+def _refuse_published_bytes(db: Session, digest: str) -> None:
+    """A file already published under another version is a 409."""
+    same_bytes = db.query(AppRelease).filter_by(blake3=digest).first()
+    if same_bytes is not None:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            detail=f"This file is already published as {same_bytes.platform} {same_bytes.version}",
+        )
+
+
 def store_upload(db: Session, source: BinaryIO, meta: UploadMeta) -> tuple[AppRelease, bool]:
     """Store an uploaded APK; returns (release, created).
 
@@ -108,39 +133,23 @@ def store_upload(db: Session, source: BinaryIO, meta: UploadMeta) -> tuple[AppRe
     is a 409, because installed apps compare versions and would never fetch
     the replacement.
     """
-    platform, version, notes, signature = meta.platform, meta.version, meta.notes, meta.signature
     root = releases_root()
     root.mkdir(parents=True, exist_ok=True)
     part = root / f".upload-{os.getpid()}-{id(source)}.part"
     try:
         digest, sha, size = _stream_to_part(source, part)
-        existing = db.query(AppRelease).filter_by(platform=platform, version=version).first()
+        existing = db.query(AppRelease).filter_by(platform=meta.platform, version=meta.version).first()
         if existing is not None:
-            if existing.blake3 == digest:
-                if existing.signature is None and signature is not None:
-                    # an upload that arrives with its signature fills the gap; a stored one is never replaced
-                    existing.signature = signature
-                    db.commit()
-                _log.info("app release %s %s re-uploaded with the same content", platform, version)
-                return existing, False
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                detail="Version already published with different content; bump the version",
-            )
-        same_bytes = db.query(AppRelease).filter_by(blake3=digest).first()
-        if same_bytes is not None:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                detail=f"This file is already published as {same_bytes.platform} {same_bytes.version}",
-            )
+            return _same_version_again(db, existing, meta, digest=digest), False
+        _refuse_published_bytes(db, digest)
         release = AppRelease(
-            platform=platform,
-            version=version,
+            platform=meta.platform,
+            version=meta.version,
             blake3=digest,
             sha256=sha,
             size_bytes=size,
-            changelog=notes,
-            signature=signature,
+            changelog=meta.notes,
+            signature=meta.signature,
         )
         os.replace(part, file_path(release))
         return _commit_release(db, release)

@@ -44,7 +44,16 @@ deploy-prod = "renar_backend.deploy_prod:run"
 renar-backend-sign = "renar_backend.release_sign:cli"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-cov>=5", "hypothesis>=6.100", "bandit>=1.7", "pip-audit>=2.7", "locust>=2.31", "mutmut>=3.2"]
+dev = [
+    "pytest>=8",
+    "pytest-cov>=5",
+    "hypothesis>=6.100",
+    "bandit>=1.7",
+    "pip-audit>=2.7",
+    "locust>=2.31",
+    "mutmut>=3.2",
+    "pytest-xdist>=3.8.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -175,8 +184,23 @@ line-length = 120
 preview = true
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM"]
+# The clean-code limits (complexity, statements, branches, locals, nesting, returns, boolean terms) and unused or
+# blanket suppressions. Parameter counts, function length and file length are checked by tests/test_code_limits.py
+# instead: ruff can't leave out the arguments pytest and FastAPI inject (docs/design-decisions.md).
+select = [
+    "E", "F", "I", "B", "UP", "SIM",
+    "C901", "PLR0911", "PLR0912", "PLR0914", "PLR0915", "PLR0916", "PLR1702", "RUF100", "PGH004",
+]
 ignore = []
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-statements = 25
+max-branches = 10
+max-nested-blocks = 3
+max-locals = 10
 
 [tool.ruff.lint.per-file-ignores]
 # The project's required file-header docstring (Authors/Created/Revised)

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/06 23:14:39.775786
++ Revised: 	2026/12/07 16:18:05.681643
 -->
 
 # Changelog
@@ -11,6 +11,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- The admin Users list and each account's page show an `admin` or `moderator` pill beside the username
+- The recovery codes page has Copy all, Download .txt and Print, and "I saved them" waits for a ticked "I have saved them somewhere safe"
+
+### Changed
+- The admin Security, recovery codes, Phones and Legal notices pages share one layout: cards with a title bar and padding, numbered pairing steps, a recovery-code meter, a pairing QR countdown and per-language previews that fold
+- The phone's JSON sign-in routes moved out of `routers/admin/devices.py` into `phone_auth.py`
+- `uv run ruff check` enforces the clean-code limits (complexity, statements, branches, locals, nesting, returns) and `tests/test_code_limits.py` the rest (4 parameters, 40-line functions, 500-line files, a reason on every `noqa`); every function and file in `src/`, `tests/` and `alembic/` is within them or carries its reason
+- The test suite runs in parallel with pytest-xdist (`-n 4`); with `-n auto` the full coverage run takes about 27 minutes instead of 80
+
+### Fixed
+- The admin sign-in asked for an authenticator code before the account had one, so a new admin couldn't reach the set-up page; it now takes two steps: username and password, then the code page for an account with an authenticator or the set-up page for one without (every admin must have one)
+- The sign-in's code field refused recovery codes in the browser (it only let digits through); the code page takes either
+- Migration `c3a9f1d7e824` (media entries split into shared titles) failed on Postgres for a database stopped at the revision before it ("type mediatype already exists") and for any existing rows (text written into the enum column); both ways of it and of `a1f4e9c30b77` are now tested with rows
 
 ## [0.27.0] - 2026-12-06
 

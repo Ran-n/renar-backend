@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:07:43.707950
-Revised: 2026/12/01 10:28:43.890039
+Revised: 2026/12/07 15:39:15.053188
 
 Sweeps over every admin page: each one a signed-in admin can open carries
 the Log out form and the served favicon, so a new page without them fails.
@@ -26,8 +26,14 @@ def test_every_admin_page_has_logout_button(client, admin_enabled, alice):
     """Every parameterless admin HTML page (plus the per-user ones) carries
     the Log out form; a new page without it fails here."""
     user, _ = alice
-    # login and enrol come before a full session, so they carry no Log out
-    skip = {"/admin/login", "/admin/enrol", "/admin/logout", "/admin/app-releases/{release_id}/download"}
+    # login, its code step and enrol come before a full session, so they carry no Log out
+    skip = {
+        "/admin/login",
+        "/admin/login/code",
+        "/admin/enrol",
+        "/admin/logout",
+        "/admin/app-releases/{release_id}/download",
+    }
     pages = set()
     for route in _all_routes():
         path = route.path

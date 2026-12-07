@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:55:20.566344
-Revised: 2026/12/01 10:28:39.186821
+Revised: 2026/12/07 15:39:08.779419
 
 What killed test runs leave behind: their Postgres schemas (``renar_test_*``
 from tests/conftest.py, ``renar_itest_*`` from _test_server.py) and their
@@ -78,6 +78,17 @@ def _drop_if_free(conn: Connection, schema: str) -> bool:
     return True
 
 
+def _try_drop(conn, schema: str) -> bool:
+    """Drop one leftover schema if nobody holds it; a failure is logged, never
+    stops the sweep of the rest."""
+    try:
+        return _drop_if_free(conn, schema)
+    except Exception:
+        conn.rollback()
+        _log.warning("couldn't drop leftover test schema %s", schema, exc_info=True)
+        return False
+
+
 def sweep_schemas(url: str) -> list[str]:
     """Drop the test schemas nobody holds; returns the ones dropped."""
     dropped: list[str] = []
@@ -89,13 +100,7 @@ def sweep_schemas(url: str) -> list[str]:
             conn.execute(text(f"SET lock_timeout = '{_DROP_WAIT_MS}ms'"))
             names = conn.execute(text("SELECT nspname FROM pg_namespace")).scalars().all()
             conn.commit()
-            for schema in filter(SCHEMA_RE.match, names):
-                try:
-                    if _drop_if_free(conn, schema):
-                        dropped.append(schema)
-                except Exception:  # one schema mustn't stop the rest
-                    conn.rollback()
-                    _log.warning("couldn't drop leftover test schema %s", schema, exc_info=True)
+            dropped = [schema for schema in filter(SCHEMA_RE.match, names) if _try_drop(conn, schema)]
     except Exception:
         _log.warning("leftover test schemas not swept", exc_info=True)
     if dropped:

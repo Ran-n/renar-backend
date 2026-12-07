@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.269217
-Revised: 2026/12/01 10:28:42.751971
+Revised: 2026/12/07 15:39:13.852150
 
 Shared helpers for the tests that sign in to the admin panel with a renar
 account: a controllable clock, the sign-in and enrolment round trips, and
@@ -62,9 +62,13 @@ def grant(username: str, role: AdminRole = AdminRole.admin) -> None:
         admin_accounts.grant(db, username, role)
 
 
-def sign_in(client, username="ada", password=PASSWORD, code=""):
-    data = {"username": username, "password": password, "code": code}
-    return client.post("/admin/login", data=data, follow_redirects=False)
+def sign_in(client, username="ada", password=PASSWORD, *, code=""):
+    """Both sign-in steps: the password, then ``code`` when the password step
+    asks for it. Returns the last step's response."""
+    r = client.post("/admin/login", data={"username": username, "password": password}, follow_redirects=False)
+    if r.status_code != 303 or not r.headers["location"].startswith("/admin/login/code"):
+        return r
+    return client.post("/admin/login/code", data={"code": code}, follow_redirects=False)
 
 
 def enrol(client, clock) -> tuple[pyotp.TOTP, list[str]]:

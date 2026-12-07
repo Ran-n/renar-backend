@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:11:06.223288
-Revised: 2026/12/01 10:28:46.621988
+Revised: 2026/12/07 15:39:19.410952
 
 Setting and correcting a watch's date (item 60): the PUT/POST date fields, the
 two PATCH routes, the refusals, and that last_watched_at and the cached grade
@@ -41,7 +41,7 @@ def _entry(client, headers, item_id: int) -> dict:
     return client.get(f"/media/{item_id}", headers=headers).json()
 
 
-def _put_watch(client, headers, item_id: int, episode: int, **body) -> None:
+def _put_watch(client, headers, item_id: int, *, episode: int, **body) -> None:
     r = client.put(f"/media/{item_id}/episodes/1/{episode}", json={"watched": True, **body}, headers=headers)
     assert r.status_code == 200, r.text
 
@@ -81,7 +81,7 @@ def _episode_rows(item_id: int) -> list[EpisodeWatch]:
 def test_an_episode_marked_with_a_date_keeps_that_date(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1, watched_at=OLD, utc_offset_minutes=120)
+    _put_watch(client, headers, show["id"], episode=1, watched_at=OLD, utc_offset_minutes=120)
     episode = _episode_rows(show["id"])[0]
     assert episode.watched_at == datetime(2015, 6, 1, 20, 0, tzinfo=UTC)
     assert episode.utc_offset_minutes == 120
@@ -91,9 +91,9 @@ def test_an_episode_marked_with_a_date_keeps_that_date(client, alice):
 def test_a_date_on_an_already_watched_episode_is_ignored(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
+    _put_watch(client, headers, show["id"], episode=1)
     before = _episode_rows(show["id"])[0].watched_at
-    _put_watch(client, headers, show["id"], 1, rating=80, watched_at=OLD)
+    _put_watch(client, headers, show["id"], episode=1, rating=80, watched_at=OLD)
     assert _episode_rows(show["id"])[0].watched_at == before
 
 
@@ -163,7 +163,7 @@ def test_only_one_of_season_and_episode_is_422(client, alice):
 def test_an_imported_episode_without_an_event_is_dated_alone(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
+    _put_watch(client, headers, show["id"], episode=1)
     db = SessionLocal()
     try:
         db.query(WatchEvent).filter(WatchEvent.media_item_id == show["id"]).delete()
@@ -212,7 +212,7 @@ def test_dates_more_than_five_minutes_ahead_are_refused(client, alice):
 def test_a_date_before_the_air_date_is_allowed(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1, watched_at=OLD)
+    _put_watch(client, headers, show["id"], episode=1, watched_at=OLD)
     assert len(_episode_rows(show["id"])) == 1
 
 
@@ -263,7 +263,7 @@ def test_another_users_watch_is_not_found(client, alice, bob):
 def test_unmarking_an_old_episode_does_not_move_its_show(client, alice):
     _, headers = alice
     old_show = _show(client, headers)
-    _put_watch(client, headers, old_show["id"], 1, watched_at=OLD)
+    _put_watch(client, headers, old_show["id"], episode=1, watched_at=OLD)
     before = _entry(client, headers, old_show["id"])["last_watched_at"]
     client.put(f"/media/{old_show['id']}/episodes/1/1", json={"watched": False}, headers=headers)
     assert _entry(client, headers, old_show["id"])["last_watched_at"] == before
@@ -272,7 +272,7 @@ def test_unmarking_an_old_episode_does_not_move_its_show(client, alice):
 def test_grading_an_old_episode_does_not_move_its_show(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1, watched_at=OLD)
+    _put_watch(client, headers, show["id"], episode=1, watched_at=OLD)
     before = _entry(client, headers, show["id"])["last_watched_at"]
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True, "rating": 70}, headers=headers)
     assert _entry(client, headers, show["id"])["last_watched_at"] == before
@@ -340,7 +340,7 @@ def test_a_date_with_an_offset_is_kept(client, alice):
 def test_a_rewatch_date_in_the_body_is_used(client, alice):
     _, headers = alice
     show = _show(client, headers, total=1)
-    _put_watch(client, headers, show["id"], 1)
+    _put_watch(client, headers, show["id"], episode=1)
     url = f"/media/{show['id']}/rewatch"
     ahead = client.post(
         url, json={"season": 1, "episode": 1, "watched_at": "2030-01-01T00:00:00+00:00"}, headers=headers
@@ -388,7 +388,7 @@ def test_last_watched_is_the_newest_watch_after_any_sequence_of_marks_and_edits(
         episode = rng.randint(1, 3)
         choice = rng.random()
         if choice < 0.4:
-            _put_watch(client, headers, show["id"], episode)
+            _put_watch(client, headers, show["id"], episode=episode)
         elif choice < 0.6:
             client.put(f"/media/{show['id']}/episodes/1/{episode}", json={"watched": False}, headers=headers)
         elif choice < 0.8:

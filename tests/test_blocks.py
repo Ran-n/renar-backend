@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/11/25 09:46:44.757822
+Revised: 2026/12/07 15:39:15.519808
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -35,7 +35,7 @@ def _block(client, headers, user_id: int) -> None:
     assert client.post(f"/users/{user_id}/block", headers=headers).status_code == 204
 
 
-def _comment(client, headers, text: str = "A classic.", parent_id: int | None = None) -> dict:
+def _comment(client, headers, text: str = "A classic.", *, parent_id: int | None = None) -> dict:
     payload = {**FILM, "title": "Heat", "text": text}
     if parent_id is not None:
         payload["parent_id"] = parent_id
@@ -261,8 +261,7 @@ def test_comments_by_blocked_user_and_their_reply_subtree_are_hidden(client, ali
     assert [c["text"] for c in _comments(client, bob_headers)] == ["bob root"]
 
     # a third party still sees everything
-    carol_view = _comments(client, carol_headers)
-    assert sorted(c["text"] for c in carol_view) == ["alice root", "bob root"]
+    assert sorted(c["text"] for c in _comments(client, carol_headers)) == ["alice root", "bob root"]
 
 
 def test_reply_to_blocked_users_comment_404s_both_ways(client, alice, bob):
@@ -342,7 +341,7 @@ def test_export_lists_my_blocked_users_only(client, alice, bob, carol, tmp_path)
 # ---------- reactions ----------
 
 
-def _react(client, headers, method: str, base: str) -> set[int]:
+def _react(client, headers, method: str, *, base: str) -> set[int]:
     return {client.request(method, f"{base}/{kind}", headers=headers).status_code for kind in ("like", "dislike")}
 
 
@@ -355,7 +354,7 @@ def test_no_reactions_across_a_block(client, alice, bob, blocker_is_author):
     comment = f"/comments/{_comment(client, author_headers)['id']}"
     review = f"/media/reviews/{_review(client, author, author_headers)['id']}"
     for target in (comment, review):
-        assert _react(client, other_headers, "POST", target) == {204}
+        assert _react(client, other_headers, "POST", base=target) == {204}
 
     if blocker_is_author:
         _block(client, author_headers, other["id"])
@@ -363,5 +362,5 @@ def test_no_reactions_across_a_block(client, alice, bob, blocker_is_author):
         _block(client, other_headers, author["id"])
 
     for target in (comment, review):
-        assert _react(client, other_headers, "POST", target) == {404}
-        assert _react(client, other_headers, "DELETE", target) == {204}
+        assert _react(client, other_headers, "POST", base=target) == {404}
+        assert _react(client, other_headers, "DELETE", base=target) == {204}

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:19.074462
-Revised: 2026/12/01 10:28:37.275521
+Revised: 2026/12/07 15:39:18.827932
 
 update_check in tarball mode (a project without .git): every state the
 Server Update page can show against a fake release feed, prepare()'s
@@ -342,22 +342,29 @@ def test_launch_starts_isolated_detached_helper(project, monkeypatch, deps):
     monkeypatch.setenv("UV", "/opt/uv")
     log_path = update_check.launch(st, stage)
     cmd, kwargs = started["cmd"], started["kwargs"]
-    assert cmd[0] == getattr(sys, "_base_executable", sys.executable)
-    assert cmd[1] == "-I"
-    assert cmd[2] == self_update.__file__
+    assert cmd[:3] == [getattr(sys, "_base_executable", sys.executable), "-I", self_update.__file__]
     args = dict(zip(cmd[3::2], cmd[4::2], strict=False))
-    assert args["--uv"] == "/opt/uv"
-    assert args["--stage"] == str(stage)
-    assert args["--to-version"] == "0.2.0" and args["--from-version"] == "0.1.0"
-    assert args["--base-url"] == "https://127.0.0.1:8123"
-    assert args["--log-path"] == str(log_path)
+    wanted = {
+        "--uv": "/opt/uv",
+        "--stage": str(stage),
+        "--to-version": "0.2.0",
+        "--from-version": "0.1.0",
+        "--base-url": "https://127.0.0.1:8123",
+        "--log-path": str(log_path),
+    }
+    assert {key: args.get(key) for key in wanted} == wanted
     assert ("--no-dev" in cmd) is (deps == "prod")
+    _assert_detached(kwargs)
+
+
+def _assert_detached(popen_kwargs: dict) -> None:
+    """The helper outlives the server: its own process group (Windows) or session, no console input."""
     if os.name == "nt":
-        assert kwargs["creationflags"] & subprocess.DETACHED_PROCESS
-        assert kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
+        assert popen_kwargs["creationflags"] & subprocess.DETACHED_PROCESS
+        assert popen_kwargs["creationflags"] & subprocess.CREATE_NEW_PROCESS_GROUP
     else:
-        assert kwargs["start_new_session"] is True
-    assert kwargs["stdin"] is subprocess.DEVNULL
+        assert popen_kwargs["start_new_session"] is True
+    assert popen_kwargs["stdin"] is subprocess.DEVNULL
 
 
 def test_prune_self_update_logs_deletes_only_logs_older_than_30_days(tmp_path):

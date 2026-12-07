@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.927158
-Revised: 2026/12/01 10:28:33.154692
+Revised: 2026/12/07 15:39:15.584191
 
 GET /diary: the caller's watched episodes and films, newest first, with
 type and date filters and paging.
@@ -52,7 +52,7 @@ def _watch(client, headers, ref: _EpisodeRef, **body) -> None:
     assert r.status_code == 200, r.text
 
 
-def _stamp_episode(item_id: int, season: int, episode: int, when: datetime) -> None:
+def _stamp_episode(item_id: int, season: int, episode: int, *, when: datetime) -> None:
     db = SessionLocal()
     try:
         row = db.query(EpisodeWatch).filter_by(media_item_id=item_id, season=season, episode=episode).one()
@@ -102,9 +102,9 @@ def test_diary_lists_episodes_and_films_newest_first(client, alice):
     _watch(client, headers, _EpisodeRef(show["id"], 1, 1), rating=80)
     _watch(client, headers, _EpisodeRef(show["id"], 1, 2))
     client.patch(f"/media/{film['id']}", json={"rating": 95}, headers=headers)
-    _stamp_episode(show["id"], 1, 1, DAY - timedelta(days=2))
+    _stamp_episode(show["id"], 1, 1, when=DAY - timedelta(days=2))
     _stamp_film(film["id"], DAY - timedelta(days=1))
-    _stamp_episode(show["id"], 1, 2, DAY)
+    _stamp_episode(show["id"], 1, 2, when=DAY)
 
     entries = _diary(client, headers)
     assert _keys(entries) == [("episode", "Dark", 1, 2), ("film", "Heat", None, None), ("episode", "Dark", 1, 1)]
@@ -184,7 +184,7 @@ def test_diary_date_range_includes_both_ends(client, alice):
     }
     for episode, when in stamps.items():
         _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
-        _stamp_episode(show["id"], 1, episode, when)
+        _stamp_episode(show["id"], 1, episode, when=when)
     in_range = _diary(client, headers, **{"from": "2026-05-10", "to": "2026-05-11"})
     assert [e["episode"] for e in in_range] == [3, 2]
     assert [e["episode"] for e in _diary(client, headers, **{"from": "2026-05-11"})] == [4, 3]
@@ -207,7 +207,7 @@ def test_diary_date_range_follows_the_callers_utc_offset(client, alice):
     }
     for episode, when in stamps.items():
         _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
-        _stamp_episode(show["id"], 1, episode, when)
+        _stamp_episode(show["id"], 1, episode, when=when)
     tenth = {"from": "2026-05-10", "to": "2026-05-10"}
     assert [e["episode"] for e in _diary(client, headers, **tenth, utc_offset=120)] == [3, 2]
     assert [e["episode"] for e in _diary(client, headers, **tenth)] == [4, 3]  # UTC days by default
@@ -231,7 +231,7 @@ def test_diary_range_across_a_clock_change_uses_each_ends_offset(client, alice):
     }
     for episode, when in stamps.items():
         _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
-        _stamp_episode(show["id"], 1, episode, when)
+        _stamp_episode(show["id"], 1, episode, when=when)
     span = {"from": "2026-10-24", "to": "2026-10-26"}
     assert [e["episode"] for e in _diary(client, headers, **span, utc_offset=120, utc_offset_to=60)] == [3, 2]
     # one offset for both ends (the old behaviour) drops the last local hour
@@ -265,7 +265,7 @@ def test_diary_paging_covers_everything_once(client, alice):
     )
     assert r.status_code == 200, r.text
     for episode in range(1, 6):
-        _stamp_episode(show["id"], 1, episode, DAY)  # identical instants
+        _stamp_episode(show["id"], 1, episode, when=DAY)  # identical instants
     pages = [_diary(client, headers, page=n, page_size=2) for n in (1, 2, 3, 4)]
     assert [len(p) for p in pages] == [2, 2, 1, 0]
     assert [e["episode"] for p in pages for e in p] == [5, 4, 3, 2, 1]
@@ -362,7 +362,7 @@ def test_diary_pages_concatenate_to_the_sorted_whole(client, make_user, offsets,
     show = _show(client, headers, total_episodes=len(offsets))
     for episode, days in enumerate(offsets, start=1):
         _watch(client, headers, _EpisodeRef(show["id"], 1, episode))
-        _stamp_episode(show["id"], 1, episode, DAY - timedelta(days=days))
+        _stamp_episode(show["id"], 1, episode, when=DAY - timedelta(days=days))
     walked, page = [], 1
     while chunk := _diary(client, headers, page=page, page_size=page_size):
         walked += chunk

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:12.279088
-Revised: 2026/11/23 08:13:12.729477
+Revised: 2026/12/07 15:39:18.747966
 
 TV Time import runs that hit the leftover summary/edge branches: a movie row
 that lost a same-run insert race or resolved to nothing, two unmatched
@@ -41,7 +41,7 @@ def test_movie_summary_for_a_race_loser_and_an_unresolved_row(client, alice, mon
         "Twin": (None, None, False, False, False, False),
     }
 
-    def _process_movie(user_id, name, m, existing_map):
+    def _process_movie(user_id, name, m, *, existing_map):
         if name == "Twin":
             # lost the insert race to a sibling row: reconciled into the
             # winner's entry, already counted once by that sibling

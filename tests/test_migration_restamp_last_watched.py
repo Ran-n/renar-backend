@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 08:13:13.129897
-Revised: 2026/11/23 08:13:13.129897
+Revised: 2026/12/07 15:39:16.673478
 
 Migration f3a9c6e2b8d1 backfills media_items.last_watched_at from each
 entry's real watch history, for accounts imported before imports set it.
@@ -41,7 +41,7 @@ def _run_migration(direction: str) -> None:
         db.close()
 
 
-def _entry(client, headers, title: str, status: str = "watching") -> int:
+def _entry(client, headers, title: str, *, status: str = "watching") -> int:
     r = client.post("/media", json={"media_type": "tv_show", "title": title, "status": status}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()["id"]

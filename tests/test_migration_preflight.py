@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.357359
-Revised: 2026/12/01 10:28:45.216291
+Revised: 2026/12/07 15:39:16.614293
 
 The ownership check before every migration (alembic/preflight.py).
 
@@ -86,7 +86,7 @@ def test_other_databases_are_not_checked():
 def test_alembic_stops_before_migrating_when_it_owns_too_little():
     """The real wiring: env.py runs the check first. pg_catalog belongs to
     the bootstrap superuser, so alembic must refuse and say how to fix it."""
-    result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+    result = subprocess.run(  # fixed argv, no shell
         [sys.executable, "-m", "alembic", "upgrade", "head"],
         cwd=_ROOT,
         env={**os.environ, "DATABASE_URL": f"{_PG_BASE_URL}?options=-csearch_path%3Dpg_catalog"},

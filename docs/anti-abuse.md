@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/01 10:28:48.199299
++ Revised: 	2026/12/07 16:02:30.962369
 -->
 
 # Anti-abuse system
@@ -132,11 +132,15 @@ doesn't grow unbounded from one-off offenders. Manage strikes/permabans
 from `<ADMIN_PATH>/bans`; lifting a ban there also deletes the IP's strikes,
 so the next offense counts as a first one.
 
-A failed admin sign-in (`POST <ADMIN_PATH>/login`: wrong username, password
-or authenticator code, or a wrong code on `POST <ADMIN_PATH>/enrol` while an
+A failed admin sign-in (`POST <ADMIN_PATH>/login`: wrong username or
+password; `POST <ADMIN_PATH>/login/code`: wrong authenticator or recovery
+code; or a wrong code on `POST <ADMIN_PATH>/enrol` while an
 account sets up its authenticator) records a strike too, through the same escalation,
 and its temp ban applies from the very next request. An IP in Exempt IPs
-never gets one, so keep the operator's own IP there. Locked out anyway (an
+never gets one, so keep the operator's own IP there, but only a fixed IP of
+the operator's own: a VPN or Cloudflare WARP exit address is shared with
+strangers, who would then be exempt too (an operator IP added in December
+2026 was taken out again for that reason). Locked out anyway (an
 IP that changed, say)? `uv run admin-unban <ip>` on the server host deletes
 the IP's `banned_ips` and `strikes` rows; then restart the server, which
 holds a copy of active bans in memory.

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/01 10:28:30.523686
+Revised: 2026/12/07 15:39:13.774015
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -52,6 +52,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
@@ -700,9 +701,9 @@ def _backfill(db: Session, req: _EntryRequest, title_row: Title) -> None:
         total_episodes=req.title_meta.get("total_episodes"),
     )
     if req.tmdb_id is not None:
-        backfill_title_tmdb_id(db, title_row, req.tmdb_id, fill)
+        backfill_title_tmdb_id(db, title_row, req.tmdb_id, fill=fill)
     elif req.tvdb_id is not None:
-        backfill_title_tvdb_id(db, title_row, req.tvdb_id, fill)
+        backfill_title_tvdb_id(db, title_row, req.tvdb_id, fill=fill)
     if inspect(title_row).deleted:
         # tmdb_id/tvdb_id was already claimed by another Title: merged
         # into it and this row no longer exists — nothing left to sync.
@@ -772,8 +773,15 @@ def _show_title_meta(details: dict, tvdb_fallback: dict | None) -> dict:
     }
 
 
-def _show_keys(tvdb_id: str, name: str, tmdb_id: int | None) -> tuple[int | None, tuple, tuple | None, tuple | None]:
-    """(tvdb id, title key, tmdb key, tvdb key) identifying one show row.
+class _ShowKeys(NamedTuple):
+    tvdb_id: int | None
+    title_key: tuple
+    tmdb_key: tuple | None
+    tvdb_key: tuple | None
+
+
+def _show_keys(tvdb_id: str, name: str, tmdb_id: int | None) -> _ShowKeys:
+    """The TVDB id and the title, TMDB and TVDB keys identifying one show row.
 
     TV Time's own tv_show_id *is* a TheTVDB series id — a stable identity
     regardless of whether TVDB's extended-record fetch succeeded this run.
@@ -785,13 +793,14 @@ def _show_keys(tvdb_id: str, name: str, tmdb_id: int | None) -> tuple[int | None
     title_key = ("tv_show", normalize_title_key(name))
     tmdb_key = ("tv_show", tmdb_id) if tmdb_id else None
     tvdb_key = ("tv_show_tvdb", resolved_tvdb_id) if resolved_tvdb_id else None
-    return resolved_tvdb_id, title_key, tmdb_key, tvdb_key
+    return _ShowKeys(resolved_tvdb_id, title_key, tmdb_key, tvdb_key)
 
 
 def _process_show(
     user_id: int,
     row: dict,
     lookups: _ShowLookups,
+    *,
     existing_map: dict,
 ) -> tuple[str, int | None, str | None, bool, bool, bool, bool] | None:
     """Match one show row against TMDB and insert it. Runs in a worker thread."""
@@ -800,16 +809,11 @@ def _process_show(
     if not name:
         return None
 
-    status = _show_watch_status(tvdb_id, lookups.followed.get(tvdb_id, {}), lookups.for_later)
     found, details, tvdb_fallback = _match_show(tvdb_id, name)
     tmdb_id = found["id"] if found else None
     # TV Time's own tv_show_id *is* a TheTVDB series id — a stable identity
     # regardless of whether TVDB's extended-record fetch succeeded this run.
-    resolved_tvdb_id, title_key, tmdb_key, tvdb_key = _show_keys(tvdb_id, name, tmdb_id)
-    # unmatched (both TMDB and TVDB came up empty) feeds the comment/rewatch
-    # skip-lists and the OVA-episode-split fallback. A TVDB fallback still gets
-    # a real LibraryEntry, so it's not "unmatched" even though tmdb_id is None.
-    unmatched = name if not found and not tvdb_fallback else None
+    keys = _show_keys(tvdb_id, name, tmdb_id)
     request = _EntryRequest(
         user_id=user_id,
         media_type=MediaType.tv_show,
@@ -817,20 +821,23 @@ def _process_show(
         title=_show_final_title(found, tvdb_fallback, name),
         title_meta=_show_title_meta(details, tvdb_fallback),
         entry_fields={
-            "status": status,
+            "status": _show_watch_status(tvdb_id, lookups.followed.get(tvdb_id, {}), lookups.for_later),
             "is_favorite": row.get("is_favorited") == "1",
             "rating": _show_rating(lookups.rates.get(tvdb_id)),
         },
-        title_key=title_key,
-        tmdb_key=tmdb_key,
+        title_key=keys.title_key,
+        tmdb_key=keys.tmdb_key,
         existing_map=existing_map,
         reconcile=_reconcile_show_entry,
-        tvdb_id=resolved_tvdb_id,
-        tvdb_key=tvdb_key,
+        tvdb_id=keys.tvdb_id,
+        tvdb_key=keys.tvdb_key,
         tvdb_episodes=tvdb_fallback.get("episodes") if tvdb_fallback else None,
     )
-    item_id, is_new, changed, error, duplicate_in_run = _upsert_library_entry(request)
-    return tvdb_id, item_id, unmatched, is_new, changed, error, duplicate_in_run
+    item_id, *outcome = _upsert_library_entry(request)
+    # unmatched (both TMDB and TVDB came up empty) feeds the comment/rewatch
+    # skip-lists and the OVA-episode-split fallback. A TVDB fallback still gets
+    # a real LibraryEntry, so it's not "unmatched" even though tmdb_id is None.
+    return tvdb_id, item_id, (name if not found and not tvdb_fallback else None), *outcome
 
 
 def _movie_title_meta(found: dict | None, release: str, m: dict) -> dict:
@@ -858,6 +865,7 @@ def _process_movie(
     user_id: int,
     name: str,
     m: dict,
+    *,
     existing_map: dict,
 ) -> tuple[int | None, str | None, bool, bool, bool, bool]:
     """Match one movie against TMDB and insert it. Runs in a worker thread."""
@@ -880,10 +888,10 @@ def _process_movie(
         existing_map=existing_map,
         reconcile=_reconcile_movie_entry,
     )
-    item_id, is_new, changed, error, duplicate_in_run = _upsert_library_entry(request)
+    item_id, *outcome = _upsert_library_entry(request)
     if item_id is not None and m["watched"]:
         _stamp_film_watch(item_id, *_dated(m["watched_at"]))
-    return item_id, unmatched, is_new, changed, error, duplicate_in_run
+    return item_id, unmatched, *outcome
 
 
 # -------- list-object parsing and title resolution --------
@@ -1264,7 +1272,10 @@ class _Import:
         done = 0
         lookups = _ShowLookups(self.followed, self.for_later, self.rates)
         with ThreadPoolExecutor(max_workers=MATCH_WORKERS) as pool:
-            futures = [pool.submit(_process_show, user_id, row, lookups, self.existing_map) for row in self.show_rows]
+            futures = [
+                pool.submit(_process_show, user_id, row, lookups, existing_map=self.existing_map)
+                for row in self.show_rows
+            ]
             for fut in as_completed(futures):
                 done += 1
                 _set(user_id, done=done)
@@ -1363,7 +1374,7 @@ class _Import:
                     self.summary["skipped"] += 1
                     _set(self.user_id, done=done)
                     continue
-                fut_to_name[pool.submit(_process_movie, self.user_id, name, m, self.existing_map)] = name
+                fut_to_name[pool.submit(_process_movie, self.user_id, name, m, existing_map=self.existing_map)] = name
             for fut in as_completed(fut_to_name):
                 done += 1
                 _set(self.user_id, done=done)
@@ -1407,31 +1418,37 @@ class _Import:
         # to just the handful of entries this fallback touched
         self._sync_progress_for(touched_by_fallback)
 
-    def _attach_special_episode(
-        self, match: tuple[dict, dict, str], touched: set[int], parsed: datetime | None
-    ) -> None:
-        found, episode, show_part = match
+    def _special_show_entry(self, found: dict, show_part: str) -> LibraryEntry:
+        """The user's entry for the show a special episode belongs to; a show
+        this import doesn't track yet is added, like any other new show, so the
+        episode has somewhere to attach."""
         db, user_id = self.db, self.user_id
-        show_title = found.get("name") or show_part
-        title_row = find_title(db, TitleSpec(MediaType.tv_show, tmdb_id=found["id"], title=show_title))
+        spec = TitleSpec(MediaType.tv_show, tmdb_id=found["id"], title=found.get("name") or show_part)
+        title_row = find_title(db, spec)
         entry = (
             db.query(LibraryEntry).filter_by(user_id=user_id, title_id=title_row.id).first()
             if title_row is not None
             else None
         )
         if entry is None:
-            # not tracked as a show in this import at all — add it so the
-            # episode has somewhere to attach, same as any other new show
-            db_title = find_or_create_title(db, TitleSpec(MediaType.tv_show, tmdb_id=found["id"], title=show_title))
-            entry = LibraryEntry(user_id=user_id, title_id=db_title.id, status=WatchStatus.watching)
+            entry = LibraryEntry(
+                user_id=user_id, title_id=find_or_create_title(db, spec).id, status=WatchStatus.watching
+            )
             db.add(entry)
             db.flush()
             date_latest_status(db, entry.id, None)
+        return entry
+
+    def _attach_special_episode(
+        self, match: tuple[dict, dict, str], touched: set[int], parsed: datetime | None
+    ) -> None:
+        found, episode, show_part = match
+        entry = self._special_show_entry(found, show_part)
         key = (entry.id, episode["season"], episode["episode"])
         if key not in self.seen:
             self.seen.add(key)
             watched_at, origin = _dated(parsed)
-            db.add(
+            self.db.add(
                 EpisodeWatch(
                     media_item_id=entry.id,
                     season=episode["season"],

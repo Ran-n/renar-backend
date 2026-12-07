@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:24.497580
+Revised: 2026/12/07 15:39:09.885548
 
 Shared HTML/CSS primitives for the admin control panel.
 
@@ -181,6 +181,9 @@ _PAGE_CSS = """
       font-size: .68rem; font-weight: 600; background: var(--border-sub);
       color: var(--text-2); border-radius: 9999px; padding: 2px 8px;
     }
+    .role-pill { background: none; margin-left: .4rem; border: 1px solid currentColor; }
+    .role-admin { color: var(--accent); }
+    .role-moderator { color: var(--blue); }
 
     table { width: 100%; border-collapse: collapse; }
     th {
@@ -469,7 +472,7 @@ def _daily_counts(timestamps, days: int = _CHART_DAYS) -> list[tuple]:
 _BAR_RADIUS = 3.0
 
 
-def _bar_path(x: float, y: float, w: float, h: float) -> str:
+def _bar_path(x: float, y: float, w: float, *, h: float) -> str:
     """A column rounded at the top only, square at the baseline (per the mark spec)."""
     r = min(_BAR_RADIUS, w / 2, h)
     return (
@@ -498,7 +501,29 @@ class _ChartStyle:
 _DEFAULT_CHART_STYLE = _ChartStyle()
 
 
-def _render_daily_chart(title: str, series: list[tuple], unit: str, style: _ChartStyle = _DEFAULT_CHART_STYLE) -> str:
+# A daily chart's geometry: each day's slot and bar width, the plot height and the room above it.
+_SLOT, _BAR_W, _PLOT_H, _PLOT_TOP = 11.0, 9.0, 80.0, 12.0
+
+
+def _daily_bars(series: list[tuple], peak: int, *, unit: str, color: str) -> str:
+    """One bar per day with a count, scaled to ``peak``; a single event stays visible."""
+    bars = ""
+    for i, (day, count) in enumerate(series):
+        if not count:
+            continue
+        bar_h = max((count / peak) * _PLOT_H, 2.0)
+        x = i * _SLOT + (_SLOT - _BAR_W) / 2
+        y = _PLOT_TOP + _PLOT_H - bar_h
+        label = html.escape(f"{_fmt_day(day)}: {count} {unit}".strip())
+        bars += (
+            f'<path class="bar" d="{_bar_path(x, y, _BAR_W, h=bar_h)}" style="fill:{color}" data-tip="{label}"></path>'
+        )
+    return bars
+
+
+def _render_daily_chart(
+    title: str, series: list[tuple], unit: str, *, style: _ChartStyle = _DEFAULT_CHART_STYLE
+) -> str:
     total = sum(c for _, c in series)
     peak = max((c for _, c in series), default=0)
     if peak == 0:
@@ -508,21 +533,11 @@ def _render_daily_chart(title: str, series: list[tuple], unit: str, style: _Char
             f'<div class="chart-empty">No activity yet</div>{style.footer}</div>'
         )
 
-    slot, bw, ph, top = 11.0, 9.0, 80.0, 12.0
-    width = len(series) * slot
-    height = ph + top
-    bars = ""
-    for i, (d, c) in enumerate(series):
-        bh = (c / peak) * ph if c else 0.0
-        if 0 < bh < 2:
-            bh = 2.0  # keep a single event visible
-        if bh <= 0:
-            continue
-        x = i * slot + (slot - bw) / 2
-        y = top + ph - bh
-        label = html.escape(f"{_fmt_day(d)}: {c} {unit}".strip())
-        bars += f'<path class="bar" d="{_bar_path(x, y, bw, bh)}" style="fill:{style.color}" data-tip="{label}"></path>'
-    baseline = f'<line class="baseline" x1="0" y1="{top + ph:.1f}" x2="{width:.1f}" y2="{top + ph:.1f}"/>'
+    width = len(series) * _SLOT
+    height = _PLOT_H + _PLOT_TOP
+    bars = _daily_bars(series, peak, unit=unit, color=style.color)
+    floor = _PLOT_TOP + _PLOT_H
+    baseline = f'<line class="baseline" x1="0" y1="{floor:.1f}" x2="{width:.1f}" y2="{floor:.1f}"/>'
     return (
         f'<div class="chart-card"><div class="chart-title">{html.escape(title)}</div>'
         f'<div class="chart-sub">{total} total &middot; peak {peak}/day</div>'
@@ -547,7 +562,7 @@ class _HbarsStyle:
 _DEFAULT_HBARS_STYLE = _HbarsStyle()
 
 
-def _render_hbars(title: str, items: list[tuple], unit: str, style: _HbarsStyle = _DEFAULT_HBARS_STYLE) -> str:
+def _render_hbars(title: str, items: list[tuple], unit: str, *, style: _HbarsStyle = _DEFAULT_HBARS_STYLE) -> str:
     """Horizontal bar breakdown for short labels (media types, usernames).
     `items` are (label, count, href|None); a row with an href becomes a link."""
     maxv = max((c for _, c, _ in items), default=0)
@@ -651,7 +666,7 @@ def _stat_tile(label: str, value, value_class: str = "stat-value") -> str:
     return f'<div class="stat"><div class="stat-label">{label}</div><div class="{value_class}">{value}</div></div>'
 
 
-def admin_document(title: str, icon: str, body: str, extra_css: str = "") -> str:
+def admin_document(title: str, icon: str, body: str, *, extra_css: str = "") -> str:
     """The page every admin list shares: head, top bar with the logo and
     title, and `body` inside `.page`. `icon` is the logo's HTML."""
     return f"""<!DOCTYPE html>
@@ -686,7 +701,7 @@ def admin_document(title: str, icon: str, body: str, extra_css: str = "") -> str
 </html>"""
 
 
-def _usage_page(title: str, icon: str, back: tuple[str, str], inner: str) -> str:
+def _usage_page(title: str, icon: str, back: tuple[str, str], *, inner: str) -> str:
     back_href, back_label = back
     return f"""<!DOCTYPE html>
 <html lang="en">

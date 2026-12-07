@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:46:06.291285
-Revised: 2026/12/01 10:28:39.374022
+Revised: 2026/12/07 15:39:09.051409
 
 Reading and dating a library entry's status history (status_changes, item 58).
 
@@ -24,7 +24,7 @@ from ..models import StatusChange, WatchStatus
 _log = logging.getLogger(__name__)
 
 
-def history_newest_first(db: Session, item_id: int, limit: int | None = None, offset: int = 0) -> list[StatusChange]:
+def history_newest_first(db: Session, item_id: int, limit: int | None = None, *, offset: int = 0) -> list[StatusChange]:
     """The entry's status rows, newest first. The dateless row sorts last
     because the rows written earliest hold the smallest ids."""
     query = (

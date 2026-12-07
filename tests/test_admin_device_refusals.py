@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.140446
-Revised: 2026/12/01 10:28:43.669419
+Revised: 2026/12/07 15:39:14.805404
 
 Phones paired with admin accounts, what is refused: spent or expired codes
 and challenges, wrong keys and signatures, a phone's session doing what
@@ -25,13 +25,13 @@ from renar_backend.users import admin_accounts, admin_devices
 
 
 def test_a_pairing_code_works_once(client, enrolled, clock, issued):
-    code = pair_code(client, enrolled, clock, issued)
+    code = pair_code(client, enrolled, clock, issued=issued)
     assert pair(client, Phone(), code).status_code == 200
     assert refused(pair(client, Phone(), code))
 
 
 def test_a_pairing_code_expires(client, enrolled, clock, issued, monkeypatch):
-    code = pair_code(client, enrolled, clock, issued)
+    code = pair_code(client, enrolled, clock, issued=issued)
     later = time.monotonic() + admin_devices.PAIRING_SECONDS + 1
     monkeypatch.setattr(admin_devices.time, "monotonic", lambda: later)
     assert refused(pair(client, Phone(), code))
@@ -42,7 +42,7 @@ def test_a_pairing_code_expires(client, enrolled, clock, issued, monkeypatch):
     ["not base64 !!", b64(b"not a key"), "x" * 600],
 )
 def test_a_key_that_isnt_a_p256_key_is_refused(client, enrolled, clock, issued, public_key):
-    code = pair_code(client, enrolled, clock, issued)
+    code = pair_code(client, enrolled, clock, issued=issued)
     r = client.post("/admin/devices/pair", json={"code": code, "name": "x", "public_key": public_key})
     assert r.status_code in (401, 422)
     with SessionLocal() as db:
@@ -50,12 +50,12 @@ def test_a_key_that_isnt_a_p256_key_is_refused(client, enrolled, clock, issued, 
 
 
 def test_a_key_on_another_curve_is_refused(client, enrolled, clock, issued):
-    code = pair_code(client, enrolled, clock, issued)
+    code = pair_code(client, enrolled, clock, issued=issued)
     assert refused(pair(client, Phone(ec.SECP384R1()), code))
 
 
-def test_a_wrong_signature_is_refused_and_is_a_strike(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_wrong_signature_is_refused_and_is_a_strike(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     before = strikes()
     thief = Phone()
     thief.device_id = phone.device_id
@@ -63,14 +63,14 @@ def test_a_wrong_signature_is_refused_and_is_a_strike(client, enrolled, clock, i
     assert strikes() == before + 1
 
 
-def test_a_signature_for_another_host_is_refused(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_signature_for_another_host_is_refused(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     assert refused(phone_sign_in(client, phone, host="evil.example"))
 
 
-def test_a_challenge_works_once_and_only_for_its_phone(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
-    other = paired(client, enrolled, clock, issued, name="Other")
+def test_a_challenge_works_once_and_only_for_its_phone(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
+    other = paired(client, pairing, name="Other")
     client.cookies.clear()
     challenge = client.post("/admin/devices/challenge", json={"device_id": phone.device_id}).json()["challenge"]
 
@@ -80,8 +80,8 @@ def test_a_challenge_works_once_and_only_for_its_phone(client, enrolled, clock, 
     assert refused(client.post("/admin/devices/session", json=mine))
 
 
-def test_a_challenge_expires(client, enrolled, clock, issued, monkeypatch):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_challenge_expires(client, enrolled, clock, issued, monkeypatch, pairing):
+    phone = paired(client, pairing)
     client.cookies.clear()
     challenge = client.post("/admin/devices/challenge", json={"device_id": phone.device_id}).json()["challenge"]
     later = time.monotonic() + admin_devices.CHALLENGE_SECONDS + 1
@@ -106,8 +106,8 @@ def test_malformed_bodies_are_refused_without_a_crash(client, enrolled, body):
 # ---------- what a phone's session may not do ----------
 
 
-def test_a_phone_session_cant_pair_another_phone_or_make_recovery_codes(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_phone_session_cant_pair_another_phone_or_make_recovery_codes(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     assert phone_sign_in(client, phone).status_code == 200
     clock.tick()
     code = enrolled.at(clock.now)
@@ -125,8 +125,8 @@ def _ada_id() -> int:
         return db.query(User).filter_by(username="ada").one().id
 
 
-def test_removing_a_phone_ends_its_session(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_removing_a_phone_ends_its_session(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     assert phone_sign_in(client, phone).status_code == 200
     with SessionLocal() as db:
         admin_devices.remove(db, _ada_id(), phone.device_id)
@@ -134,8 +134,8 @@ def test_removing_a_phone_ends_its_session(client, enrolled, clock, issued):
     assert client.get("/admin/", follow_redirects=False).status_code == 303
 
 
-def test_a_revoked_account_loses_its_phones(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_revoked_account_loses_its_phones(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     register(client, "bea")
     grant("bea")  # ada can't be the last admin
     with SessionLocal() as db:
@@ -145,16 +145,16 @@ def test_a_revoked_account_loses_its_phones(client, enrolled, clock, issued):
         assert db.query(AdminDevice).count() == 0
 
 
-def test_a_banned_account_loses_its_phones(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_banned_account_loses_its_phones(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     with SessionLocal() as db:
         db.get(User, _ada_id()).banned = True
         db.commit()
     assert refused(phone_sign_in(client, phone))
 
 
-def test_a_new_app_password_forgets_the_phones(client, enrolled, clock, issued):
-    paired(client, enrolled, clock, issued)
+def test_a_new_app_password_forgets_the_phones(client, enrolled, clock, issued, pairing):
+    paired(client, pairing)
     headers = login(client, "ada")
     r = client.post(
         "/auth/change_password",
@@ -166,7 +166,7 @@ def test_a_new_app_password_forgets_the_phones(client, enrolled, clock, issued):
         assert db.query(AdminDevice).count() == 0
 
 
-def test_a_restart_only_means_asking_again(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_a_restart_only_means_asking_again(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     admin_devices.reset()  # the in-memory challenges are gone
     assert phone_sign_in(client, phone).status_code == 200

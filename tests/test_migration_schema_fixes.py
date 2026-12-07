@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 16:08:00.290291
-Revised: 2026/12/01 12:50:48.144445
+Revised: 2026/12/07 16:47:22.354620
 
 The migrations that enforce the audit's schema fixes, run against legacy data.
 
@@ -20,9 +20,9 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import pytest
+from _migration_helpers import ROOT, schema_url
 from conftest import _PG_BASE_URL
 from sqlalchemy import Engine, create_engine, text
-from test_migrations import _ROOT, _schema_url
 
 pytestmark = pytest.mark.regression
 
@@ -34,10 +34,10 @@ BEFORE_INDEXES = "46cd91af5c18"  # parent of d6d9719582e2 (redundant indexes dro
 
 
 def _alembic(schema: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(  # noqa: S603 (fixed argv, no shell)
+    return subprocess.run(  # fixed argv, no shell
         [sys.executable, "-m", "alembic", *args],
-        cwd=_ROOT,
-        env={**os.environ, "DATABASE_URL": _schema_url(schema)},
+        cwd=ROOT,
+        env={**os.environ, "DATABASE_URL": schema_url(schema)},
         capture_output=True,
         text=True,
         timeout=600,
@@ -52,7 +52,7 @@ def _schema_at(revision: str) -> Iterator[tuple[str, Engine]]:
     admin = create_engine(_PG_BASE_URL)
     with admin.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    engine = create_engine(_schema_url(schema))
+    engine = create_engine(schema_url(schema))
     try:
         result = _alembic(schema, "upgrade", revision)
         assert result.returncode == 0, result.stderr[-4000:]

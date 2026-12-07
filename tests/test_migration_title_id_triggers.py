@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.577257
-Revised: 2026/11/25 10:50:20.781001
+Revised: 2026/12/07 15:39:17.005025
 
 Migration c4f1a8d2e6b3 on a database that already holds what it guards
 against: rows that break the new CHECK constraints and totals that drifted.
@@ -100,7 +100,7 @@ class _Database:
         self.engine: Engine = create_engine(self.url)
 
     def alembic(self, command: str, revision: str) -> None:
-        result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+        result = subprocess.run(  # fixed argv, no shell
             [sys.executable, "-m", "alembic", command, revision],
             cwd=_ROOT,
             env={**os.environ, "DATABASE_URL": self.url},

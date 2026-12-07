@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.211065
-Revised: 2026/12/01 10:28:41.570792
+Revised: 2026/12/07 15:39:10.882416
 
 The signed-in admin's own Security page: how many recovery codes are left,
 and "New recovery codes", which asks for a current authenticator code and
@@ -24,59 +24,119 @@ from ...users.admin_session import AdminUser
 from ...users.auth import require_admin as _require_admin
 from ._guard import require_strong
 from ._html import _P, admin_document
-from .login import WRONG_CREDENTIALS, strike
+from ._panel_ui import PANEL_UI_CSS, card, code_field, notice
+from ._panel_ui import error as error_html
+from .login import WRONG_CODE, strike
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
 
 _ICON = "&#x1F511;"
-_CSS = """
-    .codes { display: grid; grid-template-columns: repeat(2, max-content); gap: .4rem 1.6rem;
-      font-family: ui-monospace, monospace; font-size: .95rem; color: var(--text); margin: .8rem 0 1rem; }
-    .sec-card { max-width: 520px; }
-    .sec-card p { color: var(--text-2); font-size: .85rem; line-height: 1.5; margin: 0 0 .7rem; }
-    .sec-card form { display: flex; gap: .5rem; align-items: flex-end; flex-wrap: wrap; }
-    .sec-card label { display: flex; flex-direction: column; gap: .3rem; font-size: .74rem; color: var(--text-2); }
-    .sec-card input { background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      border-radius: 8px; padding: .5rem .65rem; font-size: .9rem; font-family: inherit; width: 9rem; }
-    .sec-error { background: var(--red-bg); border: 1px solid var(--red-line); color: var(--red);
-      border-radius: 8px; padding: .5rem .7rem; font-size: .8rem; margin-bottom: .7rem; }
-    .sec-note { background: var(--surface-hi); border: 1px solid var(--border); color: var(--text);
-      border-radius: 8px; padding: .5rem .7rem; font-size: .8rem; margin-bottom: .7rem; }
-    .sec-btn { background: var(--accent); color: var(--bg); border: none; border-radius: 8px; padding: .55rem .9rem;
-      font-size: .85rem; font-weight: 650; cursor: pointer; font-family: inherit; text-decoration: none; }
+_CSS = (
+    PANEL_UI_CSS
+    + """
+    .rc-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: .5rem; }
+    .rc-codes li { display: flex; align-items: center; gap: .65rem; background: var(--bg);
+      border: 1px solid var(--border-sub); border-radius: 8px; padding: .55rem .75rem; }
+    .rc-n { color: var(--text-3); font-size: .72rem; font-variant-numeric: tabular-nums; min-width: 1.1rem;
+      text-align: right; }
+    .rc-codes li span:last-child { font: 600 1rem/1.2 ui-monospace, monospace; letter-spacing: .06em;
+      color: var(--text); user-select: all; }
+    .rc-status { color: var(--green); font-size: .8rem; min-height: 1.1em; }
+    .rc-ack { display: flex; gap: .55rem; align-items: center; color: var(--text); font-size: .86rem;
+      cursor: pointer; }
+    .rc-ack input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+    .pu-body:has(.rc-ack input:not(:checked)) .rc-done { opacity: .38; pointer-events: none; cursor: not-allowed; }
+    @media (max-width: 480px) { .rc-codes { grid-template-columns: 1fr; } }
+    @media print {
+      .topbar, .pu-actions, .rc-ack, .rc-done, .rc-status, .pill { display: none !important; }
+      .card { border: none; }
+    }
 """
+)
+
+_CODES_SCRIPT = """<script>
+(() => {
+  const codes = [...document.querySelectorAll('.rc-codes li span:last-child')].map(s => s.textContent);
+  const text = 'renar admin recovery codes\\nEach one signs you in once.\\n\\n'
+    + codes.map((c, i) => (i + 1) + '. ' + c).join('\\n') + '\\n';
+  const status = document.querySelector('.rc-status');
+  const say = (msg) => { status.textContent = msg; };
+  document.getElementById('rc-copy').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(text); say('Copied all ' + codes.length + ' codes.'); }
+    catch (e) { say('Copy failed: select the codes and copy them by hand.'); }
+  });
+  document.getElementById('rc-download').addEventListener('click', () => {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
+    link.download = 'renar-recovery-codes.txt';
+    link.click();
+    URL.revokeObjectURL(link.href);
+    say('Saved renar-recovery-codes.txt.');
+  });
+  document.getElementById('rc-print').addEventListener('click', () => window.print());
+})();
+</script>"""
 
 
 def codes_page(codes: list[str], next_path: str = _P) -> str:
-    """The new codes, shown this once, and the way on."""
-    items = "".join(f"<span>{html.escape(code)}</span>" for code in codes)
-    body = f"""<section class="card sec-card">
-      <p><strong>Save these recovery codes now.</strong> Each one signs you in once, in place of an
-        authenticator code, if you lose your phone. They won't be shown again.</p>
-      <div class="codes">{items}</div>
-      <a class="sec-btn" href="{html.escape(next_path)}">I saved them</a>
-    </section>"""
-    return admin_document("Recovery codes", _ICON, body, _CSS)
+    """The new codes, shown this once: copy, download or print them, tick that
+    they are saved, and go on."""
+    items = "".join(
+        f'<li><span class="rc-n">{i}</span><span>{html.escape(code)}</span></li>' for i, code in enumerate(codes, 1)
+    )
+    body = f"""<p class="pu-lead">Save these {len(codes)} codes somewhere safe</p>
+      <p>If you lose your authenticator, each code signs you in once in its place. This is the only time they
+        are shown: a password manager is the best place for them.</p>
+      <ol class="rc-codes">{items}</ol>
+      <div class="pu-actions">
+        <button class="pu-btn-ghost" type="button" id="rc-copy">Copy all</button>
+        <button class="pu-btn-ghost" type="button" id="rc-download">Download .txt</button>
+        <button class="pu-btn-ghost" type="button" id="rc-print">Print</button>
+        <span class="rc-status" aria-live="polite"></span>
+      </div>
+      <label class="rc-ack"><input type="checkbox"> I have saved them somewhere safe</label>
+      <div class="pu-actions"><a class="pu-btn rc-done" href="{html.escape(next_path)}">I saved them</a></div>"""
+    page = admin_document(
+        "Recovery codes",
+        _ICON,
+        f'<div class="pu-stack">{card("Recovery codes", body, aside="shown once")}</div>',
+        extra_css=_CSS,
+    )
+    return page.replace("</body>", f"{_CODES_SCRIPT}\n</body>", 1)
+
+
+def _recovery_card(db: Session, admin: AdminUser, error: str | None, *, used: bool) -> str:
+    left, total = admin_recovery.codes_left(db, admin.user_id), admin_recovery.CODES_PER_ACCOUNT
+    used_note = notice(f"You signed in with a recovery code. {left} left.") if used else ""
+    low = left <= 3
+    warning = notice("You are running low: make new codes now.") if low and not used else ""
+    body = f"""{used_note}{warning}{error_html(error)}
+      <p>Recovery codes left: <strong>{left}</strong> of {total}.</p>
+      <div class="pu-meter{" low" if low else ""}" role="img" aria-label="{left} of {total} left">
+        <span style="width:{100 * left // total}%"></span></div>
+      <p>Each code signs you in once if you lose your authenticator. New codes replace all the old ones; type a
+        code from your authenticator to make them.</p>
+      <form class="pu-row" method="post" action="{_P}/security/recovery-codes">
+        {code_field()}
+        <button class="pu-btn" type="submit">New recovery codes</button>
+      </form>"""
+    return card("Recovery codes", body, aside=f"{left} of {total}")
+
+
+def _authenticator_card(admin: AdminUser) -> str:
+    body = f"""<p>On. Every sign-in asks for its code after your password, and pairing a phone or making new
+        recovery codes asks for one too.</p>
+      <p>Lost it? Sign in with a recovery code. To set up a new one, run
+        <code>uv run admin-reset-totp {html.escape(admin.username)}</code> on the server: the next sign-in shows a
+        new QR code.</p>"""
+    return card("Authenticator", body, aside="on")
 
 
 def _security_page(db: Session, admin: AdminUser, *, error: str | None = None, used: bool = False) -> str:
-    left = admin_recovery.codes_left(db, admin.user_id)
-    error_html = f'<div class="sec-error" role="alert">{html.escape(error)}</div>' if error else ""
-    note = f'<div class="sec-note" role="status">You signed in with a recovery code. {left} left.</div>' if used else ""
-    body = f"""<section class="card sec-card">
-      {note}{error_html}
-      <p>Recovery codes left: <strong>{left}</strong> of {admin_recovery.CODES_PER_ACCOUNT}.</p>
-      <p>New codes replace all the old ones. Type a code from your authenticator to make them.</p>
-      <form method="post" action="{_P}/security/recovery-codes">
-        <label>Authenticator code
-          <input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]{{6,7}}"
-                 maxlength="7" required>
-        </label>
-        <button class="sec-btn" type="submit">New recovery codes</button>
-      </form>
-    </section>"""
-    return admin_document("Security", _ICON, body, _CSS)
+    body = f'<div class="pu-stack">{_recovery_card(db, admin, error, used=used)}{_authenticator_card(admin)}</div>'
+    return admin_document("Security", _ICON, body, extra_css=_CSS)
 
 
 @router.get("/security", response_class=HTMLResponse, include_in_schema=False)
@@ -98,7 +158,7 @@ def new_recovery_codes(
         ip = security.client_ip(request)
         _log.warning("admin %s: new recovery codes refused, wrong authenticator code ip=%s", admin.username, ip)
         strike(ip)
-        return HTMLResponse(_security_page(db, admin, error=WRONG_CREDENTIALS), status_code=401)
+        return HTMLResponse(_security_page(db, admin, error=WRONG_CODE), status_code=401)
     return HTMLResponse(
         codes_page(admin_recovery.replace_codes(db, admin.user_id)), headers={"Cache-Control": "no-store"}
     )

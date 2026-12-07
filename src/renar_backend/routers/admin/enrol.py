@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.871562
-Revised: 2026/12/01 10:28:41.382109
+Revised: 2026/12/07 15:39:10.430457
 
 "Set up your authenticator": the one page an admin account without an
 authenticator can open after signing in with username and password.
@@ -27,7 +27,7 @@ from ...database import get_db
 from ...models import AdminAccount, User
 from ...users import admin_enrol, admin_recovery, admin_session, security
 from ._html import _BASE_CSS, _FAVICON, _P, _RESPONSIVE_CSS
-from .login import LOGIN_CSS, WRONG_CREDENTIALS, require_configured, set_session_cookie, strike, topbar
+from .login import LOGIN_CSS, WRONG_CODE, require_configured, set_session_cookie, strike, topbar
 from .security import codes_page
 
 router = APIRouter()
@@ -37,7 +37,6 @@ _ENROL_CSS = """
     .qr { align-self: center; background: #fff; padding: 10px; border-radius: 8px; line-height: 0; }
     .secret { font-family: ui-monospace, monospace; font-size: .85rem; color: var(--text); word-break: break-all;
       background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; }
-    .hint { color: var(--text-2); font-size: .8rem; margin: 0; line-height: 1.45; }
 """
 
 
@@ -113,13 +112,13 @@ def enrol_submit(request: Request, code: str = Form(""), db: Session = Depends(g
     if admin is None or admin.pending is None:
         return RedirectResponse(f"{_P}/login", status_code=303)
     ip = security.client_ip(request)
-    if not admin_enrol.finish_enrolment(db, admin.user_id, admin.pending, code):
+    if not admin_enrol.finish_enrolment(db, admin.user_id, admin.pending, code=code):
         _log.warning("admin %s: authenticator set-up code refused ip=%s", admin.username, ip)
         strike(ip)
         secret = admin_enrol.pending_secret(db, admin.user_id, admin.pending)
         if secret is None:  # the session's secret no longer opens: start over
             return RedirectResponse(f"{_P}/login", status_code=303)
-        return HTMLResponse(_page(admin.username, secret, error=WRONG_CREDENTIALS), status_code=401)
+        return HTMLResponse(_page(admin.username, secret, error=WRONG_CODE), status_code=401)
     account, user = _rows(db, admin.user_id)
     codes = admin_recovery.replace_codes(db, admin.user_id)
     response = HTMLResponse(codes_page(codes), headers={"Cache-Control": "no-store"})

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/01 10:28:29.387049
+Revised: 2026/12/07 15:39:12.812175
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -72,7 +72,7 @@ def _password_change_subject(user: User) -> Subject:
     return ("change_password", user.id)
 
 
-def authenticate(identifier: str, password: str, ip: str, db: Session) -> User:
+def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> User:
     """The account these credentials open. 429 while what was typed is under
     backoff, 401 when the credentials don't fit, 403 when the account is
     banned. Failures also count against the account itself, so its username

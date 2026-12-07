@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/06 21:49:28.743622
+Revised: 2026/12/07 15:39:11.129327
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -236,7 +236,7 @@ def register(data: UserCreate, request: Request, background_tasks: BackgroundTas
     db.refresh(user)
     _log.info("new user registered: id=%s invite id=%s", user.id, invite.id if invite is not None else None)
     if ss.email_confirmation_enabled:
-        create_and_send_code(db, user, "register", background_tasks)
+        create_and_send_code(db, user, "register", background_tasks=background_tasks)
     return user
 
 
@@ -249,7 +249,7 @@ def _past_confirmation_grace(user: User, db: Session) -> bool:
 @router.post("/login", response_model=Token)
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
     # form.username accepts either username or email
-    user = authenticate(form.username, form.password, client_ip(request), db)
+    user = authenticate(form.username, form.password, client_ip(request), db=db)
     if _past_confirmation_grace(user, db):
         # distinct, machine-checkable detail (not a generic message) so the
         # frontend routes to the confirm-email screen instead of a dead end —
@@ -299,14 +299,14 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
     return ConfirmEmailResult(status="confirmed")
 
 
-def _confirm_email_code(user: User, code: str, db: Session, background_tasks: BackgroundTasks) -> ConfirmEmailResult:
+def _confirm_email_code(user: User, code: str, db: Session, *, background_tasks: BackgroundTasks) -> ConfirmEmailResult:
     purpose = claim_code(db, user, code).purpose
     if purpose == "register":
         return _confirm_registration(user, db)
     if purpose == "change_authorize":
         # the OLD address approved the change — not done yet: the NEW
         # (pending) address still has to prove ownership of itself.
-        create_and_send_code(db, user, "change_confirm", background_tasks)
+        create_and_send_code(db, user, "change_confirm", background_tasks=background_tasks)
         return ConfirmEmailResult(status="change_pending_new_email")
     if purpose == "change_confirm":
         return _complete_email_change(user, db)
@@ -325,8 +325,8 @@ def confirm_email(
     obtain a token at all, so a token-gated endpoint would lock them out of
     ever confirming. It is the sign-in's own check, so it shares its
     per-account backoff and is no second way to guess passwords."""
-    user = authenticate(data.username, data.password, client_ip(request), db)
-    return _confirm_email_code(user, data.code, db, background_tasks)
+    user = authenticate(data.username, data.password, client_ip(request), db=db)
+    return _confirm_email_code(user, data.code, db, background_tasks=background_tasks)
 
 
 @router.post("/confirm-email-session", response_model=ConfirmEmailResult)
@@ -342,7 +342,7 @@ def confirm_email_session(
     the token already proves identity. Only reachable while the token is
     valid, i.e. inside the grace period; /confirm-email's credential check
     stays the only route once that expires and the token is gone."""
-    return _confirm_email_code(user, data.code, db, background_tasks)
+    return _confirm_email_code(user, data.code, db, background_tasks=background_tasks)
 
 
 _EMAIL_TAKEN = "Email already taken"
@@ -354,7 +354,7 @@ def _require_email_free(email: str, db: Session) -> None:
 
 
 def _change_unconfirmed_email(
-    user: User, email: str, db: Session, background_tasks: BackgroundTasks
+    user: User, email: str, db: Session, *, background_tasks: BackgroundTasks
 ) -> ChangeUnconfirmedEmailResult:
     if user.email_confirmed or user.pending_email:
         raise HTTPException(
@@ -369,7 +369,7 @@ def _change_unconfirmed_email(
     user.email = new_email
     with _conflict_as_409(db, _EMAIL_TAKEN):
         db.flush()
-    create_and_send_code(db, user, "register", background_tasks)
+    create_and_send_code(db, user, "register", background_tasks=background_tasks)
     return ChangeUnconfirmedEmailResult(email=user.email)
 
 
@@ -394,8 +394,8 @@ def change_unconfirmed_email(
     completed a confirmation (`email_confirmed`) or has a change already in
     flight (`pending_email` set) — both cases must go through the two-step
     flow instead."""
-    user = authenticate(data.username, data.password, client_ip(request), db)
-    return _change_unconfirmed_email(user, data.email, db, background_tasks)
+    user = authenticate(data.username, data.password, client_ip(request), db=db)
+    return _change_unconfirmed_email(user, data.email, db, background_tasks=background_tasks)
 
 
 @router.post("/change-unconfirmed-email-session", response_model=ChangeUnconfirmedEmailResult)
@@ -412,7 +412,7 @@ def change_unconfirmed_email_session(
     valid, i.e. inside the grace period; /change-unconfirmed-email's
     credential check stays the only route once that expires and the token is
     gone."""
-    return _change_unconfirmed_email(user, data.email, db, background_tasks)
+    return _change_unconfirmed_email(user, data.email, db, background_tasks=background_tasks)
 
 
 def _resend_confirmation(user: User, db: Session, background_tasks: BackgroundTasks) -> None:
@@ -432,18 +432,18 @@ def _resend_confirmation(user: User, db: Session, background_tasks: BackgroundTa
             .first()
         )
         if latest and latest.purpose == "change_confirm":
-            create_and_send_code(db, user, "change_confirm", background_tasks)
+            create_and_send_code(db, user, "change_confirm", background_tasks=background_tasks)
         else:
-            create_and_send_code(db, user, "change_authorize", background_tasks)
+            create_and_send_code(db, user, "change_authorize", background_tasks=background_tasks)
     else:
-        create_and_send_code(db, user, "register", background_tasks)
+        create_and_send_code(db, user, "register", background_tasks=background_tasks)
 
 
 @router.post("/resend-confirmation", status_code=status.HTTP_204_NO_CONTENT)
 def resend_confirmation(
     data: ResendConfirmationRequest, request: Request, background_tasks: BackgroundTasks, db: Session = Depends(get_db)
 ):
-    user = authenticate(data.username, data.password, client_ip(request), db)
+    user = authenticate(data.username, data.password, client_ip(request), db=db)
     _resend_confirmation(user, db, background_tasks)
 
 
@@ -551,7 +551,7 @@ def _set_pending_email(user: User, data: ProfileUpdate, db: Session) -> bool:
     return True
 
 
-def _replace_image(user: User, column: str, image_id: int | None, db: Session) -> None:
+def _replace_image(user: User, column: str, image_id: int | None, *, db: Session) -> None:
     old_id = getattr(user, column)
     if old_id == image_id:
         return
@@ -569,7 +569,7 @@ def _apply_images(user: User, data: ProfileUpdate, db: Session) -> None:
         if encoded is None:
             continue
         raw = normalize_jpeg(decode_b64_image(encoded), size, crop) if encoded else None
-        _replace_image(user, column, image_row_for(raw, db).id if raw else None, db)
+        _replace_image(user, column, image_row_for(raw, db).id if raw else None, db=db)
 
 
 def _apply_preferences(user: User, data: ProfileUpdate) -> None:
@@ -594,7 +594,7 @@ def update_profile(
     _apply_images(user, data, db)
     _apply_preferences(user, data)
     if send_code:
-        create_and_send_code(db, user, "change_authorize", background_tasks)
+        create_and_send_code(db, user, "change_authorize", background_tasks=background_tasks)
     else:
         db.commit()
     db.refresh(user)
@@ -722,7 +722,7 @@ def account_deletion_submit(
 ):
     ip = client_ip(request)
     try:
-        user = authenticate(username, password, ip, db)
+        user = authenticate(username, password, ip, db=db)
     except HTTPException as exc:
         # Same generic message regardless of bad username vs. bad password —
         # no account enumeration, matching /auth/login's own error shape.

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/01 10:28:32.547157
+Revised: 2026/12/07 15:39:15.457080
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -536,7 +536,7 @@ def test_self_delete_is_soft_and_does_not_remove_library(client, alice):
     assert me["deletion_requested_at"] is not None
 
 
-def _comment(client, headers, text="hi", parent_id=None) -> dict:
+def _comment(client, headers, text="hi", *, parent_id=None) -> dict:
     r = client.post(
         "/comments",
         json={"media_type": "film", "title": "Heat", "text": text, "parent_id": parent_id},

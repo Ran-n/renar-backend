@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 23:11:08.595505
-Revised: 2026/12/01 10:28:42.076616
+Revised: 2026/12/07 15:39:12.220955
 
 Episode catalog sync from TMDB season payloads: which seasons a show
 needs fetched (announced vs stored), the episodes table write path, and
@@ -31,7 +31,7 @@ _log = logging.getLogger(__name__)
 RUNTIME_RETRY_DAYS = 30
 
 
-def sync_episodes(db: Session, title: Title, season_number: int, data: dict) -> None:
+def sync_episodes(db: Session, title: Title, season_number: int, *, data: dict) -> None:
     """Upsert Episode rows from a raw TMDB season payload (mirrors
     sync_title_details). A concurrent sync of the same show may insert some of
     them first; upsert_episodes leaves those as they are."""
@@ -120,9 +120,11 @@ def sync_show_episodes(db: Session, title: Title, deadline: float | None = None)
         announced_count = announced.get(season_number, 0)
         if _season_is_settled(latest, announced_count):
             if _season_needs_runtimes(db, title, season_number):
-                _fetch_season(db, title, season_number, None)
+                _fetch_season(db, title, season_number, newer_than=None)
             continue
-        _fetch_season(db, title, season_number, announced_at if _is_behind(latest, announced_count) else None)
+        _fetch_season(
+            db, title, season_number, newer_than=announced_at if _is_behind(latest, announced_count) else None
+        )
     db.commit()
 
 
@@ -168,7 +170,7 @@ def sync_announced_seasons(db: Session, title: Title) -> None:
     for season_number, episode_number in announced.items():
         latest = _latest_episode(db, title, season_number)
         if latest is None or latest.episode_number < episode_number:
-            _fetch_season(db, title, season_number, announced_at)
+            _fetch_season(db, title, season_number, newer_than=announced_at)
     db.commit()
 
 
@@ -201,16 +203,16 @@ def _latest_episode(db: Session, title: Title, season_number: int) -> Episode | 
     )
 
 
-def _fetch_season(db: Session, title: Title, season_number: int, newer_than: datetime | None) -> None:
+def _fetch_season(db: Session, title: Title, season_number: int, *, newer_than: datetime | None) -> None:
     """Fetch one season and upsert its episodes; a failed fetch is logged and
     left for the next run, so one season never stops the others."""
     try:
         fetch = TmdbFetch("season", f"/tv/{title.tmdb_id}/season/{season_number}", season_number, newer_than=newer_than)
-        data = cached_tmdb(db, title.media_type, title.tmdb_id, fetch)
+        data = cached_tmdb(db, title.media_type, title.tmdb_id, fetch=fetch)
     except HTTPException as exc:
         _log.warning("episode sync skipped for title %s season %s: %s", title.id, season_number, exc.detail)
         return
-    sync_episodes(db, title, season_number, data)
+    sync_episodes(db, title, season_number, data=data)
 
 
 # How long a request waits for ensure_seasons_synced's catalog sync. Long

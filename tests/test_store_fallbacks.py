@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.215537
-Revised: 2026/12/01 10:28:35.819423
+Revised: 2026/12/07 15:39:18.124051
 
 Degraded paths of the cached settings/task-state readers and the TMDB/TVDB
 stores: a failed settings or task-state load (fall back, keep the last good
@@ -150,7 +150,7 @@ def test_upsert_cache_refreshes_a_row_inserted_concurrently(db):
     commit_elsewhere(TmdbCache(title_id=title_id, kind="tv", season=-1, language="en", payload={"v": 1}))
     hide_selects(db, TmdbCache, times=1)
 
-    tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), {"v": 2})
+    tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), payload={"v": 2})
     db.flush()
 
     row = db.query(TmdbCache).filter_by(title_id=title_id).one()
@@ -163,7 +163,7 @@ def test_upsert_cache_logs_when_the_row_is_neither_insertable_nor_findable(db, c
     hide_selects(db, TmdbCache, times=None)
 
     with caplog.at_level(logging.ERROR, logger=tmdb_store.__name__):
-        tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), {"v": 2})
+        tmdb_store.upsert_cache(db, title_id, tmdb_store.CacheSlot("tv", -1), payload={"v": 2})
 
     assert "neither insertable nor findable" in caplog.text
 

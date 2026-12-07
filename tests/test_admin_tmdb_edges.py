@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.968898
-Revised: 2026/12/01 13:00:23.880078
+Revised: 2026/12/07 15:39:15.332754
 
 Admin roles, sessions and CLI, the TMDB stores and the TV Time importer: the rarer branches.
 
@@ -95,7 +95,7 @@ def test_people_for_a_title_not_flushed_yet_flush_it_first():
     with SessionLocal() as db:
         title = Title(title="Unflushed", media_type=MediaType.film)
         db.add(title)
-        sync_title_people(db, title, {}, None)
+        sync_title_people(db, title, {}, credits=None)
         assert title.id is not None
         db.rollback()
 

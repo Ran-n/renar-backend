@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/28 15:40:00.000000
-Revised: 2026/12/02 18:54:53.800579
+Revised: 2026/12/07 15:39:11.314782
 
 Server-Sent Events stream: pushes account-level events (currently just
 `settings_changed`) to every open session of the caller's account, so a
@@ -98,7 +98,7 @@ async def _recheck_if_due(token: str, loop: asyncio.AbstractEventLoop, recheck_a
     return loop.time() + _REVALIDATE_SECONDS
 
 
-async def _events(request: Request, queue: asyncio.Queue, token: str, release: Callable[[], None]):
+async def _events(request: Request, queue: asyncio.Queue, token: str, *, release: Callable[[], None]):
     loop = asyncio.get_running_loop()
     recheck_at = loop.time() + _REVALIDATE_SECONDS
     try:
@@ -131,4 +131,4 @@ async def stream(request: Request):
     def release() -> None:
         unsubscribe(user_id, queue)  # idempotent: the body's finally and the response's may both call it
 
-    return _ReservedStream(_events(request, queue, token, release), release)
+    return _ReservedStream(_events(request, queue, token, release=release), release)

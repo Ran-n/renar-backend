@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/01 11:22:08.735358
+Revised: 2026/12/07 15:39:11.444337
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -47,6 +47,7 @@ from ..catalog.watch_dates import (
 )
 from ..catalog.watch_next import newest_new_episode_aired, rank_watch_next, watch_next_filter, watch_next_order
 from ..catalog.watch_places import (
+    Placement,
     WatchPlaceError,
     set_episode_place,
     set_event_place,
@@ -236,7 +237,7 @@ def _ordered_page(query, params: _MediaListQuery, limit: int) -> list[LibraryEnt
     return query.offset(params.offset).limit(limit).all()
 
 
-def _localize_entries(db: Session, background_tasks: BackgroundTasks, entries: list, lang: str | None) -> None:
+def _localize_entries(db: Session, background_tasks: BackgroundTasks, entries: list, *, lang: str | None) -> None:
     """Show each entry's title in ``lang`` where it's cached; queue the rest for warming."""
     if not (lang and lang != "en" and entries):
         return
@@ -264,7 +265,7 @@ def list_media(
     response.headers["X-Page-Size"] = str(limit)
     entries = _ordered_page(_filtered_media_query(db, user.id, params), params, limit)
     prefetch_episode_cache(db, (e.title_id for e in entries))
-    _localize_entries(db, background_tasks, entries, params.lang)
+    _localize_entries(db, background_tasks, entries, lang=params.lang)
     return entries
 
 
@@ -331,7 +332,7 @@ def _title_for_new_entry(db: Session, data: LibraryEntryCreate) -> Title:
     return title
 
 
-def _add_entry(db: Session, user_id: int, title: Title, data: LibraryEntryCreate) -> LibraryEntry:
+def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCreate) -> LibraryEntry:
     duplicate = (
         db.query(LibraryEntry).filter(LibraryEntry.user_id == user_id, LibraryEntry.title_id == title.id).first()
     )
@@ -371,7 +372,7 @@ def _add_entry(db: Session, user_id: int, title: Title, data: LibraryEntryCreate
     return item
 
 
-def _record_initial_watch(db: Session, item: LibraryEntry, data: LibraryEntryCreate, moment: WatchMoment) -> None:
+def _record_initial_watch(db: Session, item: LibraryEntry, data: LibraryEntryCreate, *, moment: WatchMoment) -> None:
     """Record the initial watch event so this viewing has a WatchEvent to
     attach a rating to. Only for statuses that imply an actual watch
     happened right now. Items created as want_to_watch don't get one yet
@@ -379,10 +380,10 @@ def _record_initial_watch(db: Session, item: LibraryEntry, data: LibraryEntryCre
     _write_rating's fallback — see docs/design-decisions.md)."""
     needs_commit = False
     if data.status in (WatchStatus.watching, WatchStatus.completed):
-        db.add(_watch_event(item, None, None, moment, is_initial=True))
+        db.add(_watch_event(item, ITEM_SCOPE, moment, is_initial=True))
         needs_commit = True
     if data.rating is not None:
-        _write_rating(db, item, ITEM_SCOPE, data.rating)
+        _write_rating(db, item, ITEM_SCOPE, rating=data.rating)
         needs_commit = True
     if needs_commit:
         db.commit()
@@ -396,8 +397,8 @@ def create_media(
     utc_offset: int | None = Depends(client_utc_offset),
 ):
     title = _title_for_new_entry(db, data)
-    item = _add_entry(db, user.id, title, data)
-    _record_initial_watch(db, item, data, WatchMoment(utcnow(), utc_offset))
+    item = _add_entry(db, user.id, title, data=data)
+    _record_initial_watch(db, item, data, moment=WatchMoment(utcnow(), utc_offset))
     publish_event(user.id, "library_changed")
     return item
 
@@ -592,7 +593,7 @@ def _mark_all_aired_watched(item: LibraryEntry, db: Session, moment: WatchMoment
     moment = with_inherited_place(db, item.id, moment)
     for ep in aired:
         if (ep.season, ep.episode_number) not in existing:
-            _mark_episode(db, item, ep.season, ep.episode_number, moment)
+            _mark_episode(db, item, Scope(ep.season, ep.episode_number), moment=moment)
     # sessions here are autoflush=False (see database.py) and _sync_progress
     # re-queries EpisodeWatch: it must see the inserts above
     db.flush()
@@ -633,13 +634,13 @@ def _relink_tmdb(item: LibraryEntry, tmdb_id: int, db: Session) -> None:
         _relink_to_existing(item, existing, db)
         return
     kind = TMDB_KIND[item.media_type.value]
-    data = cached_tmdb(db, item.media_type, tmdb_id, TmdbFetch("details", f"/{kind}/{tmdb_id}"))
+    data = cached_tmdb(db, item.media_type, tmdb_id, fetch=TmdbFetch("details", f"/{kind}/{tmdb_id}"))
     details = _map_details(item.media_type.value, tmdb_id, data)
     backfill_title_tmdb_id(
         db,
         title_row,
         tmdb_id,
-        TitleFill(
+        fill=TitleFill(
             title=details.get("title"),
             poster_url=details.get("poster_url"),
             runtime_minutes=details.get("runtime_minutes"),
@@ -676,10 +677,18 @@ def _apply_fields(item: LibraryEntry, changed: dict, db: Session) -> None:
         _derive_season_episode(item, db)
 
 
-def _sync_watch_events(
-    item: LibraryEntry, changed: dict, old_status: WatchStatus, db: Session, moment: WatchMoment
-) -> None:
+@dataclass(frozen=True)
+class _StatusChange:
+    """The fields a PATCH changed, the status before it, and when it happened."""
+
+    changed: dict
+    old_status: WatchStatus
+    moment: WatchMoment
+
+
+def _sync_watch_events(db: Session, item: LibraryEntry, change: _StatusChange) -> None:
     """Keep the item's whole-item watch events in step with a status change."""
+    changed, moment = change.changed, change.moment
     # Setting status -> completed directly (not via per-episode toggles)
     # otherwise leaves zero EpisodeWatch rows behind: episodes_watched stays
     # untouched, so per-episode ratings/rewatch have no data for a show the
@@ -698,7 +707,7 @@ def _sync_watch_events(
     # (idempotent: a repeated status set doesn't double-count watches).
     if (
         item.media_type == MediaType.film
-        and old_status == WatchStatus.watching
+        and change.old_status == WatchStatus.watching
         and changed.get("status") == WatchStatus.completed
     ):
         # finishing a film that was in progress: its first watch is the finishing moment
@@ -713,7 +722,7 @@ def _sync_watch_events(
         .filter(WatchEvent.media_item_id == item.id, WatchEvent.season.is_(None), WatchEvent.episode.is_(None))
         .first()
     ):
-        db.add(_watch_event(item, None, None, moment, is_initial=True))
+        db.add(_watch_event(item, ITEM_SCOPE, moment, is_initial=True))
     # Reverting all the way back to "want to watch" is "this was never
     # watched" for the whole-item scope — matches the episode-level unmark
     # rule (set_episode/bulk_episodes): without this, switching status back
@@ -722,7 +731,7 @@ def _sync_watch_events(
     # that, per the status field, never happened. Only the season=None/
     # episode=None scope is touched — a show's per-episode EpisodeWatch/
     # WatchEvent data is untouched by status changes today and stays that way.
-    if changed.get("status") == WatchStatus.want_to_watch and old_status != WatchStatus.want_to_watch:
+    if changed.get("status") == WatchStatus.want_to_watch and change.old_status != WatchStatus.want_to_watch:
         db.query(WatchEvent).filter(
             WatchEvent.media_item_id == item.id,
             WatchEvent.season.is_(None),
@@ -754,7 +763,7 @@ def update_media(
     _MISSING = object()
     rating_change = changed.pop("rating", _MISSING)
     _apply_fields(item, changed, db)
-    _sync_watch_events(item, changed, old_status, db, WatchMoment(utcnow(), utc_offset))
+    _sync_watch_events(db, item, _StatusChange(changed, old_status, WatchMoment(utcnow(), utc_offset)))
     # Coarse progress (no per-episode rows) is still the user asserting a
     # watch happened, so it has to move last_watched_at the same as the
     # per-episode path does — everything else this endpoint can touch
@@ -775,7 +784,7 @@ def update_media(
     # WatchEvent-creation above so the helper can find the new event as the
     # "latest" for this scope.
     if rating_change is not _MISSING:
-        _write_rating(db, item, ITEM_SCOPE, rating_change)
+        _write_rating(db, item, ITEM_SCOPE, rating=rating_change)
     db.commit()
     db.refresh(item)
     publish_event(user.id, "library_changed")
@@ -819,7 +828,7 @@ def _resolve_raw_image(data: CustomPosterSet) -> bytes:
     return decode_b64_image(data.image_b64) if data.image_b64 else fetch_poster_bytes(data.tmdb_url)
 
 
-def _swap_image(item: LibraryEntry, attr: str, new_image_id: int, db: Session) -> None:
+def _swap_image(item: LibraryEntry, attr: str, new_image_id: int, *, db: Session) -> None:
     """Replace the image FK on `attr` and have the old one collected."""
     old_image_id = getattr(item, attr)
     setattr(item, attr, new_image_id)
@@ -840,7 +849,7 @@ def set_custom_poster(
     item = _get_owned_item(item_id, user, db)
     raw = _resolve_raw_image(data)
     new_id = image_row_for(normalize_jpeg(raw, POSTER_MAX), db, source_url=data.tmdb_url).id
-    _swap_image(item, "custom_poster_image_id", new_id, db)
+    _swap_image(item, "custom_poster_image_id", new_id, db=db)
     db.commit()
     db.refresh(item)
     return item
@@ -876,7 +885,7 @@ def set_custom_backdrop(
     item = _get_owned_item(item_id, user, db)
     raw = _resolve_raw_image(data)
     new_id = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=data.tmdb_url).id
-    _swap_image(item, "custom_backdrop_image_id", new_id, db)
+    _swap_image(item, "custom_backdrop_image_id", new_id, db=db)
     db.commit()
     db.refresh(item)
     return item
@@ -902,7 +911,7 @@ def clear_custom_backdrop(
 # ---------- custom episode stills (premium) ----------
 
 
-def _get_custom_still(item: LibraryEntry, season: int, episode: int, db: Session) -> EpisodeCustomStill | None:
+def _get_custom_still(item: LibraryEntry, season: int, episode: int, *, db: Session) -> EpisodeCustomStill | None:
     return (
         db.query(EpisodeCustomStill)
         .filter(
@@ -939,7 +948,7 @@ def set_custom_episode_still(
     _require_show(item)
     raw = _resolve_raw_image(data)
     _lock_entry(item, db)
-    still = _get_custom_still(item, path.season, path.episode, db)
+    still = _get_custom_still(item, path.season, path.episode, db=db)
     img = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=data.tmdb_url)
     old_image_id = still.still_image_id if still else None
     if still is None:
@@ -964,7 +973,7 @@ def clear_custom_episode_still(
     """Clearing works without premium: a lapsed subscriber can always go
     back to the default still."""
     item = _get_owned_item(path.item_id, user, db)
-    still = _get_custom_still(item, path.season, path.episode, db)
+    still = _get_custom_still(item, path.season, path.episode, db=db)
     if still is not None:
         old_image_id = still.still_image_id
         db.delete(still)
@@ -1147,10 +1156,10 @@ def rewatch(
         )
     moment = with_inherited_place(db, item.id, _moment(data, utc_offset))
     try:
-        check_rewatch_date(db, item.id, Scope(data.season, data.episode), moment.watched_at)
+        check_rewatch_date(db, item.id, Scope(data.season, data.episode), when=moment.watched_at)
     except WatchDateError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
-    db.add(_watch_event(item, data.season, data.episode, moment))
+    db.add(_watch_event(item, Scope(data.season, data.episode), moment))
     # a rewatch is a watch, but it changes no progress: no _sync_progress
     refresh_last_watched(db, item)
     db.commit()
@@ -1190,7 +1199,7 @@ def undo_rewatch(
     # Fall back to the now-latest remaining WatchEvent's rating — may be a
     # previous watch-through's rating, or None if no events remain or the
     # previous event was unrated.
-    sync_rating_cache(db, item, data.season, data.episode)
+    sync_rating_cache(db, item, data.season, episode=data.episode)
     refresh_last_watched(db, item)
     new_rating = cache_rating(db, item, scope)
     rating_cleared = old_cache_rating != new_rating
@@ -1279,7 +1288,7 @@ def delete_rewatch_event(
     if was_latest:
         # The deleted event WAS what the cache reflected — fall back to
         # whatever remains latest now, same rule as undo_rewatch.
-        sync_rating_cache(db, item, event.season, event.episode)
+        sync_rating_cache(db, item, event.season, episode=event.episode)
     refresh_last_watched(db, item)
     db.commit()
     publish_event(user.id, "library_changed")
@@ -1318,7 +1327,7 @@ def set_watch_date(
         if data.season is None:
             _set_film_watch_date(db, item, moment)
         else:
-            set_first_watch(db, item, data.season, data.episode, moment, utcnow())
+            set_first_watch(db, item, Scope(data.season, data.episode), moment=moment)
     except WatchNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchDateError as exc:
@@ -1332,15 +1341,15 @@ def _set_film_watch_date(db: Session, item: LibraryEntry, moment: WatchMoment) -
     """A film's newest watch. A completed film with no watch event gets its first one here."""
     event = newest_film_event(db, item.id)
     if event is not None:
-        set_event_date(db, item, event, moment, utcnow())
+        set_event_date(db, item, event, moment=moment)
         return
     if item.status != WatchStatus.completed:
         raise WatchNotFound("Film not watched")
     check_moment(moment, utcnow())
-    db.add(_watch_event(item, None, None, moment, is_initial=True))
+    db.add(_watch_event(item, ITEM_SCOPE, moment, is_initial=True))
     db.flush()
     refresh_last_watched(db, item)
-    sync_rating_cache(db, item, None, None)
+    sync_rating_cache(db, item, None, episode=None)
 
 
 @router.patch("/{item_id}/rewatch-events/{event_id}/date", response_model=RatingsSummaryOut)
@@ -1358,9 +1367,7 @@ def set_rewatch_event_date(
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rewatch event not found")
     try:
-        set_event_date(
-            db, item, event, WatchMoment(data.watched_at, data.utc_offset_minutes, DateOrigin.edited), utcnow()
-        )
+        set_event_date(db, item, event, moment=WatchMoment(data.watched_at, data.utc_offset_minutes, DateOrigin.edited))
     except WatchDateError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     db.commit()
@@ -1397,9 +1404,9 @@ def set_watch_place(
     _lock_entry(item, db)
     try:
         if data.season is None:
-            set_film_place(db, item, data.place, data.provider_id)
+            set_film_place(db, item, where=Placement(data.place, data.provider_id))
         else:
-            set_episode_place(db, item, data.season, data.episode, data.place, data.provider_id)
+            set_episode_place(db, item, Scope(data.season, data.episode), where=Placement(data.place, data.provider_id))
     except WatchNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
@@ -1423,7 +1430,7 @@ def set_rewatch_event_place(
     _store_picked_service(db, data)
     _lock_entry(item, db)
     try:
-        set_event_place(db, item, event_id, data.place, data.provider_id)
+        set_event_place(db, item, event_id, where=Placement(data.place, data.provider_id))
     except WatchNotFound as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
@@ -1460,14 +1467,14 @@ def update_rewatch_event_rating(
     if scope_latest is not None and scope_latest.id == event.id:
         # This event IS the latest — mirror the new rating onto the cache column
         # so the trigger-maintained aggregate picks up the change.
-        mirror_cache_rating(db, item, scope, data.rating)
+        mirror_cache_rating(db, item, scope, rating=data.rating)
     db.commit()
     # Rating doesn't affect progress counters, so _sync_progress is not called.
     publish_event(user.id, "library_changed")
     return _ratings_summary(item, db)
 
 
-def _assert_not_future_episode(item: LibraryEntry, season: int, episode_number: int, db: Session) -> None:
+def _assert_not_future_episode(item: LibraryEntry, season: int, episode_number: int, *, db: Session) -> None:
     """Raise 422 if the episode's air_date is a future date.
 
     Only fires when the episode exists in our catalog AND has a known air_date
@@ -1487,7 +1494,7 @@ def _assert_not_future_episode(item: LibraryEntry, season: int, episode_number: 
         )
 
 
-def _assert_no_future_episodes(item: LibraryEntry, season: int, episode_numbers: list[int], db: Session) -> None:
+def _assert_no_future_episodes(item: LibraryEntry, season: int, episode_numbers: list[int], *, db: Session) -> None:
     """Batch form of `_assert_not_future_episode` for marking a whole season
     at once — one query for every episode in the batch instead of one query
     per episode (up to ~24 for a full season)."""
@@ -1510,7 +1517,7 @@ def _assert_no_future_episodes(item: LibraryEntry, season: int, episode_numbers:
         )
 
 
-def _write_rating(db: Session, item: LibraryEntry, scope: Scope, rating: int | None) -> None:
+def _write_rating(db: Session, item: LibraryEntry, scope: Scope, *, rating: int | None) -> None:
     """Write `rating` to the latest WatchEvent for ``scope`` and keep the
     denormalized cache column in sync.
 
@@ -1548,10 +1555,10 @@ def _write_rating(db: Session, item: LibraryEntry, scope: Scope, rating: int | N
         )
     else:
         event.rating = rating
-    mirror_cache_rating(db, item, scope, rating)
+    mirror_cache_rating(db, item, scope, rating=rating)
 
 
-def _unmark_episodes(db: Session, item: LibraryEntry, season: int, watches: list[EpisodeWatch]) -> None:
+def _unmark_episodes(db: Session, item: LibraryEntry, season: int, *, watches: list[EpisodeWatch]) -> None:
     """Unmarking is "this never happened" for the whole watch-through
     history, not just the watch row: a WatchEvent left behind would stack up
     with the new initial one when the episode is marked again."""
@@ -1581,14 +1588,12 @@ def _moment(
     return moment
 
 
-def _watch_event(
-    item: LibraryEntry, season: int | None, episode: int | None, moment: WatchMoment, *, is_initial: bool = False
-) -> WatchEvent:
+def _watch_event(item: LibraryEntry, scope: Scope, moment: WatchMoment, *, is_initial: bool = False) -> WatchEvent:
     """One WatchEvent for a watch made at `moment`."""
     return WatchEvent(
         media_item_id=item.id,
-        season=season,
-        episode=episode,
+        season=scope.season,
+        episode=scope.episode,
         watched_at=moment.watched_at,
         utc_offset_minutes=moment.utc_offset_minutes,
         date_origin=moment.origin,
@@ -1598,14 +1603,14 @@ def _watch_event(
     )
 
 
-def _mark_episode(db: Session, item: LibraryEntry, season: int, episode: int, moment: WatchMoment) -> None:
+def _mark_episode(db: Session, item: LibraryEntry, scope: Scope, *, moment: WatchMoment) -> None:
     """Add the watch row and its initial WatchEvent, so the episode's rating
     history has a row from the first watch."""
     db.add(
         EpisodeWatch(
             media_item_id=item.id,
-            season=season,
-            episode=episode,
+            season=scope.season,
+            episode=scope.episode,
             watched_at=moment.watched_at,
             utc_offset_minutes=moment.utc_offset_minutes,
             date_origin=moment.origin,
@@ -1613,7 +1618,7 @@ def _mark_episode(db: Session, item: LibraryEntry, season: int, episode: int, mo
             provider_id=moment.provider_id,
         )
     )
-    db.add(_watch_event(item, season, episode, moment, is_initial=True))
+    db.add(_watch_event(item, scope, moment, is_initial=True))
 
 
 @dataclass(frozen=True)
@@ -1623,7 +1628,7 @@ class _SeasonState:
     was_complete: bool
 
 
-def _finish_episode_write(db: Session, item: LibraryEntry, season: int, before: _SeasonState) -> dict:
+def _finish_episode_write(db: Session, item: LibraryEntry, season: int, *, before: _SeasonState) -> dict:
     """Flush, resync the entry's progress, commit, tell the user's other
     sessions, and build the reply."""
     db.flush()
@@ -1654,16 +1659,17 @@ def set_episode(
         .first()
     )
     if data.watched:
-        _assert_not_future_episode(item, season, episode, db)
+        _assert_not_future_episode(item, season, episode, db=db)
         if watch is None:
-            _mark_episode(db, item, season, episode, with_inherited_place(db, item.id, _moment(data, utc_offset)))
+            moment = with_inherited_place(db, item.id, _moment(data, utc_offset))
+            _mark_episode(db, item, Scope(season, episode), moment=moment)
         # Route rating through _write_rating so WatchEvent.rating (the source
         # of truth for history) stays in sync with EpisodeWatch.rating (cache).
         # Called AFTER the WatchEvent insert so the helper finds it as latest.
-        _write_rating(db, item, Scope(season, episode), data.rating)
+        _write_rating(db, item, Scope(season, episode), rating=data.rating)
     elif watch is not None:
-        _unmark_episodes(db, item, season, [watch])
-    return _finish_episode_write(db, item, season, before)
+        _unmark_episodes(db, item, season, watches=[watch])
+    return _finish_episode_write(db, item, season, before=before)
 
 
 @router.post("/{item_id}/episodes/bulk", response_model=RatingsSummaryOut)
@@ -1689,12 +1695,12 @@ def bulk_episodes(
     rows = db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season == data.season)
     existing = {w.episode: w for w in rows}
     if data.watched:
-        _assert_no_future_episodes(item, data.season, episodes, db)
+        _assert_no_future_episodes(item, data.season, episodes, db=db)
         moment = _moment(data, utc_offset, DateOrigin.bulk if len(episodes) > 1 else DateOrigin.marked)
         moment = with_inherited_place(db, item.id, moment)
         for ep in episodes:
             if ep not in existing:
-                _mark_episode(db, item, data.season, ep, moment)
+                _mark_episode(db, item, Scope(data.season, ep), moment=moment)
     else:
-        _unmark_episodes(db, item, data.season, [existing[ep] for ep in episodes if ep in existing])
-    return _finish_episode_write(db, item, data.season, before)
+        _unmark_episodes(db, item, data.season, watches=[existing[ep] for ep in episodes if ep in existing])
+    return _finish_episode_write(db, item, data.season, before=before)

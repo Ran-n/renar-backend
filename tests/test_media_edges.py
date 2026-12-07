@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.618781
-Revised: 2026/12/01 10:28:34.561985
+Revised: 2026/12/07 15:39:16.397596
 
 Media router corners: localized titles in the library list, a concurrent
 add of the same title, deriving the current episode from a watched count,
@@ -247,7 +247,7 @@ def test_write_rating_for_an_episode_without_a_watch_row(client, alice):
     db = SessionLocal()
     try:
         item = db.get(LibraryEntry, show["id"])
-        media._write_rating(db, item, media.Scope(1, 1), 88)
+        media._write_rating(db, item, media.Scope(1, 1), rating=88)
         db.commit()
         assert db.get(WatchEvent, event_id).rating == 88
     finally:

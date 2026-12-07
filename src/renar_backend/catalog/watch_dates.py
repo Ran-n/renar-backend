@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:11:06.162695
-Revised: 2026/12/01 10:28:39.582355
+Revised: 2026/12/07 15:39:09.274198
 
 Watch dates and the rating cache that follows them (item 60).
 
@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import DateOrigin, EpisodeWatch, LibraryEntry, WatchEvent, WatchPlace
+from ..models import DateOrigin, EpisodeWatch, LibraryEntry, WatchEvent, WatchPlace, utcnow
 
 _log = logging.getLogger(__name__)
 
@@ -113,7 +113,7 @@ def cache_rating(db: Session, item: LibraryEntry, scope: Scope) -> int | None:
     return watch.rating if watch is not None else None
 
 
-def mirror_cache_rating(db: Session, item: LibraryEntry, scope: Scope, rating: int | None) -> None:
+def mirror_cache_rating(db: Session, item: LibraryEntry, scope: Scope, *, rating: int | None) -> None:
     """Write `rating` to the denormalized cache column for `scope`, which the
     trigger-maintained community aggregate reads."""
     if scope.season is None:
@@ -124,12 +124,12 @@ def mirror_cache_rating(db: Session, item: LibraryEntry, scope: Scope, rating: i
         watch.rating = rating
 
 
-def sync_rating_cache(db: Session, item: LibraryEntry, season: int | None, episode: int | None) -> None:
+def sync_rating_cache(db: Session, item: LibraryEntry, season: int | None, *, episode: int | None) -> None:
     """Copy the grade of the scope's newest watch to the cache column (None
     when no watch is left). Call after a watch was removed or re-dated."""
     db.flush()
     newest = latest_event(db, item.id, Scope(season, episode))
-    mirror_cache_rating(db, item, Scope(season, episode), newest.rating if newest is not None else None)
+    mirror_cache_rating(db, item, Scope(season, episode), rating=newest.rating if newest is not None else None)
 
 
 def newest_watch_at(db: Session, item_id: int) -> datetime | None:
@@ -149,16 +149,18 @@ def refresh_last_watched(db: Session, item: LibraryEntry) -> None:
         item.last_watched_at = newest
 
 
-def _rewatches(db: Session, item_id: int, scope: Scope, exclude_id: int | None = None) -> list[WatchEvent]:
-    query = db.query(WatchEvent).filter(
-        WatchEvent.media_item_id == item_id,
-        WatchEvent.season == scope.season,
-        WatchEvent.episode == scope.episode,
-        WatchEvent.is_initial.is_not(True),
+def _rewatches(db: Session, item_id: int, scope: Scope) -> list[WatchEvent]:
+    """The scope's rewatches: every event but the initial one."""
+    return (
+        db.query(WatchEvent)
+        .filter(
+            WatchEvent.media_item_id == item_id,
+            WatchEvent.season == scope.season,
+            WatchEvent.episode == scope.episode,
+            WatchEvent.is_initial.is_not(True),
+        )
+        .all()
     )
-    if exclude_id is not None:
-        query = query.filter(WatchEvent.id != exclude_id)
-    return query.all()
 
 
 def _first_watch_date(db: Session, item_id: int, scope: Scope) -> datetime | None:
@@ -181,16 +183,16 @@ def _first_watch_date(db: Session, item_id: int, scope: Scope) -> datetime | Non
     return watch.watched_at if watch is not None else None
 
 
-def check_rewatch_date(db: Session, item_id: int, scope: Scope, when: datetime) -> None:
+def check_rewatch_date(db: Session, item_id: int, scope: Scope, *, when: datetime) -> None:
     """A rewatch can't be before its first watch."""
     first = _first_watch_date(db, item_id, scope)
     if first is not None and when < first:
         raise WatchDateError("a rewatch can't be before its first watch")
 
 
-def _check_first_date(db: Session, item_id: int, scope: Scope, when: datetime, exclude_id: int | None) -> None:
+def _check_first_date(db: Session, item_id: int, scope: Scope, *, when: datetime) -> None:
     """A first watch can't be later than one of its rewatches."""
-    for rewatch in _rewatches(db, item_id, scope, exclude_id):
+    for rewatch in _rewatches(db, item_id, scope):
         if rewatch.watched_at < when:
             raise WatchDateError("a first watch can't be later than one of its rewatches")
 
@@ -201,50 +203,47 @@ def _apply(row, moment: WatchMoment) -> None:
     row.date_origin = moment.origin
 
 
-def set_first_watch(
-    db: Session, item: LibraryEntry, season: int, episode: int, moment: WatchMoment, now: datetime
-) -> None:
+def set_first_watch(db: Session, item: LibraryEntry, scope: Scope, *, moment: WatchMoment) -> None:
     """Date the first watch of one episode: its EpisodeWatch and, when it has
     one, its initial WatchEvent. No commit."""
-    scope = Scope(season, episode)
     watch = episode_watch(db, item.id, scope)
     if watch is None:
         raise WatchNotFound("Episode not watched")
-    check_moment(moment, now)
+    check_moment(moment, utcnow())
     initial = (
         db.query(WatchEvent)
         .filter(
             WatchEvent.media_item_id == item.id,
-            WatchEvent.season == season,
-            WatchEvent.episode == episode,
+            WatchEvent.season == scope.season,
+            WatchEvent.episode == scope.episode,
             WatchEvent.is_initial.is_(True),
         )
         .first()
     )
-    _check_first_date(db, item.id, scope, moment.watched_at, exclude_id=None)
+    _check_first_date(db, item.id, scope, when=moment.watched_at)
     _apply(watch, moment)
     if initial is not None:
         _apply(initial, moment)
     refresh_last_watched(db, item)
-    sync_rating_cache(db, item, season, episode)
+    sync_rating_cache(db, item, scope.season, episode=scope.episode)
 
 
-def set_event_date(db: Session, item: LibraryEntry, event: WatchEvent, moment: WatchMoment, now: datetime) -> None:
+def set_event_date(db: Session, item: LibraryEntry, event: WatchEvent, *, moment: WatchMoment) -> None:
     """Date one watch event. An initial event also dates its episode row.
     No commit."""
-    check_moment(moment, now)
+    check_moment(moment, utcnow())
     scope = Scope(event.season, event.episode)
     if event.is_initial:
-        _check_first_date(db, item.id, scope, moment.watched_at, exclude_id=event.id)
+        _check_first_date(db, item.id, scope, when=moment.watched_at)
         if scope.season is not None:
             watch = episode_watch(db, item.id, scope)
             if watch is not None:
                 _apply(watch, moment)
     else:
-        check_rewatch_date(db, item.id, scope, moment.watched_at)
+        check_rewatch_date(db, item.id, scope, when=moment.watched_at)
     _apply(event, moment)
     refresh_last_watched(db, item)
-    sync_rating_cache(db, item, event.season, event.episode)
+    sync_rating_cache(db, item, event.season, episode=event.episode)
 
 
 def newest_film_event(db: Session, item_id: int) -> WatchEvent | None:

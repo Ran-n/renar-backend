@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/12/01 10:28:27.341102
+Revised: 2026/12/07 15:39:11.503067
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -179,7 +179,7 @@ def delete_review(
     db.commit()
 
 
-def _set_reaction(db: Session, review_id: int, me: User, value: int) -> None:
+def _set_reaction(db: Session, review_id: int, me: User, *, value: int) -> None:
     """Set the caller's reaction (see social/reactions.py) on a review that
     must exist. Any signed-in user may react, own reviews included, same as
     comments: reading is open to everyone, so reacting is too. A review
@@ -187,7 +187,7 @@ def _set_reaction(db: Session, review_id: int, me: User, value: int) -> None:
     review = db.get(Review, review_id)
     if review is None or review.user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    set_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value)
+    set_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=value)
 
 
 @router.post("/reviews/{review_id}/like", status_code=status.HTTP_204_NO_CONTENT)
@@ -196,7 +196,7 @@ def like_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _set_reaction(db, review_id, me, LIKE)
+    _set_reaction(db, review_id, me, value=LIKE)
 
 
 @router.delete("/reviews/{review_id}/like", status_code=status.HTTP_204_NO_CONTENT)
@@ -205,7 +205,7 @@ def unlike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, LIKE)
+    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=LIKE)
 
 
 @router.post("/reviews/{review_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -214,7 +214,7 @@ def dislike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _set_reaction(db, review_id, me, DISLIKE)
+    _set_reaction(db, review_id, me, value=DISLIKE)
 
 
 @router.delete("/reviews/{review_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -223,7 +223,7 @@ def undislike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, DISLIKE)
+    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=DISLIKE)
 
 
 @router.post("/reviews/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -241,7 +241,10 @@ def report_review(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own review")
     reason = data.reason if data else ""
     add_report(
-        db, ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id), me.id, reason
+        db,
+        ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id),
+        me.id,
+        reason=reason,
     )
 
 

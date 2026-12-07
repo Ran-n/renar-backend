@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.815920
-Revised: 2026/12/01 10:28:42.511161
+Revised: 2026/12/07 15:39:12.545313
 
 Setting up and resetting an admin account's authenticator.
 
@@ -48,12 +48,12 @@ def pending_secret(db: Session, user_id: int, pending: str) -> str | None:
         return None
 
 
-def finish_enrolment(db: Session, user_id: int, pending: str, code: str, now: float | None = None) -> bool:
+def finish_enrolment(db: Session, user_id: int, pending: str, *, code: str) -> bool:
     """Store the pending secret once ``code`` proves the authenticator has it.
     Bumps ``totp_version`` (ending the enrol session) and records the step,
     so the confirming code can't sign in again. Commits."""
     secret = pending_secret(db, user_id, pending)
-    step = None if secret is None else matching_step(secret, code, now)
+    step = None if secret is None else matching_step(secret, code)
     account = db.get(AdminAccount, user_id, with_for_update=True, populate_existing=True)
     if secret is None or step is None or account is None or account.totp_secret_enc is not None:
         db.rollback()

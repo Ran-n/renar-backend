@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:25.804224
+Revised: 2026/12/07 15:39:10.942088
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
@@ -157,7 +157,7 @@ def _number_field(ss: SiteSettings, name: str, label: str) -> str:
     )
 
 
-def _toggle(ss: SiteSettings, name: str, label: str, desc: str) -> str:
+def _toggle(ss: SiteSettings, name: str, label: str, *, desc: str) -> str:
     checked = "checked" if getattr(ss, name) else ""
     return f"""
         <div class="toggle-row">
@@ -319,22 +319,25 @@ def _registration_toggles(ss: SiteSettings) -> str:
             ss,
             "registration_open",
             "Registration open",
-            "New accounts can be created at all. Off closes signups completely.",
+            desc="New accounts can be created at all. Off closes signups completely.",
         ),
         _toggle(
-            ss, "invite_only", "Invite only", "Require a valid invite code to register (see the Invite Codes page)."
+            ss,
+            "invite_only",
+            "Invite only",
+            desc="Require a valid invite code to register (see the Invite Codes page).",
         ),
         _toggle(
             ss,
             "turnstile_enabled",
             "Turnstile captcha",
-            "Require a passed Cloudflare Turnstile check to register. Off falls back to IP rate-limiting only.",
+            desc="Require a passed Cloudflare Turnstile check to register. Off falls back to IP rate-limiting only.",
         ),
         _toggle(
             ss,
             "email_confirmation_enabled",
             "Email confirmation",
-            "Require a confirmation code before an account counts toward /stats/ranking, and before login "
+            desc="Require a confirmation code before an account counts toward /stats/ranking, and before login "
             "past the grace period. Turning this off immediately confirms every currently-unconfirmed account.",
         ),
     ])
@@ -448,7 +451,7 @@ def _network_section(ss: SiteSettings) -> str:
             ss,
             "trust_proxy_headers",
             "Trust X-Forwarded-For",
-            "Only turn this on when there's an actual reverse proxy/CDN in front of this server.",
+            desc="Only turn this on when there's an actual reverse proxy/CDN in front of this server.",
         )
     }
         <p class="settings-warning">

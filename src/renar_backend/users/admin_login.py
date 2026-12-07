@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.764624
-Revised: 2026/12/01 10:28:42.571335
+Revised: 2026/12/07 15:39:12.607381
 
 Checking what someone types on the admin sign-in and enrolment pages.
 
@@ -15,8 +15,10 @@ than the last one used (``admin_accounts.totp_last_step``, updated under a
 row lock, so two sign-ins with one code can't both pass, also across a
 restart).
 
-An account without an authenticator signs in with username and password
-alone and then has to set one up (users/admin_enrol.py).
+Signing in takes two steps. The password comes first (check_password): an
+account with an authenticator then gets a short ``code`` session that opens
+only the code step (check_code); one without signs in with the password alone
+and has to set one up (users/admin_enrol.py).
 """
 
 import logging
@@ -30,7 +32,7 @@ from sqlalchemy.orm import Session
 from ..models import AdminAccount, User
 from . import admin_crypto, admin_recovery
 from .admin_accounts import secret_key
-from .admin_session import STAGE_ENROL, STAGE_FULL, same_secret
+from .admin_session import STAGE_CODE, STAGE_ENROL, STAGE_FULL, same_secret
 from .auth import verify_password
 from .credentials import decoy_hash
 
@@ -41,8 +43,9 @@ _TOTP_STEP = 30
 
 @dataclass(frozen=True)
 class SignIn:
-    """A sign-in that passed: an account with its code (``full``), or one
-    that must set up its authenticator (``enrol``)."""
+    """A sign-in step that passed: a password that now needs the code
+    (``code``), one whose account must set up its authenticator (``enrol``),
+    or a code that opens the panel (``full``)."""
 
     user_id: int
     username: str
@@ -83,7 +86,7 @@ def _may_sign_in(user: User) -> bool:
     return not user.banned and user.deletion_requested_at is None
 
 
-def use_authenticator_code(db: Session, account: AdminAccount, code: str, now: float | None = None) -> bool:
+def use_authenticator_code(db: Session, account: AdminAccount, code: str, *, now: float | None = None) -> bool:
     """Accept ``code`` for ``account`` once: locks the row, checks the step is
     newer than the last used one and records it. Commits."""
     locked = db.get(AdminAccount, account.user_id, with_for_update=True, populate_existing=True)
@@ -102,25 +105,29 @@ def use_authenticator_code(db: Session, account: AdminAccount, code: str, now: f
     return True
 
 
-def _second_factor(db: Session, user: User, account: AdminAccount, code: str, now: float | None) -> SignIn | None:
-    """An enrolled account's sign-in by authenticator code, or by recovery code."""
-    if admin_recovery.looks_like_recovery_code(code):
-        left = admin_recovery.use_code(db, user.id, code)
-        if left is None:
-            return None
-        return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL, recovery_left=left)
-    if not use_authenticator_code(db, account, code, now):
-        return None
-    return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL)
-
-
-def check_login(db: Session, username: str, password: str, code: str, now: float | None = None) -> SignIn | None:
-    """Who these credentials sign in, if anyone."""
+def check_password(db: Session, username: str, password: str) -> SignIn | None:
+    """The first step: whom this username and password sign in, if anyone,
+    and whether they need the code next or must set up an authenticator."""
     found = account_with_role(db, username)
     password_ok = verify_password(password, found[0].password_hash if found else decoy_hash())
     if found is None or not password_ok or not _may_sign_in(found[0]):
         return None
     user, account = found
-    if account.totp_secret_enc is None:
-        return SignIn(user_id=user.id, username=user.username, stage=STAGE_ENROL)
-    return _second_factor(db, user, account, code, now)
+    stage = STAGE_ENROL if account.totp_secret_enc is None else STAGE_CODE
+    return SignIn(user_id=user.id, username=user.username, stage=stage)
+
+
+def check_code(db: Session, user_id: int, code: str, *, now: float | None = None) -> SignIn | None:
+    """The second step: an authenticator code (or one recovery code) for the
+    account that passed check_password."""
+    user, account = db.get(User, user_id), db.get(AdminAccount, user_id)
+    if user is None or account is None or account.totp_secret_enc is None or not _may_sign_in(user):
+        return None
+    if admin_recovery.looks_like_recovery_code(code):
+        left = admin_recovery.use_code(db, user.id, code)
+        if left is None:
+            return None
+        return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL, recovery_left=left)
+    if not use_authenticator_code(db, account, code, now=now):
+        return None
+    return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:25.000997
+Revised: 2026/12/07 15:39:10.493863
 
 Admin invite-codes page: list, generate, revoke, restore, and delete
 registration invite codes.
@@ -242,7 +242,7 @@ def _created_by_text(c: InviteCode) -> tuple[str, str]:
     return raw, (html.escape(raw) if raw else "&mdash;")
 
 
-def _form_button(action: str, label: str, css: str, confirm: str = "") -> str:
+def _form_button(action: str, label: str, css: str, *, confirm: str = "") -> str:
     attr = f" {confirm_attr(confirm)}" if confirm else ""
     return (
         f'<form method="post" action="{_P}/invites/{action}"{attr} style="display:contents">'
@@ -275,9 +275,9 @@ def _restore_expiry_panel(c: InviteCode) -> str:
 def _action_buttons(c: InviteCode, flags: _InviteState) -> str:
     parts = []
     if not c.revoked and not flags.expired:
-        parts.append(_form_button(f"{c.id}/revoke", "Revoke", "btn-warn", f"Revoke invite [{c.code}]?"))
+        parts.append(_form_button(f"{c.id}/revoke", "Revoke", "btn-warn", confirm=f"Revoke invite [{c.code}]?"))
     if flags.state == "revoked":
-        parts.append(_form_button(f"{c.id}/restore", "Restore", "btn-good", f"Restore invite [{c.code}]?"))
+        parts.append(_form_button(f"{c.id}/restore", "Restore", "btn-good", confirm=f"Restore invite [{c.code}]?"))
     if flags.exhausted and not flags.expired:
         parts.append(_form_button(f"{c.id}/reset-uses", "Reset uses", "btn-good"))
     if flags.expired:
@@ -287,7 +287,7 @@ def _action_buttons(c: InviteCode, flags: _InviteState) -> str:
             f"{c.id}/delete",
             "Delete",
             "btn-purge",
-            f"Permanently delete invite [{c.code}]? This cannot be undone.",
+            confirm=f"Permanently delete invite [{c.code}]? This cannot be undone.",
         )
     )
     return "".join(parts)
@@ -698,7 +698,7 @@ def _invites_script() -> str:
     ])
 
 
-def _invites_document(flash: str, stats: str, total: int, rows: str) -> str:
+def _invites_document(flash: str, stats: str, total: int, *, rows: str) -> str:
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -741,7 +741,7 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
     stats = "".join(
         _stat_tile(_INVITE_STATUS[state][0], counts[state], value_class="stat-value sm") for state in _INVITE_STATUS
     )
-    return _invites_document(flash, stats, len(codes), rows)
+    return _invites_document(flash, stats, len(codes), rows=rows)
 
 
 @router.get("/invites", response_class=HTMLResponse, include_in_schema=False)

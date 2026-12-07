@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:25:00.317298
-Revised: 2026/12/01 10:28:44.072432
+Revised: 2026/12/07 15:39:15.260679
 
 What each admin role may open (routers/admin/_roles.py, enforced by
 _guard.py): every route under ADMIN_PATH is in the table below, so a new
@@ -31,6 +31,8 @@ ROUTES: dict[tuple[str, str], str] = {
     ("GET", "/login"): PUBLIC,
     ("POST", "/login"): PUBLIC,
     ("POST", "/logout"): PUBLIC,
+    ("GET", "/login/code"): PUBLIC,
+    ("POST", "/login/code"): PUBLIC,
     ("GET", "/enrol"): PUBLIC,
     ("POST", "/enrol"): PUBLIC,
     ("POST", "/devices/pair"): PUBLIC,

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:22:24.092960
-Revised: 2026/12/01 10:28:46.902749
+Revised: 2026/12/07 15:39:19.723536
 
 Item 66: where each watch happened: the place of an episode's first watch, a film's
 newest watch and one watch-through; copying from the newest watch that has one; refusals."""
@@ -41,17 +41,18 @@ def _film(client, headers, status: str = "want_to_watch") -> dict:
     return r.json()
 
 
-def _put_watch(client, headers, item_id: int, episode: int) -> None:
+def _put_watch(client, headers, item_id: int, *, episode: int) -> None:
     r = client.put(f"/media/{item_id}/episodes/1/{episode}", json={"watched": True}, headers=headers)
     assert r.status_code == 200, r.text
 
 
-def _place_episode(client, headers, item_id: int, episode: int, body: dict) -> None:
-    r = client.put(f"/media/{item_id}/watch-place", json={"season": 1, "episode": episode, **body}, headers=headers)
+def _place_episode(client, headers, item_id: int, *, body: dict) -> None:
+    """Place episode 1 of season 1."""
+    r = client.put(f"/media/{item_id}/watch-place", json={"season": 1, "episode": 1, **body}, headers=headers)
     assert r.status_code == 200, r.text
 
 
-def _places(client, headers, item_id: int, episode: int) -> list[tuple[str | None, int | None]]:
+def _places(client, headers, item_id: int, *, episode: int) -> list[tuple[str | None, int | None]]:
     rows = client.get(f"/media/{item_id}/rewatch-events", params={"season": 1, "episode": episode}, headers=headers)
     assert rows.status_code == 200, rows.text
     return [(row["place"], row["provider_id"]) for row in rows.json()]
@@ -61,31 +62,31 @@ def test_marking_an_episode_copies_the_newest_place_of_the_entry(client, alice):
     _, headers = alice
     show = _show(client, headers)
     service = _provider(8601, "Streaming One")
-    _put_watch(client, headers, show["id"], 1)
-    _place_episode(client, headers, show["id"], 1, {"place": "streaming", "provider_id": service})
-    _put_watch(client, headers, show["id"], 2)
-    assert _places(client, headers, show["id"], 2) == [("streaming", service)]
+    _put_watch(client, headers, show["id"], episode=1)
+    _place_episode(client, headers, show["id"], body={"place": "streaming", "provider_id": service})
+    _put_watch(client, headers, show["id"], episode=2)
+    assert _places(client, headers, show["id"], episode=2) == [("streaming", service)]
 
 
 def test_a_cleared_place_is_not_inherited(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
-    _place_episode(client, headers, show["id"], 1, {"place": "cinema"})
-    _place_episode(client, headers, show["id"], 1, {"place": None})
-    _put_watch(client, headers, show["id"], 2)
-    assert _places(client, headers, show["id"], 2) == [(None, None)]
+    _put_watch(client, headers, show["id"], episode=1)
+    _place_episode(client, headers, show["id"], body={"place": "cinema"})
+    _place_episode(client, headers, show["id"], body={"place": None})
+    _put_watch(client, headers, show["id"], episode=2)
+    assert _places(client, headers, show["id"], episode=2) == [(None, None)]
 
 
 def test_a_bulk_mark_copies_the_place_to_every_new_episode(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
-    _place_episode(client, headers, show["id"], 1, {"place": "cinema"})
+    _put_watch(client, headers, show["id"], episode=1)
+    _place_episode(client, headers, show["id"], body={"place": "cinema"})
     r = client.post(f"/media/{show['id']}/episodes/bulk", json={"season": 1, "episodes": [2, 3]}, headers=headers)
     assert r.status_code == 200, r.text
-    assert _places(client, headers, show["id"], 2) == [("cinema", None)]
-    assert _places(client, headers, show["id"], 3) == [("cinema", None)]
+    assert _places(client, headers, show["id"], episode=2) == [("cinema", None)]
+    assert _places(client, headers, show["id"], episode=3) == [("cinema", None)]
 
 
 def test_a_new_film_watch_starts_empty_and_a_rewatch_copies_the_newest_place(client, alice):
@@ -148,7 +149,7 @@ def test_signed_out_is_refused(client, alice):
 def test_a_rewatch_event_takes_its_own_place_and_a_missing_one_is_not_found(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
+    _put_watch(client, headers, show["id"], episode=1)
     assert (
         client.post(f"/media/{show['id']}/rewatch", json={"season": 1, "episode": 1}, headers=headers).status_code
         == 200
@@ -164,7 +165,7 @@ def test_a_rewatch_event_takes_its_own_place_and_a_missing_one_is_not_found(clie
         headers=headers,
     )
     assert r.status_code == 200, r.text
-    assert _places(client, headers, show["id"], 1) == [("streaming", service), (None, None)]
+    assert _places(client, headers, show["id"], episode=1) == [("streaming", service), (None, None)]
     assert first != newest
     missing = client.put(f"/media/{show['id']}/rewatch-events/999999/place", json={"place": "other"}, headers=headers)
     assert missing.status_code == 404
@@ -173,8 +174,8 @@ def test_a_rewatch_event_takes_its_own_place_and_a_missing_one_is_not_found(clie
 def test_the_episode_list_shows_the_first_watch_place(client, alice):
     _, headers = alice
     show = _show(client, headers)
-    _put_watch(client, headers, show["id"], 1)
-    _place_episode(client, headers, show["id"], 1, {"place": "file"})
+    _put_watch(client, headers, show["id"], episode=1)
+    _place_episode(client, headers, show["id"], body={"place": "file"})
     listed = client.get(f"/media/{show['id']}/episodes", headers=headers).json()
     watched = [w for w in listed["watched"] if w["episode"] == 1]
     assert watched[0]["place"] == "file"
@@ -185,8 +186,8 @@ def test_the_diary_shows_the_place_and_the_service_of_each_watch(client, alice):
     _, headers = alice
     show = _show(client, headers)
     service = _provider(8604, "Diary Service")
-    _put_watch(client, headers, show["id"], 1)
-    _place_episode(client, headers, show["id"], 1, {"place": "streaming", "provider_id": service})
+    _put_watch(client, headers, show["id"], episode=1)
+    _place_episode(client, headers, show["id"], body={"place": "streaming", "provider_id": service})
     diary = client.get("/diary", headers=headers)
     assert diary.status_code == 200, diary.text
     entry = next(row for row in diary.json() if row["season"] == 1 and row["episode"] == 1)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.162516
-Revised: 2026/12/02 14:55:44.069678
+Revised: 2026/12/07 15:39:08.991875
 
 The prod VPS as seen by ``backup-pull``: what it offers (``Remote``) and the
 real thing reached with the system ``ssh``/``scp`` (``SshRemote``). Kept apart
@@ -110,6 +110,15 @@ def _unpack(proc: subprocess.Popen, paths: list[str], dest: Path) -> str | None:
     return None
 
 
+def _start_tar(argv: list[str], what: str) -> subprocess.Popen:
+    try:
+        return subprocess.Popen(  # nosec B603  # argv list, no shell; the system's own ssh
+            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        )
+    except OSError as exc:
+        raise BackupError(f"{what} couldn't start: {exc}") from None
+
+
 def stream_tar(argv: list[str], paths: list[str], dest: Path) -> None:
     """Run ``argv`` (a tar on its stdout) for ``paths`` and unpack the stream under ``dest``.
 
@@ -118,12 +127,7 @@ def stream_tar(argv: list[str], paths: list[str], dest: Path) -> None:
     thread, so chatty output can't fill its pipe and stall the tar stream.
     """
     what = f"fetching {len(paths)} image(s)"
-    try:
-        proc = subprocess.Popen(  # nosec B603  # argv list, no shell; the system's own ssh
-            argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-        )
-    except OSError as exc:
-        raise BackupError(f"{what} couldn't start: {exc}") from None
+    proc = _start_tar(argv, what)
     expired = threading.Event()
     deadline = threading.Timer(COPY_SECONDS, _expire, (proc, expired))
     with proc, ThreadPoolExecutor(max_workers=1) as pool:

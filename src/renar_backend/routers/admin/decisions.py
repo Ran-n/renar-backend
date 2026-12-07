@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.152510
-Revised: 2026/12/01 10:28:24.927772
+Revised: 2026/12/07 15:57:13.282483
 
 Admin Decisions page: every recorded moderation decision, newest first,
 with whether its statement of reasons reached the user. A failed, unsent or
@@ -125,7 +125,7 @@ def _render(decisions: list[ModerationDecision], total: int) -> str:
       </table>
       </div>
     </div>"""
-    return _usage_page("Moderation Decisions", _ICON, (_P, "Admin"), inner)
+    return _usage_page("Moderation Decisions", _ICON, (_P, "Admin"), inner=inner)
 
 
 @router.get("/decisions", response_class=HTMLResponse, include_in_schema=False)
@@ -156,6 +156,6 @@ def resend_statement(
     user = db.get(User, decision.user_id)
     decision.email_status = MailStatus.pending
     db.commit()
-    background_tasks.add_task(send_statements, decision.id, Recipient.of(user), (), user.username)
+    background_tasks.add_task(send_statements, decision.id, Recipient.of(user), (), new_username=user.username)
     _log.info("admin=%s resent the statement of decision id=%s", admin_user, decision_id)
     return RedirectResponse(f"{_P}/decisions", status_code=303)

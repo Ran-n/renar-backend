@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/06 21:51:04.084730
+Revised: 2026/12/07 15:39:11.065381
 
 Admin user-management: list, detail, library drill-down, and all user
 action endpoints (ban/unban, premium, verify, edit, password, delete).
@@ -14,7 +14,7 @@ action endpoints (ban/unban, premium, verify, edit, password, delete).
 import enum
 import html
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
@@ -75,6 +75,7 @@ from ._html import (
 from ._moderation_form import NOT_MODERATION, measure_fields, optional_measure_fields, optional_reason
 from ._roles import hide_forbidden_forms
 from ._table_js import TABLE_JS, refresh_button
+from ._user_roles import role_pill, roles_of
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -350,6 +351,7 @@ class _UserActivity:
     by_type: list[tuple]
     by_status: list[tuple]
     is_reviewer: bool
+    role: str | None = None
 
 
 def _detail_avatar(user: User) -> str:
@@ -359,7 +361,8 @@ def _detail_avatar(user: User) -> str:
 
 
 def _detail_badges(user: User, activity: _UserActivity) -> str:
-    badges = '<span class="pill">banned</span>' if user.banned else ""
+    badges = role_pill(activity.role)
+    badges += '<span class="pill">banned</span>' if user.banned else ""
     if user.deletion_requested_at:
         requested = f"{user.deletion_requested_at:%Y-%m-%d %H:%M}"
         badges += f'<span class="pill" title="requested {requested}">pending deletion</span>'
@@ -408,8 +411,10 @@ def _activity_charts(user: User, activity: _UserActivity) -> str:
         _render_daily_chart("Watches per day", _daily_counts(activity.watch_ts), "watches"),
         _render_daily_chart("Comments per day", _daily_counts(activity.comment_ts), "comments"),
         _render_daily_chart("Library adds per day", _daily_counts(activity.add_ts), "added"),
-        _render_hbars("Library by type", activity.by_type, "items", _HbarsStyle(label_class="hbar-label cap")),
-        _render_hbars("Library by status", activity.by_status, "items", _HbarsStyle(label_class="hbar-label cap")),
+        _render_hbars("Library by type", activity.by_type, "items", style=_HbarsStyle(label_class="hbar-label cap")),
+        _render_hbars(
+            "Library by status", activity.by_status, "items", style=_HbarsStyle(label_class="hbar-label cap")
+        ),
     ])
 
 
@@ -485,6 +490,7 @@ class _UsersPage:
     totals: dict[str, int]
     page: int = 1
     total_pages: int = 1
+    roles: dict[int, str] = field(default_factory=dict)
 
 
 def _user_badges(u: User) -> tuple[str, str]:
@@ -515,6 +521,7 @@ def _comments_cell(user_id: int, n_comments: int) -> str:
 def _user_row(u: User, view: _UsersPage) -> str:
     name_esc = html.escape(u.username)
     ban_action, badge = _user_badges(u)
+    badge = role_pill(view.roles.get(u.id)) + badge
     name_link = f'<a class="td-link" href="{_P}/users/{u.id}">{name_esc}</a>'
     comments_cell = _comments_cell(u.id, view.comment_counts.get(u.id, 0))
     email_span = f'<span class="{_email_class(u)}" title="{_email_title(u)}">{html.escape(u.email)}</span>'
@@ -697,7 +704,9 @@ def _render_user_library(user: User, entries: list[LibraryEntry], filter_label: 
       </table>
       </div>
     </div>"""
-    return _usage_page(f"{user.username} · library", "&#x1F4DA;", (f"{_P}/users/{user.id}", "Back to user"), inner)
+    return _usage_page(
+        f"{user.username} · library", "&#x1F4DA;", (f"{_P}/users/{user.id}", "Back to user"), inner=inner
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -705,7 +714,7 @@ def _render_user_library(user: User, entries: list[LibraryEntry], filter_label: 
 # ---------------------------------------------------------------------------
 
 
-def _per_user_counts(db: Session, user_col, aggregate, page_user_ids: list[int]) -> dict:
+def _per_user_counts(db: Session, user_col, aggregate, *, page_user_ids: list[int]) -> dict:
     """One grouped aggregate per user for the users on this page; empty when the page is empty."""
     if not page_user_ids:
         return {}
@@ -749,17 +758,20 @@ def list_users(
     ids = [u.id for u in users]
     view = _UsersPage(
         users=users,
-        item_counts=_per_user_counts(db, LibraryEntry.user_id, func.count(), ids),
-        comment_counts=_per_user_counts(db, Comment.user_id, func.count(), ids),
-        login_counts=_per_user_counts(db, LoginEvent.user_id, func.count(), ids),
-        last_logins=_per_user_counts(db, LoginEvent.user_id, func.max(LoginEvent.created_at), ids),
+        item_counts=_per_user_counts(db, LibraryEntry.user_id, func.count(), page_user_ids=ids),
+        comment_counts=_per_user_counts(db, Comment.user_id, func.count(), page_user_ids=ids),
+        login_counts=_per_user_counts(db, LoginEvent.user_id, func.count(), page_user_ids=ids),
+        last_logins=_per_user_counts(db, LoginEvent.user_id, func.max(LoginEvent.created_at), page_user_ids=ids),
         request_counts={
             uid: int(total)
-            for uid, total in _per_user_counts(db, RequestDay.user_id, func.sum(RequestDay.count), ids).items()
+            for uid, total in _per_user_counts(
+                db, RequestDay.user_id, func.sum(RequestDay.count), page_user_ids=ids
+            ).items()
         },
         totals=_site_totals(db, total_users),
         page=page,
         total_pages=max(1, -(-total_users // _USERS_PAGE_SIZE)),  # ceiling division
+        roles=roles_of(db, ids),
     )
     return _render_users(view)
 
@@ -795,6 +807,7 @@ def _user_activity(db: Session, user_id: int) -> _UserActivity:
         by_type=_library_by_type(db, user_id),
         by_status=_library_by_status(db, user_id),
         is_reviewer=db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user_id).first() is not None,
+        role=roles_of(db, [user_id]).get(user_id),
     )
 
 
@@ -870,7 +883,9 @@ def user_endpoints(
         f'<div class="detail-meta">Full requests-by-endpoint breakdown</div>'
         f"</div></div>{_render_endpoint_bars(items, title='Requests by endpoint')}"
     )
-    return _usage_page(f"{user.username} · endpoints", "&#x1F517;", (f"{_P}/users/{user_id}", "Back to user"), inner)
+    return _usage_page(
+        f"{user.username} · endpoints", "&#x1F517;", (f"{_P}/users/{user_id}", "Back to user"), inner=inner
+    )
 
 
 @dataclass(frozen=True)
@@ -1129,7 +1144,7 @@ def _username_measure(user: User, new_username: str, form: tuple[str, str, str])
     )
 
 
-def _apply_edit(db: Session, user: User, new_username: str | None, new_email: str | None) -> None:
+def _apply_edit(db: Session, user: User, new_username: str | None, *, new_email: str | None) -> None:
     """Write the edit without committing; 409 when another account took the
     name or the address since the check."""
     user.username = new_username or user.username
@@ -1172,7 +1187,7 @@ def edit_user(
     new_username = _clean_username(db, user, form.username)
     new_email = _clean_email(db, user, form.email)
     measure = _username_measure(user, new_username, (form.reason, form.details, ctx.admin)) if new_username else None
-    _apply_edit(db, user, new_username, new_email)
+    _apply_edit(db, user, new_username, new_email=new_email)
     if measure is not None:
         # Commits the rename and its decision together: neither exists alone.
         record_and_notify(db, measure, background_tasks)

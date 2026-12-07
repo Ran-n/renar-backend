@@ -45,6 +45,7 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
+# Size reason: an applied migration's table definitions, one after another; frozen history, not refactored.
 def upgrade() -> None:
     """Upgrade schema."""
     with op.batch_alter_table("watch_events", schema=None) as batch_op:

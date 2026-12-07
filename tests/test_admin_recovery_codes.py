@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.299709
-Revised: 2026/12/01 10:28:43.971848
+Revised: 2026/12/07 15:39:15.195554
 
 Recovery codes for admin accounts (users/admin_recovery.py and the Security
 page): ten shown once at the end of the authenticator set-up, each signing
@@ -13,7 +13,6 @@ Security page, and gone after an authenticator reset or a revoke.
 import threading
 
 from _admin_account_helpers import enrol, grant, recovery_codes, sign_in, strikes
-from conftest import PASSWORD
 
 from renar_backend import admin_cli
 from renar_backend.database import SessionLocal
@@ -62,7 +61,7 @@ def test_two_sign_ins_with_one_recovery_code_let_one_in(client, ada, clock):
     def attempt():
         with SessionLocal() as db:
             barrier.wait()
-            results.append(admin_login.check_login(db, "ada", PASSWORD, codes[1]))
+            results.append(admin_login.check_code(db, ada["id"], codes[1]))
 
     threads = [threading.Thread(target=attempt) for _ in range(2)]
     for thread in threads:

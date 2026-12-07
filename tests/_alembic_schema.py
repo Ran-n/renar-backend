@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:02.252677
-Revised: 2026/12/01 11:22:08.667478
+Revised: 2026/12/07 15:39:13.974626
 
 Shared fixtures for migration tests that run the real alembic history in a child process
 against a throwaway schema of the test server (the pattern the older test_migration_*.py
@@ -29,7 +29,7 @@ def schema_url(schema: str) -> str:
 
 def alembic(schema: str, *args: str) -> None:
     """Run `alembic <args>` on the schema; a failure fails the test with alembic's own error."""
-    result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+    result = subprocess.run(  # fixed argv, no shell
         [sys.executable, "-m", "alembic", *args],
         cwd=_ROOT,
         env={**os.environ, "DATABASE_URL": schema_url(schema)},

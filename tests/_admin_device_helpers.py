@@ -2,14 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.203523
-Revised: 2026/12/01 10:28:42.825982
+Revised: 2026/12/07 15:39:13.914616
 
 Shared helpers for the paired-phone tests: a phone's key pair, the pairing
 round trip and the phone's sign-in.
 """
 
 import base64
+from typing import NamedTuple
 
+import pyotp
 import pytest
 from _admin_account_helpers import enrol
 from cryptography.hazmat.primitives import hashes, serialization
@@ -63,20 +65,33 @@ def issued(monkeypatch):
     return codes
 
 
-def pair_code(client, totp, clock, issued) -> str:
+def pair_code(client, totp, clock, *, issued) -> str:
     clock.tick()
     r = client.post("/admin/devices/pair-code", data={"code": totp.at(clock.now)})
     assert r.status_code == 200 and "<svg" in r.text
     return issued[-1]
 
 
-def pair(client, phone: Phone, code: str, name: str = "Pixel"):
+def pair(client, phone: Phone, code: str, *, name: str = "Pixel"):
     return client.post("/admin/devices/pair", json={"code": code, "name": name, "public_key": phone.public_key()})
 
 
-def paired(client, totp, clock, issued, name: str = "Pixel") -> Phone:
+class Pairing(NamedTuple):
+    """What pairing a phone needs: ada's authenticator, the clock and the issued-codes spy."""
+
+    totp: pyotp.TOTP
+    clock: object
+    issued: list[str]
+
+
+@pytest.fixture
+def pairing(enrolled, clock, issued) -> Pairing:
+    return Pairing(enrolled, clock, issued)
+
+
+def paired(client, setup: Pairing, *, name: str = "Pixel") -> Phone:
     phone = Phone()
-    r = pair(client, phone, pair_code(client, totp, clock, issued), name)
+    r = pair(client, phone, pair_code(client, setup.totp, setup.clock, issued=setup.issued), name=name)
     assert r.status_code == 200
     phone.device_id = r.json()["device_id"]
     return phone

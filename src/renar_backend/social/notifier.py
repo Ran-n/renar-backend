@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:22:54.723786
-Revised: 2026/12/01 10:28:28.253317
+Revised: 2026/12/07 15:39:11.832784
 
 Background checkers: new-episode notifications, film release-date refresh,
 episode history backfill, and periodic TMDB metadata resync for every
@@ -46,7 +46,7 @@ def fetch_film(tmdb_id: int) -> dict:
     return tmdb_get(f"/movie/{tmdb_id}", {"append_to_response": DETAILS_EXTRAS})
 
 
-def _delink_if_dead(db: Session, title: Title, tmdb_id: int, exc: Exception) -> bool:
+def _delink_if_dead(db: Session, title: Title, tmdb_id: int, *, exc: Exception) -> bool:
     """A 404 means TMDB permanently removed/merged this id — clear it so
     `retry_unmatched_titles` (which only looks at `tmdb_id IS NULL`) picks
     the title back up and re-resolves it, instead of the sync loops logging
@@ -78,7 +78,7 @@ def _one_title(db: Session, job: str, title_id: int) -> Iterator[None]:
         _log.exception("%s failed for title %s", job, title_id)
 
 
-def _refresh_title(db: Session, title_id: int, tmdb_id: int, fetch) -> tuple[Title, dict] | None:
+def _refresh_title(db: Session, title_id: int, tmdb_id: int, *, fetch) -> tuple[Title, dict] | None:
     """Fetch a title's details and store them (tmdb_cache plus the typed Title
     columns: show_status, next_episode_air_date, ...). None when TMDB gave
     nothing or the title is gone. Commits per title, not once per scan: a
@@ -89,7 +89,7 @@ def _refresh_title(db: Session, title_id: int, tmdb_id: int, fetch) -> tuple[Tit
         data = fetch(tmdb_id)
     except Exception as exc:
         title = db.get(Title, title_id, populate_existing=True)
-        if title is not None and not _delink_if_dead(db, title, tmdb_id, exc):
+        if title is not None and not _delink_if_dead(db, title, tmdb_id, exc=exc):
             _log.warning("TMDB fetch failed for title %s (tmdb %s): %s", title_id, tmdb_id, exc)
         return None
     title = db.get(Title, title_id, populate_existing=True)
@@ -146,10 +146,10 @@ def _notify(db: Session, item: LibraryEntry, aired: _AiredEpisode) -> bool:
     return True
 
 
-def _check_show(db: Session, title_id: int, tmdb_id: int, fetch) -> int:
+def _check_show(db: Session, title_id: int, tmdb_id: int, *, fetch) -> int:
     """Refresh one show and notify whoever tracks it; returns how many
     notifications it added."""
-    refreshed = _refresh_title(db, title_id, tmdb_id, fetch)
+    refreshed = _refresh_title(db, title_id, tmdb_id, fetch=fetch)
     if refreshed is None:
         return 0
     title, data = refreshed
@@ -190,7 +190,7 @@ def check_new_episodes(db: Session, fetch=fetch_show) -> int:
     created = 0
     for title_id, tmdb_id in shows:
         with _one_title(db, "new-episode check", title_id):
-            created += _check_show(db, title_id, tmdb_id, fetch)
+            created += _check_show(db, title_id, tmdb_id, fetch=fetch)
     return created
 
 
@@ -215,7 +215,7 @@ def check_upcoming_films(db: Session, fetch=fetch_film) -> int:
     refreshed = 0
     for title_id, tmdb_id in films:
         with _one_title(db, "film release check", title_id):
-            refreshed += _refresh_title(db, title_id, tmdb_id, fetch) is not None
+            refreshed += _refresh_title(db, title_id, tmdb_id, fetch=fetch) is not None
     return refreshed
 
 
@@ -241,7 +241,9 @@ def sync_episode_history(db: Session) -> int:
     return len(titles)
 
 
-def resync_tmdb_metadata(db: Session, fetch_show=fetch_show, fetch_film=fetch_film, pace_seconds: float = 0.05) -> int:
+def resync_tmdb_metadata(
+    db: Session, fetch_show=fetch_show, fetch_film=fetch_film, *, pace_seconds: float = 0.05
+) -> int:
     """Refresh poster/backdrop/details for every tracked title, no matter its
     watch status. check_new_episodes/check_upcoming_films both permanently
     stop polling a title once it's dropped/ended/released — so if TMDB later
@@ -259,7 +261,7 @@ def resync_tmdb_metadata(db: Session, fetch_show=fetch_show, fetch_film=fetch_fi
     for title_id, tmdb_id, media_type in titles:
         fetch = fetch_show if media_type == MediaType.tv_show else fetch_film
         with _one_title(db, "TMDB resync", title_id):
-            if _refresh_title(db, title_id, tmdb_id, fetch) is None:
+            if _refresh_title(db, title_id, tmdb_id, fetch=fetch) is None:
                 continue
             refreshed += 1
             if pace_seconds:  # after the commit, so no row lock is held across the pause
@@ -324,7 +326,7 @@ def _link_match(db: Session, title_row: Title, found: dict) -> Title | None:
     it), None when the claim was lost to another writer."""
     tmdb_id, media_type = found["id"], title_row.media_type
     resolved_title = found.get("name" if media_type == MediaType.tv_show else "title") or title_row.title
-    backfill_title_tmdb_id(db, title_row, tmdb_id, TitleFill(title=resolved_title))
+    backfill_title_tmdb_id(db, title_row, tmdb_id, fill=TitleFill(title=resolved_title))
     resolved = title_row if not inspect(title_row).deleted else find_title(db, TitleSpec(media_type, tmdb_id=tmdb_id))
     if resolved is None or resolved.tmdb_id != tmdb_id:
         db.rollback()
@@ -349,6 +351,7 @@ def retry_unmatched_titles(
     db: Session,
     matchers: Matchers | None = None,
     fetchers: Fetchers | None = None,
+    *,
     pace_seconds: float = 0.05,
 ) -> int:
     """Re-attempt a TMDB match for every shared Title still unmatched
@@ -422,8 +425,8 @@ async def _interval_seconds(task_key: str) -> float:
     return await asyncio.to_thread(task_runs.get_interval_minutes, task_key) * 60
 
 
-async def _record(task_key: str, started: datetime, status: str, detail: str) -> None:
-    await asyncio.to_thread(task_runs.record_run, task_key, started, status, detail)
+async def _record(task_key: str, started: datetime, status: str, *, detail: str) -> None:
+    await asyncio.to_thread(task_runs.record_run, task_key, started, status, detail=detail)
 
 
 async def _episode_check_loop() -> None:
@@ -436,10 +439,10 @@ async def _episode_check_loop() -> None:
             try:
                 n = await asyncio.to_thread(check_once)
                 _log.info("episode check done: %d new notifications", n)
-                await _record("episode_check", started, "ok", f"{n} new notifications")
+                await _record("episode_check", started, "ok", detail=f"{n} new notifications")
             except Exception:
                 _log.exception("episode check failed")
-                await _record("episode_check", started, "error", "check failed, see server logs")
+                await _record("episode_check", started, "error", detail="check failed, see server logs")
         await asyncio.sleep(await _interval_seconds("episode_check"))
 
 
@@ -453,10 +456,10 @@ async def _episode_history_sync_loop() -> None:
             try:
                 k = await asyncio.to_thread(sync_episode_history_once)
                 _log.info("episode history sync done: %d shows checked", k)
-                await _record("episode_history_sync", started, "ok", f"{k} shows checked")
+                await _record("episode_history_sync", started, "ok", detail=f"{k} shows checked")
             except Exception:
                 _log.exception("episode history sync failed")
-                await _record("episode_history_sync", started, "error", "sync failed, see server logs")
+                await _record("episode_history_sync", started, "error", detail="sync failed, see server logs")
         await asyncio.sleep(await _interval_seconds("episode_history_sync"))
 
 
@@ -470,10 +473,10 @@ async def _film_check_loop() -> None:
             try:
                 m = await asyncio.to_thread(check_films_once)
                 _log.info("film release check done: %d titles refreshed", m)
-                await _record("film_check", started, "ok", f"{m} titles refreshed")
+                await _record("film_check", started, "ok", detail=f"{m} titles refreshed")
             except Exception:
                 _log.exception("film release check failed")
-                await _record("film_check", started, "error", "check failed, see server logs")
+                await _record("film_check", started, "error", detail="check failed, see server logs")
         await asyncio.sleep(await _interval_seconds("film_check"))
 
 
@@ -497,10 +500,10 @@ async def _email_confirmation_cleanup_loop() -> None:
             try:
                 n = await asyncio.to_thread(cleanup_unconfirmed_accounts_once)
                 _log.info("email confirmation cleanup done: %d accounts removed", n)
-                await _record("email_confirmation_cleanup", started, "ok", f"{n} accounts removed")
+                await _record("email_confirmation_cleanup", started, "ok", detail=f"{n} accounts removed")
             except Exception:
                 _log.exception("email confirmation cleanup failed")
-                await _record("email_confirmation_cleanup", started, "error", "cleanup failed, see server logs")
+                await _record("email_confirmation_cleanup", started, "error", detail="cleanup failed, see server logs")
         await asyncio.sleep(await _interval_seconds("email_confirmation_cleanup"))
 
 
@@ -554,14 +557,14 @@ async def _account_purge_loop() -> None:
             names = await _try_purge(purge_released_usernames_once)
             decisions = await _try_purge(purge_expired_decisions_once)
             if None in (n, names, decisions):
-                await _record("account_purge", started, "error", "purge failed, see server logs")
+                await _record("account_purge", started, "error", detail="purge failed, see server logs")
             else:
                 detail = (
                     f"{n} accounts removed, {names} released usernames forgotten, "
                     f"{decisions} moderation decisions deleted"
                 )
                 _log.info("account purge done: %s", detail)
-                await _record("account_purge", started, "ok", detail)
+                await _record("account_purge", started, "ok", detail=detail)
         await asyncio.sleep(await _interval_seconds("account_purge"))
 
 
@@ -585,10 +588,10 @@ async def _export_cleanup_loop() -> None:
             try:
                 n = await asyncio.to_thread(purge_expired_exports_once)
                 _log.info("export cleanup done: %d exports purged", n)
-                await _record("export_cleanup", started, "ok", f"{n} exports purged")
+                await _record("export_cleanup", started, "ok", detail=f"{n} exports purged")
             except Exception:
                 _log.exception("export cleanup failed")
-                await _record("export_cleanup", started, "error", "cleanup failed, see server logs")
+                await _record("export_cleanup", started, "error", detail="cleanup failed, see server logs")
         await asyncio.sleep(await _interval_seconds("export_cleanup"))
 
 
@@ -602,10 +605,10 @@ async def _tmdb_metadata_resync_loop() -> None:
             try:
                 n = await asyncio.to_thread(resync_tmdb_metadata_once)
                 _log.info("TMDB metadata resync done: %d titles refreshed", n)
-                await _record("tmdb_metadata_resync", started, "ok", f"{n} titles refreshed")
+                await _record("tmdb_metadata_resync", started, "ok", detail=f"{n} titles refreshed")
             except Exception:
                 _log.exception("TMDB metadata resync failed")
-                await _record("tmdb_metadata_resync", started, "error", "resync failed, see server logs")
+                await _record("tmdb_metadata_resync", started, "error", detail="resync failed, see server logs")
         await asyncio.sleep(await _interval_seconds("tmdb_metadata_resync"))
 
 
@@ -619,10 +622,10 @@ async def _unmatched_title_retry_loop() -> None:
             try:
                 n = await asyncio.to_thread(retry_unmatched_titles_once)
                 _log.info("unmatched title retry done: %d titles fixed", n)
-                await _record("unmatched_title_retry", started, "ok", f"{n} titles fixed")
+                await _record("unmatched_title_retry", started, "ok", detail=f"{n} titles fixed")
             except Exception:
                 _log.exception("unmatched title retry failed")
-                await _record("unmatched_title_retry", started, "error", "retry failed, see server logs")
+                await _record("unmatched_title_retry", started, "error", detail="retry failed, see server logs")
         await asyncio.sleep(await _interval_seconds("unmatched_title_retry"))
 
 

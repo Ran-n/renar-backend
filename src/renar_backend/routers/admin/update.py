@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.560391
-Revised: 2026/12/01 10:28:25.929152
+Revised: 2026/12/07 15:39:11.001366
 
 Admin Server Update: shows the running version and what's newer (the
 incoming commits on origin/master for a git checkout, the latest release
@@ -16,6 +16,7 @@ import enum
 import html
 import logging
 from datetime import UTC
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -357,16 +358,9 @@ def admin_update_status(_: str = Depends(_require_admin)):
     return {"running": update_check.lock_active(), "result": result.status if result else None}
 
 
-@router.post("/update", include_in_schema=False)
-def admin_update_start(admin_user: str = Depends(_require_admin)):
-    # The page may be stale: re-check every blocking condition now.
-    st = update_check.check(_running_version())
-    if st.blocked_reason:
-        return JSONResponse({"detail": st.blocked_reason}, status_code=status.HTTP_409_CONFLICT)
-    if not st.available:
-        return JSONResponse({"detail": "Already up to date."}, status_code=status.HTTP_409_CONFLICT)
-    if not update_check.take_lock():
-        return JSONResponse({"detail": "An update is already in progress."}, status_code=status.HTTP_409_CONFLICT)
+def _prepare_and_launch(st: update_check.UpdateStatus) -> Path | JSONResponse:
+    """Stage the update and start its helper: the helper's log, or the error
+    answer (the update lock released)."""
     try:
         stage = update_check.prepare(st)
     except update_check.UpdateError as exc:
@@ -381,7 +375,7 @@ def admin_update_start(admin_user: str = Depends(_require_admin)):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
     try:
-        log_path = update_check.launch(st, stage)
+        return update_check.launch(st, stage)
     except Exception:
         update_check.release_lock()
         _log.exception("could not start the self-update helper")
@@ -389,6 +383,20 @@ def admin_update_start(admin_user: str = Depends(_require_admin)):
             {"detail": "Couldn't start the update; see the server log."},
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
+
+
+@router.post("/update", include_in_schema=False)
+def admin_update_start(admin_user: str = Depends(_require_admin)):
+    # The page may be stale: re-check every blocking condition now.
+    st = update_check.check(_running_version())
+    refusal = st.blocked_reason or (None if st.available else "Already up to date.")
+    if refusal:
+        return JSONResponse({"detail": refusal}, status_code=status.HTTP_409_CONFLICT)
+    if not update_check.take_lock():
+        return JSONResponse({"detail": "An update is already in progress."}, status_code=status.HTTP_409_CONFLICT)
+    log_path = _prepare_and_launch(st)
+    if isinstance(log_path, JSONResponse):
+        return log_path
     target = st.remote_sha[:8] if st.mode == update_check.MODE_GIT else st.latest_version
     _log.warning("admin=%s started a %s server update to %s", admin_user, st.mode, target)
     return JSONResponse({"log_path": str(log_path)}, status_code=status.HTTP_202_ACCEPTED)

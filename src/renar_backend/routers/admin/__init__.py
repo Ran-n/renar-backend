@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:24.429173
+Revised: 2026/12/07 15:39:09.807030
 
 Admin router package.
 
@@ -12,10 +12,12 @@ main.py registers as ``app.include_router(admin.router)``.
 Sub-module layout
 -----------------
 dashboard        — admin landing page (service tiles, quick links)
-login            — sign-in page (password + authenticator code) and logout
+login            — sign-in page (username + password) and logout
 enrol            — an admin account's authenticator set-up after its first sign-in
+login_code       — the sign-in's second step: the authenticator or recovery code
 security         — the signed-in admin's recovery codes
-devices          — phones paired with the signed-in admin, and the phone's JSON sign-in
+devices          — phones paired with the signed-in admin (pair, list, remove)
+phone_auth       — the paired phone's JSON sign-in (pair, challenge, session)
 users            — user list, detail view, library, and the user-action POSTs
 account_moderation — ban/unban, review rights, account deletion (moderation decisions)
 decisions        — the list of moderation decisions and their e-mail status
@@ -34,6 +36,8 @@ _table_js        — the sortable, refreshable table script
 _settings_form   — the site settings form: bounds, parsing, audit lines
 _moderation_form — the reason picker every moderation form shares
 _roles           — what a moderator may open; _guard enforces it on every route
+_panel_ui        — the cards, notices, buttons and code field the own-account pages share
+_user_roles      — which accounts have a panel role, and the pill the Users pages show
 """
 
 from fastapi import APIRouter, Depends
@@ -50,8 +54,10 @@ from . import (
     invites,
     legal_notices,
     login,
+    login_code,
     moderation,
     periodic_tasks,
+    phone_auth,
     premium,
     reports,
     security,
@@ -77,9 +83,11 @@ router.add_api_route(
 )
 
 router.include_router(login.router)
+router.include_router(login_code.router)
 router.include_router(enrol.router)
 router.include_router(security.router)
 router.include_router(devices.router)
+router.include_router(phone_auth.router)
 router.include_router(dashboard.router)
 router.include_router(users.router)
 router.include_router(account_moderation.router)

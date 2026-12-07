@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:16:15.151151
-Revised: 2026/12/01 10:28:46.328776
+Revised: 2026/12/07 15:39:18.311828
 
 Item 65, the flows around the sync: a details request filling people and credits,
 two sessions writing at once, and the merge of two titles' people."""
@@ -23,11 +23,11 @@ pytestmark = pytest.mark.regression
 def test_two_sessions_syncing_the_same_person_both_succeed(client):
     first_db, second_db = SessionLocal(), SessionLocal()
     try:
-        first = title_row(first_db, MediaType.film, 8010, "Race A")
-        sync_title_people(first_db, first, {}, {"cast": [{"id": 900, "name": "Shared Actor"}], "crew": []})
+        first = title_row(first_db, MediaType.film, 8010, name="Race A")
+        sync_title_people(first_db, first, {}, credits={"cast": [{"id": 900, "name": "Shared Actor"}], "crew": []})
         first_db.commit()
-        second = title_row(second_db, MediaType.film, 8011, "Race B")
-        sync_title_people(second_db, second, {}, {"cast": [{"id": 900, "name": "Shared Actor"}], "crew": []})
+        second = title_row(second_db, MediaType.film, 8011, name="Race B")
+        sync_title_people(second_db, second, {}, credits={"cast": [{"id": 900, "name": "Shared Actor"}], "crew": []})
         second_db.commit()
         assert people_rows(second_db, second.id) == [(900, "cast", 0, None)]
     finally:
@@ -52,9 +52,9 @@ def test_a_details_fetch_fills_people_and_the_credits_cache_in_one_request(clien
     monkeypatch.setattr(tmdb_store, "tmdb_get", fake_get)
     db = SessionLocal()
     try:
-        show = title_row(db, MediaType.tv_show, 8012, "One Request")
+        show = title_row(db, MediaType.tv_show, 8012, name="One Request")
         db.commit()
-        served = tmdb_store.cached_tmdb(db, MediaType.tv_show, 8012, tmdb_store.TmdbFetch("details", "/tv/8012"))
+        served = tmdb_store.cached_tmdb(db, MediaType.tv_show, 8012, fetch=tmdb_store.TmdbFetch("details", "/tv/8012"))
         assert "credits" not in served  # the caller gets the details alone
         assert calls[0][1] == {"append_to_response": tmdb_store.DETAILS_EXTRAS}
         credits_row = db.execute(
@@ -65,7 +65,9 @@ def test_a_details_fetch_fills_people_and_the_credits_cache_in_one_request(clien
 
         # the credits page is served from that row without a second request
         monkeypatch.setattr(tmdb_store, "tmdb_get", lambda *a, **kw: pytest.fail("second request"))
-        again = tmdb_store.cached_tmdb(db, MediaType.tv_show, 8012, tmdb_store.TmdbFetch("credits", "/tv/8012/credits"))
+        again = tmdb_store.cached_tmdb(
+            db, MediaType.tv_show, 8012, fetch=tmdb_store.TmdbFetch("credits", "/tv/8012/credits")
+        )
         assert again["cast"][0]["name"] == "Ana Actor"
     finally:
         db.execute(text("DELETE FROM title_people WHERE title_id IN (SELECT id FROM titles WHERE tmdb_id = 8012)"))
@@ -78,10 +80,10 @@ def test_a_details_fetch_fills_people_and_the_credits_cache_in_one_request(clien
 def test_a_merge_keeps_the_winners_people_and_takes_the_losers_only_when_it_has_none(client):
     db = SessionLocal()
     try:
-        bare = title_row(db, MediaType.film, 8013, "Bare Winner")
-        loser = title_row(db, MediaType.film, None, "Loser People")
+        bare = title_row(db, MediaType.film, 8013, name="Bare Winner")
+        loser = title_row(db, MediaType.film, None, name="Loser People")
         loser.title_key = "loser-people"
-        sync_title_people(db, loser, {}, CREDITS)
+        sync_title_people(db, loser, {}, credits=CREDITS)
         db.flush()
         merge_titles(db, loser=loser, winner=bare)
         db.flush()
@@ -94,11 +96,11 @@ def test_a_merge_keeps_the_winners_people_and_takes_the_losers_only_when_it_has_
 def test_a_merge_keeps_the_winner_people_when_it_has_some(client):
     db = SessionLocal()
     try:
-        winner = title_row(db, MediaType.film, 8014, "Full Winner")
-        loser = title_row(db, MediaType.film, None, "Loser Two")
+        winner = title_row(db, MediaType.film, 8014, name="Full Winner")
+        loser = title_row(db, MediaType.film, None, name="Loser Two")
         loser.title_key = "loser-two"
-        sync_title_people(db, winner, {}, {"cast": [{"id": 1, "name": "Win"}], "crew": []})
-        sync_title_people(db, loser, {}, CREDITS)
+        sync_title_people(db, winner, {}, credits={"cast": [{"id": 1, "name": "Win"}], "crew": []})
+        sync_title_people(db, loser, {}, credits=CREDITS)
         db.flush()
         merge_titles(db, loser=loser, winner=winner)
         db.flush()

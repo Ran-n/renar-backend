@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.813271
-Revised: 2026/12/01 10:28:28.320688
+Revised: 2026/12/07 15:39:11.896500
 
 Like/dislike reactions, shared by every reactable thing (comments, reviews).
 
@@ -35,7 +35,7 @@ class ReactionTarget:
     target_id: int
 
 
-def set_reaction(db: Session, target: ReactionTarget, user_id: int, value: int) -> bool:
+def set_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: int) -> bool:
     """Upsert `user_id`'s reaction on `target` to `value`. Commits.
 
     Returns whether anything changed, so the caller knows whether to
@@ -63,7 +63,7 @@ def set_reaction(db: Session, target: ReactionTarget, user_id: int, value: int) 
     return True
 
 
-def clear_reaction(db: Session, target: ReactionTarget, user_id: int, value: int) -> bool:
+def clear_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: int) -> bool:
     """Remove `user_id`'s reaction on `target`, but only if it currently
     is `value`: un-liking must not retract an existing dislike. Commits.
     Returns whether a row was removed."""

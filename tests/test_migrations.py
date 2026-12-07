@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:00:47.855143
-Revised: 2026/11/25 09:50:27.270372
+Revised: 2026/12/07 15:39:17.331363
 
 Alembic history guard: the migrations must build, on an empty database,
 the same schema the models describe.
@@ -39,6 +39,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from _migration_helpers import ROOT, schema_url
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.migration import MigrationContext
@@ -50,8 +51,7 @@ from renar_backend.database import Base
 
 pytestmark = pytest.mark.regression
 
-_ROOT = Path(__file__).resolve().parent.parent
-_VERSIONS = _ROOT / "alembic" / "versions"
+_VERSIONS = ROOT / "alembic" / "versions"
 _APP_PACKAGE = "renar_backend"
 
 _FUNCTIONS_SQL = text(
@@ -74,10 +74,6 @@ _TRIGGERS_SQL = text(
 )
 
 
-def _schema_url(schema: str) -> str:
-    return f"{_PG_BASE_URL}?options=-csearch_path%3D{schema}"
-
-
 @pytest.fixture(scope="module")
 def migrated_schema() -> Iterator[str]:
     """A throwaway schema built only by ``alembic upgrade head``, in a child
@@ -87,10 +83,10 @@ def migrated_schema() -> Iterator[str]:
     with admin.begin() as conn:
         conn.execute(text(f'CREATE SCHEMA "{schema}"'))
     try:
-        result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+        result = subprocess.run(  # fixed argv, no shell
             [sys.executable, "-m", "alembic", "upgrade", "head"],
-            cwd=_ROOT,
-            env={**os.environ, "DATABASE_URL": _schema_url(schema)},
+            cwd=ROOT,
+            env={**os.environ, "DATABASE_URL": schema_url(schema)},
             capture_output=True,
             text=True,
             timeout=600,
@@ -106,7 +102,7 @@ def migrated_schema() -> Iterator[str]:
 
 @pytest.fixture
 def migrated_engine(migrated_schema: str) -> Iterator[Engine]:
-    engine = create_engine(_schema_url(migrated_schema))
+    engine = create_engine(schema_url(migrated_schema))
     yield engine
     engine.dispose()
 
@@ -120,7 +116,7 @@ def _routines(engine: Engine, schema: str, query) -> list[tuple]:
 
 
 def test_upgrade_from_empty_reaches_head(migrated_engine: Engine):
-    head = ScriptDirectory.from_config(Config(str(_ROOT / "alembic.ini"))).get_current_head()
+    head = ScriptDirectory.from_config(Config(str(ROOT / "alembic.ini"))).get_current_head()
     with migrated_engine.connect() as conn:
         current = conn.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
     assert current == [head]

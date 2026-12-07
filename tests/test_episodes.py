@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.262466
-Revised: 2026/12/01 10:28:33.497923
+Revised: 2026/12/07 15:39:15.956503
 
 Per-episode tracking: set/unset, bulk, progress sync, rewatches, ratings.
 """
@@ -700,7 +700,7 @@ def test_status_completed_does_not_remark_already_watched_episodes(client, alice
 # ---------- catching up: airing shows stay in progress, ended ones complete ----------
 
 
-def _two_aired_one_upcoming(client, headers, monkeypatch, show_status):
+def _two_aired_one_upcoming(client, headers, monkeypatch, *, show_status):
     # Title.total_episodes (3) reflects TMDB's flat number_of_episodes, which
     # already counts episode 3 even though it hasn't aired yet — the aired-only
     # Episode catalog count (2) is the real "caught up" threshold.
@@ -725,7 +725,7 @@ def _two_aired_one_upcoming(client, headers, monkeypatch, show_status):
 
 def test_caught_up_on_airing_show_stays_watching(client, alice, monkeypatch):
     _, headers = alice
-    show = _two_aired_one_upcoming(client, headers, monkeypatch, "Returning Series")
+    show = _two_aired_one_upcoming(client, headers, monkeypatch, show_status="Returning Series")
     item = client.get(f"/media/{show['id']}", headers=headers).json()
     assert item["episodes_watched"] == 2
     assert item["status"] == "watching"
@@ -733,7 +733,7 @@ def test_caught_up_on_airing_show_stays_watching(client, alice, monkeypatch):
 
 def test_caught_up_on_ended_show_completes(client, alice, monkeypatch):
     _, headers = alice
-    show = _two_aired_one_upcoming(client, headers, monkeypatch, "Ended")
+    show = _two_aired_one_upcoming(client, headers, monkeypatch, show_status="Ended")
     assert client.get(f"/media/{show['id']}", headers=headers).json()["status"] == "completed"
 
 
@@ -741,7 +741,7 @@ def test_caught_up_on_show_with_unknown_status_completes(client, alice, monkeypa
     # no TMDB production status (unmatched / never fetched): nothing says it's
     # still airing, so completion works as before
     _, headers = alice
-    show = _two_aired_one_upcoming(client, headers, monkeypatch, None)
+    show = _two_aired_one_upcoming(client, headers, monkeypatch, show_status=None)
     assert client.get(f"/media/{show['id']}", headers=headers).json()["status"] == "completed"
 
 
@@ -763,7 +763,7 @@ def test_setting_airing_show_completed_marks_aired_and_stays_watching(client, al
 
 def test_show_ending_completes_caught_up_entries_and_revival_reopens_them(client, alice, monkeypatch):
     _, headers = alice
-    show = _two_aired_one_upcoming(client, headers, monkeypatch, "Returning Series")
+    show = _two_aired_one_upcoming(client, headers, monkeypatch, show_status="Returning Series")
     db = SessionLocal()
     try:
         title = db.get(LibraryEntry, show["id"]).title_ref

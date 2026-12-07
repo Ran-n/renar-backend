@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:14:02.501333
-Revised: 2026/12/01 10:28:43.596495
+Revised: 2026/12/07 15:39:14.741805
 
 Paired phones at the edges: half a Cloudflare Access token in the settings,
 removing a phone that isn't yours, a flood of pending codes, oversized
@@ -43,8 +43,8 @@ def test_the_phone_access_token_stays_out_of_reprs():
 # ---------- edges ----------
 
 
-def test_removing_a_phone_that_isnt_yours_changes_nothing(client, enrolled, clock, issued):
-    phone = paired(client, enrolled, clock, issued)
+def test_removing_a_phone_that_isnt_yours_changes_nothing(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
     with SessionLocal() as db:
         assert not admin_devices.remove(db, _ada_id() + 1, phone.device_id)
     r = client.post("/admin/devices/999999/remove", follow_redirects=False)

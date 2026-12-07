@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.894913
-Revised: 2026/12/01 11:22:08.468720
+Revised: 2026/12/07 15:39:17.128947
 
 Migrations b7d2e4f19a6c (item 59, each watch's offset from UTC) and d4f1a8c3e9b2 (item 61,
 where each watch date comes from), with data: existing watches keep their rows and get no
@@ -63,7 +63,7 @@ def _watches(engine, columns: str) -> list[tuple]:
         return [
             tuple(row)
             for table in ("episode_watches", "watch_events")
-            for row in conn.execute(text(f"SELECT {columns} FROM {table}"))  # noqa: S608 (fixed names)
+            for row in conn.execute(text(f"SELECT {columns} FROM {table}"))  # fixed names, nothing from outside
         ]
 
 

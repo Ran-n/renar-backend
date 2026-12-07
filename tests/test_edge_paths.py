@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.374454
-Revised: 2026/12/01 10:28:33.252319
+Revised: 2026/12/07 15:39:15.706852
 
 Small leftover edge paths: admin session/login guards, the per-request
 episode cache, next-episode lookup when the stored position is stale, the
@@ -48,10 +48,10 @@ def db(client):
 # ---------------------------------------------------------------------------
 
 
-def test_check_login_refuses_when_no_account_has_a_role(client):
+def test_check_password_refuses_when_no_account_has_a_role(client):
     with SessionLocal() as db:
         assert admin_session.panel_configured(db) is False
-        assert admin_login.check_login(db, "admin", "pw", "123456") is None
+        assert admin_login.check_password(db, "admin", "pw") is None
 
 
 def test_read_session_rejects_a_token_for_another_account(client, admin_enabled, alice):

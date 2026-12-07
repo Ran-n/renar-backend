@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:55:31.503656
-Revised: 2026/12/01 10:28:35.166146
+Revised: 2026/12/07 15:39:17.578123
 
 Watch-time leaderboard (/stats/ranking): the users.total_watch_minutes
 column maintained by a Postgres trigger (migration a7c2e9f4b816, mirrored
@@ -12,8 +12,10 @@ for tests by models.py registering the same DDL against LibraryEntry's
 
 # File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
+from dataclasses import dataclass
 from datetime import timedelta
 
+import pytest
 from conftest import hard_delete
 from sqlalchemy.exc import IntegrityError
 
@@ -515,23 +517,21 @@ def test_trigger_handles_user_id_reassignment(client, alice, bob):
         db.close()
 
 
-def test_title_id_reassignment_moves_minutes_and_ratings(client, alice):
-    """PATCH /media/{id} with tmdb_id and a title merge both repoint an entry
-    at another title, touching none of status/episodes_watched/rating. The
-    triggers must still move its minutes and its ratings, and deleting the
-    entry afterwards must leave nothing behind (it left negative counts)."""
+@dataclass(frozen=True)
+class _Repoint:
+    """alice's watching entry (rated 80, two episodes, episode 1 rated 60) on
+    ``old``, a 10-minute show, beside ``new``, a 50-minute one."""
+
+    user_id: int
+    entry_id: int
+    old: int
+    new: int
+
+
+@pytest.fixture
+def repoint(alice) -> _Repoint:
     user, _ = alice
-
-    def totals(title_id: int) -> tuple[int, int]:
-        title = db.get(Title, title_id, populate_existing=True)
-        return title.rating_sum, title.rating_count
-
-    def episode_totals() -> dict[int, tuple[int, int]]:
-        rows = db.query(EpisodeRatingAggregate).populate_existing()
-        return {r.title_id: (r.rating_sum, r.rating_count) for r in rows}
-
-    db = SessionLocal()
-    try:
+    with SessionLocal() as db:
         old = Title(media_type=MediaType.tv_show, title="Old", runtime_minutes=10, title_key="old-title")
         new = Title(media_type=MediaType.tv_show, title="New", runtime_minutes=50, title_key="new-title")
         db.add_all([old, new])
@@ -543,25 +543,55 @@ def test_title_id_reassignment_moves_minutes_and_ratings(client, alice):
         db.flush()
         db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=1, rating=60))
         db.commit()
-        assert _watch_minutes(user["id"]) == 20
+        return _Repoint(user["id"], entry.id, old.id, new.id)
 
-        entry.title_id = new.id
+
+def _rating_totals(db, title_id: int) -> tuple[int, int]:
+    title = db.get(Title, title_id, populate_existing=True)
+    return title.rating_sum, title.rating_count
+
+
+def _episode_totals(db) -> dict[int, tuple[int, int]]:
+    rows = db.query(EpisodeRatingAggregate).populate_existing()
+    return {r.title_id: (r.rating_sum, r.rating_count) for r in rows}
+
+
+# PATCH /media/{id} with tmdb_id and a title merge both repoint an entry at
+# another title, touching none of status/episodes_watched/rating. The triggers
+# must still move its minutes and its ratings, and deleting the entry
+# afterwards must leave nothing behind (it left negative counts).
+
+
+def test_repointing_an_entry_moves_its_minutes_and_ratings(repoint):
+    assert _watch_minutes(repoint.user_id) == 20
+    with SessionLocal() as db:
+        db.get(LibraryEntry, repoint.entry_id).title_id = repoint.new
         db.commit()
-        assert _watch_minutes(user["id"]) == 100
-        assert (totals(old.id), totals(new.id)) == ((0, 0), (80, 1))
-        assert episode_totals() == {old.id: (0, 0), new.id: (60, 1)}
+        assert _watch_minutes(repoint.user_id) == 100
+        assert (_rating_totals(db, repoint.old), _rating_totals(db, repoint.new)) == ((0, 0), (80, 1))
+        assert _episode_totals(db) == {repoint.old: (0, 0), repoint.new: (60, 1)}
 
-        entry.title_id, entry.rating, entry.status = old.id, None, WatchStatus.paused  # all at once
+
+def test_repointing_back_with_other_changes_at_once_moves_them_back(repoint):
+    with SessionLocal() as db:
+        entry = db.get(LibraryEntry, repoint.entry_id)
+        entry.title_id = repoint.new
         db.commit()
-        assert _watch_minutes(user["id"]) == 20
-        assert (totals(old.id), totals(new.id)) == ((0, 0), (0, 0))
+        entry.title_id, entry.rating, entry.status = repoint.old, None, WatchStatus.paused  # all at once
+        db.commit()
+        assert _watch_minutes(repoint.user_id) == 20
+        assert (_rating_totals(db, repoint.old), _rating_totals(db, repoint.new)) == ((0, 0), (0, 0))
 
+
+def test_deleting_a_repointed_entry_leaves_nothing(repoint):
+    with SessionLocal() as db:
+        entry = db.get(LibraryEntry, repoint.entry_id)
+        entry.title_id = repoint.new
+        db.commit()
         db.delete(entry)
         db.commit()
-        assert _watch_minutes(user["id"]) == 0
-        assert episode_totals() == {old.id: (0, 0), new.id: (0, 0)}
-    finally:
-        db.close()
+        assert _watch_minutes(repoint.user_id) == 0
+        assert _episode_totals(db) == {repoint.old: (0, 0), repoint.new: (0, 0)}
 
 
 def test_total_users_counter_matches_actual_count(client, make_user):

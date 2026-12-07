@@ -1,0 +1,33 @@
+#!/usr/bin/env python3
+"""
+Authors: Ran# <ran.hash@proton.me>
+Created: 2026/12/07 14:32:04.483190
+Revised: 2026/12/07 15:39:19.853407
+
+Which accounts have a panel role, for the Users pages: one query for a page
+of ids, and the pill each role shows beside the username (styled by
+``.role-pill`` in _html.py's page CSS).
+"""
+
+import html
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ...models import AdminAccount
+
+
+def roles_of(db: Session, user_ids: list[int]) -> dict[int, str]:
+    """``{user id: role}`` for the ids that have a role."""
+    if not user_ids:
+        return {}
+    rows = db.execute(select(AdminAccount.user_id, AdminAccount.role).where(AdminAccount.user_id.in_(user_ids)))
+    return {user_id: str(getattr(role, "value", role)) for user_id, role in rows}
+
+
+def role_pill(role: str | None) -> str:
+    """The role's pill, or nothing for an account without one."""
+    if not role:
+        return ""
+    name = html.escape(role)
+    return f'<span class="pill role-pill role-{name}" title="panel role: {name}">{name}</span>'

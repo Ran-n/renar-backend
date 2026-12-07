@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:46:29.017547
-Revised: 2026/12/01 10:28:41.915005
+Revised: 2026/12/07 15:39:12.081705
 
 Item 64: a title's countries, original language, studios and networks.
 
@@ -94,7 +94,7 @@ def _replace_countries(db: Session, title_id: int, codes: list[str]) -> None:
     )
 
 
-def _replace_organisations(db: Session, title_id: int, spec: _Organisations, entries: list[tuple[int, str]]) -> None:
+def _replace_organisations(db: Session, title_id: int, spec: _Organisations, *, entries: list[tuple[int, str]]) -> None:
     rows = [{"tmdb_id": tmdb_id, "name": name} for tmdb_id, name in entries]
     upsert = pg_insert(spec.model).values(rows)
     upsert = upsert.on_conflict_do_update(index_elements=["tmdb_id"], set_={"name": upsert.excluded.name})
@@ -119,7 +119,7 @@ def sync_title_facts(db: Session, title: Title, data: dict) -> None:
         _replace_countries(db, title.id, codes)
     companies = _named_entries(data.get("production_companies"), "production company")
     if companies:
-        _replace_organisations(db, title.id, _COMPANIES, companies)
+        _replace_organisations(db, title.id, _COMPANIES, entries=companies)
     networks = _named_entries(data.get("networks"), "network")
     if networks:
-        _replace_organisations(db, title.id, _NETWORKS, networks)
+        _replace_organisations(db, title.id, _NETWORKS, entries=networks)

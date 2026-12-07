@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/01 10:28:27.590630
+Revised: 2026/12/07 15:39:11.564185
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -232,7 +232,7 @@ def report_user(
     visible_user_or_404(user_id, me, db)
     reason = data.reason if data else ""
     add_report(
-        db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id, reason
+        db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id, reason=reason
     )
 
 
@@ -273,7 +273,7 @@ def _following_query(
     return _FollowQuery(_FOLLOWING, limit, offset)
 
 
-def _follow_list(db: Session, me: User, user_id: int, query: _FollowQuery) -> list[dict]:
+def _follow_list(db: Session, me: User, user_id: int, *, query: _FollowQuery) -> list[dict]:
     """One page of the users on one side of ``user_id``'s follows, newest
     follow first. Users blocked either way with ``me`` are left out."""
     visible_user_or_404(user_id, me, db)
@@ -296,7 +296,7 @@ def list_following(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    return _follow_list(db, me, user_id, query)
+    return _follow_list(db, me, user_id, query=query)
 
 
 def _followers_query(
@@ -313,7 +313,7 @@ def list_followers(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    return _follow_list(db, me, user_id, query)
+    return _follow_list(db, me, user_id, query=query)
 
 
 USER_MEDIA_PAGE_SIZE = 100

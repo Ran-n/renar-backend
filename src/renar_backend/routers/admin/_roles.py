@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.236748
-Revised: 2026/12/01 10:28:41.127097
+Revised: 2026/12/07 15:39:09.961259
 
 What each admin role may open in the panel.
 
@@ -26,6 +26,8 @@ from ...models import AdminRole
 SIGN_IN_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/login"),
     ("POST", "/login"),
+    ("GET", "/login/code"),
+    ("POST", "/login/code"),
     ("POST", "/logout"),
     ("GET", "/enrol"),
     ("POST", "/enrol"),

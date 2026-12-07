@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.860921
-Revised: 2026/12/06 21:49:33.860921
+Revised: 2026/12/07 15:39:12.407952
 
 Account command-line tools for the server's operator, run on the server host
 (over SSH on prod).
@@ -58,7 +58,7 @@ def create_main(argv: list[str] | None = None) -> int:
         return 1
     with SessionLocal() as db:
         try:
-            user = create_for_operator(db, args.username, args.email, password)
+            user = create_for_operator(db, args.username, args.email, password=password)
         except AccountRefused as exc:
             sys.stderr.write(f"user-create: {exc}\n")
             return 1

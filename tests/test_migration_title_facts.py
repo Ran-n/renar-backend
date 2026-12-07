@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:05:00.000000
-Revised: 2026/12/01 10:28:45.536126
+Revised: 2026/12/07 15:39:16.942541
 
 Migration e57cc2892872 (item 64): the cached TMDB details pages fill each
 title's original language, countries, companies and networks; malformed
@@ -11,22 +11,13 @@ tables and the column, and upgrade again refills them from the same cache.
 Runs the real alembic history in child processes against a throwaway schema.
 """
 
-import os
-import subprocess
-import sys
-import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
-from conftest import _PG_BASE_URL
-from sqlalchemy import create_engine, insert, text
-
-from renar_backend.database import Base
+from sqlalchemy import text
 
 pytestmark = pytest.mark.regression
 
-_ROOT = Path(__file__).resolve().parent.parent
 _BEFORE = "3507271b0c83"
 _AFTER = "e57cc2892872"
 
@@ -42,23 +33,6 @@ SHOW_PAGE = {
     "production_companies": [{"id": 1, "name": "Studio One"}],
     "networks": [{"id": 10, "name": "Channel Ten"}],
 }
-
-
-def _schema_url(schema: str) -> str:
-    return f"{_PG_BASE_URL}?options=-csearch_path%3D{schema}"
-
-
-def _alembic(schema: str, *args: str) -> None:
-    result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
-        [sys.executable, "-m", "alembic", *args],
-        cwd=_ROOT,
-        env={**os.environ, "DATABASE_URL": _schema_url(schema)},
-        capture_output=True,
-        text=True,
-        timeout=600,
-        check=False,
-    )
-    assert result.returncode == 0, f"alembic {' '.join(args)} failed:\n{result.stderr[-4000:]}"
 
 
 def _facts(engine) -> dict:
@@ -85,85 +59,28 @@ def _facts(engine) -> dict:
     }
 
 
-def test_cached_details_fill_language_countries_companies_and_networks_and_round_trip():
-    schema = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(_PG_BASE_URL)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    try:
-        _alembic(schema, "upgrade", _BEFORE)
-        engine = create_engine(_schema_url(schema))
-        meta = Base.metadata
-        with engine.begin() as conn:
-            film_id = conn.execute(
-                insert(meta.tables["titles"]).values(media_type="film", title="Film", title_key="film")
-            ).inserted_primary_key[0]
-            show_id = conn.execute(
-                insert(meta.tables["titles"]).values(media_type="tv_show", title="Show", title_key="show")
-            ).inserted_primary_key[0]
-            bare_id = conn.execute(
-                insert(meta.tables["titles"]).values(media_type="film", title="Bare", title_key="bare")
-            ).inserted_primary_key[0]
-            for title_id, payload in (
-                (film_id, FILM_PAGE),
-                (show_id, SHOW_PAGE),
-                (bare_id, {"title": "no lists here"}),
-            ):
-                conn.execute(
-                    insert(meta.tables["tmdb_cache"]).values(
-                        title_id=title_id,
-                        kind="details",
-                        season=-1,
-                        language="en",
-                        payload=payload,
-                        fetched_at=datetime.now(UTC),
-                    )
-                )
-        _alembic(schema, "upgrade", _AFTER)
-        facts = _facts(engine)
-        assert facts["languages"] == {film_id: "fr", show_id: "en", bare_id: None}
-        assert facts["countries"] == [(film_id, "FR"), (film_id, "US"), (show_id, "GB"), (show_id, "US")]
-        assert facts["companies"] == [
-            (film_id, 1, "Studio One"),
-            (film_id, 2, "Studio Two"),
-            (show_id, 1, "Studio One"),
-        ]
-        assert facts["networks"] == [(show_id, 10, "Channel Ten")]
-        engine.dispose()
+def test_cached_details_fill_language_countries_companies_and_networks_and_round_trip(scratch):
+    scratch.migrate("upgrade", _BEFORE)
+    film_id = scratch.insert("titles", media_type="film", title="Film", title_key="film")
+    show_id = scratch.insert("titles", media_type="tv_show", title="Show", title_key="show")
+    bare_id = scratch.insert("titles", media_type="film", title="Bare", title_key="bare")
+    for title_id, payload in ((film_id, FILM_PAGE), (show_id, SHOW_PAGE), (bare_id, {"title": "no lists here"})):
+        scratch.insert(
+            "tmdb_cache", title_id=title_id, kind="details", season=-1, language="en", payload=payload,
+            fetched_at=datetime.now(UTC),
+        )  # fmt: skip
 
-        _alembic(schema, "downgrade", _BEFORE)
-        engine = create_engine(_schema_url(schema))
-        with engine.connect() as conn:
-            columns = (
-                conn.execute(
-                    text(
-                        "SELECT column_name FROM information_schema.columns "
-                        "WHERE table_schema = :schema AND table_name = 'titles'"
-                    ),
-                    {"schema": schema},
-                )
-                .scalars()
-                .all()
-            )
-            tables = (
-                conn.execute(
-                    text(
-                        "SELECT table_name FROM information_schema.tables WHERE table_schema = :schema "
-                        "AND table_name IN ('companies', 'networks', 'title_companies', 'title_networks', "
-                        "'title_countries')"
-                    ),
-                    {"schema": schema},
-                )
-                .scalars()
-                .all()
-            )
-        assert "original_language" not in columns
-        assert tables == []
+    scratch.migrate("upgrade", _AFTER)
+    facts = _facts(scratch.engine)
+    assert facts["languages"] == {film_id: "fr", show_id: "en", bare_id: None}
+    assert facts["countries"] == [(film_id, "FR"), (film_id, "US"), (show_id, "GB"), (show_id, "US")]
+    assert facts["companies"] == [(film_id, 1, "Studio One"), (film_id, 2, "Studio Two"), (show_id, 1, "Studio One")]
+    assert facts["networks"] == [(show_id, 10, "Channel Ten")]
 
-        _alembic(schema, "upgrade", _AFTER)
-        assert _facts(engine) == facts
-        engine.dispose()
-    finally:
-        with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+    scratch.migrate("downgrade", _BEFORE)
+    assert "original_language" not in scratch.columns("titles")
+    for table in ("companies", "networks", "title_companies", "title_networks", "title_countries"):
+        assert not scratch.has_table(table)
+
+    scratch.migrate("upgrade", _AFTER)
+    assert _facts(scratch.engine) == facts

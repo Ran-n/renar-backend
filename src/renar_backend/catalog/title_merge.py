@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.312588
-Revised: 2026/12/01 10:28:23.282973
+Revised: 2026/12/07 15:39:09.118377
 
 Folding a duplicate Title into the one that holds its identity.
 
@@ -78,10 +78,10 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
         ),
         {"winner": winner.id, "loser": loser.id},
     )
-    _merge_rows(db, Episode, (loser, winner), ("season", "episode_number"))
-    _merge_rows(db, TmdbCache, (loser, winner), ("kind", "season", "language"))
-    _merge_rows(db, Review, (loser, winner), ("user_id",))
-    _merge_rows(db, ListItem, (loser, winner), ("list_id",))
+    _merge_rows(db, Episode, (loser, winner), key=("season", "episode_number"))
+    _merge_rows(db, TmdbCache, (loser, winner), key=("kind", "season", "language"))
+    _merge_rows(db, Review, (loser, winner), key=("user_id",))
+    _merge_rows(db, ListItem, (loser, winner), key=("list_id",))
     db.query(Comment).filter(Comment.title_id == loser.id).update({"title_id": winner.id})
     # The triggers moved every rating to the winner's aggregates, so the
     # loser's rows are down to zero.
@@ -120,7 +120,7 @@ def _merge_library_entries(db: Session, loser: Title, winner: Title) -> None:
         gc_image(image_id, db)
 
 
-def _merge_rows(db: Session, model: type, titles: tuple[Title, Title], key: tuple[str, ...]) -> None:
+def _merge_rows(db: Session, model: type, titles: tuple[Title, Title], *, key: tuple[str, ...]) -> None:
     """Move `model`'s rows from the first title to the second, deleting those
     whose `key` the second already has. Deleted through the ORM, so a dropped
     review takes its likes and reports with it."""

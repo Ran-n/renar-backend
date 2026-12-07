@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/01 10:28:34.025478
+Revised: 2026/12/07 15:39:16.272133
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -999,30 +999,17 @@ def test_import_lists_named_list_with_series_and_movie(client, alice, monkeypatc
     )
     summary = _run(user["id"], zip_bytes)
 
-    assert summary.get("error") is None
-    assert summary["lists"] == 1
-    assert summary["lists_updated"] == 0
-    assert summary["list_items"] == 2
-    assert summary["list_items_skipped"] == 0
+    counts = ("error", "lists", "lists_updated", "list_items", "list_items_skipped")
+    assert tuple(summary.get(key) for key in counts) == (None, 1, 0, 2, 0)
 
     lst = _user_lists(user["id"])
-    assert len(lst) == 1
-    assert lst[0].name == "My Favorites"
-
+    assert [found.name for found in lst] == ["My Favorites"]
     items = _list_items(lst[0].id)
-    assert len(items) == 2
-    assert items[0].position == 0
-    assert items[1].position == 1
+    assert [item.position for item in items] == [0, 1]
 
-    # Verify title_ids point to Title rows, not LibraryEntry rows
-    db = SessionLocal()
-    try:
-        t_series = db.get(Title, items[0].title_id)
-        t_movie = db.get(Title, items[1].title_id)
-        assert t_series is not None and t_series.tmdb_id == 555
-        assert t_movie is not None and t_movie.tmdb_id == 777
-    finally:
-        db.close()
+    # the items point to Title rows, not LibraryEntry rows
+    with SessionLocal() as db:
+        assert [db.get(Title, item.title_id).tmdb_id for item in items] == [555, 777]
 
 
 def test_import_lists_blank_name_gets_generic_fallback(client, alice, monkeypatch):

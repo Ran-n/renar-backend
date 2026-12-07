@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/06 21:51:03.933152
++ Revised: 	2026/12/07 16:18:05.647849
 -->
 
 # Design decisions
@@ -1180,8 +1180,8 @@ acceptable for an infrequently used internal tool.
 
 ### Admin session: stateless JWT cookie bound to a credential fingerprint
 
-Signing in (username + password + a TOTP code, ±1 step, a used step never
-accepted again) sets `renar_admin`: an HS256 JWT with audience
+Signing in (username + password, then a TOTP code, ±1 step, a used step
+never accepted again) sets `renar_admin`: an HS256 JWT with audience
 `renar-admin`, 8 h expiry, and `cred`, a BLAKE3 fingerprint of the admin
 username, password and TOTP secret, recomputed on every request. The cookie
 is HttpOnly, SameSite=Strict, `Path=<ADMIN_PATH>`, Secure on https. Logged
@@ -1212,9 +1212,17 @@ covers its role, authenticator version, password hash and the server's
 secret key, so a revoke, role change, re-enrolment or password change ends it
 on the next request. An account's used code step is stored
 (`totp_last_step`, under a row lock), so it holds across restarts and two
-sign-ins with one code can't both pass. An account without an authenticator
-signs in with its password alone into an `enrol` session that opens only
-the enrolment page; the new secret rides in that cookie sealed for the
+sign-ins with one code can't both pass. Signing in takes two
+steps: the password first, then (for an account with an authenticator) a
+`code` session that lives ten minutes and opens only the code page, where an
+authenticator or recovery code makes it a full session; a wrong code is a
+strike like a wrong password. One form asking for all three made a new admin
+type a code they couldn't have yet, and the browser's digits-only field kept
+recovery codes out. The two steps tell someone who has the password that it
+is right, which the TOTP still guards, and the strikes cap the guesses. An
+account without an authenticator signs in with its password alone into an
+`enrol` session that opens only the enrolment page, so no admin reaches the
+panel without one; the new secret rides in that cookie sealed for the
 account until a code confirms it, so an abandoned set-up leaves nothing
 stored. `require_admin` still returns the username (what every page logs and
 stores) and leaves the whole `AdminUser` on `request.state.admin` for the
@@ -3862,7 +3870,7 @@ keeps the moderator's panel honest about what it can do.
 
 Each admin account gets ten one-time recovery codes when it sets up its
 authenticator (`xxxx-xxxx-xxxx`, 60 random bits each), shown once and stored
-as BLAKE3 hashes. The sign-in's code field takes either kind. A code is spent
+as BLAKE3 hashes. The sign-in's code page takes either kind. A code is spent
 with `UPDATE … WHERE used_at IS NULL`, so two sign-ins can't share one; new
 codes (behind a current authenticator code) replace them all, and an
 authenticator reset or a revoke deletes them.
@@ -3936,6 +3944,18 @@ password there. A key in secure hardware can't be copied off the phone, a
 signed host stops a fake server from relaying the challenge, and each phone
 can be cut off alone. A restart only means scanning or asking again, so the
 codes don't need a table.
+
+### The panel's own-account pages share one set of form pieces
+
+Security, the recovery codes page, Phones (with its pairing QR) and Legal
+notices are built from `routers/admin/_panel_ui.py`: a card with a title bar
+and a padded body, notices, buttons, a code field, an empty state, numbered
+steps and a meter. They used to drop paragraphs straight into `.card`, which
+has no padding because it is made for tables, and each page had its own copy
+of the same input and button styles. The recovery codes page adds Copy all,
+Download .txt and Print, and greys out "I saved them" until a box is ticked
+(CSS `:has`, so it needs no script). The Users pages show each account's
+panel role as a pill (`_user_roles.py`), one query per page of ids.
 
 ### `GET /media` caps each page by plan and says so in `X-Page-Size`
 
@@ -4060,3 +4080,52 @@ dependency and make the fixture graph harder to read. Helpers receive their inpu
 a `NamedTuple` for a reference); a long parameter list became a frozen dataclass or a `**options` bag validated by
 one; a long builder became a table of members (`tests/_gdpr_zip.py`); a fake's signature now matches the production
 function it replaces.
+
+### How the limits are enforced
+
+`uv run ruff check` enforces the limits ruff can measure (`pyproject.toml`): complexity 10 (`C901`), 25 statements,
+10 branches, 10 locals, nesting of 3, 6 returns, 5 boolean terms, and no unused or blanket `noqa`
+(`RUF100`, `PGH004`). What ruff can't measure is checked by `tests/test_code_limits.py` (logic in
+`tests/_code_limits.py`), which runs with the suite over `src/`, `tests/` and `alembic/`: at most 4 parameters and 3
+positional ones, 40 code lines per function, 500 lines per file, and a reason after the codes of every `# noqa`.
+
+**Exception: FastAPI-injected arguments.** Like pytest's, the arguments FastAPI fills in are dependency injection,
+not a parameter list: every parameter of a route (`@router.get` and the other method decorators) and any parameter
+whose default is a FastAPI marker (`Depends`, `Form`, `Query`, `Path`, `Body`, `Header`, `Cookie`, `File`,
+`Security`). They don't count. ruff's `PLR0913`/`PLR0917` can't leave them out, so the parameter counts live in the
+test instead of ruff.
+
+**Reasons.** Anything over a hard stop carries its reason beside it: `# Size reason: …` on the line above a function
+(or its first decorator), `# File-size reason: …` on a line of its own in a file. The check also reports a reason on
+something within the limits, so a stale one goes. Every oversized file carries a reason that names the BACKLOG item
+splitting it.
+
+**How the backend was brought within them (2026-12-07):** a fourth positional parameter became keyword-only and is
+passed by name; five or more became a value object (`Scope`, `Placement`, `Statement`, `SignedChallenge`, the
+`_StatusChange` of a PATCH) or the whole object; long functions lost a step to a named helper; the migration tests
+share one scratch-schema fixture (`tests/_migration_helpers.py`) and the query-count tests one recorder
+(`tests/_query_count.py`). Two old migrations (`a1f4e9c30b77`, `c3a9f1d7e824`) had their `upgrade`/`downgrade`
+cut into named helpers at their existing section comments: the same steps in the same order, so a database that
+already ran them is unaffected. `tests/test_migration_split_titles.py` runs both ways of both with rows in place
+(nothing else ran their downgrades); rows for a revision older than today's models go in through
+`ScratchSchema.insert_old`, which writes only the given columns. Five autogenerated migrations whose `upgrade` is one
+table definition after another carry a `# Size reason:`: applied history isn't refactored.
+
+**Migration `c3a9f1d7e824` on Postgres:** written while the app ran on SQLite, it recreated the `mediatype` type the
+initial schema had made, and wrote `media_type` as text into an enum column. A run from an empty database got past
+the first only because SQLAlchemy remembers within one process that it made the type; a database stopped at
+`2b07a12077a1` failed there, and any rows failed the second. Both are fixed (`postgresql.ENUM(…, create_type=False)`
+for every use), which changes nothing for a database already past it.
+
+**Finding every call a keyword-only change breaks:** an AST pass over the whole repo that lists every reference to
+such a function *not* in call position (passed to `add_task`, `Thread(target=…, args=…)`, `pytest.param`, a
+`monkeypatch` fake, a variable) found four that grep and the call-site sweep had missed. `Thread(args=…)` takes the
+keyword through `kwargs={…}`.
+
+**Pitfall when a parameter becomes keyword-only:** grep for the function's name in calls *and* wherever it is passed
+as a value. `background_tasks.add_task(f, a, b, c, d)`, `asyncio.to_thread(f, …)`, `pool.submit(f, …)` and
+`functools.partial` pass the arguments on positionally, so the call site has to name the keyword
+(`add_task(send_confirmation_email, to, code, purpose, user_id=user.id)`), and a test fake standing in for the
+function (`lambda *a: None`) has to take `**kwargs` too. Missing one only shows up as a `TypeError` when the
+background task runs.
+

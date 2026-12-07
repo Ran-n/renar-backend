@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/01 10:28:30.877949
+Revised: 2026/12/07 15:39:14.286275
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -54,16 +54,16 @@ os.environ["CF_ACCESS_AUD"] = ""
 # test_security.py builds its own app to exercise the middleware.
 os.environ["ABUSE_GUARD_ENABLED"] = "false"
 
-import bcrypt  # noqa: E402
-import pytest  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
-from sqlalchemy import create_engine, text  # noqa: E402
+import bcrypt  # noqa: E402 after the test environment above is set
+import pytest  # noqa: E402 after the test environment above is set
+from fastapi.testclient import TestClient  # noqa: E402 after the test environment above is set
+from sqlalchemy import create_engine, text  # noqa: E402 after the test environment above is set
 
-from renar_backend import _test_leftovers  # noqa: E402
-from renar_backend.config import settings  # noqa: E402
-from renar_backend.database import Base, SessionLocal, engine  # noqa: E402
-from renar_backend.main import app  # noqa: E402
-from renar_backend.models import User  # noqa: E402
+from renar_backend import _test_leftovers  # noqa: E402 after the test environment above is set
+from renar_backend.config import settings  # noqa: E402 after the test environment above is set
+from renar_backend.database import Base, SessionLocal, engine  # noqa: E402 after the test environment above is set
+from renar_backend.main import app  # noqa: E402 after the test environment above is set
+from renar_backend.models import User  # noqa: E402 after the test environment above is set
 
 # Own the schema (an advisory lock held until this process ends) before
 # making it, then clear what killed runs left; a run in another window holds
@@ -128,18 +128,9 @@ def admin_enabled():
     settings.admin_api_token = ""
 
 
-@pytest.fixture(autouse=True)
-def _fresh_db():
-    """Every test starts from an empty schema.
-
-    The pool must be disposed after the drop/create: psycopg3 auto-prepares
-    hot statements per connection, and a pooled connection's prepared plans
-    reference the OLD table OIDs after recreation ("cached plan must not
-    change result type" errors in whatever test runs next).
-    """
-    Base.metadata.drop_all(engine)
-    Base.metadata.create_all(engine)
-    engine.dispose()
+def _reset_process_state() -> None:
+    """Forget what the previous test left in process memory: caches, live
+    progress, bans and pairing codes keyed by ids the fresh schema reuses."""
     from renar_backend import site_settings, task_runs
     from renar_backend.routers import svc
     from renar_backend.users import export_queue, renar_import, tvtime_import
@@ -182,6 +173,21 @@ def _fresh_db():
     from renar_backend.users import archive_reader
 
     archive_reader.allow()
+
+
+@pytest.fixture(autouse=True)
+def _fresh_db():
+    """Every test starts from an empty schema.
+
+    The pool must be disposed after the drop/create: psycopg3 auto-prepares
+    hot statements per connection, and a pooled connection's prepared plans
+    reference the OLD table OIDs after recreation ("cached plan must not
+    change result type" errors in whatever test runs next).
+    """
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    engine.dispose()
+    _reset_process_state()
     yield
 
 
@@ -260,7 +266,8 @@ def bob(make_user):
     return make_user("bob")
 
 
-# Fixtures for signing in to the admin panel with an account; at the end so
-# the helpers can import this module's PASSWORD and register.
-from _admin_account_helpers import ada, clock  # noqa: E402, F401
-from _admin_device_helpers import enrolled, issued  # noqa: E402, F401
+# Fixtures shared from helper modules (admin sign-in, phones, migrations); at the
+# end so the helpers can import this module's PASSWORD and register.
+from _admin_account_helpers import ada, clock  # noqa: E402, F401 fixtures, imported last
+from _admin_device_helpers import enrolled, issued, pairing  # noqa: E402, F401 fixtures, imported last
+from _migration_helpers import scratch  # noqa: E402, F401 fixtures, imported last

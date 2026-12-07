@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.364740
-Revised: 2026/11/25 10:25:53.502967
+Revised: 2026/12/07 15:39:12.943134
 
 Sends transactional e-mail through Brevo: the one place that knows the Brevo
 API, shared by the confirmation codes (users/email_confirmation.py) and the
@@ -26,7 +26,7 @@ BREVO_SEND_URL = "https://api.brevo.com/v3/smtp/email"
 http_client = httpx.Client(timeout=10)
 
 
-def deliver(to_address: str, subject: str, html: str, text: str) -> MailStatus:
+def deliver(to_address: str, subject: str, html: str, *, text: str) -> MailStatus:
     """Send one e-mail. Never raises: every failure is logged and returned
     as ``MailStatus.failed`` so the caller can record it. The address is
     never logged; the caller knows whose it is."""

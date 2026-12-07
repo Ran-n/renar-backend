@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.494179
-Revised: 2026/12/02 14:55:44.164738
+Revised: 2026/12/07 15:39:12.671443
 
 The admin panel's session cookie: who signed in, held statelessly.
 
@@ -50,6 +50,8 @@ _ALGORITHM = "HS256"
 _ACCOUNT_PREFIX = "acct:"
 STAGE_FULL = "full"
 STAGE_ENROL = "enrol"
+STAGE_CODE = "code"  # the password passed; only the code step opens
+CODE_STEP_SECONDS = 10 * 60
 # How the panel names a sign-in through ADMIN_API_TOKEN in its logs.
 API_TOKEN_USER = "api-token"  # nosec B105  # a log label, not a secret
 
@@ -90,13 +92,14 @@ def account_fingerprint(account: AdminAccount, user: User) -> str:
 
 def _encode(claims: dict, now: float | None) -> str:
     iat = int(time.time() if now is None else now)
-    claims = {**claims, "aud": AUDIENCE, "iat": iat, "exp": iat + SESSION_SECONDS}
+    lifetime = CODE_STEP_SECONDS if claims.get("stage") == STAGE_CODE else SESSION_SECONDS
+    claims = {**claims, "aud": AUDIENCE, "iat": iat, "exp": iat + lifetime}
     return jwt.encode(claims, settings.secret_key, algorithm=_ALGORITHM)
 
 
 @dataclass(frozen=True)
 class SessionKind:
-    """How a session started: ``stage`` (full or enrol), the sealed secret an
+    """How a session started: ``stage`` (full, code or enrol), the sealed secret an
     enrol session carries, and the phone that signed in, if one did."""
 
     stage: str = STAGE_FULL
@@ -128,9 +131,12 @@ def _claims(token: str | None) -> dict | None:
 
 
 def signed_session(token: str | None) -> bool:
-    """Whether ``token`` is an unexpired cookie this server signed, without
-    checking it against the database (for middleware; routes check fully)."""
-    return _claims(token) is not None
+    """Whether ``token`` is an unexpired, full session cookie this server
+    signed, without checking it against the database (for middleware; routes
+    check fully). A code or enrol session only passed the password, so it
+    doesn't count."""
+    claims = _claims(token)
+    return claims is not None and claims.get("stage", STAGE_FULL) == STAGE_FULL
 
 
 def _account_user(claims: dict, db: Session) -> AdminUser | None:
@@ -171,7 +177,8 @@ def _device_belongs(db: Session, device_id: object, user_id: int) -> bool:
 
 
 def read_any_session(token: str | None, db: Session) -> AdminUser | None:
-    """Who a valid cookie belongs to, full or enrolling, else None."""
+    """Who a valid cookie belongs to, full, waiting for its code or enrolling,
+    else None."""
     claims = _claims(token)
     if claims is None or not str(claims.get("sub", "")).startswith(_ACCOUNT_PREFIX):
         return None
@@ -179,8 +186,8 @@ def read_any_session(token: str | None, db: Session) -> AdminUser | None:
 
 
 def read_session(token: str | None, db: Session) -> AdminUser | None:
-    """Who a valid, full session cookie belongs to, else None. An enrol
-    session isn't one: it opens only the enrolment page."""
+    """Who a valid, full session cookie belongs to, else None. A code or
+    enrol session isn't one: each opens only its own sign-in step."""
     admin = read_any_session(token, db)
     return admin if admin is not None and admin.stage == STAGE_FULL else None
 

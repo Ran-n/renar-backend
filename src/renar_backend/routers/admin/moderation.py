@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:25.318749
+Revised: 2026/12/07 15:39:10.728607
 
 Admin moderation: comment review/deletion and banned-IP management.
 """
@@ -239,7 +239,7 @@ def list_comments(
             targets=_comment_targets(db, comments),
             likes=_counts(db, CommentLike.comment_id, shown_ids),
             reports=_counts(db, CommentReport.comment_id, shown_ids),
-            reasons=latest_reasons(db, CommentReport, CommentReport.comment_id, shown_ids),
+            reasons=latest_reasons(db, CommentReport, CommentReport.comment_id, target_ids=shown_ids),
         )
     )
 

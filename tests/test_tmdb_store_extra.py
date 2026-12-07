@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/12/01 10:28:36.579251
+Revised: 2026/12/07 15:39:18.668766
 
 tmdb_store.py coverage gaps: _parse_date ValueError, localized_titles,
 warm_title_translations, sync_title_details edge paths (original_title,
@@ -47,7 +47,7 @@ def db():
     session.close()
 
 
-def add_show(client, headers, monkeypatch, tmdb_id: int = 100) -> dict:
+def add_show(client, headers, monkeypatch, *, tmdb_id: int = 100) -> dict:
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: RAW_TV)
     r = client.post(
         "/media",
@@ -383,7 +383,7 @@ def test_cached_tmdb_refreshes_stale_details_and_syncs_title(client, alice, monk
 
     # Call cached_tmdb directly to avoid HTTP-layer site_settings caching issues.
     result = tmdb_store.cached_tmdb(
-        db, title.media_type, title.tmdb_id, tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
+        db, title.media_type, title.tmdb_id, fetch=tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
     )
     assert result["overview"] == "Updated overview from refresh"
 
@@ -405,7 +405,7 @@ def test_sync_episodes_inserts_new_rows(db):
             {"episode_number": 2, "name": "Second", "air_date": "2020-01-12"},
         ]
     }
-    tmdb_episodes.sync_episodes(db, title, 1, data)
+    tmdb_episodes.sync_episodes(db, title, 1, data=data)
     db.commit()
     assert db.query(Episode).filter_by(title_id=title.id, season=1).count() == 2
 
@@ -414,11 +414,11 @@ def test_sync_episodes_updates_existing_row(db):
     """Second call with different data must update the existing Episode row."""
     title = _make_title(db)
     data_v1 = {"episodes": [{"episode_number": 1, "name": "Pilot", "air_date": "2020-01-05"}]}
-    tmdb_episodes.sync_episodes(db, title, 1, data_v1)
+    tmdb_episodes.sync_episodes(db, title, 1, data=data_v1)
     db.commit()
 
     data_v2 = {"episodes": [{"episode_number": 1, "name": "Pilot (Recut)", "air_date": "2020-01-06"}]}
-    tmdb_episodes.sync_episodes(db, title, 1, data_v2)
+    tmdb_episodes.sync_episodes(db, title, 1, data=data_v2)
     db.commit()
 
     row = db.query(Episode).filter_by(title_id=title.id, season=1, episode_number=1).one()
@@ -432,7 +432,7 @@ def test_sync_episodes_skips_episode_without_episode_number(db):
     """Episodes missing episode_number must be silently skipped (continue branch)."""
     title = _make_title(db)
     data = {"episodes": [{"name": "No number", "air_date": "2020-01-05"}]}
-    tmdb_episodes.sync_episodes(db, title, 1, data)
+    tmdb_episodes.sync_episodes(db, title, 1, data=data)
     db.commit()
     assert db.query(Episode).count() == 0
 
@@ -539,7 +539,7 @@ def test_cached_tmdb_stale_fallback_when_tmdb_down(client, alice, monkeypatch, d
 
     # Must return the stale payload rather than raising.
     result = tmdb_store.cached_tmdb(
-        db, title.media_type, title.tmdb_id, tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
+        db, title.media_type, title.tmdb_id, fetch=tmdb_store.TmdbFetch("details", f"/tv/{title.tmdb_id}")
     )
     assert result.get("name") == "The Show"  # stale payload from RAW_TV
 

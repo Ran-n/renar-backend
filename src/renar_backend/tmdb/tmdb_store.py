@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.543016
-Revised: 2026/12/01 10:28:28.650934
+Revised: 2026/12/07 15:39:12.281046
 
 Write-through persistence for TMDB data (see TmdbCache in models.py).
 
@@ -76,7 +76,7 @@ class CacheSlot:
     language: str = "en"
 
 
-def upsert_cache(db: Session, title_id: int, slot: CacheSlot, payload: dict) -> None:
+def upsert_cache(db: Session, title_id: int, slot: CacheSlot, *, payload: dict) -> None:
     """Insert or refresh one cache row; race-safe via a savepoint (two
     requests can fetch the same uncached title concurrently)."""
     row = _cache_row(db, title_id, slot)
@@ -168,7 +168,7 @@ def warm_title_translations(title_ids: list[int], language: str) -> None:
                 continue
             path = f"/{TMDB_KIND[media_type.value]}/{title.tmdb_id}"
             try:
-                cached_tmdb(db, media_type, title.tmdb_id, TmdbFetch("details", path, language=language))
+                cached_tmdb(db, media_type, title.tmdb_id, fetch=TmdbFetch("details", path, language=language))
             except HTTPException as exc:
                 _log.warning("translation warm-up skipped for title %s (%s): %s", title_id, language, exc.detail)
 
@@ -290,21 +290,21 @@ def split_credits(data: dict) -> tuple[dict, dict | None]:
     return details, credits if isinstance(credits, dict) else None
 
 
-def _store_details_parts(db: Session, title: Title, details: dict, credits: dict | None, language: str) -> None:
-    """Cache the details (and the credits, when there are any) and sync the typed columns and
-    people. The typed columns and people follow the English copy only."""
-    upsert_cache(db, title.id, CacheSlot("details", NO_SEASON, language), details)
+def _store_details_parts(db: Session, title: Title, data: dict, *, language: str) -> None:
+    """Cache a details payload's details (and its credits, when there are any) and sync the
+    typed columns and people. The typed columns and people follow the English copy only."""
+    details, credits = split_credits(data)
+    upsert_cache(db, title.id, CacheSlot("details", NO_SEASON, language), payload=details)
     if credits is not None:
-        upsert_cache(db, title.id, CacheSlot("credits", NO_SEASON, language), credits)
+        upsert_cache(db, title.id, CacheSlot("credits", NO_SEASON, language), payload=credits)
     if language == "en":
         sync_title_details(db, title, details)
-        sync_title_people(db, title, details, credits)
+        sync_title_people(db, title, details, credits=credits)
 
 
 def store_details(db: Session, title: Title, data: dict) -> None:
     """Persist a raw details payload (credits included): cache rows, typed Title columns, people."""
-    details, credits = split_credits(data)
-    _store_details_parts(db, title, details, credits, "en")
+    _store_details_parts(db, title, data, language="en")
 
 
 @dataclass(frozen=True)
@@ -321,7 +321,7 @@ class TmdbFetch:
     newer_than: datetime | None = None
 
 
-def cached_tmdb(db: Session, media_type: MediaType, tmdb_id: int, fetch: TmdbFetch) -> dict:
+def cached_tmdb(db: Session, media_type: MediaType, tmdb_id: int, *, fetch: TmdbFetch) -> dict:
     """Fetch a raw TMDB payload through the persistent cache.
 
     Fresh stored copy -> served without contacting TMDB. Stale or missing
@@ -351,7 +351,7 @@ def cached_tmdb(db: Session, media_type: MediaType, tmdb_id: int, fetch: TmdbFet
             return row.payload
         raise
     if title is not None:
-        _persist_payload(db, title, fetch, data)
+        _persist_payload(db, title, fetch, data=data)
     return split_credits(data)[0] if fetch.kind == "details" else data
 
 
@@ -372,12 +372,11 @@ def _request_payload(fetch: TmdbFetch) -> dict:
     return request(fetch.path, params or None)
 
 
-def _persist_payload(db: Session, title: Title, fetch: TmdbFetch, data: dict) -> None:
+def _persist_payload(db: Session, title: Title, fetch: TmdbFetch, *, data: dict) -> None:
     if fetch.kind == "details":
-        details, credits = split_credits(data)
-        _store_details_parts(db, title, details, credits, fetch.language)
+        _store_details_parts(db, title, data, language=fetch.language)
     else:
-        upsert_cache(db, title.id, CacheSlot(fetch.kind, fetch.season, fetch.language), data)
+        upsert_cache(db, title.id, CacheSlot(fetch.kind, fetch.season, fetch.language), payload=data)
     db.commit()
 
 

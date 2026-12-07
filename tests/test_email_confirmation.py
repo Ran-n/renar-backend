@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/01 10:28:33.325043
+Revised: 2026/12/07 15:39:15.772863
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -521,18 +521,33 @@ def test_email_normalization_case_insensitive_duplicate(client):
 # ---------- two-step email change ----------
 
 
+def _confirm_code(client, code: str):
+    return client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": code})
+
+
+def _open_code_purpose(user_id: int) -> str:
+    """The purpose of the user's newest code not used yet."""
+    with SessionLocal() as db:
+        return (
+            db.query(EmailConfirmationCode)
+            .filter(EmailConfirmationCode.user_id == user_id, EmailConfirmationCode.consumed_at.is_(None))
+            .order_by(EmailConfirmationCode.created_at.desc())
+            .first()
+            .purpose
+        )
+
+
 def test_email_change_two_step_flow(client, monkeypatch):
     codes_issued = iter(["111111", "222222", "333333"])
     monkeypatch.setattr(ec, "generate_code", lambda: next(codes_issued))
     user = _raw_register(client)
-    client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": "111111"})
-    headers = {
-        "Authorization": "Bearer "
-        + client.post("/auth/login", data={"username": "alice", "password": PASSWORD}).json()["access_token"]
-    }
+    _confirm_code(client, "111111")
+    token = client.post("/auth/login", data={"username": "alice", "password": PASSWORD}).json()["access_token"]
     assert _get_user(user["id"]).email_confirmed is True
 
-    r = client.patch("/auth/profile", json={"email": "alice-new@example.com"}, headers=headers)
+    r = client.patch(
+        "/auth/profile", json={"email": "alice-new@example.com"}, headers={"Authorization": f"Bearer {token}"}
+    )
     assert r.status_code == 200
     changed = _get_user(user["id"])
     assert changed.email == "alice@example.com"  # not swapped yet
@@ -542,33 +557,17 @@ def test_email_change_two_step_flow(client, monkeypatch):
     assert (r.json()["email_confirmed"], r.json()["pending_email"]) == (False, "alice-new@example.com")
 
     # step 1: the OLD address authorizes the change
-    r = client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": "222222"})
-    assert r.status_code == 200
-    assert r.json()["status"] == "change_pending_new_email"
-    mid = _get_user(user["id"])
-    assert mid.email == "alice@example.com"  # still not swapped
+    r = _confirm_code(client, "222222")
+    assert (r.status_code, r.json()["status"]) == (200, "change_pending_new_email")
+    assert _get_user(user["id"]).email == "alice@example.com"  # still not swapped
 
     # step 2: the NEW address confirms itself — a third code was generated
     # (change_authorize's own confirm call above already scheduled it)
-    db = SessionLocal()
-    try:
-        latest = (
-            db.query(EmailConfirmationCode)
-            .filter(EmailConfirmationCode.user_id == user["id"], EmailConfirmationCode.consumed_at.is_(None))
-            .order_by(EmailConfirmationCode.created_at.desc())
-            .first()
-        )
-        assert latest.purpose == "change_confirm"
-    finally:
-        db.close()
-
-    r = client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": "333333"})
-    assert r.status_code == 200
-    assert r.json()["status"] == "confirmed"
+    assert _open_code_purpose(user["id"]) == "change_confirm"
+    r = _confirm_code(client, "333333")
+    assert (r.status_code, r.json()["status"]) == (200, "confirmed")
     final = _get_user(user["id"])
-    assert final.email == "alice-new@example.com"
-    assert final.pending_email is None
-    assert final.email_confirmed is True
+    assert (final.email, final.pending_email, final.email_confirmed) == ("alice-new@example.com", None, True)
 
 
 # ---------- ranking exclusion (the actual exploit fix) ----------
@@ -813,7 +812,7 @@ def test_send_confirmation_email_without_brevo_key_logs_and_returns(monkeypatch)
     # Just call it — should not raise and should not call http_client.post
     called = []
     monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: called.append(True) or None)
-    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
+    ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
     assert called == []  # network was never called
 
 
@@ -838,7 +837,7 @@ def test_send_confirmation_email_http_status_error_logged(monkeypatch):
 
     monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: _BadResponse())
     # Must not raise:
-    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
+    ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
 
 
 def test_send_confirmation_email_http_error_logged(monkeypatch):
@@ -855,7 +854,7 @@ def test_send_confirmation_email_http_error_logged(monkeypatch):
 
     monkeypatch.setattr(ec._http_client, "post", _raise)
     # Must not raise:
-    ec.send_confirmation_email("user@example.com", "123456", "register", 7)
+    ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
 
 
 def test_prune_removes_old_resend_attempts():
@@ -1063,7 +1062,7 @@ def test_one_undeletable_account_does_not_keep_the_rest(client, monkeypatch, cap
 def test_unsent_code_is_logged_at_debug_only_and_without_the_address(monkeypatch, caplog):
     monkeypatch.setattr(settings, "brevo_api_key", "")
     with caplog.at_level(logging.DEBUG, logger=ec.__name__):
-        ec.send_confirmation_email("user@example.com", "123456", "register", 7)
+        ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
     assert "user@example.com" not in caplog.text
     assert [r.levelname for r in caplog.records if "123456" in r.getMessage()] == ["DEBUG"]
     assert any(r.levelname == "INFO" and "user id=7" in r.getMessage() for r in caplog.records)
@@ -1077,7 +1076,7 @@ def test_mailer_never_logs_the_address(monkeypatch, caplog, api_key):
     monkeypatch.setattr(settings, "brevo_api_key", api_key)
     monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: response)
     with caplog.at_level(logging.DEBUG):
-        mailer.deliver("user@example.com", "subject", "<p></p>", "text")
+        mailer.deliver("user@example.com", "subject", "<p></p>", text="text")
     assert caplog.records
     assert "user@example.com" not in caplog.text
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:08:39.260928
-Revised: 2026/12/01 10:28:43.305803
+Revised: 2026/12/07 15:39:14.674450
 
 Signing in to the admin panel with a renar account that has a role
 (users/admin_login.py, users/admin_enrol.py, routers/admin/login.py and
@@ -17,7 +17,6 @@ import threading
 
 import pytest
 from _admin_account_helpers import enrol, grant, sign_in, strikes
-from conftest import PASSWORD
 
 from renar_backend import admin_cli
 from renar_backend.database import SessionLocal
@@ -58,7 +57,7 @@ def test_a_wrong_enrolment_code_is_refused_with_a_strike(client, ada):
     r = client.post("/admin/enrol", data={"code": "000000"}, follow_redirects=False)
 
     assert r.status_code == 401
-    assert "Wrong username, password or code." in r.text
+    assert "Wrong code." in r.text
     assert strikes() == 1
     with SessionLocal() as db:
         assert db.get(AdminAccount, ada["id"]).totp_secret_enc is None
@@ -139,7 +138,7 @@ def test_two_sign_ins_with_one_code_at_once_let_one_in(client, ada, clock):
     def attempt():
         with SessionLocal() as db:
             barrier.wait()
-            results.append(admin_login.check_login(db, "ada", PASSWORD, code, now=clock.now))
+            results.append(admin_login.check_code(db, ada["id"], code, now=clock.now))
 
     threads = [threading.Thread(target=attempt) for _ in range(2)]
     for thread in threads:
@@ -164,13 +163,13 @@ def test_banned_and_leaving_accounts_cannotsign_in(client, ada, clock, columns):
     r = sign_in(client, code=totp.at(clock.now))
 
     assert r.status_code == 401
-    assert "Wrong username, password or code." in r.text
+    assert "Wrong username or password." in r.text
 
 
 def test_a_wrong_password_is_the_same_refusal(client, ada):
     r = sign_in(client, password="not-it")
     assert r.status_code == 401
-    assert "Wrong username, password or code." in r.text
+    assert "Wrong username or password." in r.text
 
 
 def test_a_password_hash_is_checked_for_every_username(client, ada, monkeypatch):

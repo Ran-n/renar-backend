@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/27 11:17:50.226741
-Revised: 2026/12/01 10:28:34.978279
+Revised: 2026/12/07 16:47:22.327304
 
 Covers social/notifier.py's eight periodic-task loops (`_episode_check_loop`,
 `_episode_history_sync_loop`, ...) — previously untested, per TODO.md's
@@ -117,7 +117,7 @@ def test_loop_keeps_task_state_reads_off_the_event_loop(monkeypatch, loop_fn, ta
     off_loop = []
 
     def _probe(value):
-        def probe(*_args):
+        def probe(*_args, **_kwargs):
             off_loop.append(threading.current_thread() is not loop_thread)
             return value
 

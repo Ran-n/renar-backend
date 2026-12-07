@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/01 10:28:35.239622
+Revised: 2026/12/07 15:39:17.735883
 
 Import a Renar export (.7z) back into an account: the round trip half of
 GDPR Art. 20 that users/export.py builds, exercised end-to-end through the
@@ -13,6 +13,7 @@ same download an account holder would actually get.
 
 import io
 import json
+import threading
 import time
 
 import py7zr
@@ -20,6 +21,7 @@ from conftest import login, register
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry
+from renar_backend.users import renar_import
 
 
 def _empty_7z() -> bytes:
@@ -73,7 +75,7 @@ def _post_import(client, headers, archive: bytes) -> None:
     assert r.status_code == 202, r.text
 
 
-def _assert_patch_blocks_then_lands(session: tuple, entry_id: int, body: dict, proceed) -> None:
+def _assert_patch_blocks_then_lands(session: tuple, entry_id: int, body: dict, *, proceed) -> None:
     """A PATCH fired while the import holds the row lock must block, then land once the import is released."""
     import threading
 
@@ -130,44 +132,38 @@ def _seed_alice_library(client, alice_headers, bob_id: int) -> None:
     client.post(f"/users/{bob_id}/follow", headers=alice_headers).raise_for_status()
 
 
-def test_round_trip_restores_library_comments_follows_and_profile(client, alice, bob):
-    alice_user, alice_headers = alice
-    bob_user, bob_headers = bob
-
-    _seed_alice_library(client, alice_headers, bob_user["id"])
-
-    archive = _download_export(client, alice_headers)
-
-    charlie_headers = _register_and_login(client, "charlie")
-
+def _import_into(client, archive: bytes, headers) -> dict:
+    """Upload a renar export, wait for it, and return the import's summary."""
     r = client.post(
-        "/import",
-        files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")},
-        headers=charlie_headers,
+        "/import", files={"file": ("renar-export.7z", archive, "application/x-7z-compressed")}, headers=headers
     )
     assert r.status_code == 202, r.text
-
-    status_body = _wait_for_ready(client, charlie_headers)
+    status_body = _wait_for_ready(client, headers)
     assert status_body["error"] is None, status_body
-    summary = status_body["summary"]
-    assert summary["library_entries"] == 1
-    assert summary["episodes"] == 1
-    assert summary["comments"] == 1
-    assert summary["follows"] == 1
+    return status_body["summary"]
 
-    entry = client.get(
-        "/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 555}, headers=charlie_headers
-    ).json()
-    assert entry["rating"] == 8
-    assert entry["is_favorite"] is True
-    assert entry["notes"] == "great show"
-    assert entry["status"] == "watching"
 
-    me = client.get("/auth/me", headers=charlie_headers).json()
+def test_round_trip_restores_library_comments_follows_and_profile(client, alice, bob):
+    _, alice_headers = alice
+    bob_user, _ = bob
+    _seed_alice_library(client, alice_headers, bob_user["id"])
+    archive = _download_export(client, alice_headers)
+    charlie = _register_and_login(client, "charlie")
+
+    summary = _import_into(client, archive, charlie)
+
+    counts = ("library_entries", "episodes", "comments", "follows")
+    assert tuple(summary[key] for key in counts) == (1, 1, 1, 1)
+    entry = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 555}, headers=charlie).json()
+    assert (entry["rating"], entry["is_favorite"], entry["notes"], entry["status"]) == (
+        8,
+        True,
+        "great show",
+        "watching",
+    )
+    me = client.get("/auth/me", headers=charlie).json()
     assert me["language"] == "es"
-
-    charlie_user = client.get("/auth/me", headers=charlie_headers).json()
-    following = client.get(f"/users/{charlie_user['id']}/following", headers=charlie_headers).json()
+    following = client.get(f"/users/{me['id']}/following", headers=charlie).json()
     assert any(u["username"] == bob_user["username"] for u in following)
 
 
@@ -231,7 +227,7 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
     _post_import(client, headers, archive)
     assert started.wait(timeout=60), "import never reached the reconcile gate"
 
-    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"is_favorite": True}, proceed)
+    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"is_favorite": True}, proceed=proceed)
 
     _wait_for_ready(client, headers)
     final = client.get(f"/media/{entry['id']}", headers=headers).json()
@@ -279,7 +275,7 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
     _post_import(client, headers, archive)
     assert started.wait(timeout=60), "import never reached the progress-sync gate"
 
-    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"notes": "concurrent edit"}, proceed)
+    _assert_patch_blocks_then_lands((client, headers), entry["id"], {"notes": "concurrent edit"}, proceed=proceed)
 
     _wait_for_ready(client, headers)
     final = client.get(f"/media/{entry['id']}", headers=headers).json()
@@ -302,52 +298,50 @@ def _track_dark_and_severance(client, headers) -> tuple[dict, dict]:
     return first, second
 
 
+class _HoldTheSecondRow:
+    """Stands in for _reconcile_library_entry: the second row waits until
+    ``release`` is set, after setting ``reached``."""
+
+    def __init__(self, original):
+        self.original = original
+        self.calls = 0
+        self.reached = threading.Event()
+        self.release = threading.Event()
+
+    def __call__(self, entry_obj, incoming):
+        self.calls += 1
+        if self.calls == 2:
+            self.reached.set()
+            self.release.wait(timeout=5)
+        return self.original(entry_obj, incoming)
+
+
 def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
     """Committing per row (instead of batching the whole file into one
     end-of-import transaction) is what keeps each row's lock hold time
     short. Verify that a row's reconciled change is durably visible to a
     completely separate reader before the next row has even started, i.e.
     the commit genuinely happens per row and not only once at the end."""
-    import threading
-
-    from renar_backend.database import SessionLocal
-    from renar_backend.models import LibraryEntry
-    from renar_backend.users import renar_import
-
     _, headers = alice
     first, second = _track_dark_and_severance(client, headers)
-
-    second_row_started = threading.Event()
-    proceed = threading.Event()
-    original = renar_import._reconcile_library_entry
-    calls = []
-
-    def gated(entry_obj, incoming):
-        calls.append(incoming.get("tmdb_id"))
-        if len(calls) == 2:
-            second_row_started.set()
-            proceed.wait(timeout=5)
-        return original(entry_obj, incoming)
-
-    monkeypatch.setattr(renar_import, "_reconcile_library_entry", gated)
-
+    gate = _HoldTheSecondRow(renar_import._reconcile_library_entry)
+    monkeypatch.setattr(renar_import, "_reconcile_library_entry", gate)
     archive = _library_7z([
         {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "status": "watching", "rating": 90},
         {"media_type": "tv_show", "tmdb_id": 666, "title": "Severance", "status": "watching", "rating": 70},
     ])
+
     _post_import(client, headers, archive)
-    assert second_row_started.wait(timeout=60), "import never reached the second row"
+    assert gate.reached.wait(timeout=60), "import never reached the second row"
 
-    db = SessionLocal()
-    try:
-        db_first = db.get(LibraryEntry, first["id"])
-        db_second = db.get(LibraryEntry, second["id"])
-        assert db_first.rating == 90, "first row's commit was not yet visible to a separate reader"
-        assert db_second.rating is None, "second row's change was committed before it was even reconciled"
-    finally:
-        db.close()
-
-    proceed.set()
+    with SessionLocal() as db:
+        assert db.get(LibraryEntry, first["id"]).rating == 90, (
+            "first row's commit was not yet visible to a separate reader"
+        )
+        assert db.get(LibraryEntry, second["id"]).rating is None, (
+            "second row's change was committed before it was even reconciled"
+        )
+    gate.release.set()
     _wait_for_ready(client, headers)
 
 

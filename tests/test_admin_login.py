@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/12/02 18:48:58.504052
+Revised: 2026/12/07 15:39:14.987839
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
@@ -17,7 +17,7 @@ secret. Runs on the real Postgres test schema; strikes land in the real
 import time
 import types
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import parse_qs, quote, urlsplit
 
 import jwt
 import pyotp
@@ -77,14 +77,16 @@ class _Attempt:
 
 def login(client, **attempt):
     spec = _Attempt(**attempt)
-    data = {
-        "username": spec.username,
-        "password": spec.password,
-        "code": spec.code if spec.code is not None else TOTP.at(spec.now),
-    }
+    data = {"username": spec.username, "password": spec.password}
     if spec.next_path is not None:
         data["next"] = spec.next_path
-    return client.post("/admin/login", data=data, follow_redirects=False)
+    r = client.post("/admin/login", data=data, follow_redirects=False)
+    if r.status_code != 303:
+        return r
+    step = urlsplit(r.headers["location"])
+    code = spec.code if spec.code is not None else TOTP.at(spec.now)
+    next_path = parse_qs(step.query).get("next", [""])[0]
+    return client.post(step.path, data={"code": code, "next": next_path}, follow_redirects=False)
 
 
 def strike_count() -> int:
@@ -129,8 +131,6 @@ def test_login_page_renders_form(client, admin_enabled):
     for needle in (
         'name="username"',
         'autocomplete="current-password"',
-        'autocomplete="one-time-code"',
-        'inputmode="numeric"',
         'value="/admin/users"',
         # the renar tile in the tab and the renar mark in the topbar
         'href="/favicon.ico"',
@@ -138,6 +138,7 @@ def test_login_page_renders_form(client, admin_enabled):
         'viewBox="0 0 512 512"',
     ):
         assert needle in r.text
+    assert 'name="code"' not in r.text  # the code is the second step, asked only of an account with one
     assert "M7 11V7a5 5 0 0 1 10 0v4" not in r.text  # the old padlock is gone
     assert "data:image/svg+xml" not in r.text  # blocked by the panel's CSP in Firefox
 
@@ -185,16 +186,20 @@ def test_login_success_sets_cookie_and_redirects(client, admin_enabled, frozen_n
 
 
 @pytest.mark.parametrize(
-    "overrides",
-    [{"password": PASSWORD[::-1]}, {"username": "rooot"}, {"code": "000000"}],
+    ("overrides", "error"),
+    [
+        ({"password": PASSWORD[::-1]}, "Wrong username or password."),
+        ({"username": "rooot"}, "Wrong username or password."),
+        ({"code": "000000"}, "Wrong code."),
+    ],
     ids=["wrong_password", "wrong_username", "wrong_code"],
 )
-def test_wrong_credentials(client, admin_enabled, frozen_now, overrides):
+def test_wrong_credentials(client, admin_enabled, frozen_now, overrides, error):
     if overrides.get("code") == TOTP.at(frozen_now):
         overrides = {"code": "111111"}
     r = login(client, now=frozen_now, **overrides)
     assert r.status_code == 401
-    assert "Wrong username, password or code." in r.text
+    assert error in r.text
     assert "set-cookie" not in r.headers
     # the username is kept, the password is not echoed back
     assert PASSWORD not in r.text

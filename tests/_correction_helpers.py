@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:44:26.185013
-Revised: 2026/12/01 10:44:26.185013
+Revised: 2026/12/07 15:39:14.034294
 
 Shared fixtures for the item-63 correction scenario tests.
 """
@@ -21,7 +21,7 @@ def make_user(db) -> User:
     return user
 
 
-def make_show(db, name: str, runtime: int | None, episodes: list[int | None]) -> Title:
+def make_show(db, name: str, runtime: int | None, *, episodes: list[int | None]) -> Title:
     token = uuid.uuid4().hex[:10]
     title = Title(
         media_type=MediaType.tv_show,
@@ -38,7 +38,7 @@ def make_show(db, name: str, runtime: int | None, episodes: list[int | None]) ->
     return title
 
 
-def make_entry(db, user: User, title: Title, status=WatchStatus.watching) -> LibraryEntry:
+def make_entry(db, user: User, title: Title, *, status=WatchStatus.watching) -> LibraryEntry:
     item = LibraryEntry(user_id=user.id, title_id=title.id, status=status, episodes_watched=0)
     db.add(item)
     db.flush()

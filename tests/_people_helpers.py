@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:16:14.925854
-Revised: 2026/12/01 10:28:42.987682
+Revised: 2026/12/07 15:39:14.161335
 
 Shared fixtures for the item-65 people tests.
 """
@@ -24,7 +24,7 @@ CREDITS = {
 }
 
 
-def title_row(db, media_type: MediaType, tmdb_id: int, name: str) -> Title:
+def title_row(db, media_type: MediaType, tmdb_id: int, *, name: str) -> Title:
     title = Title(media_type=media_type, tmdb_id=tmdb_id, title=name, title_key=None)
     db.add(title)
     db.flush()

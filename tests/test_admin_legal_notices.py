@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:51.236018
-Revised: 2026/12/01 10:28:43.811542
+Revised: 2026/12/07 16:47:22.298998
 
 The admin panel's Legal notices page: counts and a preview in every
 language, a send that needs the confirmation box and then runs after the
@@ -30,7 +30,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 
 @pytest.fixture
 def old_account(client, monkeypatch):
-    monkeypatch.setattr(legal_notices.mailer, "deliver", lambda *a: MailStatus.sent)
+    monkeypatch.setattr(legal_notices.mailer, "deliver", lambda *a, **k: MailStatus.sent)
     monkeypatch.setattr(legal_notices, "last_outcome", None)
     user_id = register(client, "oldie")["id"]
     with SessionLocal() as db:
@@ -69,7 +69,7 @@ def test_a_run_already_going_is_named_on_the_page(client, admin_enabled, old_acc
 
 def _alembic(schema: str, *args: str) -> None:
     url = f"{_PG_BASE_URL}?options=-csearch_path%3D{schema}"
-    result = subprocess.run(  # noqa: S603 (fixed argv, no shell)
+    result = subprocess.run(  # fixed argv, no shell
         [sys.executable, "-m", "alembic", *args],
         cwd=_ROOT,
         env={**os.environ, "DATABASE_URL": url},

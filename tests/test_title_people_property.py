@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:47:44.923805
-Revised: 2026/12/01 10:47:44.923805
+Revised: 2026/12/07 15:39:18.389968
 
 Item 65, property: any JSON in the credits and created_by is accepted without an error, the
 cast is capped, and every stored person row is well formed."""
@@ -63,7 +63,7 @@ def test_any_credits_are_accepted_capped_and_stored_well_formed(client, seed):
         for _ in range(3):
             credits = {"cast": _people(rng, 30), "crew": _people(rng, 30)}
             details = {"created_by": _people(rng, 3)}
-            sync_title_people(db, title, details, credits)
+            sync_title_people(db, title, details, credits=credits)
             db.flush()
         rows = db.execute(
             text(

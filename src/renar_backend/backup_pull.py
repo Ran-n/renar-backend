@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:47.874960
-Revised: 2026/12/01 10:28:23.036731
+Revised: 2026/12/07 15:39:08.930568
 
 Pull prod's nightly backups onto this PC: ``uv run backup-pull``.
 
@@ -150,7 +150,7 @@ def check_fresh(dumps: Path, today: dt.date) -> None:
         raise BackupError(f"prod's newest dump is from {newest or 'never'}; nothing pruned, check renar-backup.timer")
 
 
-def prune(dumps: Path, deleted_root: Path, today: dt.date, keep_days: int = KEEP_DAYS) -> int:
+def prune(dumps: Path, deleted_root: Path, today: dt.date, *, keep_days: int = KEEP_DAYS) -> int:
     """Delete dumps and set-aside images older than ``keep_days``; returns how many entries went."""
     cutoff = today - dt.timedelta(days=keep_days)
     removed = 0

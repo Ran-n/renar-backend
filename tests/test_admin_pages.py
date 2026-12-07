@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.231326
-Revised: 2026/12/01 10:28:32.041423
+Revised: 2026/12/07 15:39:15.133186
 
 Admin pages as a browser gets them: confirmations that hold for any
 username, links to the page that has the needed form, names for every
@@ -16,10 +16,10 @@ from datetime import timedelta
 from html.parser import HTMLParser
 
 import pytest
+from _query_count import recorded_queries
 from _race_helpers import commit_elsewhere
-from sqlalchemy import event
 
-from renar_backend.database import SessionLocal, engine
+from renar_backend.database import SessionLocal
 from renar_backend.models import Comment, CommentReport, EndpointStat, User, utcnow
 from renar_backend.routers.admin import _html, moderation
 
@@ -197,13 +197,8 @@ def test_comment_targets_cost_the_same_queries_for_any_number(client, admin_enab
         db.add_all([Comment(user_id=user["id"], parent_id=root, text=f"reply {i}") for i in range(8)])
         db.commit()
         comments = db.query(Comment).all()
-        statements: list[str] = []
-        hook = lambda conn, cur, statement, *rest: statements.append(statement)  # noqa: E731 -- a one-line recorder
-        event.listen(engine, "before_cursor_execute", hook)
-        try:
+        with recorded_queries() as statements:
             targets = moderation._comment_targets(db, comments)
-        finally:
-            event.remove(engine, "before_cursor_execute", hook)
 
     assert len(statements) == 3  # which comments still exist, their scopes, their titles: however many there are
     assert all("Heat" in cell for cell in targets.values()) and len(targets) == 9

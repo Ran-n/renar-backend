@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:40:09.511339
-Revised: 2026/12/01 10:28:30.788536
+Revised: 2026/12/07 15:39:14.226906
 
 Throwaway projects for the self-update tests, laid out like this one
 (pyproject.toml, uv.lock, alembic/, src/renar_backend/), for both sources:
@@ -88,7 +88,7 @@ def trust_test_key(monkeypatch) -> None:
     monkeypatch.setattr(release_signature, "RELEASE_KEYS", (TEST_KEY,))
 
 
-def minisig(data: bytes, version: str, blake3_hex: str | None = None, secret: bytes = TEST_SECRET) -> str:
+def minisig(data: bytes, version: str, blake3_hex: str | None = None, *, secret: bytes = TEST_SECRET) -> str:
     """A ``.minisig`` for ``data`` released as ``version``, stating
     ``blake3_hex`` (the data's own sum by default)."""
     name = f"renar_backend-{version}.tar.gz"
@@ -96,7 +96,7 @@ def minisig(data: bytes, version: str, blake3_hex: str | None = None, secret: by
     b2 = release_signature.new_blake2b()
     b2.update(data)
     comment = release_signature.trusted_comment(version, name, blake3_hex or blake3.blake3(data).hexdigest())
-    return release_signature.sign(secret, key, b2.digest(), comment)
+    return release_signature.sign(secret, key, b2.digest(), comment=comment)
 
 
 def b3_line(data: bytes, name: str) -> str:
@@ -134,9 +134,15 @@ class FakeForge:
         url = str(request.url)
         self.requests.append(url)
         if url == FEED_URL:
-            if self.feed_status != 200:
-                return httpx.Response(self.feed_status, text="nope")
-            return httpx.Response(200, json=self.feed if self.feed is not None else self.release())
+            return self._feed_response()
+        return self._file_response(url)
+
+    def _feed_response(self) -> httpx.Response:
+        if self.feed_status != 200:
+            return httpx.Response(self.feed_status, text="nope")
+        return httpx.Response(200, json=self.feed if self.feed is not None else self.release())
+
+    def _file_response(self, url: str) -> httpx.Response:
         if url.endswith(".tar.gz"):
             return httpx.Response(302, headers={"Location": "https://cdn.forge.test/blob"})
         if url == "https://cdn.forge.test/blob":
@@ -186,7 +192,7 @@ def make_pair(tmp_path: Path) -> tuple[Path, Path]:
     return origin, clone
 
 
-def push_update(tmp_path: Path, origin: Path, version: str, subjects: list[str]) -> str:
+def push_update(tmp_path: Path, origin: Path, version: str, *, subjects: list[str]) -> str:
     """Commit ``subjects`` (one each) from a second clone, bumping to
     ``version`` in the last one; returns the new origin/master sha."""
     other = tmp_path / f"other-{version}"
@@ -270,7 +276,7 @@ class FakeReloadingServer:
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 -- http.server API
+            def do_GET(self):  # the name http.server calls
                 init = outer.project / "src" / "renar_backend" / "__init__.py"
                 (outer.project / "logs" / "be-worker.json").write_text(
                     json.dumps({"pid": 1, "started_at": init.stat().st_mtime + 0.001}), encoding="utf-8"

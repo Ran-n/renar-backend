@@ -2,14 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/12/01 10:28:35.694752
+Revised: 2026/12/07 15:39:17.998863
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
 
-from sqlalchemy import event
+from _query_count import recorded_queries
 
-from renar_backend.database import SessionLocal, engine
+from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, LibraryEntry
 
 
@@ -300,16 +300,8 @@ def test_user_media_query_count_does_not_grow_with_the_library(client, alice, bo
             db.commit()
 
     def queries() -> int:
-        seen = []
-
-        def count(conn, cursor, statement, *_):
-            seen.append(statement)
-
-        event.listen(engine, "before_cursor_execute", count)
-        try:
+        with recorded_queries() as seen:
             r = client.get(f"/users/{bob_user['id']}/media", headers=headers)
-        finally:
-            event.remove(engine, "before_cursor_execute", count)
         assert r.status_code == 200
         assert {e["current_episode_name"] for e in r.json()} == {"E1"}
         return len(seen)

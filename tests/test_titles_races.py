@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:25.401369
-Revised: 2026/12/01 10:28:36.136742
+Revised: 2026/12/07 16:07:43.770840
 
 catalog/titles.py's concurrency fallbacks and local-search helpers.
 
@@ -171,7 +171,7 @@ _BACKFILLS = [
 def test_backfill_fills_missing_metadata(db, backfill, identity):
     row = _unmatched(db)
 
-    backfill(db, row, 501, TitleFill(poster_url="/p.jpg", runtime_minutes=42, total_episodes=10))
+    backfill(db, row, 501, fill=TitleFill(poster_url="/p.jpg", runtime_minutes=42, total_episodes=10))
 
     assert getattr(row, identity) == 501
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/p.jpg", 42, 10)
@@ -181,7 +181,7 @@ def test_backfill_fills_missing_metadata(db, backfill, identity):
 def test_backfill_never_overwrites_known_metadata(db, backfill, identity):
     row = _unmatched(db, poster_url="/mine.jpg", runtime_minutes=30, total_episodes=8)
 
-    backfill(db, row, 502, TitleFill(poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20))
+    backfill(db, row, 502, fill=TitleFill(poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20))
 
     assert getattr(row, identity) == 502
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/mine.jpg", 30, 8)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:54:55.646441
-Revised: 2026/12/01 11:22:08.799310
+Revised: 2026/12/07 15:39:09.400205
 
 Postgres functions/triggers that keep denormalized aggregate columns in sync
 at the database level — see docs/design-decisions.md, "users.total_watch_minutes:
@@ -27,6 +27,8 @@ same risk as an app-level delta would: the two states are guaranteed
 consistent by Postgres itself, in one place, not hand-computed at scattered
 call sites.
 """
+
+# File-size reason: today's trigger SQL kept in one place; splitting it is tracked as B29.
 
 from .constants import DEFAULT_EPISODE_RUNTIME as _DEFAULT_EPISODE_RUNTIME
 from .constants import DEFAULT_FILM_RUNTIME as _DEFAULT_FILM_RUNTIME

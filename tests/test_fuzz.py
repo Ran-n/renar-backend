@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:42:31.539562
-Revised: 2026/12/01 10:28:33.772560
+Revised: 2026/12/07 15:39:16.082350
 
 Fuzz tests (hypothesis): throw a wide range of malformed/random input at a
 few request-parsing endpoints and assert the server never 500s — a 4xx
@@ -1577,50 +1577,48 @@ def test_admin_edit_user_oversized_or_nul_value_returns_422_not_500(client, admi
         assert r.status_code == 422, f"{data!r}: expected 422, got {r.status_code}"
 
 
+def _grant_days(client, headers, user_id: int, *, days: object):
+    return client.post(
+        f"/admin/users/{user_id}/premium", data={"days": str(days)}, headers=headers, follow_redirects=False
+    )
+
+
+def _premium_until(user_id: int):
+    with SessionLocal() as db:
+        return db.get(User, user_id).premium_until
+
+
 def test_admin_grant_premium_absurd_days_clamps_instead_of_overflowing(client, admin_enabled, alice):
-    """Was two separate 500s, both plain datetime OverflowErrors raised before
-    any DB write (so main.py's DataError handler can't help): (a) a `days`
-    value so large that `timedelta(days=days)` can't even be constructed
-    (timedelta.max is ~10**9 days), and (b) granting any number of days on
-    top of an already-permanent subscription, where `base` is the 9999-01-01
-    PREMIUM_FOREVER sentinel. (b) was found by the grant-premium fuzz test
-    happening to send `forever` and then `days` in the same run. Now both
-    clamp to permanent. No upper bound on `days` was added — see
+    """Was a 500, a plain datetime OverflowError raised before any DB write (so
+    main.py's DataError handler can't help): a `days` value so large that
+    `timedelta(days=days)` can't even be constructed (timedelta.max is ~10**9
+    days). Now it clamps to permanent. No upper bound on `days` was added — see
     test_premium.py's test_admin_grant_premium_large_days_allowed."""
     user, _ = alice
     for days in (10**12, 2**40):
-        r = client.post(
-            f"/admin/users/{user['id']}/premium",
-            data={"days": str(days)},
-            headers=admin_enabled,
-            follow_redirects=False,
-        )
+        r = _grant_days(client, admin_enabled, user["id"], days=days)
         assert r.status_code == 303, f"days={days}: expected 303, got {r.status_code}:\n{r.text[:200]}"
-    db = SessionLocal()
-    try:
-        assert db.get(User, user["id"]).premium_until >= PREMIUM_FOREVER
-    finally:
-        db.close()
-    # topping up an already-permanent grant leaves it permanent, not overflowing
-    r = client.post(
-        f"/admin/users/{user['id']}/premium", data={"days": "1"}, headers=admin_enabled, follow_redirects=False
-    )
+    assert _premium_until(user["id"]) >= PREMIUM_FOREVER
+
+
+def test_admin_topping_up_a_permanent_grant_leaves_it_permanent(client, admin_enabled, alice):
+    """Was a 500 too: any days on top of the 9999-01-01 PREMIUM_FOREVER
+    sentinel overflowed. Found by the grant-premium fuzz test sending
+    `forever` and then `days` in the same run."""
+    user, _ = alice
+    assert _grant_days(client, admin_enabled, user["id"], days=10**12).status_code == 303
+    r = _grant_days(client, admin_enabled, user["id"], days=1)
     assert r.status_code == 303, r.text
-    db = SessionLocal()
-    try:
-        assert db.get(User, user["id"]).premium_until >= PREMIUM_FOREVER
-    finally:
-        db.close()
-    # and an ordinary grant on a lapsed account still behaves normally
-    db = SessionLocal()
-    try:
+    assert _premium_until(user["id"]) >= PREMIUM_FOREVER
+
+
+def test_admin_grant_on_a_lapsed_account_after_a_permanent_one_is_ordinary(client, admin_enabled, alice):
+    user, _ = alice
+    assert _grant_days(client, admin_enabled, user["id"], days=10**12).status_code == 303
+    with SessionLocal() as db:
         db.get(User, user["id"]).premium_until = None
         db.commit()
-    finally:
-        db.close()
-    r = client.post(
-        f"/admin/users/{user['id']}/premium", data={"days": "30"}, headers=admin_enabled, follow_redirects=False
-    )
+    r = _grant_days(client, admin_enabled, user["id"], days=30)
     assert r.status_code == 303, r.text
 
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 16:49:30.615616
-Revised: 2026/12/02 14:55:44.186879
+Revised: 2026/12/07 15:39:14.350204
 
 Fixtures for tests that need the real app reachable over real HTTP, not
 TestClient's in-process ASGI transport — the main motivating case is
@@ -74,7 +74,7 @@ def _spawn_logged(args: list[str], env: dict | None = None) -> tuple[subprocess.
 _START_TIMEOUT_S = 120.0
 
 
-def _wait_ready(proc: subprocess.Popen, url: str, log_path: Path, timeout: float = _START_TIMEOUT_S) -> None:
+def _wait_ready(proc: subprocess.Popen, url: str, log_path: Path, *, timeout: float = _START_TIMEOUT_S) -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if proc.poll() is not None:

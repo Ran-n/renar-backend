@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:21:49.762596
-Revised: 2026/12/01 10:28:46.406322
+Revised: 2026/12/07 15:39:19.029427
 
 The one-click update installs only releases signed with a built-in release
 key: a release without a ``.minisig`` is blocked at the check, and a bad
@@ -93,7 +93,7 @@ def test_bytes_the_signature_doesnt_cover_are_refused_after_the_download(forge):
     b2 = release_signature.new_blake2b()
     b2.update(b"other bytes")
     comment = release_signature.trusted_comment("0.2.0", "renar_backend-0.2.0.tar.gz", forge.checksum.split()[0])
-    forge.signature = release_signature.sign(TEST_SECRET, TEST_KEY, b2.digest(), comment)
+    forge.signature = release_signature.sign(TEST_SECRET, TEST_KEY, b2.digest(), comment=comment)
     _refused(forge, "not the signed one")
 
 

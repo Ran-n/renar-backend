@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:14.018888
-Revised: 2026/12/01 10:28:26.884148
+Revised: 2026/12/07 15:39:11.376867
 
 Custom lists: user-made collections of titles, independent of LibraryEntry's
 own tracking status. See models.py's List/ListItem docstrings.
@@ -63,7 +63,7 @@ def _list_detail(lst: List) -> dict:
     return out
 
 
-def _owned_list_or_404(db: Session, list_id: int, me: User, query) -> List:
+def _owned_list_or_404(db: Session, list_id: int, me: User, *, query) -> List:
     lst = query.filter(List.id == list_id).first()
     if lst is None or lst.user_id != me.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
@@ -71,12 +71,12 @@ def _owned_list_or_404(db: Session, list_id: int, me: User, query) -> List:
 
 
 def _get_owned_list(db: Session, list_id: int, me: User) -> List:
-    return _owned_list_or_404(db, list_id, me, db.query(List))
+    return _owned_list_or_404(db, list_id, me, query=db.query(List))
 
 
 def _get_owned_list_with_items(db: Session, list_id: int, me: User) -> List:
     query = db.query(List).options(selectinload(List.items).selectinload(ListItem.title_ref))
-    return _owned_list_or_404(db, list_id, me, query)
+    return _owned_list_or_404(db, list_id, me, query=query)
 
 
 @router.get("", response_model=list[ListOut])

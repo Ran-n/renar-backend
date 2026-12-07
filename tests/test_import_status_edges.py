@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.945210
-Revised: 2026/12/01 13:00:23.852948
+Revised: 2026/12/07 15:39:16.205796
 
 Status history and the Renar import: the rarer branches.
 
@@ -67,7 +67,7 @@ def test_imported_watch_events_stop_at_the_limit_and_take_utc_for_a_naive_date(c
     rows = [{"watched_at": "2020-01-01T20:00:00"}, {"watched_at": "2020-01-02T20:00:00+00:00"}]
     dropped: Counter[str] = Counter()
     with SessionLocal() as db:
-        assert renar_import._import_watch_events(db, film_id, rows, dropped) == 1
+        assert renar_import._import_watch_events(db, film_id, rows, dropped=dropped) == 1
         db.flush()
         added = db.query(WatchEvent).filter_by(media_item_id=film_id).one()
         assert added.watched_at == datetime(2020, 1, 1, 20, 0, tzinfo=UTC)
