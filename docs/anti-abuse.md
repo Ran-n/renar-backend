@@ -287,8 +287,13 @@ as this server's: a scanner just re-earns them within seconds of a restart.
   no admin-panel equivalent.
 - `TRUST_PROXY_HEADERS` must stay `false` unless there's an actual reverse
   proxy/CDN in front of the app. `client_ip()` reads the rightmost entry of
-  `X-Forwarded-For` — the hop appended by *your* proxy — when trusted;
-  without a proxy that header is entirely client-supplied, so trusting it
+  `X-Forwarded-For` — the hop appended by *your* proxy — but only when the
+  socket peer is a trusted proxy (Cloudflare's ranges or loopback,
+  `users/proxy_networks.py`); from any other peer the header is ignored, and
+  an entry that isn't an IP address falls back to the peer. An untrusted peer
+  sending the header is logged once (the Cloudflare list may be out of date:
+  compare it with https://www.cloudflare.com/ips-v4 and `ips-v6`). Without a
+  proxy that header is entirely client-supplied, so trusting it
   would let anyone spoof their apparent IP to dodge every limit above, or
   get an innocent IP (the proxy's own) banned. Same caution applies whether
   it's set via `.env` or flipped from `<ADMIN_PATH>/settings` — the live

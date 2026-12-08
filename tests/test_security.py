@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 20:45:25.157242
+Revised: 2026/12/08 20:59:09.416433
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -642,6 +642,67 @@ def test_a_local_proxy_or_cloudflare_passes_the_callers_address_on(proxy_headers
     from renar_backend.users.security import client_ip
 
     assert client_ip(_request_from(proxy, "198.51.100.7")) == "198.51.100.7"
+
+
+@pytest.mark.parametrize("forwarded", ["not-an-address", "1.2.3.4.5", "203.0.113.1,", "9" * 200])
+def test_a_forwarded_entry_that_is_not_an_address_falls_back_to_the_proxy(proxy_headers_trusted, forwarded, caplog):
+    """Regression: the rightmost entry used to be returned unchecked, so a garbage
+    or oversize value became the client's address (and its ban or exemption key).
+    An entry that isn't an IP address now falls back to the trusted proxy."""
+    from renar_backend.users.security import client_ip
+
+    with caplog.at_level("WARNING", logger="renar_backend.users.security"):
+        assert client_ip(_request_from("172.64.0.10", forwarded)) == "172.64.0.10"
+    assert "is not an IP address" in caplog.text
+
+
+def test_a_valid_ipv6_forwarded_entry_is_returned_as_written(proxy_headers_trusted):
+    from renar_backend.users.security import client_ip
+
+    assert client_ip(_request_from("172.64.0.10", "203.0.113.5, 2001:DB8::1")) == "2001:DB8::1"
+
+
+@pytest.fixture
+def fresh_warnings(monkeypatch):
+    from renar_backend.users import proxy_networks
+
+    monkeypatch.setattr(proxy_networks, "_warned_peers", set())
+    return proxy_networks
+
+
+def test_an_untrusted_peer_sending_forwarded_for_is_warned_about_once(proxy_headers_trusted, fresh_warnings, caplog):
+    """A peer outside the proxy ranges is ignored, and the operator is told once
+    (the list may be stale), not on every request."""
+    from renar_backend.users.security import client_ip
+
+    with caplog.at_level("WARNING", logger="renar_backend.users.proxy_networks"):
+        for _ in range(3):
+            assert client_ip(_request_from("198.51.100.44", "203.0.113.1")) == "198.51.100.44"
+    warnings = [record for record in caplog.records if record.levelname == "WARNING"]
+    assert len(warnings) == 1
+    assert "198.51.100.44" in warnings[0].getMessage()
+    assert "https://www.cloudflare.com/ips-v4" in warnings[0].getMessage()
+
+
+def test_the_untrusted_peer_warning_is_bounded(proxy_headers_trusted, fresh_warnings, monkeypatch, caplog):
+    from renar_backend.users.security import client_ip
+
+    monkeypatch.setattr(fresh_warnings, "_WARNED_PEERS_LIMIT", 2)
+    with caplog.at_level("WARNING", logger="renar_backend.users.proxy_networks"):
+        for n in range(5):
+            client_ip(_request_from(f"198.51.100.{100 + n}", "203.0.113.1"))
+    assert len(fresh_warnings._warned_peers) == 2
+    assert sum(record.levelname == "WARNING" for record in caplog.records) == 2
+
+
+def test_a_peer_that_is_not_an_address_is_not_warned_about(proxy_headers_trusted, fresh_warnings, caplog):
+    """'testclient' and 'unknown' are test clients or missing sockets, not
+    addresses to warn about on every test run."""
+    from renar_backend.users.security import client_ip
+
+    with caplog.at_level("WARNING", logger="renar_backend.users.proxy_networks"):
+        assert client_ip(_request_from("testclient", "203.0.113.1")) == "testclient"
+    assert not [record for record in caplog.records if record.levelname == "WARNING"]
 
 
 def test_a_peer_that_isnt_an_address_is_never_a_proxy():

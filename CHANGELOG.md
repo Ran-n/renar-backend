@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- An X-Forwarded-For entry that isn't an IP address is no longer used as the client's address: the trusted proxy's own address is used instead
+- An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge
 - A sign-in attempt is counted before its password is checked, so a burst of simultaneous guesses from one address can no longer all be checked
 - A right password signs in even after wrong guesses at the same name from other addresses have spent the account-wide budget: those wrong guesses are slowed instead of refused, while the admin code step and password changes still refuse
 - An import whose worker thread cannot start is recorded as failed and answers 503, instead of blocking the user's next import until the server restarts

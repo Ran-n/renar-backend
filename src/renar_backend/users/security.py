@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/08 20:45:10.247090
+Revised: 2026/12/08 20:59:09.387041
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -30,9 +30,12 @@ doesn't grant amnesty. If you scale to multiple workers/instances, the
 in-memory rate-limit windows would need to move to Redis too.
 
 When deployed behind a reverse proxy or CDN, set TRUST_PROXY_HEADERS=true
-so the real client IP is read from X-Forwarded-For (rightmost entry, the
-one appended by your proxy). Without it every request would appear to
-come from the proxy and one bad actor could get the proxy IP throttled.
+so the real client IP is read from X-Forwarded-For: its rightmost entry, the
+one appended by your proxy. That header is believed only from a trusted
+proxy (Cloudflare's ranges or loopback, users/proxy_networks.py); from any
+other peer it is ignored, and an entry that isn't an IP address falls back
+to the peer. Without the setting every request would appear to come from the
+proxy and one bad actor could get the proxy IP throttled.
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -57,7 +60,7 @@ from .. import site_settings, task_runs
 from ..config import settings
 from ..database import SessionLocal
 from ..models import BannedIP, Strike, utcnow
-from .proxy_networks import is_trusted_proxy
+from .proxy_networks import is_trusted_proxy, note_untrusted_forwarding, parse_forwarded_client
 
 _log = logging.getLogger(__name__)
 
@@ -511,15 +514,19 @@ def client_ip(request: Request) -> str:
     """The caller's address. X-Forwarded-For counts only when the proxy
     headers are trusted AND the request came from a trusted proxy
     (proxy_networks.py): a client reaching the origin directly can write
-    anything there."""
+    anything there. An entry that isn't an IP address falls back to the peer."""
     peer = request.client.host if request.client else "unknown"
-    if site_settings.snapshot().trust_proxy_headers and is_trusted_proxy(peer):
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            # rightmost entry = the hop appended by our own proxy;
-            # anything left of it is client-supplied and spoofable
-            return forwarded.split(",")[-1].strip()
-    return peer
+    forwarded = request.headers.get("x-forwarded-for")
+    if not forwarded or not site_settings.snapshot().trust_proxy_headers:
+        return peer
+    if not is_trusted_proxy(peer):
+        note_untrusted_forwarding(peer)
+        return peer
+    client = parse_forwarded_client(forwarded)
+    if client is None:
+        _log.warning("X-Forwarded-For from trusted proxy %s is not an IP address; using the proxy's address", peer)
+        return peer
+    return client
 
 
 def _has_valid_token(request: Request) -> bool:
