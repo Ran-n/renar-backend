@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/12/07 15:39:15.519808
+Revised: 2026/12/08 18:04:15.233296
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -12,10 +12,12 @@ subtree, reviews), plus cleanup on account deletion and the GDPR export.
 import io
 import json
 import logging
+import threading
 
 import py7zr
 import pytest
 from conftest import hard_delete
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from renar_backend.database import SessionLocal
@@ -364,3 +366,61 @@ def test_no_reactions_across_a_block(client, alice, bob, blocker_is_author):
     for target in (comment, review):
         assert _react(client, other_headers, "POST", base=target) == {404}
         assert _react(client, other_headers, "DELETE", base=target) == {204}
+
+
+# ---------- follow and block can't cross ----------
+
+
+def test_the_feed_leaves_out_a_followed_user_on_the_other_side_of_a_block(client, alice, bob):
+    """A follow left over from before the pair lock (two requests crossing)
+    must still not put the blocked side's activity in the feed."""
+    alice_user, headers = alice
+    bob_user, bob_headers = bob
+    client.post("/media", json={"media_type": "film", "title": "Alien", "status": "completed"}, headers=bob_headers)
+    with SessionLocal() as db:
+        db.add(UserBlock(blocker_id=bob_user["id"], blocked_id=alice_user["id"]))
+        db.add(Follow(follower_id=alice_user["id"], followed_id=bob_user["id"]))
+        db.commit()
+
+    assert client.get("/feed", headers=headers).json() == []
+
+
+def test_following_and_blocking_take_the_same_lock_for_a_pair(alice, bob):
+    """The pair lock is one lock whichever side acts: while one transaction
+    holds it, the other can't take it, so its check waits for the commit."""
+    alice_id, bob_id = alice[0]["id"], bob[0]["id"]
+    with SessionLocal() as holder, SessionLocal() as other:
+        blocks.lock_pair(holder, alice_id, bob_id)
+        low, high = sorted((alice_id, bob_id))
+        taken = other.execute(text("SELECT pg_try_advisory_xact_lock(:b, :a)"), {"a": low, "b": high}).scalar()
+        assert taken is True  # the reversed keys are another lock: the order is what makes it one
+        other.rollback()
+        taken = other.execute(text("SELECT pg_try_advisory_xact_lock(:a, :b)"), {"a": low, "b": high}).scalar()
+        assert taken is False
+        holder.rollback()
+        taken = other.execute(text("SELECT pg_try_advisory_xact_lock(:a, :b)"), {"a": low, "b": high}).scalar()
+        assert taken is True
+        other.rollback()
+
+
+def test_a_follow_waiting_on_a_block_sees_it_and_is_refused(client, alice, bob):
+    """The race itself: bob's block holds the pair lock; alice's follow waits,
+    then sees the committed block and answers 404, leaving no follow."""
+    alice_user, headers = alice
+    bob_user, _ = bob
+    result: dict = {}
+    with SessionLocal() as blocking:
+        blocks.lock_pair(blocking, bob_user["id"], alice_user["id"])
+        follower = threading.Thread(
+            target=lambda: result.update(
+                status=client.post(f"/users/{bob_user['id']}/follow", headers=headers).status_code
+            )
+        )
+        follower.start()
+        follower.join(timeout=1)
+        assert follower.is_alive()  # waiting on the lock
+        assert blocks.block_user(blocking, bob_user["id"], alice_user["id"]) is True  # commits, freeing the lock
+    follower.join(timeout=10)
+    assert result == {"status": 404}
+    with SessionLocal() as db:
+        assert db.query(Follow).count() == 0

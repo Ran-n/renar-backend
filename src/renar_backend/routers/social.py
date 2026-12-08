@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/07 15:39:11.564185
+Revised: 2026/12/08 18:04:15.447383
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -21,7 +21,7 @@ from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
 from ..database import get_db
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
-from ..social.blocks import blocked_pair_ids
+from ..social.blocks import blocked_pair_ids, lock_pair
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
@@ -198,6 +198,7 @@ def follow_user(
 ):
     if user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You cannot follow yourself")
+    lock_pair(db, me.id, user_id)  # a block being made between the two finishes first, then is seen below
     visible_user_or_404(user_id, me, db)
     if not _is_following(me.id, user_id, db):
         db.add(Follow(follower_id=me.id, followed_id=user_id))
@@ -349,12 +350,17 @@ def activity_feed(
 ):
     # A subquery, not a list: following thousands of accounts loads none of them.
     followed = select(Follow.followed_id).where(Follow.follower_id == me.id)
-    entries = (
+    query = (
         db.query(LibraryEntry, User)
         .join(User, LibraryEntry.user_id == User.id)
         .options(*WITH_TITLE_GENRES)
         .filter(LibraryEntry.user_id.in_(followed))
-        .order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
+    )
+    blocked = blocked_pair_ids(db, me.id)
+    if blocked:
+        query = query.filter(LibraryEntry.user_id.notin_(blocked))
+    entries = (
+        query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
         .offset(offset)
         .limit(FEED_PAGE_SIZE)
         .all()

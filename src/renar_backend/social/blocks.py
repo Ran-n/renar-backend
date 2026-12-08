@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:53.243082
-Revised: 2026/11/15 02:45:11.916872
+Revised: 2026/12/08 18:04:15.344774
 
 User blocks. A block is stored one-way (who blocked whom, because only the
 blocker may undo it) but its effect is symmetric: neither side sees the
@@ -13,13 +13,23 @@ symmetric rule lives in one place.
 
 import logging
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..models import Follow, UserBlock
 
 _log = logging.getLogger(__name__)
+
+
+def lock_pair(db: Session, one_id: int, other_id: int) -> None:
+    """Holds the pair's advisory lock until the transaction ends. Following
+    and blocking both take it before they look, so a follow can't check "no
+    block" while a block between the two is being made, and then land after
+    the block deleted the follows. The two-key form, ids in order: one lock
+    per pair whichever side acts, in a key space nothing else uses."""
+    low, high = sorted((one_id, other_id))
+    db.execute(select(func.pg_advisory_xact_lock(low, high)))
 
 
 def blocked_pair_ids(db: Session, me_id: int) -> set[int]:
@@ -37,6 +47,7 @@ def block_user(db: Session, blocker_id: int, blocked_id: int) -> bool:
     """`blocker_id` blocks `blocked_id`, and any follow between the two (both
     directions) is deleted in the same transaction. Commits. Returns whether
     a new block was made (False when it already existed)."""
+    lock_pair(db, blocker_id, blocked_id)
     already = db.query(UserBlock).filter(UserBlock.blocker_id == blocker_id, UserBlock.blocked_id == blocked_id).first()
     if already is not None:
         return False
