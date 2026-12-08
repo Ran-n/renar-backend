@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/08 20:45:25.051791
+Revised: 2026/12/08 21:16:34.471968
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -36,6 +36,12 @@ _log = logging.getLogger(__name__)
 
 
 def normalize_email(email: str) -> str:
+    """The stored form of an address: every whitespace character at either end
+    removed (str.strip), then lower-cased. The database's check,
+    ck_users_email_normalized, trims spaces only, so this is a superset of it:
+    every value written through here passes the check, and a pasted address with
+    a tab or a line break still signs in instead of failing the constraint.
+    Keep it a superset; narrowing it to spaces would reverse that."""
     return email.strip().lower()
 
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/08 20:45:10.593054
+Revised: 2026/12/08 21:16:37.910358
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -57,6 +57,17 @@ def test_older_username_with_an_at_sign_still_signs_in(client):
     user = register(client, "oldtimer")
     _set(user["id"], username="old@timer")
     assert _login(client, "old@timer").status_code == 200
+
+
+@pytest.mark.parametrize("typed", ["  Alice@Example.COM  ", "\talice@example.com\n", "\u00a0alice@example.com\u00a0"])
+def test_an_address_typed_with_any_whitespace_is_stored_in_the_form_the_database_checks(client, alice, typed):
+    """normalize_email strips every whitespace character, a superset of the
+    database check (lower(btrim(email)), spaces only). The stored form satisfies
+    that check, and the typed form still signs in."""
+    stored = credentials.normalize_email(typed)
+    assert stored == stored.strip(" ").lower()
+    _set(alice[0]["id"], email=stored)
+    assert _login(client, typed).status_code == 200
 
 
 def test_address_signs_in_whatever_its_capitals(client, alice):

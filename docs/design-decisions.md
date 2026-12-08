@@ -26,6 +26,17 @@ catalog metadata on the entry would mean N duplicate copies of the same
 poster URL for N users, and updating a title's metadata would require a
 bulk update across every user's row instead of one write.
 
+### Addresses: Python trims all whitespace, the database checks spaces only
+
+`credentials.normalize_email` strips every whitespace character (`str.strip`)
+and lower-cases; every writer of `users.email` and `pending_email` goes through
+it. The check constraints (`ck_users_email_normalized`, from migration
+95aea857ab64) say `lower(btrim(email))`, which trims spaces only. Python's
+trim is a superset, so every stored value passes the check. Narrowing the
+Python trim to spaces would let a pasted address with a tab or line break reach
+the constraint and fail there, so the asymmetry stays. The migration itself
+is shipped and isn't edited.
+
 ### An airing show is never completed
 
 `catalog/progress.py` owns the watch-status rules every progress path
