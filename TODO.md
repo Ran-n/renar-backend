@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **17** | **34** |
+| **19** | **34** |
 
-Next item number: 80
+Next item number: 82
 
 ## Index
 
@@ -46,6 +46,8 @@ Next item number: 80
 - [77. Authenticator code at app login: optional for users, required for admins](#77-authenticator-code-at-app-login-optional-for-users-required-for-admins)
 - [78. Make usernames unique regardless of case, spaces and look-alike letters](#78-make-usernames-unique-regardless-of-case-spaces-and-look-alike-letters)
 - [79. Answer "is this username free?" for the signup's live check](#79-answer-is-this-username-free-for-the-signups-live-check)
+- [80. Count requests in memory and write the counters in batches](#80-count-requests-in-memory-and-write-the-counters-in-batches)
+- [81. Put time limits on database statements and idle transactions](#81-put-time-limits-on-database-statements-and-idle-transactions)
 
 ## Adding an item
 
@@ -1120,3 +1122,102 @@ registered right now, with the same rule as the signup itself.
 - [ ] Every Behaviour case has a passing test.
 - [ ] The register route and the check use one function, proven by the property test.
 - [ ] Ruff, the limits test and the full suite with the coverage gate pass.
+
+## 80. Count requests in memory and write the counters in batches
+
+**Why:** `UsageTrackingMiddleware` (`users/usage.py`) runs `_record` after every
+tracked response: it opens its own session from the pool (5 + 10 overflow,
+`database.py`), upserts the `endpoint_stats` row for (method, route, user) and,
+for signed-in calls, the `request_days` row, then commits. Every anonymous call
+to one route shares a single row (`UNIQUE NULLS NOT DISTINCT`), so a burst of
+anonymous traffic (the image proxy, `/auth/login`) queues on that row's lock
+while each waiting request holds a pool connection and one of the 80 worker
+threads. Found by the 2026-12-08 sweep; not measured yet.
+**Goal:** request counting costs no database round trip per request, and the
+admin usage dashboard shows the same numbers, at most a few seconds late.
+
+### Behaviour
+- A request adds 1 to an in-memory counter keyed by (method, route template,
+  user id or none, day); nothing is written during the request.
+- A background flusher writes all pending counters every 5 seconds in one
+  transaction (one upsert per key with `count = count + n`), and once more at
+  shutdown.
+- A failed flush is logged at ERROR with the number of hits it held and
+  retried with the next batch (the hits are added back, not lost); after 3
+  failed flushes in a row the oldest batch is dropped with an ERROR naming its
+  size, so memory stays bounded.
+- A deleted user's pending hits are attributed to no one, as today.
+
+### Out of scope
+- What is counted and how the dashboard reads it.
+
+### Implementation
+1. Measure first: run `uv run be` locally, fire 500 concurrent anonymous
+   requests at one route (a short script with httpx and a thread pool), and
+   write down the p95 latency and pool waits before the change.
+2. `users/usage.py`: replace `_record` per request with a thread-safe
+   `_Pending` map (a lock around a dict of counts) and a `flush()` that
+   swaps the map out under the lock, then upserts outside it.
+3. `main.py` lifespan: start the flusher task (every 5 s, `anyio` sleep loop)
+   and call `flush()` once at shutdown, before the engine is disposed.
+4. Repeat the step-1 measurement and record both numbers in
+   `docs/design-decisions.md` (usage tracking section).
+
+### Tests
+- `tests/test_usage.py`: 50 calls produce one upsert of 50 after a flush;
+  anonymous and signed-in keys stay apart; a failing flush keeps the hits for
+  the next one; shutdown flushes; a deleted user's hits go to no one.
+
+### Docs
+- `docs/design-decisions.md`: the batching, the 5-second delay and the
+  measurements. Changelog: "Request counting no longer writes to the database
+  on every request".
+
+### Done when
+- [ ] The before/after measurements are in the design doc.
+- [ ] The tests above pass with the full suite and its coverage gate.
+
+## 81. Put time limits on database statements and idle transactions
+
+**Why:** the app engine (`database.py`) sets only `connect_timeout=5`. A
+runaway query, or a transaction left open by a bug, holds a pooled connection
+(and its locks) until the server restarts. Found by the 2026-12-08 sweep.
+**Goal:** a statement that runs too long, or a transaction idle too long, is
+ended by Postgres and the request answers 503 with a logged error, while the
+legitimately long jobs keep working.
+
+### Behaviour
+- Request handlers: `statement_timeout` and
+  `idle_in_transaction_session_timeout`, values chosen in step 1.
+- Background jobs that legitimately run long (imports, title merges, the
+  account purge, backups, Alembic migrations) use a session or engine without
+  the statement limit, or a larger one, named in the code with the reason.
+- A timeout raises in the request; it is logged at ERROR with the route and
+  answered 503 "The server is busy, please try again", never a 500.
+
+### Out of scope
+- Making slow queries faster (separate items if step 1 finds any).
+
+### Implementation
+1. Measure: turn on `log_min_duration_statement = 1000` on the dev database
+   for a day of normal use, and time the long jobs above; pick limits about
+   10 times the slowest normal request statement.
+2. `database.py`: pass the limits through
+   `connect_args={"options": "-c statement_timeout=... -c idle_in_transaction_session_timeout=..."}`
+   for the request engine; add a second engine (or `SET LOCAL` per job) for
+   the long jobs.
+3. `main.py`: an exception handler for `sqlalchemy.exc.OperationalError` with
+   SQLSTATE 57014 (query_canceled) that logs and answers 503.
+
+### Tests
+- A request running `SELECT pg_sleep(...)` past a lowered limit answers 503
+  and logs; a long job's session is not limited; an idle transaction is ended.
+
+### Docs
+- `docs/design-decisions.md` and `docs/environment-variables.md` if the limits
+  are configurable. Changelog: "Database statements and idle transactions have
+  time limits".
+
+### Done when
+- [ ] The measured numbers and chosen limits are in the design doc.
+- [ ] The tests pass with the full suite and its coverage gate.
