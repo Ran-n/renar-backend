@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/08 22:21:53.629291
+Revised: 2026/12/08 23:27:20.642357
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -50,6 +50,7 @@ from ..users.auth import create_access_token, get_current_user, hash_password
 from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
 from ..users.email_confirmation import cancel_email_change, claim_code, claim_send_slot, create_and_send_code
 from ..users.premium import FREE_EPISODE_LABEL_STYLES, FREE_PROGRESS_STYLES, FREE_THEMES, premium_active
+from ..users.proxy_networks import is_loopback
 from ..users.security import client_ip
 from ..users.turnstile import (
     MAX_TURNSTILE_TOKEN_LENGTH,
@@ -188,16 +189,37 @@ def _rejected(status_code: int, detail: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail=detail)
 
 
+_LOOPBACK_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def _is_local_request(request: Request) -> bool:
+    """A request to this machine, from this machine: a local dev setup. Both
+    sides are checked because the Host header is the client's to write; the
+    socket peer isn't. Through Cloudflare the Host is always the public name,
+    and on the direct port the peer is the remote address."""
+    peer = request.client.host if request.client else ""
+    return request.url.hostname in _LOOPBACK_NAMES and is_loopback(peer)
+
+
+def _turnstile_secret(request: Request, ss: SiteSettings) -> str | None:
+    """The secret to check the token with; None skips the check. An empty
+    string makes verify_turnstile refuse (503), except on a local dev setup,
+    which has no Turnstile keys and skips the check with a warning."""
+    if not ss.turnstile_enabled:
+        return None
+    secret = settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    if not secret and _is_local_request(request):
+        _log.warning("Turnstile has no secret key; skipping the check for a local request")
+        return None
+    return secret
+
+
 def _require_registration_allowed(data: UserCreate, request: Request, ss: SiteSettings) -> None:
     if not ss.registration_open:
         raise _rejected(status.HTTP_403_FORBIDDEN, "Registration is currently closed")
     if not data.accepts_terms:
         raise _rejected(status.HTTP_422_UNPROCESSABLE_CONTENT, "You must accept the Terms of Service")
-    secret_key = (
-        settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
-        if ss.turnstile_enabled
-        else None
-    )
+    secret_key = _turnstile_secret(request, ss)
     try:
         verified = verify_turnstile(data.turnstile_token, client_ip(request), secret_key=secret_key)
     except TurnstileNotConfigured as exc:

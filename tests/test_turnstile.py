@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/08 22:21:53.967108
+Revised: 2026/12/08 23:27:20.734516
 
 Cloudflare Turnstile gate on /auth/register. Mocks the siteverify HTTP call
 (no real network dependency in the suite) — verify_turnstile() itself is a
@@ -421,3 +421,36 @@ def test_expired_widget_session_is_unknown_before_it_is_purged(client):
         assert not turnstile_module.widget_session_exists(db, session_id)
         assert turnstile_module.get_widget_token(db, session_id) is None
         assert turnstile_module.set_widget_token(db, session_id, "late") is False
+
+
+REGISTER = {"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD}
+
+
+@pytest.mark.parametrize(("host", "peer"), [("localhost", "127.0.0.1"), ("127.0.0.1", "127.0.0.1"), ("[::1]", "::1")])
+def test_a_local_dev_setup_without_keys_registers_without_a_check(host, peer, caplog):
+    """The user's choice (2026-12-08): closed everywhere, but a request to this
+    machine from this machine (a local dev setup has no Turnstile keys) skips
+    the check, with a warning."""
+    from fastapi.testclient import TestClient
+
+    from renar_backend.main import app
+
+    _set_admin_toggle(True)
+    local = TestClient(app, base_url=f"http://{host}", client=(peer, 50000))
+    with caplog.at_level(logging.WARNING, logger="renar_backend.routers.auth"):
+        r = local.post("/auth/register", json=REGISTER)
+    assert r.status_code == 201, r.text
+    assert "skipping the check for a local request" in caplog.text
+
+
+@pytest.mark.parametrize(("host", "peer"), [("localhost", "203.0.113.5"), ("testserver", "127.0.0.1")])
+def test_only_both_sides_local_skip_the_check(host, peer):
+    """The Host header is the client's to write: a remote peer naming localhost,
+    or a local proxy (cloudflared) carrying a public name, still gets the 503."""
+    from fastapi.testclient import TestClient
+
+    from renar_backend.main import app
+
+    _set_admin_toggle(True)
+    remote = TestClient(app, base_url=f"http://{host}", client=(peer, 50000))
+    assert remote.post("/auth/register", json=REGISTER).status_code == 503

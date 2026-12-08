@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 19:08:31.852954
-Revised: 2026/12/08 20:59:09.358633
+Revised: 2026/12/08 23:27:20.672518
 
 The peers whose X-Forwarded-For is believed (users/security.py client_ip):
 Cloudflare's proxies, and loopback (a reverse proxy or a Cloudflare Tunnel
@@ -20,7 +20,7 @@ current IP ranges"), fetched 2026-12-08; the page was last updated
 import logging
 import threading
 from functools import cache
-from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
+from ipaddress import IPv4Address, IPv4Network, IPv6Address, IPv6Network, ip_address, ip_network
 
 _log = logging.getLogger(__name__)
 
@@ -65,15 +65,28 @@ def _trusted() -> tuple[IPv4Network | IPv6Network, ...]:
     return tuple(ip_network(cidr) for cidr in (*CLOUDFLARE_RANGES, *LOOPBACK_RANGES))
 
 
-def is_trusted_proxy(peer: str) -> bool:
-    """Whether the socket peer `peer` is a proxy whose forwarded address counts."""
+def _peer_address(peer: str) -> IPv4Address | IPv6Address | None:
+    """The socket peer as an address, an IPv4-mapped IPv6 one unwrapped; None
+    for "unknown" or a test client's name."""
     try:
         address = ip_address(peer)
     except ValueError:
-        return False  # "unknown" or a test client's name: not a proxy
+        return None
     if address.version == 6 and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped
-    return any(address in network for network in _trusted())
+        return address.ipv4_mapped
+    return address
+
+
+def is_trusted_proxy(peer: str) -> bool:
+    """Whether the socket peer `peer` is a proxy whose forwarded address counts."""
+    address = _peer_address(peer)
+    return address is not None and any(address in network for network in _trusted())
+
+
+def is_loopback(peer: str) -> bool:
+    """Whether the socket peer `peer` is this machine (IPv4-mapped forms included)."""
+    address = _peer_address(peer)
+    return address is not None and address.is_loopback
 
 
 def parse_forwarded_client(forwarded: str) -> str | None:

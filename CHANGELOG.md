@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 19:36:44.381211
++ Revised: 	2026/12/08 23:31:10.070585
 -->
 
 # Changelog
@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The release signing key is created owner-only from the start, instead of readable by other users on the machine
 - A production deploy checks its database dump before stopping the server, and keeps only the newest 10 dumps and code archives on the server
 - An invite code's expiry entered with a time zone offset is stored as that instant, instead of being read as UTC and landing hours late
-- Registration is refused with 503 when Turnstile is switched on and no secret key serves the host, instead of passing unchecked; the widget page answers 404 when Turnstile is off, and the callback refuses tokens longer than 2048 characters
+- Registration is refused with 503 when Turnstile is switched on and no secret key serves the host, instead of passing unchecked (a local dev setup, reached at localhost from the same machine, still registers without keys); the widget page answers 404 when Turnstile is off, and the callback refuses tokens longer than 2048 characters
 - A failure after the server stop during a production deploy rolls back for any error, including command output that isn't UTF-8, instead of leaving prod stopped
 - An import whose job fails to start no longer locks the user out of imports until the server restarts: the claim and the importer slot are given back, and the error is raised
 - The prod backup pull retries and logs any failure, not only the expected kinds, and exits 1 instead of printing a traceback
