@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A failure after the server stop during a production deploy rolls back for any error, including command output that isn't UTF-8, instead of leaving prod stopped
 - An import whose job fails to start no longer locks the user out of imports until the server restarts: the claim and the importer slot are given back, and the error is raised
 - The prod backup pull retries and logs any failure, not only the expected kinds, and exits 1 instead of printing a traceback
 - A custom poster or backdrop download uses the image connection pool, so a burst of image downloads no longer uses up the connections that search and details share with TMDB's JSON calls
