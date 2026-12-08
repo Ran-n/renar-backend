@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/08 20:49:58.413906
+Revised: 2026/12/09 00:38:11.144063
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -84,6 +84,7 @@ from ..models import (
     WatchStatus,
     normalize_title_key,
 )
+from ..schemas.lists import MAX_ITEMS_PER_LIST
 from ..tmdb.tmdb_http import POSTER_BASE, tmdb_get
 from ..tvdb.tvdb_store import (
     fetch_series_episodes,
@@ -1513,6 +1514,11 @@ class _Import:
             if title_id in existing_title_ids:
                 # Item already present in this list (from a prior import
                 # run or an earlier object in the same pass); skip silently.
+                summary["list_items_skipped"] += 1
+                continue
+            if len(existing_title_ids) >= MAX_ITEMS_PER_LIST:
+                # The same cap the app's own add obeys (routers/lists.py):
+                # past it a list can't be reordered any more.
                 summary["list_items_skipped"] += 1
                 continue
             existing_title_ids.add(title_id)

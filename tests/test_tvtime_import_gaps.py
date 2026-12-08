@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/12/01 10:28:36.962945
+Revised: 2026/12/09 00:38:11.172455
 
 Targeted gap-fill tests for tvtime_import.py — covering every uncovered
 line/branch range not already exercised by test_imports.py and test_tvdb_fallback.py.
@@ -2350,3 +2350,25 @@ def test_import_show_skipped_when_upsert_returns_none_no_error(client, alice, mo
     assert summary.get("error") is None
     assert summary["skipped"] == 1
     assert summary["errors"] == 0
+
+
+def test_import_stops_adding_to_a_list_at_the_list_cap(client, alice, monkeypatch):
+    """Regression: the import wrote list items past the cap the app's own add
+    obeys (MAX_ITEMS_PER_LIST), leaving a list that can't be reordered. Past
+    the cap, items are counted as skipped."""
+    user, _headers = alice
+    _patch_tmdb(monkeypatch)
+    monkeypatch.setattr(imports_mod, "MAX_ITEMS_PER_LIST", 1)
+    shows = {"200": {"id": 501, "name": "First"}, "201": {"id": 502, "name": "Second"}}
+    monkeypatch.setattr(imports_mod, "_find_tv_by_tvdb", shows.get)
+
+    objects = _objects_str(
+        {"type": "series", "id": "200", "uuid": "s1"},
+        {"type": "series", "id": "201", "uuid": "s2"},
+    )
+    summary = _run(user["id"], _build_zip(lists=[_make_list_row(name="Capped", objects=objects)]))
+    assert summary.get("error") is None
+    assert (summary["list_items"], summary["list_items_skipped"]) == (1, 1)
+    with SessionLocal() as db:
+        lst = db.query(List).filter_by(user_id=user["id"], name="Capped").one()
+        assert db.query(ListItem).filter_by(list_id=lst.id).count() == 1
