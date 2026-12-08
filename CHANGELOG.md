@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 18:41:26.552950
++ Revised: 	2026/12/08 19:36:44.381211
 -->
 
 # Changelog
@@ -21,6 +21,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Pairing a phone with a code made before the account lost its admin role, or was banned or closed, is refused instead of failing with a server error
 - Aired, upcoming and release-date checks use the UTC date everywhere, so the day no longer turns at a different hour depending on the server's time zone
 - A custom poster picked from TMDB is refused as soon as its download passes 6 MB, the same limit as an uploaded image, instead of being read whole first
+- With `TRUST_PROXY_HEADERS` on, `X-Forwarded-For` is only believed from Cloudflare's published ranges or the local machine, so a client reaching the server directly can't fake its address to dodge the per-address limits
+- Wrong admin passwords are counted per account as well as per address, so guessing one admin's password from many addresses runs into the same back-off
+- Imports in progress can hold at most 400 MB of uploads between them; past that the server answers "busy, try again" instead of running out of memory
+- Two confirmation-e-mail resends sent at the same moment can no longer both pass the hourly limit
 
 ## [0.28.0] - 2026-12-08
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/01 10:28:35.507483
+Revised: 2026/12/08 19:08:31.939894
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -510,9 +510,50 @@ def test_client_ip_reads_x_forwarded_for_when_trust_proxy_enabled():
 
     class _FakeRequest:
         headers = _FakeHeaders({"x-forwarded-for": "203.0.113.1, 10.0.0.1"})
-        client = type("c", (), {"host": "10.9.9.9"})()  # the proxy itself: must not be returned
+        client = type("c", (), {"host": "172.64.0.10"})()  # a Cloudflare proxy: must not be returned
 
     assert client_ip(_FakeRequest()) == "10.0.0.1"
+
+
+def _request_from(peer: str, forwarded: str | None):
+    """A request whose socket peer is `peer`, carrying `forwarded` as X-Forwarded-For."""
+    headers = {} if forwarded is None else {"x-forwarded-for": forwarded}
+    return type("R", (), {"headers": headers, "client": type("c", (), {"host": peer})()})()
+
+
+@pytest.fixture
+def proxy_headers_trusted():
+    from renar_backend import site_settings as _ss
+    from renar_backend.database import SessionLocal
+    from renar_backend.site_settings import get_site_settings
+
+    with SessionLocal() as db:
+        get_site_settings(db).trust_proxy_headers = True
+        db.commit()
+    _ss.current()
+
+
+@pytest.mark.parametrize("forged", ["127.0.0.1", "198.51.100.7, 127.0.0.1"])
+def test_a_client_reaching_the_origin_directly_cant_choose_its_address(proxy_headers_trusted, forged):
+    """The legacy :8882 port reaches the origin without Cloudflare: a header
+    written there must not pass for an exempt address or frame a victim."""
+    from renar_backend.users.security import client_ip
+
+    assert client_ip(_request_from("203.0.113.9", forged)) == "203.0.113.9"
+
+
+@pytest.mark.parametrize("proxy", ["127.0.0.1", "::1", "2606:4700::6810:84e5", "::ffff:104.16.1.1"])
+def test_a_local_proxy_or_cloudflare_passes_the_callers_address_on(proxy_headers_trusted, proxy):
+    from renar_backend.users.security import client_ip
+
+    assert client_ip(_request_from(proxy, "198.51.100.7")) == "198.51.100.7"
+
+
+def test_a_peer_that_isnt_an_address_is_never_a_proxy():
+    from renar_backend.users.proxy_networks import is_trusted_proxy
+
+    assert not is_trusted_proxy("unknown")
+    assert not is_trusted_proxy("testclient")
 
 
 def test_client_ip_falls_back_to_client_host_when_no_forwarded_header():

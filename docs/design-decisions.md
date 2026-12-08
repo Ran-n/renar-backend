@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/07 16:18:05.647849
++ Revised: 	2026/12/08 19:08:46.721882
 -->
 
 # Design decisions
@@ -1514,6 +1514,9 @@ handled rather than avoided: `api.renar.app`'s DNS record is now proxied
 is `true` in prod — `client_ip()` (`users/security.py`) reads the rightmost
 `X-Forwarded-For` entry, which in a direct client→Cloudflare→origin chain
 (nothing else in between) is exactly the real client IP Cloudflare set.
+It reads it only when the socket peer is one of Cloudflare's ranges or
+loopback (`users/proxy_networks.py`, added 2026-12-08): the `:8882` path
+below reaches the origin directly, so its header is the client's own.
 Traffic to the legacy `:8882` port (baked into already-shipped clients, see
 `renar-dev-prod-domain-split`) still reaches the origin directly — Cloudflare
 only proxies 80/443, so that path gets no WAF/DDoS protection and does

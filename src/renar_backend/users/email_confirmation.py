@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/12/07 15:57:13.116566
+Revised: 2026/12/08 19:11:00.848223
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -23,6 +23,7 @@ backgrounded so an outage never blocks register/login/resend.
 
 import logging
 import secrets
+import threading
 import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime, timedelta
@@ -233,6 +234,9 @@ RESEND_WINDOW_MINUTES = 5
 RESEND_LIMIT = 3
 
 _resend_attempts: dict[int, deque[float]] = defaultdict(deque)
+# Requests run in worker threads: prune, check and append are one step, or
+# simultaneous resends would each see room and all send.
+_resend_lock = threading.Lock()
 
 
 def _prune(dq: deque[float], cutoff: float) -> None:
@@ -245,16 +249,18 @@ def claim_send_slot(user_id: int) -> None:
     if not settings.abuse_guard_enabled:
         return
     now = time.time()
-    dq = _resend_attempts[user_id]
-    _prune(dq, now - RESEND_WINDOW_MINUTES * _MINUTE)
-    if len(dq) >= RESEND_LIMIT:
-        retry_after = int(dq[0] + RESEND_WINDOW_MINUTES * _MINUTE - now) + 1
+    with _resend_lock:
+        dq = _resend_attempts[user_id]
+        _prune(dq, now - RESEND_WINDOW_MINUTES * _MINUTE)
+        retry_after = int(dq[0] + RESEND_WINDOW_MINUTES * _MINUTE - now) + 1 if len(dq) >= RESEND_LIMIT else 0
+        if not retry_after:
+            dq.append(now)
+    if retry_after:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Too many resend requests. Please wait before trying again.",
             headers={"Retry-After": str(retry_after)},
         )
-    dq.append(now)
 
 
 # ---------------------------------------------------------------------------

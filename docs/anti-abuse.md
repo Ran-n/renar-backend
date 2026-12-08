@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/08 13:07:34.859286
++ Revised: 	2026/12/08 19:08:46.687677
 -->
 
 # Anti-abuse system
@@ -286,6 +286,14 @@ as this server's: a scanner just re-earns them within seconds of a restart.
   it's set via `.env` or flipped from `<ADMIN_PATH>/settings` — the live
   value lives in `site_settings.trust_proxy_headers` (see below), so
   changing it takes effect immediately, with no restart to catch a mistake.
+  Even when it's `true`, the header only counts for a request whose socket
+  peer is a trusted proxy: Cloudflare's published ranges or loopback (a
+  local reverse proxy or Cloudflare Tunnel), listed in
+  `users/proxy_networks.py`. A client that reaches the origin directly
+  (the legacy `:8882` port bypasses Cloudflare) is judged by its own socket
+  address, so it can neither claim an exempt IP nor frame a victim's IP
+  with a honeypot hit. Refresh the ranges from
+  <https://www.cloudflare.com/ips/> when Cloudflare changes them.
 - All tunables are environment variables (used as seed defaults — see
   the section below) — see
   [environment-variables.md](environment-variables.md) for the full list of

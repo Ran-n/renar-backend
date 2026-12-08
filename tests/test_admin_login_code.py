@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/08 13:07:57.598021
+Revised: 2026/12/08 19:09:22.932313
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -225,6 +225,37 @@ def test_a_right_code_clears_the_accounts_failures(client, ada, enrolled, clock,
         ok = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
         assert ok.status_code == 303
         assert security.admin_code_subject(ada["id"]) not in security._login_failures_by_account
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()
+
+
+def test_wrong_passwords_from_many_addresses_put_the_name_under_backoff(client, enrolled, monkeypatch):
+    """The password step has its own per-account budget: guesses spread over
+    addresses, in any letter case, still meet it, and then even the right
+    password waits."""
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _Lowered(real_current()))
+    monkeypatch.setattr(security, "client_ip", lambda request: request.headers.get("x-test-ip", "testclient"))
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    try:
+        for n, name in enumerate(("ada", "ADA", " Ada ")):
+            r = client.post(
+                "/admin/login",
+                data={"username": name, "password": "not the password"},
+                headers={"x-test-ip": f"203.0.113.{n}"},
+                follow_redirects=False,
+            )
+            assert r.status_code == 401
+        blocked = client.post(
+            "/admin/login",
+            data={"username": "ada", "password": PASSWORD},
+            headers={"x-test-ip": "203.0.113.9"},
+            follow_redirects=False,
+        )
+        assert blocked.status_code == 429 and "Too many wrong passwords" in blocked.text
     finally:
         security._login_failures_by_key.clear()
         security._login_failures_by_account.clear()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/11/25 10:25:54.764311
+Revised: 2026/12/08 19:11:39.133929
 
 One upload endpoint, many import origins: POST /import takes whatever file
 the user picked, auto-detects which registered importer it belongs to (by
@@ -73,6 +73,34 @@ MAX_CONCURRENT_UPLOADS = 5
 _upload_slots = threading.Semaphore(MAX_CONCURRENT_UPLOADS)
 
 MAX_UPLOAD_BYTES = 200 * 1024 * 1024
+# The bytes of every upload are held from the read to the end of its import,
+# so the slot caps alone (5 + 3 runs, plus reads) would allow well over a
+# gigabyte. One budget for all of them: two of the largest uploads.
+MAX_BYTES_IN_FLIGHT = 2 * MAX_UPLOAD_BYTES
+
+
+class _ByteBudget:
+    """Bytes held by uploads and running imports, across every request."""
+
+    def __init__(self, limit: int):
+        self._limit = limit
+        self._used = 0
+        self._lock = threading.Lock()
+
+    def take(self, size: int) -> bool:
+        with self._lock:
+            if self._used + size > self._limit:
+                return False
+            self._used += size
+            return True
+
+    def give(self, size: int) -> None:
+        with self._lock:
+            self._used -= size
+
+
+_bytes_in_flight = _ByteBudget(MAX_BYTES_IN_FLIGHT)
+_BUSY = "Too many imports running right now. Please try again shortly."
 
 
 def _detect(data: bytes):
@@ -100,6 +128,26 @@ async def _read_upload(file: UploadFile, claimed_kind: str | None):
     return data, importer
 
 
+async def _claim_and_read(file: UploadFile, claimed_kind: str | None, user_id: int):
+    """Read the upload under the read slots, then claim its importer's run
+    slot and the user's one running job; the importer and the bytes."""
+    if not _upload_slots.acquire(blocking=False):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_BUSY)
+    try:
+        data, importer = await _read_upload(file, claimed_kind)
+    finally:
+        _upload_slots.release()
+    if not importer.acquire_slot():
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_BUSY)
+    # Atomic check-and-set: if a concurrent request for the same user won the
+    # race between is_running and here, try_start_job returns False and the
+    # slot is released rather than launching a duplicate thread.
+    if not await anyio.to_thread.run_sync(importer.try_start_job, user_id):
+        importer.release_slot()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running")
+    return importer, data
+
+
 @router.get("/sources", response_model=list[ImportSourceOut])
 def import_sources():
     return [{"kind": importer.KIND, "label": importer.LABEL} for importer in IMPORTERS]
@@ -113,27 +161,18 @@ async def import_data(
 ):
     if any(importer.is_running(user.id) for importer in IMPORTERS):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running")
-    if not _upload_slots.acquire(blocking=False):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many imports running right now. Please try again shortly.",
-        )
+    # The whole body is parsed before this runs, so the size is known; an
+    # unknown one counts as the largest allowed.
+    held = min(file.size or MAX_UPLOAD_BYTES, MAX_UPLOAD_BYTES)
+    if not _bytes_in_flight.take(held):
+        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=_BUSY)
+    started = False
     try:
-        data, importer = await _read_upload(file, claimed_kind)
+        importer, data = await _claim_and_read(file, claimed_kind, user.id)
+        started = True
     finally:
-        _upload_slots.release()
-
-    if not importer.acquire_slot():
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many imports running right now. Please try again shortly.",
-        )
-    # Atomic check-and-set: if a concurrent request for the same user won the
-    # race between is_running (above) and here, try_start_job returns False
-    # and we release the slot rather than launching a duplicate thread.
-    if not await anyio.to_thread.run_sync(importer.try_start_job, user.id):
-        importer.release_slot()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running")
+        if not started:
+            _bytes_in_flight.give(held)
 
     def _run():
         try:
@@ -141,6 +180,7 @@ async def import_data(
         finally:
             importer.finish_user(user.id)
             importer.release_slot()
+            _bytes_in_flight.give(held)
 
     threading.Thread(target=_run, daemon=True).start()
     return {"status": "started", "kind": importer.KIND}

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/08 13:07:57.668987
+Revised: 2026/12/08 19:09:22.997831
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -23,6 +23,7 @@ from .auth import hash_password, verify_password
 from .security import (
     Subject,
     admin_code_subject,
+    admin_password_subject,
     check_login_allowed,
     note_login_failure,
     note_login_success,
@@ -113,7 +114,7 @@ def reset_backoff(user: User) -> None:
     """Forget every failure that keeps this account from being signed in to
     (admin action): what its owner types, and the account's own budgets."""
     subjects = (user.username, user.email, _login_subject(user), _password_change_subject(user))
-    for subject in (*subjects, admin_code_subject(user.id)):
+    for subject in (*subjects, admin_code_subject(user.id), admin_password_subject(user.username)):
         reset_login_backoff(subject)
 
 

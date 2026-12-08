@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/08 16:28:41.965278
+Revised: 2026/12/08 19:09:22.966271
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -112,6 +112,7 @@ def _page(*, username: str = "", next_path: str = _P, error: str | None = None) 
 
 
 WRONG_CREDENTIALS = "Wrong username or password."
+TOO_MANY_PASSWORDS = "Too many wrong passwords for this account. Wait a few minutes and try again."
 WRONG_CODE = "Wrong code."
 # where a signed-in session that isn't a full one yet goes: its own sign-in step
 STAGE_PAGES = {admin_session.STAGE_CODE: f"{_P}/login/code", admin_session.STAGE_ENROL: f"{_P}/enrol"}
@@ -191,12 +192,19 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
     require_configured(db)
     ip = security.client_ip(request)
     target = safe_next(form.next)
+    # Per account as well as per IP: guesses spread over many addresses still meet one budget.
+    subject = security.admin_password_subject(form.username)
+    if security.under_backoff(subject, ip):
+        _log.warning("admin password step under backoff ip=%s", ip)
+        return HTMLResponse(_page(username=form.username, next_path=target, error=TOO_MANY_PASSWORDS), status_code=429)
     sign_in = admin_login.check_password(db, form.username, form.password)
     if sign_in is None:
         # not the typed username: a password lands in that field now and then
         _log.warning("admin login failed ip=%s", ip)
+        security.note_login_failure(subject, ip)
         strike(ip)
         return HTMLResponse(_page(username=form.username, next_path=target, error=WRONG_CREDENTIALS), status_code=401)
+    security.note_login_success(subject, ip)
     if sign_in.stage == admin_session.STAGE_ENROL:
         _log.warning("admin %s signed in to set up an authenticator ip=%s", sign_in.username, ip)
     else:

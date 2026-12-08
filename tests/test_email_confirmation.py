@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/07 15:39:15.772863
+Revised: 2026/12/08 19:11:00.879929
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -15,6 +15,7 @@ register through the API directly to exercise the unconfirmed path itself.
 # File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import logging
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -1091,3 +1092,26 @@ def test_registration_logs_carry_ids_not_what_was_typed(client, caplog):
     assert f"id={user['id']}" in caplog.text
     assert "registration rejected" in caplog.text
     assert "typedname" not in caplog.text
+
+
+def test_simultaneous_resends_never_pass_the_limit(guard_on, monkeypatch):
+    """Twelve requests at once for one account: exactly RESEND_LIMIT get a slot.
+    A slow prune widens the window the old unlocked check lost the race in."""
+    real_prune = ec._prune
+
+    def slow_prune(dq, cutoff):
+        time.sleep(0.01)
+        real_prune(dq, cutoff)
+
+    monkeypatch.setattr(ec, "_prune", slow_prune)
+
+    def claim(_):
+        try:
+            ec.claim_send_slot(4242)
+        except HTTPException:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        granted = sum(pool.map(claim, range(12)))
+    assert granted == ec.RESEND_LIMIT

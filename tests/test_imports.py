@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/07 15:39:16.272133
+Revised: 2026/12/08 19:11:53.398371
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -13,6 +13,7 @@ TV Time import reconciliation: merging into titles the user already tracks
 import csv
 import io
 
+import pytest
 from _gdpr_zip import build_gdpr_zip, make_list_row
 
 import renar_backend.users.tvtime_import as imports_mod
@@ -1203,6 +1204,47 @@ def test_import_rejects_concurrent_duplicate_start(client, alice, monkeypatch):
     data = _build_zip()
     r = client.post("/import", files={"file": ("export.zip", data, "application/zip")}, headers=headers)
     assert r.status_code == 409
+
+
+def test_import_rejects_when_the_byte_budget_is_spent(client, alice, monkeypatch):
+    """Uploads and running imports share one byte budget: when it is spent a
+    new upload waits (429), however many slots are free."""
+    from renar_backend.routers import imports as router_mod
+
+    _, headers = alice
+    monkeypatch.setattr(router_mod, "_bytes_in_flight", router_mod._ByteBudget(10))
+    data = _build_zip()
+    r = client.post("/import", files={"file": ("export.zip", data, "application/zip")}, headers=headers)
+    assert r.status_code == 429
+
+
+@pytest.mark.parametrize("refusal", ["unrecognized", "importer_full", "duplicate"])
+def test_a_refused_import_gives_its_bytes_back(client, alice, monkeypatch, refusal):
+    from renar_backend.routers import imports as router_mod
+
+    _, headers = alice
+    budget = router_mod._ByteBudget(router_mod.MAX_BYTES_IN_FLIGHT)
+    monkeypatch.setattr(router_mod, "_bytes_in_flight", budget)
+    data = _build_zip()
+    if refusal == "unrecognized":
+        data = b"not an export"
+    elif refusal == "importer_full":
+        monkeypatch.setattr(imports_mod, "acquire_slot", lambda: False)
+    else:
+        monkeypatch.setattr(imports_mod, "acquire_slot", lambda: True)
+        monkeypatch.setattr(imports_mod, "try_start_job", lambda uid: False)
+    r = client.post("/import", files={"file": ("export.zip", data, "application/zip")}, headers=headers)
+    assert r.status_code in {409, 422, 429}
+    assert budget._used == 0
+
+
+def test_byte_budget_counts_and_frees():
+    from renar_backend.routers.imports import _ByteBudget
+
+    budget = _ByteBudget(100)
+    assert budget.take(60) and not budget.take(50) and budget.take(40)
+    budget.give(60)
+    assert budget.take(60)
 
 
 def test_import_status_interrupted_job_reports_restart_error(client, alice):

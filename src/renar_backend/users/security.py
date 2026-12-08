@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/08 13:07:57.632087
+Revised: 2026/12/08 19:08:31.889663
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -55,6 +55,7 @@ from .. import site_settings, task_runs
 from ..config import settings
 from ..database import SessionLocal
 from ..models import BannedIP, Strike, utcnow
+from .proxy_networks import is_trusted_proxy
 
 _log = logging.getLogger(__name__)
 
@@ -360,6 +361,13 @@ def admin_code_subject(user_id: int) -> Subject:
     return ("admin-code", user_id)
 
 
+def admin_password_subject(username: str) -> Subject:
+    """The budget of the admin sign-in's password step for one typed username
+    (case and spaces folded by _subject_key), whether or not it exists, so the
+    answer doesn't tell which names are accounts."""
+    return ("admin-password", username.strip().lower())
+
+
 def _subject_key(subject: Subject) -> Subject:
     return subject.strip().lower() if isinstance(subject, str) else subject
 
@@ -442,13 +450,18 @@ def _note_hit(dq: deque[float], now: float, window: float) -> int:
 
 
 def client_ip(request: Request) -> str:
-    if site_settings.snapshot().trust_proxy_headers:
+    """The caller's address. X-Forwarded-For counts only when the proxy
+    headers are trusted AND the request came from a trusted proxy
+    (proxy_networks.py): a client reaching the origin directly can write
+    anything there."""
+    peer = request.client.host if request.client else "unknown"
+    if site_settings.snapshot().trust_proxy_headers and is_trusted_proxy(peer):
         forwarded = request.headers.get("x-forwarded-for")
         if forwarded:
             # rightmost entry = the hop appended by our own proxy;
             # anything left of it is client-supplied and spoofable
             return forwarded.split(",")[-1].strip()
-    return request.client.host if request.client else "unknown"
+    return peer
 
 
 def _has_valid_token(request: Request) -> bool:
