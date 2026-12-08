@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:26:37.017272
-Revised: 2026/12/07 15:39:17.672777
+Revised: 2026/12/08 22:03:59.660748
 
 Release signatures (release_signature.py) and the ``renar-backend-sign``
 command (release_sign.py): a signature verifies; a changed byte, another key,
@@ -12,7 +12,9 @@ reason; the built-in keys match their ids and the README.
 
 import base64
 import io
+import os
 import re
+import stat
 from pathlib import Path
 
 import blake3
@@ -168,6 +170,24 @@ def test_keygen_never_overwrites_and_public_matches(checkout, capsys):
     assert capsys.readouterr().out == made
     with pytest.raises(SystemExit, match="refusing to overwrite"):
         release_sign.main(["keygen", str(path)])
+
+
+def test_keygen_refusing_an_existing_key_leaves_it_untouched(checkout):
+    path = checkout / "keys" / "kept.key"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("existing secret\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="refusing to overwrite"):
+        release_sign.main(["keygen", str(path)])
+    assert path.read_text(encoding="utf-8") == "existing secret\n"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits")
+def test_keygen_writes_the_secret_owner_only(checkout):
+    """Regression: the key was created with the default mode, so it was readable
+    by other users on the machine. It is created 0600."""
+    path = checkout / "keys" / "owner.key"
+    release_sign.main(["keygen", str(path)])
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_the_entry_point_exits_with_the_result(checkout, monkeypatch):

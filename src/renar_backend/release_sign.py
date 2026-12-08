@@ -22,6 +22,7 @@ for this checkout's version is refused: sign from the release's checkout.
 
 import argparse
 import getpass
+import os
 import secrets
 import sys
 import tomllib
@@ -103,11 +104,15 @@ def verify_asset(tarball: Path, version: str, keys: tuple[ReleaseKey, ...] | Non
 
 
 def _keygen(path: Path) -> None:
-    if path.exists():
-        raise SystemExit(f"{path} exists; refusing to overwrite a key")
+    """Write a new signing key, owner-only from the start (no window where it is
+    world-readable). An existing file is never overwritten."""
     path.parent.mkdir(parents=True, exist_ok=True)
     secret = secrets.token_bytes(_SECRET_BYTES)
-    with path.open("x", encoding="ascii") as f:
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        raise SystemExit(f"{path} exists; refusing to overwrite a key") from None
+    with os.fdopen(fd, "w", encoding="ascii") as f:
         f.write(secret.hex() + "\n")
     _print_public(secret)
 

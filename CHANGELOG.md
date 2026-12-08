@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- The release signing key is created owner-only from the start, instead of readable by other users on the machine
 - A production deploy checks its database dump before stopping the server, and keeps only the newest 10 dumps and code archives on the server
 - An invite code's expiry entered with a time zone offset is stored as that instant, instead of being read as UTC and landing hours late
 - Registration is refused with 503 when Turnstile is switched on and no secret key serves the host, instead of passing unchecked; the widget page answers 404 when Turnstile is off, and the callback refuses tokens longer than 2048 characters
