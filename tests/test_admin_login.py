@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/12/08 13:00:43.756902
+Revised: 2026/12/08 16:28:41.636989
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
@@ -254,6 +254,9 @@ def test_older_step_after_newer_rejected(client, admin_enabled, frozen_now):
         "/admin\\..\\x",
         "/admin/../x",
         "/admin/..",
+        "/admin/.%2e//evil.example",  # browsers resolve encoded dot segments too
+        "/admin/%2E%2E/x",
+        "/admin//evil.example",
         "",
         "/adminx",
     ],

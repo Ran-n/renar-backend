@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.243507
-Revised: 2026/12/06 21:49:28.823497
+Revised: 2026/12/08 16:31:10.679331
 
 Auth, account and profile schemas: sign-up, email confirmation, tokens, profile and premium styling.
 """
@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, mo
 
 from ..models import COUNTDOWN_TIERS, WatchStatus
 from ..users.premium import EPISODE_LABEL_STYLES, PROGRESS_STYLES, THEME_NAMES
-from .common import _HEX_COLOR_RE, CROP_EDGE_SLACK, SafeStr, Username, _password_fits_bcrypt
+from .common import _HEX_COLOR_RE, CROP_EDGE_SLACK, SafeStr, TrimmedStr, Username, _password_fits_bcrypt
 
 # ---------- auth ----------
 
@@ -30,7 +30,8 @@ class AccountDetails(BaseModel):
 
 
 class UserCreate(AccountDetails):
-    invite_code: str | None = None
+    # Trimmed: a code pasted with a space or a line break around it is still the code.
+    invite_code: TrimmedStr | None = None
     # Empty when Turnstile isn't configured server-side (see
     # users/turnstile.py::verify_turnstile) — not required in that case.
     turnstile_token: str = ""

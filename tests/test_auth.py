@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/07 15:39:15.457080
+Revised: 2026/12/08 16:31:10.867817
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -241,6 +241,14 @@ def test_invite_only_exhausted_code_returns_400(client):
     )
     assert r.status_code == 400
     assert "used" in r.json()["detail"].lower()
+
+
+def test_invite_code_pasted_with_spaces_still_works(client):
+    code = _make_invite(max_uses=1)
+    _set_site_settings(invite_only=True, registration_open=True)
+    body = {"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD}
+    r = client.post("/auth/register", json={**body, "invite_code": f"  {code}\n"})
+    assert r.status_code == 201
 
 
 def test_invite_only_valid_code_registers_and_increments_uses(client):

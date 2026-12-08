@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/08 13:00:43.816815
+Revised: 2026/12/08 16:28:41.965278
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -16,7 +16,7 @@ in ``site_settings.exempt_ips``.
 import html
 import logging
 from dataclasses import dataclass
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -52,10 +52,15 @@ LOGIN_CSS = """
 
 def safe_next(target: str | None) -> str:
     """Only paths inside the admin panel; anything else (``//evil.com``,
-    ``https://…``) lands on the dashboard, so the login can't be an open redirect."""
-    if target and (target == _P or target.startswith(f"{_P}/")) and "\\" not in target and "/../" not in f"{target}/":
-        return target
-    return _P
+    ``https://…``, a ``..`` segment, also percent-encoded as ``.%2e``) lands on
+    the dashboard, so the login can't send the browser outside the panel."""
+    if not target or not (target == _P or target.startswith(f"{_P}/")):
+        return _P
+    # Browsers resolve encoded dot segments too, so check the decoded path as well.
+    for form in (target, unquote(target.split("?", 1)[0])):
+        if "\\" in form or "/../" in f"{form}/" or "//" in form:
+            return _P
+    return target
 
 
 def login_url(next_path: str) -> str:
