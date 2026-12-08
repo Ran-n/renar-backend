@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/12/07 15:39:11.503067
+Revised: 2026/12/08 18:37:26.707755
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -107,6 +107,9 @@ def list_reviews(
     blocked = blocked_pair_ids(db, me.id)
     if blocked:
         query = query.filter(Review.user_id.notin_(blocked))
+    # Not paged on purpose: one review per user and title (uq_review_user_title),
+    # and only admin-whitelisted reviewers write them, so a title has at most as
+    # many reviews as there are reviewers.
     reviews = query.order_by(Review.created_at.desc()).all()
     rev_ids = reviewer_ids(db, {r.user_id for r in reviews})
     return [_review_out(r, me, rev_ids) for r in reviews]
