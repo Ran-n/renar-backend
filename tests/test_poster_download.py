@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 18:38:13.670062
-Revised: 2026/12/08 18:38:13.670062
+Revised: 2026/12/08 20:21:25.788321
 
 fetch_poster_bytes (routers/tmdb.py): a custom poster picked from TMDB is
 read as a stream and refused as soon as it passes the same 6 MB an upload
@@ -47,3 +47,13 @@ def test_a_missing_image_is_a_404(monkeypatch):
     with pytest.raises(HTTPException) as refused:
         tmdb_router.fetch_poster_bytes(URL)
     assert refused.value.status_code == 404
+
+
+def test_tmdb_out_of_reach_is_a_502(monkeypatch):
+    def down(request):
+        raise httpx.ConnectError("down")
+
+    _serve(monkeypatch, down)
+    with pytest.raises(HTTPException) as refused:
+        tmdb_router.fetch_poster_bytes(URL)
+    assert refused.value.status_code == 502

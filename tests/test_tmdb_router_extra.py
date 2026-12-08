@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/12/07 15:39:18.591499
+Revised: 2026/12/08 20:21:25.726998
 
 routers/tmdb.py coverage gaps: _map_results/skip, _map_local_titles with
 poster_overrides, search/trending/popular success and fallback paths,
@@ -372,44 +372,7 @@ def test_alternate_episode_stills_returns_list(client, alice, monkeypatch):
     assert items[0]["url"].endswith("/s1.jpg")
 
 
-# ---------------------------------------------------------------------------
-# fetch_poster_bytes
-# ---------------------------------------------------------------------------
-
-
-def test_fetch_poster_bytes_happy_path(monkeypatch):
-    class FakeOK:
-        status_code = 200
-        content = b"image bytes"
-
-    monkeypatch.setattr(tmdb_http.http_client, "get", lambda url, **kw: FakeOK())
-    result = tmdb_router.fetch_poster_bytes("https://image.tmdb.org/t/p/w500/poster.jpg")
-    assert result == b"image bytes"
-
-
-def test_fetch_poster_bytes_http_error_raises_502(monkeypatch):
-    def raise_error(url, **kw):
-        raise httpx.ConnectError("down")
-
-    monkeypatch.setattr(tmdb_http.http_client, "get", raise_error)
-    from fastapi import HTTPException as FHTTPException
-
-    with pytest.raises(FHTTPException) as exc:
-        tmdb_router.fetch_poster_bytes("https://image.tmdb.org/t/p/w500/poster.jpg")
-    assert exc.value.status_code == 502
-
-
-def test_fetch_poster_bytes_non_200_raises_404(monkeypatch):
-    class FakeNotFound:
-        status_code = 404
-        content = b""
-
-    monkeypatch.setattr(tmdb_http.http_client, "get", lambda url, **kw: FakeNotFound())
-    from fastapi import HTTPException as FHTTPException
-
-    with pytest.raises(FHTTPException) as exc:
-        tmdb_router.fetch_poster_bytes("https://image.tmdb.org/t/p/w500/poster.jpg")
-    assert exc.value.status_code == 404
+# fetch_poster_bytes is tested in tests/test_poster_download.py.
 
 
 # ---------------------------------------------------------------------------
