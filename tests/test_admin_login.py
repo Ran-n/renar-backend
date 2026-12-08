@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/12/07 15:39:14.987839
+Revised: 2026/12/08 13:00:43.756902
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
@@ -267,6 +267,11 @@ def test_unsafe_next_ignored(client, admin_enabled, frozen_now, target):
 def test_safe_next_kept(client, admin_enabled, frozen_now):
     r = login(client, next_path="/admin/users?page=2", now=frozen_now)
     assert r.headers["location"] == "/admin/users?page=2"
+
+
+def test_logged_in_get_login_goes_to_the_asked_page(client, admin_enabled):
+    r = client.get("/admin/login?next=/admin/users", headers=admin_enabled, follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, "/admin/users")
 
 
 def test_logged_in_get_login_redirects_home(client, admin_enabled):

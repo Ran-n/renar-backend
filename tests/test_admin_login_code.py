@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/07 15:39:20.249959
+Revised: 2026/12/08 13:07:57.598021
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -17,6 +17,8 @@ import pytest
 from _admin_account_helpers import enrol, recovery_codes, strikes
 from conftest import PASSWORD
 
+from renar_backend import site_settings
+from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import AdminAccount, Strike, User
 from renar_backend.routers.admin import _html
@@ -63,7 +65,15 @@ def test_a_code_session_opens_nothing_but_the_code_step(client, enrolled):
     _password_step(client)
     assert client.get("/admin/users", follow_redirects=False).status_code in {303, 307}
     assert client.get("/admin/enrol", follow_redirects=False).headers["location"] == "/admin/login"
-    assert client.get("/admin/login", follow_redirects=False).headers["location"] == "/admin/login/code"
+    assert client.get("/admin/login", follow_redirects=False).headers["location"] == "/admin/login/code?next=%2Fadmin"
+
+
+def test_reloading_the_password_page_at_the_code_step_keeps_the_asked_page(client, enrolled):
+    _password_step(client, next_path="/admin/users")
+    r = client.get("/admin/login?next=/admin/users", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, f"/admin/login/code?next={quote('/admin/users', safe='')}")
+    unsafe = client.get("/admin/login?next=//evil.example", follow_redirects=False)
+    assert unsafe.headers["location"] == "/admin/login/code?next=%2Fadmin"
 
 
 def test_the_right_code_opens_the_panel_at_the_asked_page(client, enrolled, clock):
@@ -163,3 +173,58 @@ def test_a_code_session_is_not_signed_in_for_large_uploads(client, enrolled, mon
     _password_step(client)
     r = client.post(f"{_html._P}/app-releases", content=b"x" * 10_000)
     assert r.status_code == 413
+
+
+class _Lowered:
+    """The site settings with the per-account backoff after three failures."""
+
+    def __init__(self, base):
+        self._base = base
+
+    def __getattr__(self, name):
+        return 3 if name == "login_backoff_account_threshold" else getattr(self._base, name)
+
+
+def test_wrong_codes_from_many_addresses_put_the_account_under_backoff(client, enrolled, clock, monkeypatch):
+    # an attacker with the password spreads guesses over addresses; the account itself is counted
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _Lowered(real_current()))
+    monkeypatch.setattr(security, "client_ip", lambda request: request.headers.get("x-test-ip", "testclient"))
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    try:
+        _password_step(client)
+        for n in range(3):
+            r = client.post(
+                "/admin/login/code",
+                data={"code": "000000"},
+                headers={"x-test-ip": f"203.0.113.{n}"},
+                follow_redirects=False,
+            )
+            assert r.status_code == 401
+        blocked = client.post(
+            "/admin/login/code",
+            data={"code": enrolled.at(clock.now)},
+            headers={"x-test-ip": "203.0.113.9"},
+            follow_redirects=False,
+        )
+        assert blocked.status_code == 429 and "Too many wrong codes" in blocked.text
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()
+
+
+def test_a_right_code_clears_the_accounts_failures(client, ada, enrolled, clock, monkeypatch):
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    security._login_failures_by_account.clear()
+    try:
+        _password_step(client)
+        assert client.post("/admin/login/code", data={"code": "000000"}, follow_redirects=False).status_code == 401
+        assert security._login_failures_by_account[security.admin_code_subject(ada["id"])]
+        ok = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
+        assert ok.status_code == 303
+        assert security.admin_code_subject(ada["id"]) not in security._login_failures_by_account
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()

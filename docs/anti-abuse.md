@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/07 16:02:30.962369
++ Revised: 	2026/12/08 13:07:34.859286
 -->
 
 # Anti-abuse system
@@ -114,6 +114,14 @@ independent trackers:
 
 A successful login clears both trackers for that account immediately; so
 does "Reset sign-in rate limit" in the admin panel, for every budget of the account.
+
+The admin sign-in's code step (`POST <ADMIN_PATH>/login/code`) has a budget
+of its own, keyed by the account's id, through the same two trackers. Only
+someone who already passed the password step reaches it, so this budget is
+what stops them from spreading authenticator or recovery-code guesses over
+many addresses (each address also gets a strike, layer 5). Out of budget,
+the code page answers `429` and asks to wait, without checking the code; a
+right code clears the budget.
 
 ### 5. Repeat-offender strikes — persisted escalation to a permaban
 

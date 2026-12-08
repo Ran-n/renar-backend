@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/07 15:39:10.647842
+Revised: 2026/12/08 13:00:43.816815
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -110,6 +110,16 @@ WRONG_CREDENTIALS = "Wrong username or password."
 WRONG_CODE = "Wrong code."
 # where a signed-in session that isn't a full one yet goes: its own sign-in step
 STAGE_PAGES = {admin_session.STAGE_CODE: f"{_P}/login/code", admin_session.STAGE_ENROL: f"{_P}/enrol"}
+
+
+def stage_target(stage: str, target: str) -> str:
+    """Where a session at ``stage`` goes next: the code step carries ``target``
+    along, enrolment always lands on its own page, a full session on ``target``."""
+    if stage == admin_session.STAGE_CODE:
+        return f"{STAGE_PAGES[admin_session.STAGE_CODE]}?next={quote(target, safe='')}"
+    return STAGE_PAGES.get(stage, target)
+
+
 NOT_CONFIGURED = "Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`"
 
 
@@ -138,7 +148,7 @@ def login_page(request: Request, next: str | None = None, db: Session = Depends(
     require_configured(db)
     admin = admin_session.read_any_session(request.cookies.get(admin_session.COOKIE_NAME), db)
     if admin is not None:
-        return RedirectResponse(STAGE_PAGES.get(admin.stage, _P), status_code=303)
+        return RedirectResponse(stage_target(admin.stage, safe_next(next)), status_code=303)
     return HTMLResponse(_page(next_path=safe_next(next)))
 
 
@@ -184,11 +194,9 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
         return HTMLResponse(_page(username=form.username, next_path=target, error=WRONG_CREDENTIALS), status_code=401)
     if sign_in.stage == admin_session.STAGE_ENROL:
         _log.warning("admin %s signed in to set up an authenticator ip=%s", sign_in.username, ip)
-        target = STAGE_PAGES[admin_session.STAGE_ENROL]
     else:
         _log.info("admin %s passed the password step ip=%s", sign_in.username, ip)
-        target = f"{STAGE_PAGES[admin_session.STAGE_CODE]}?next={quote(target, safe='')}"
-    response = RedirectResponse(target, status_code=303)
+    response = RedirectResponse(stage_target(sign_in.stage, target), status_code=303)
     set_session_cookie(response, request, session_for(db, sign_in))
     return response
 

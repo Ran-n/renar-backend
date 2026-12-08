@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/07 16:18:05.681643
++ Revised: 	2026/12/08 13:07:26.131512
 -->
 
 # Changelog
@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The admin sign-in asked for an authenticator code before the account had one, so a new admin couldn't reach the set-up page; it now takes two steps: username and password, then the code page for an account with an authenticator or the set-up page for one without (every admin must have one)
 - The sign-in's code field refused recovery codes in the browser (it only let digits through); the code page takes either
+- Reloading the admin sign-in page at the code step no longer drops the page the admin was going to
+- Wrong admin sign-in codes are counted per account as well as per address, so someone with the password can't spread code guesses over many addresses; past the account limit the code page asks to wait
 - Migration `c3a9f1d7e824` (media entries split into shared titles) failed on Postgres for a database stopped at the revision before it ("type mediatype already exists") and for any existing rows (text written into the enum column); both ways of it and of `a1f4e9c30b77` are now tested with rows
 
 ## [0.27.0] - 2026-12-06

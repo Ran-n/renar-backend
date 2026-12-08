@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/07 15:39:13.140522
+Revised: 2026/12/08 13:07:57.632087
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -353,6 +353,11 @@ _login_failures_by_key: dict[tuple[Subject, str], deque[float]] = defaultdict(de
 _login_failures_by_account: dict[Subject, deque[float]] = defaultdict(deque)
 # Endpoints run in threads: pruning and reading one deque must not interleave.
 _failures_lock = threading.Lock()
+
+
+def admin_code_subject(user_id: int) -> Subject:
+    """The budget of the admin sign-in's code step for one account."""
+    return ("admin-code", user_id)
 
 
 def _subject_key(subject: Subject) -> Subject:
