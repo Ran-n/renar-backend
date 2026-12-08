@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.259907
-Revised: 2026/12/08 22:21:53.305601
+Revised: 2026/12/09 00:06:38.318376
 
 The prod VPS as seen by ``deploy-prod``: where things are, the shell command
 for each step, and the real server reached with the system ``ssh``. Kept
@@ -146,12 +146,16 @@ def _keep_newest(pattern: str) -> str:
     return f"ls -1t {pattern} | tail -n +{KEEP_DEPLOY_BACKUPS + 1} | xargs -r rm -f --"
 
 
+def dump_path(version: str, stamp: str) -> str:
+    return f"{BACKUP_DIR}/renar-pre-{version}-{stamp}.dump"
+
+
 def backup(version: str, stamp: str) -> tuple[str, str]:
     """The command that writes the database dump and the code backup, and the
     code backup's path (the rollback restores from it). The dump is listed with
     pg_restore before anything else runs, so a broken dump stops the deploy before
     the server is stopped; then the oldest backups beyond KEEP_DEPLOY_BACKUPS go."""
-    dump = f"{BACKUP_DIR}/renar-pre-{version}-{stamp}.dump"
+    dump = dump_path(version, stamp)
     code = f"{BACKUP_DIR}/code-pre-{version}-{stamp}.tgz"
     command = (
         f"umask 077 && mkdir -p {BACKUP_DIR} && runuser -u postgres -- pg_dump -F c -d {DATABASE} > {dump}"

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.459843
-Revised: 2026/12/08 23:29:24.640983
+Revised: 2026/12/08 23:52:54.632739
 
 ``deploy-prod``: the hand deploy that can't take prod down the way 0.25.0's
 copy-pasted recipe did.
@@ -369,6 +369,23 @@ def test_a_downgrade_refused_for_a_too_big_total_says_what_to_do_by_hand(caplog)
     assert "systemctl start renar-backend" in message
     assert "GET / must report 0.25.0" in message
     assert prod.running is None and prod.installed == "0.26.0"  # nothing put back: it's the operator's step
+
+
+def test_a_downgrade_of_an_irreversible_revision_says_what_to_do_by_hand(caplog):
+    """Regression: a revision with no way back (its downgrade raises) used to end
+    as a plain 'prod may be down' rollback failure. It gets the same by-hand steps
+    as the INT32 refusal: the old code goes back on the newer schema."""
+    prod = FakeProd(refused=("irreversible",))
+    prod.never_starts = True
+    with caplog.at_level(logging.ERROR):
+        assert run_deploy(prod) == EXIT_DOWN
+    message = caplog.text
+    assert "a migration in this upgrade cannot be reversed; nothing was changed" in message
+    assert "renar-pre-0.26.0-20261129-100000.dump" in message
+    assert "the database stays on the newer schema" in message
+    assert "systemctl start renar-backend" in message
+    assert "GET / must report 0.25.0" in message
+    assert prod.running is None and prod.installed == "0.26.0"
 
 
 def test_a_downgrade_failing_for_another_reason_is_reported_as_it_was(caplog):

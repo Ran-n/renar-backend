@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.910309
-Revised: 2026/12/08 21:06:05.981975
+Revised: 2026/12/08 23:52:54.730026
 
 The self-update helper (self_update.py) in tarball mode, end to end: a real release tarball
 unpacked by update_check.prepare() into a real project directory, with
@@ -240,6 +240,30 @@ def test_a_rollback_whose_downgrade_refuses_reports_failed(setup, monkeypatch):
     assert st["failed_step"] == "verify"
     assert "rollback-migrate" in st["error"]
     assert not (setup["project"] / "logs" / self_update.LOCK_FILE).exists()
+
+
+def test_a_failed_downgrade_still_puts_the_old_files_back(setup, monkeypatch):
+    """Regression: a failed downgrade raised before source.restore(), so the new
+    files stayed in place under the rolled-back status. The files come back first,
+    then the rollback reports the refusal."""
+    monkeypatch.setenv("FAKE_UV_FAIL", "downgrade")
+    with FakeReloadingServer(setup["project"], frozen_version="0.1.0") as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+    assert_old_release(setup["project"])
+    st = status(setup)
+    assert st["status"] == "failed"
+    assert "rollback-migrate" in st["error"]
+
+
+def test_a_refused_downgrade_is_kept_in_the_error_when_the_old_code_does_not_come_back(setup, monkeypatch):
+    """The refusal is what the operator must read: when the old code also fails to
+    verify, the status names both the refused downgrade and the failed verify."""
+    monkeypatch.setenv("FAKE_UV_FAIL", "downgrade")
+    with FakeReloadingServer(setup["project"], frozen_version="0.9.9") as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+    st = status(setup)
+    assert st["status"] == "failed"
+    assert "rollback-migrate" in st["error"] and "rollback-verify" in st["error"]
 
 
 def test_missing_stage_fails_before_touching_anything(setup):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 23:29:01.541796
-Revised: 2026/12/08 23:29:01.541796
+Revised: 2026/12/08 23:52:54.551977
 
 A fake prod server for the deploy-prod tests (test_deploy_prod.py): it keeps
 the running version, answers ``GET /`` and fails the steps a test names, plus
@@ -37,7 +37,9 @@ class FakeProd:
         self.fail = dict(opts.fail or {})  # command fragment -> how many times it fails
         self.foreign, self.revision = opts.foreign, opts.revision
         self.secret = opts.secret  # what prod's SECRET_KEY check answers: "<length> ok|placeholder", or "missing"
-        self.refused = opts.refused  # refused command fragments; ("downgrade",) is the e8a69e2d19d3 INT32 refusal
+        # refused command fragments: ("downgrade",) is the e8a69e2d19d3 INT32 refusal,
+        # ("irreversible",) a revision with no way back
+        self.refused = opts.refused
         self.running: str | None = "0.25.0"
         self.installed = "0.25.0"
         self.never_starts = False
@@ -68,6 +70,8 @@ class FakeProd:
             return self.secret
         if "downgrade" in command and "downgrade" in self.refused:
             raise DeployError("alembic: users.total_watch_minutes is above the INTEGER range; nothing was changed")
+        if "downgrade" in command and "irreversible" in self.refused:
+            raise DeployError("alembic: 148493887b66 cannot be reversed: Postgres can't drop enum values.")
         if "alembic_version" in command:
             return f"{self.revision}\n"
         self._service_effect(command)

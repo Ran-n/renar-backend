@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 23:31:10.070585
++ Revised: 	2026/12/08 23:53:03.353513
 -->
 
 # Changelog
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A database error other than the duplicate it was checked for is reported as an error when following a user or adding a user to the reviewer whitelist, instead of being logged as success
 - A confirmation code is never written to the log: without a Brevo key the log says e-mail sending is not configured, instead of printing the code at DEBUG
 - A rollback that has to undo an upgrade which can't be reversed (migrations 148493887b66, a3f8c1e97b52 and c4e8a1d07f52) now fails and names the revision, instead of reporting success with the new schema or data left in place
+A production deploy whose rollback is refused by an upgrade with no way back gives the same by-hand steps as the INT32 refusal, and a self-update whose schema downgrade fails still puts the old files back before reporting the rollback as failed
 - An X-Forwarded-For entry that isn't an IP address is no longer used as the client's address: the trusted proxy's own address is used instead
 - An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge
 - A sign-in attempt is counted before its password is checked, so a burst of simultaneous guesses from one address can no longer all be checked

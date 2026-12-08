@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.055036
-Revised: 2026/12/08 22:21:53.269998
+Revised: 2026/12/08 23:52:54.395944
 
 Deploy a release tag to the prod VPS by hand: ``uv run deploy-prod v1.2.3``.
 
@@ -71,6 +71,18 @@ EXIT_OK, EXIT_UNCHANGED, EXIT_DOWN = 0, 1, 2
 # The RAISE text of migration e8a69e2d19d3's downgrade, which refuses (changing
 # nothing) while a user's total_watch_minutes is above INT32.
 REFUSED_DOWNGRADE = "is above the INTEGER range"
+# The RAISE text of the irreversible revisions' downgrades (148493887b66, a3f8c1e97b52,
+# c4e8a1d07f52), which raise before changing anything.
+IRREVERSIBLE_DOWNGRADE = "cannot be reversed"
+
+
+def _refusal_reason(text: str) -> str | None:
+    """Why the database downgrade refused, or None when it failed for another reason."""
+    if REFUSED_DOWNGRADE in text:
+        return "a user's total_watch_minutes is above 2147483647"
+    if IRREVERSIBLE_DOWNGRADE in text:
+        return "a migration in this upgrade cannot be reversed"
+    return None
 
 
 def _parts(version: str) -> tuple[int, ...]:
@@ -170,19 +182,23 @@ class Deployer:
         try:
             self.step("rollback-migrate", cmd.alembic("downgrade", self.old_revision), cmd.COPY_SECONDS)
         except DeployError as exc:
-            if REFUSED_DOWNGRADE not in str(exc):
+            reason = _refusal_reason(str(exc))
+            if reason is None:
                 raise
-            raise DeployError(self.refused_downgrade_message()) from exc
+            raise DeployError(self.refused_downgrade_message(reason)) from exc
 
-    def refused_downgrade_message(self) -> str:
-        """What to do by hand when the schema can't go back (the migration
-        refuses to narrow a total that no longer fits INT32). The old code
-        still runs on the bigint column, so the rollback finishes by restoring
-        the code and starting it, with the database left where it is."""
+    def refused_downgrade_message(self, reason: str) -> str:
+        """What to do by hand when the schema can't go back (a migration refuses
+        to narrow a total that no longer fits INT32, or has no way back at all).
+        The rollback finishes by restoring the old code and starting it on the newer
+        schema, with the database left where it is; for an irreversible revision the
+        operator checks that the old code still works with that schema."""
         restore = f"{cmd.restore(self.code_backup, self.release.entries)} && {cmd.sync()}"
+        dump = cmd.dump_path(self.release.version, self.stamp)
         return (
-            "the database downgrade refused because a user's total_watch_minutes is above "
-            f"2147483647; nothing was changed, and the database stays on the newer schema. prod is stopped: "
+            f"the database downgrade refused because {reason}; nothing was changed, "
+            f"and the database stays on the newer schema (the dump from before the upgrade is {dump}; "
+            "restoring it loses what was written since). prod is stopped: "
             f"as root on the server, run: {restore}; then: systemctl start {cmd.SERVICE}; "
             f"then GET / must report {self.old_version} (the code backup is {self.code_backup})"
         )

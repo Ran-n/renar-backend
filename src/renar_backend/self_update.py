@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.223079
-Revised: 2026/12/02 14:55:44.117363
+Revised: 2026/12/08 23:52:54.466981
 
 The admin panel's one-click server update, as a detached helper process.
 
@@ -452,7 +452,7 @@ class Updater:
             try:
                 self.rollback()
             except StepFailed as rollback_failure:
-                _log.error("rollback failed at %s; the server may be down", rollback_failure.step)
+                _log.error("rollback failed: %s", rollback_failure)
                 self.write_status("failed", failure.step, f"{failure}; rollback: {rollback_failure}")
                 return "failed"
             finally:
@@ -465,13 +465,36 @@ class Updater:
         return "ok"
 
     def rollback(self) -> None:
-        if self.migrated and self.from_revision:
-            # The downgrade scripts are the new ones, still in place.
-            self.run([self.uv, "run", "--no-sync", "alembic", "downgrade", self.from_revision], "rollback-migrate")
+        refusal = self.rollback_downgrade()
+        # Even when the schema can't go back, the old files still come back and
+        # the old code is verified on the newer schema; the refusal is raised after.
+        try:
+            self.restore_old_code()
+        except StepFailed as later:
+            if refusal is None:
+                raise
+            raise StepFailed(later.step, f"{later.detail}; and {refusal}") from later
+        if refusal is not None:
+            raise refusal
+
+    def restore_old_code(self) -> None:
         self.source.restore()
         self.run(self.sync_cmd(), "rollback-sync")
         since = self.touch_reload("rollback-restore")
         self.wait_healthy(self.from_version, since, "rollback-verify")
+
+    def rollback_downgrade(self) -> StepFailed | None:
+        """Downgrade the schema when this update migrated it. A failure is logged
+        and returned, not raised, so the caller still restores the old files."""
+        if not (self.migrated and self.from_revision):
+            return None
+        try:
+            # The downgrade scripts are the new ones, still in place.
+            self.run([self.uv, "run", "--no-sync", "alembic", "downgrade", self.from_revision], "rollback-migrate")
+        except StepFailed as failure:
+            _log.error("[rollback-migrate] the schema stays on the newer revision; restoring the old code on it")
+            return failure
+        return None
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
