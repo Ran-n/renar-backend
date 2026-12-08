@@ -520,10 +520,10 @@ class InviteCode(Base):
     and (expires_at is None or expires_at > utcnow()). max_uses is None for
     an unlimited-use code (e.g. a public "join us" link).
 
-    created_by_user_id is None when generated from the admin panel (that auth
-    is a single env-configured HTTP Basic credential, not a users.id row);
-    the field is here for future user-generated referral codes. In that case
-    created_by_admin instead carries the HTTP Basic admin's plain username.
+    created_by_user_id is None when generated from the admin panel (the panel
+    signs in with cookie sessions and AdminAccount roles, not a users.id row
+    on this code); the field is here for future user-generated referral codes.
+    In that case created_by_admin instead carries the admin's username.
     """
 
     __tablename__ = "invite_codes"

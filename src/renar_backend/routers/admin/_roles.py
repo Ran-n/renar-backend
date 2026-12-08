@@ -10,7 +10,7 @@ What each admin role may open in the panel.
 the moderation, reports, decisions and user pages, minus resetting a
 password, changing the username or e-mail, granting or taking premium and
 hard-deleting an account, and minus every action on an account that itself
-has a role (checked in users/auth.py).
+has a role (checked in routers/admin/_guard.py).
 A route missing from the table is admins only, so a new page is never open
 to moderators by accident; ``tests/test_admin_roles.py`` walks every route
 against its own copy of the rule.
