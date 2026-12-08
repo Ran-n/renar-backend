@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/08 21:16:34.471968
+Revised: 2026/12/09 00:06:38.231421
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -91,14 +91,16 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
     a wrong password. Across addresses the account-wide budget only slows a
     wrong password (note_login_failure): a right password always signs in, so
     a griefer can't lock an owner out from elsewhere. The account's own id is
-    counted too, so its username and its address share one budget."""
+    counted too, so its username and its address share one budget. A slowed
+    wrong password waits without holding a database connection, and past the
+    cap on waits it is answered at once (see note_login_failure)."""
     check_password_attempt_allowed(identifier, ip)
     user = find_account(identifier, db)
     if user is not None and not reserve_password_attempt(_login_subject(user), ip):
         _log.warning("sign-in to user id=%s from %s refused: too many failures", user.id, ip)
         user = None
     if not _password_fits(user, password):
-        note_login_failure(identifier)
+        note_login_failure(identifier, db)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)

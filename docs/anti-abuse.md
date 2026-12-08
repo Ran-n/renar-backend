@@ -105,7 +105,9 @@ belongs to which username. Across addresses, the password step's account-wide
 budget never refuses: a wrong password over it waits
 `ACCOUNT_CEILING_PENALTY_SECONDS` (1 s, `users/security.py`) and gets the same
 `401`, and a right password still signs in, so one griefer can't lock the
-owner out from elsewhere. The two guesses that run only after the password was
+owner out from elsewhere. The wait holds no database connection, and at most
+4 waits run at once per process (`_MAX_PENALTY_WAITS`); a wrong password past
+that cap gets the same `401` at once, without the delay. The two guesses that run only after the password was
 proven (the admin code step, and `/auth/change_password`) keep the account-wide
 refusal, since a stranger can't reach them.
 `/auth/change_password` counts its own wrong guesses separately, so failed

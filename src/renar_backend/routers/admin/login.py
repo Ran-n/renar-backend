@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/08 20:45:10.381519
+Revised: 2026/12/09 00:06:38.275555
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -201,7 +201,7 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
     if sign_in is None:
         # not the typed username: a password lands in that field now and then
         _log.warning("admin login failed ip=%s", ip)
-        security.note_login_failure(subject)
+        security.note_login_failure(subject, db)
         strike(ip)
         return HTMLResponse(_page(username=form.username, next_path=target, error=WRONG_CREDENTIALS), status_code=401)
     security.note_login_success(subject, ip)

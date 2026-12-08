@@ -1147,9 +1147,11 @@ gets the same `401`, and a right password signs in. The wait keys only on what
 was typed, which is counted whether or not an account answers to it, so timing
 doesn't reveal which names are accounts.
 
-**Trade-off:** the wait holds a threadpool thread and a pooled connection. It
-is capped by the per-address auth rate limit, so one address can't tie up the
-pool, but a large distributed attack can. Distributed guessing is slowed, not
+**Trade-off:** the wait holds a server thread but no database connection: the
+request's session is rolled back before the wait, so the pool is never pinned
+by it. Waits are capped at `_MAX_PENALTY_WAITS` (4) per process; past that a
+wrong password is answered at once with the same `401`, unslowed, so a large
+distributed attack can skip the delay. Distributed guessing is slowed, not
 stopped. The two guesses that run only after the password was proven (the admin
 code step, `/auth/change_password`) still refuse at the account-wide budget,
 since a stranger can't reach them and that is what keeps an owner from being

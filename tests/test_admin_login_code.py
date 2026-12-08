@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/08 20:45:10.634473
+Revised: 2026/12/09 00:06:38.455469
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -11,6 +11,7 @@ An account without one is sent to set it up instead, never asked for a code.
 """
 
 import time
+from types import SimpleNamespace
 from urllib.parse import quote
 
 import pytest
@@ -19,7 +20,7 @@ from conftest import PASSWORD
 
 from renar_backend import site_settings
 from renar_backend.config import settings
-from renar_backend.database import SessionLocal
+from renar_backend.database import SessionLocal, engine
 from renar_backend.models import AdminAccount, Strike, User
 from renar_backend.routers.admin import _html
 from renar_backend.users import admin_login, admin_session, request_limits, security
@@ -268,6 +269,39 @@ def test_wrong_passwords_from_many_addresses_slow_the_name_but_never_refuse_the_
             follow_redirects=False,
         )
         assert right.status_code == 303
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()
+
+
+def test_a_slowed_admin_password_step_holds_no_pooled_connection(client, enrolled, monkeypatch):
+    """Regression: the admin password step's account-wide wait ran with the
+    request's connection still checked out. It now runs with none held."""
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _Lowered(real_current()))
+    monkeypatch.setattr(security, "client_ip", lambda request: request.headers.get("x-test-ip", "testclient"))
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    baseline = engine.pool.checkedout()
+    held_during_wait: list[int] = []
+    monkeypatch.setattr(
+        security,
+        "time",
+        SimpleNamespace(
+            time=time.time, sleep=lambda seconds: held_during_wait.append(engine.pool.checkedout() - baseline)
+        ),
+    )
+    try:
+        for n in range(4):
+            r = client.post(
+                "/admin/login",
+                data={"username": "ada", "password": "not the password"},
+                headers={"x-test-ip": f"203.0.113.{n + 1}"},
+                follow_redirects=False,
+            )
+            assert r.status_code == 401
+        assert held_during_wait and all(held == 0 for held in held_during_wait)
     finally:
         security._login_failures_by_key.clear()
         security._login_failures_by_account.clear()

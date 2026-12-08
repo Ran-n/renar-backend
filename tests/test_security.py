@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 20:59:09.416433
+Revised: 2026/12/09 00:06:38.368338
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -297,18 +297,30 @@ def test_account_wide_budget_still_refuses_a_guess_at_a_proven_secret():
         security.reset_login_backoff(subject)
 
 
+class _FakeSession:
+    """Stands in for the request's session: counts the rollbacks before a wait."""
+
+    def __init__(self):
+        self.rollbacks = 0
+
+    def rollback(self) -> None:
+        self.rollbacks += 1
+
+
 def test_wrong_password_over_the_account_budget_waits_once(monkeypatch):
     """Over the account-wide budget a wrong password is slowed by the penalty, not
     refused; a wrong password under it is answered at once."""
     waits: list[float] = []
     monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=waits.append))
     subject = f"slowed-{uuid.uuid4()}"
+    db = _FakeSession()
     try:
-        note_login_failure(subject)
+        note_login_failure(subject, db)
         assert waits == []
         _spend_account_budget(subject, reserve_password_attempt)
-        note_login_failure(subject)
+        note_login_failure(subject, db)
         assert waits == [security._ACCOUNT_CEILING_PENALTY_SECONDS]
+        assert db.rollbacks == 1  # the connection went back before the wait
     finally:
         security.reset_login_backoff(subject)
 
@@ -317,8 +329,48 @@ def test_wrong_password_waits_nothing_while_the_guard_is_disabled(monkeypatch):
     waits: list[float] = []
     monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=waits.append))
     monkeypatch.setattr(settings, "abuse_guard_enabled", False)
-    note_login_failure(f"off-{uuid.uuid4()}")
+    note_login_failure(f"off-{uuid.uuid4()}", _FakeSession())
     assert waits == []
+
+
+def _wait_until_parked(entered: list[float], count: int) -> None:
+    deadline = time.monotonic() + 5
+    while len(entered) < count and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
+def test_penalty_waits_are_capped_and_past_the_cap_the_answer_is_not_delayed(monkeypatch):
+    """Regression: every slowed wrong password parked a server thread. Past
+    _MAX_PENALTY_WAITS waits at once, the next answers without waiting, and a
+    finished wait gives its place back."""
+    entered: list[float] = []
+    release = threading.Event()
+
+    def parked_sleep(seconds: float) -> None:
+        entered.append(seconds)
+        release.wait(5)
+
+    monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=parked_sleep))
+    subject = f"capped-{uuid.uuid4()}"
+    db = _FakeSession()
+    _spend_account_budget(subject, reserve_password_attempt)
+    waiters = [
+        threading.Thread(target=note_login_failure, args=(subject, db)) for _ in range(security._MAX_PENALTY_WAITS)
+    ]
+    try:
+        for waiter in waiters:
+            waiter.start()
+        _wait_until_parked(entered, security._MAX_PENALTY_WAITS)
+        note_login_failure(subject, db)  # past the cap: returns at once, no wait
+        assert len(entered) == security._MAX_PENALTY_WAITS
+        release.set()
+        for waiter in waiters:
+            waiter.join(5)
+        note_login_failure(subject, db)  # the places came back: this one waits again
+        assert len(entered) == security._MAX_PENALTY_WAITS + 1
+    finally:
+        release.set()
+        security.reset_login_backoff(subject)
 
 
 def test_admin_bans_page_and_unban(client, admin_enabled):

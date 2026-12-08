@@ -2,19 +2,22 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/08 23:29:17.891763
+Revised: 2026/12/09 00:06:38.413502
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
 endpoint draws on one brute-force budget per account.
 """
 
+import time
+from types import SimpleNamespace
+
 import pytest
 from conftest import PASSWORD, login, register
 
 from renar_backend import site_settings
 from renar_backend.config import settings
-from renar_backend.database import SessionLocal
+from renar_backend.database import SessionLocal, engine
 from renar_backend.models import User
 from renar_backend.routers import auth as auth_router
 from renar_backend.users import credentials, security
@@ -226,3 +229,25 @@ def test_app_can_save_the_profile_of_an_older_username_with_an_at_sign(client, a
     assert (r.status_code, r.json()["language"]) == (200, "es")
     r = client.patch("/auth/profile", json={"username": "older@timer"}, headers=headers)
     assert (r.status_code, r.json()["detail"]) == (422, "Username must not contain @")
+
+
+def test_a_slowed_wrong_password_holds_no_pooled_connection(guard_on, client, alice, monkeypatch):
+    """Regression: the account-wide wait ran while the request's session still held
+    a pooled connection, so every waiting sign-in pinned one of the pool's
+    connections. The wait now runs with the request's connection given back."""
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _SmallAccountBudget(real_current()))
+    monkeypatch.setattr(auth_router, "client_ip", lambda request: request.headers["x-test-ip"])
+    baseline = engine.pool.checkedout()
+    held_during_wait: list[int] = []
+    monkeypatch.setattr(
+        security,
+        "time",
+        SimpleNamespace(
+            time=time.time, sleep=lambda seconds: held_during_wait.append(engine.pool.checkedout() - baseline)
+        ),
+    )
+    for n in range(3):
+        assert _login_from(client, f"192.0.2.{n + 1}", "wrong-password") == 401
+    assert _login_from(client, "192.0.2.50", "wrong-password") == 401
+    assert held_during_wait and all(held == 0 for held in held_during_wait)

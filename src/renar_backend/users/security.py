@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/08 20:59:09.387041
+Revised: 2026/12/09 00:06:38.192510
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -450,6 +450,11 @@ def check_guess_allowed(subject: Subject, ip: str) -> None:
 # Only a delay: the answer is the same wrong-password 401, and a right password
 # still signs in. Tests set it to 0.
 _ACCOUNT_CEILING_PENALTY_SECONDS = 1.0
+# How many penalty waits may run at once in this process. Each one parks a server
+# thread (never a database connection, see note_login_failure); past this many the
+# wrong password is answered at once, without the delay.
+_MAX_PENALTY_WAITS = 4
+_penalty_waits = threading.BoundedSemaphore(_MAX_PENALTY_WAITS)
 
 
 def _over_account_ceiling(subject: Subject) -> bool:
@@ -463,18 +468,31 @@ def _over_account_ceiling(subject: Subject) -> bool:
         return len(per_account) >= ss.login_backoff_account_threshold
 
 
-def note_login_failure(subject: Subject) -> None:
+def note_login_failure(subject: Subject, db: Session) -> None:
     """Answer a wrong password for a typed name (a password step; guesses at a
     proven secret don't call this). Once the name is over its account-wide budget,
     the answer waits _ACCOUNT_CEILING_PENALTY_SECONDS, so a guesser spread over
     many addresses is slowed. The wait depends only on what was typed, which is
     counted whether or not an account answers to it, so it tells nothing about
-    which names are accounts."""
+    which names are accounts.
+
+    The wait holds no connection: ``db`` is rolled back first, which returns its
+    connection to the pool. Callers only reach this on a failed password, after
+    which they write nothing. At most _MAX_PENALTY_WAITS waits run at once; past
+    that the caller's 401 comes back at once, without the wait."""
     if not settings.abuse_guard_enabled:
         return
-    if _over_account_ceiling(subject):
+    if not _over_account_ceiling(subject):
+        return
+    if not _penalty_waits.acquire(blocking=False):
+        _log.warning("all sign-in penalty waits are in use: answering a wrong password without the delay")
+        return
+    try:
+        db.rollback()
         _log.warning("account-wide sign-in budget spent: answering a wrong password after a delay")
         time.sleep(_ACCOUNT_CEILING_PENALTY_SECONDS)
+    finally:
+        _penalty_waits.release()
 
 
 def note_login_success(subject: Subject, ip: str) -> None:
