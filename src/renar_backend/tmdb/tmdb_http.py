@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.357680
-Revised: 2026/12/01 10:28:28.576524
+Revised: 2026/12/08 21:39:40.134467
 
 HTTP layer for TMDB: pooled client, auth, and the short-lived in-memory
 cache. Lives below the router so the notifier and tmdb_store can call TMDB
@@ -45,7 +45,8 @@ http_client = httpx.Client(
     limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
 )
 
-# Separate, much larger pool for image_proxy (routers/tmdb.py): a single
+# Separate, much larger pool for image traffic: image_proxy and the custom
+# poster download (routers/tmdb.py). A single
 # Explore/home screen render can fire off dozens of poster/backdrop/still
 # fetches at once (a grid, several carousels, a cast row). Sharing
 # http_client's 20-connection limit meant that burst alone could exhaust the

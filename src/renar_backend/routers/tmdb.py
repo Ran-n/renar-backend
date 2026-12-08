@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.044778
-Revised: 2026/12/08 18:38:13.703741
+Revised: 2026/12/08 21:40:16.955326
 
 Proxy against TMDB so the API key never reaches clients.
 
@@ -36,7 +36,6 @@ from ..tmdb.tmdb_http import (
     IMAGE_BASE,
     POSTER_BASE,
     TMDB_KIND,
-    http_client,
     image_http_client,
     tmdb_get,
 )
@@ -524,7 +523,7 @@ def fetch_poster_bytes(url: str) -> bytes:
     (the URL prefix is validated by the CustomPosterSet schema), up to
     POSTER_DOWNLOAD_MAX_BYTES."""
     try:
-        with http_client.stream("GET", url) as resp:
+        with image_http_client.stream("GET", url) as resp:
             if resp.status_code != 200:
                 raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Poster not found on TMDB")
             return _read_capped(resp)

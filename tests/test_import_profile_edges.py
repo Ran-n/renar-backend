@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.265832
-Revised: 2026/12/08 20:21:25.758107
+Revised: 2026/12/08 21:40:16.992942
 
 Renar-export import corners (an airing show exported as completed, an entry
 deleted mid-import, long reply threads, re-imported and empty replies),
@@ -203,7 +203,7 @@ def test_fetch_poster_bytes_rejects_a_url_httpx_cannot_parse(monkeypatch):
     def _invalid(method, url):
         raise httpx.InvalidURL("Invalid non-printable ASCII character in URL")
 
-    monkeypatch.setattr(tmdb_router.http_client, "stream", _invalid)
+    monkeypatch.setattr(tmdb_router.image_http_client, "stream", _invalid)
 
     with pytest.raises(HTTPException) as exc:
         tmdb_router.fetch_poster_bytes("https://image.tmdb.org/t/p/original/\x01.jpg")

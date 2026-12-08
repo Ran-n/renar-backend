@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 18:38:13.670062
-Revised: 2026/12/08 20:21:25.788321
+Revised: 2026/12/08 21:41:27.072602
 
 fetch_poster_bytes (routers/tmdb.py): a custom poster picked from TMDB is
 read as a stream and refused as soon as it passes the same 6 MB an upload
@@ -14,12 +14,25 @@ import pytest
 from fastapi import HTTPException
 
 from renar_backend.routers import tmdb as tmdb_router
+from renar_backend.tmdb import tmdb_http
 
 URL = "https://image.tmdb.org/t/p/original/poster.jpg"
 
 
 def _serve(monkeypatch, handler) -> None:
-    monkeypatch.setattr(tmdb_router, "http_client", httpx.Client(transport=httpx.MockTransport(handler)))
+    monkeypatch.setattr(tmdb_router, "image_http_client", httpx.Client(transport=httpx.MockTransport(handler)))
+
+
+def test_a_poster_download_uses_the_image_pool_not_the_json_pool(monkeypatch):
+    """Regression: the download shared the JSON pool's 20 connections, so an image
+    burst could starve search and details. It now uses the image pool."""
+
+    def refuse(request):
+        raise AssertionError("the JSON pool must not carry image downloads")
+
+    monkeypatch.setattr(tmdb_http, "http_client", httpx.Client(transport=httpx.MockTransport(refuse)))
+    _serve(monkeypatch, lambda request: httpx.Response(200, content=b"jpeg"))
+    assert tmdb_router.fetch_poster_bytes(URL) == b"jpeg"
 
 
 def test_an_image_within_the_limit_comes_back_whole(monkeypatch):
