@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/08 20:49:58.345960
+Revised: 2026/12/08 23:29:17.033411
 
 One upload endpoint, many import origins: POST /import takes whatever file
 the user picked, auto-detects which registered importer it belongs to (by
@@ -186,11 +186,11 @@ async def import_data(
         if not started:
             _bytes_in_flight.give(held)
 
-    _start_worker(importer, user.id, data, held)
+    _start_worker(importer, user.id, data=data, held=held)
     return {"status": "started", "kind": importer.KIND}
 
 
-def _start_worker(importer, user_id: int, data: bytes, held: int) -> None:
+def _start_worker(importer, user_id: int, *, data: bytes, held: int) -> None:
     """Run the import on its own thread. Whatever the claim took is released
     when the run ends; if the thread can't start, nothing else will release it,
     so it is released here and the answer is 503."""

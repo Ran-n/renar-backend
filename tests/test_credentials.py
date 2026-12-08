@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/08 21:16:37.910358
+Revised: 2026/12/08 23:29:17.891763
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -120,8 +120,9 @@ class _SmallAccountBudget:
         return 3 if name == "login_backoff_account_threshold" else getattr(self._base, name)
 
 
-def _login_from(client, address: str, username: str, password: str) -> int:
-    data = {"username": username, "password": password}
+def _login_from(client, address: str, password: str) -> int:
+    """Alice's login with `password`, from `address`."""
+    data = {"username": "alice", "password": password}
     return client.post("/auth/login", data=data, headers={"x-test-ip": address}).status_code
 
 
@@ -135,9 +136,9 @@ def test_right_password_signs_in_from_elsewhere_once_the_name_budget_is_spent(gu
     monkeypatch.setattr(security, "_ACCOUNT_CEILING_PENALTY_SECONDS", 0)
     monkeypatch.setattr(auth_router, "client_ip", lambda request: request.headers["x-test-ip"])
     for n in range(3):
-        assert _login_from(client, f"192.0.2.{n + 1}", "alice", "wrong-password") == 401
-    assert _login_from(client, "192.0.2.50", "alice", "wrong-password") == 401
-    assert _login_from(client, "192.0.2.60", "alice", PASSWORD) == 200
+        assert _login_from(client, f"192.0.2.{n + 1}", "wrong-password") == 401
+    assert _login_from(client, "192.0.2.50", "wrong-password") == 401
+    assert _login_from(client, "192.0.2.60", PASSWORD) == 200
 
 
 def test_renaming_does_not_give_the_account_a_new_budget(guard_on, client, alice):

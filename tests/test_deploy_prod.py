@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.459843
-Revised: 2026/12/08 22:21:53.853401
+Revised: 2026/12/08 23:29:24.640983
 
 ``deploy-prod``: the hand deploy that can't take prod down the way 0.25.0's
 copy-pasted recipe did.
@@ -22,127 +22,28 @@ fails the steps a test names. The release and the shell commands are in
 test_deploy_release.py.
 """
 
-import json
 import logging
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from _deploy_repo import release_repo
+from _fake_prod import RELEASE, FakeProd, run_deploy
 
 from renar_backend import deploy_prod, deploy_remote
 from renar_backend.deploy_prod import EXIT_DOWN, EXIT_OK, EXIT_UNCHANGED, Deployer
-from renar_backend.deploy_release import Release
 from renar_backend.deploy_remote import DeployError
 from renar_backend.secret_key import PLACEHOLDER_SECRET_KEY_PREFIXES
 
 pytestmark = pytest.mark.regression
-
-_RELEASE = Release("v0.26.0", "0.26.0", Path("renar-backend-0.26.0.tar"), ["alembic", "src", "uv.lock"])
-
-
-@dataclass
-class ProdOptions:
-    fail: dict[str, int] | None = None
-    foreign: str = ""
-    revision: str = "e9b27d5a1c48"
-    secret: str = "43 ok"
-    refused: tuple[str, ...] = ()
-
-
-class FakeProd:
-    """The VPS: ``running`` is what GET / reports (None while stopped)."""
-
-    def __init__(self, **options):
-        opts = ProdOptions(**options)
-        self.fail = dict(opts.fail or {})  # command fragment -> how many times it fails
-        self.foreign, self.revision = opts.foreign, opts.revision
-        self.secret = opts.secret  # what prod's SECRET_KEY check answers: "<length> ok|placeholder", or "missing"
-        self.refused = opts.refused  # refused command fragments; ("downgrade",) is the e8a69e2d19d3 INT32 refusal
-        self.running: str | None = "0.25.0"
-        self.installed = "0.25.0"
-        self.never_starts = False
-        self.slow_start = 0  # GET / refusals after a start before the server answers
-        self.log: list[str] = []
-        self.uploads: list[tuple[Path, str]] = []
-
-    def _maybe_fail(self, command: str) -> None:
-        for fragment, times in self.fail.items():
-            if fragment in command and times:
-                self.fail[fragment] = times - 1
-                raise DeployError(f"{fragment} broke")
-
-    def run(self, command: str, seconds: int = 300) -> str:
-        self.log.append(command)
-        self._maybe_fail(command)
-        if command.startswith("curl"):
-            if self.running is None or self.slow_start:
-                self.slow_start = max(0, self.slow_start - 1) if self.running else 0
-                raise DeployError("connection refused")
-            return json.dumps({"version": self.running})
-        return self._effect(command)
-
-    def _effect(self, command: str) -> str:
-        if "SET ROLE" in command:
-            return self.foreign
-        if "SECRET_KEY" in command:
-            return self.secret
-        if "downgrade" in command and "downgrade" in self.refused:
-            raise DeployError("alembic: users.total_watch_minutes is above the INTEGER range; nothing was changed")
-        if "alembic_version" in command:
-            return f"{self.revision}\n"
-        self._service_effect(command)
-        return ""
-
-    def _service_effect(self, command: str) -> None:
-        if "mv --" in command:
-            self.installed = "0.26.0"
-            return
-        if "tar -xzf" in command:
-            self.installed = "0.25.0"
-            return
-        if "systemctl stop" in command:
-            self.running = None
-            return
-        if "systemctl start" in command and not (self.never_starts and self.installed == "0.26.0"):
-            self.running = self.installed
-
-    def ran(self, fragment: str) -> bool:
-        return any(fragment in command for command in self.log)
-
-    def index(self, fragment: str) -> int:
-        return next(i for i, command in enumerate(self.log) if fragment in command)
-
-    def upload(self, archive: Path, command: str) -> None:
-        self.uploads.append((archive, command))
-        self.log.append(f"upload {archive.name}")
-        self._maybe_fail(f"upload {archive.name}")
-
-
-class FakeClock:
-    def __init__(self):
-        self.now = 0.0
-
-    def __call__(self) -> float:
-        return self.now
-
-    def sleep(self, seconds: float) -> None:
-        self.now += seconds
-
-
-def _deploy(prod: FakeProd) -> int:
-    clock = FakeClock()
-    return Deployer(prod, _RELEASE, "SELECT 1", stamp="20261129-100000", sleep=clock.sleep, clock=clock).deploy()
-
 
 # ---------- the order ----------
 
 
 def test_a_deploy_stops_the_server_before_replacing_anything():
     prod = FakeProd()
-    assert _deploy(prod) == EXIT_OK
+    assert run_deploy(prod) == EXIT_OK
     order = [
         "SET ROLE",
         "pg_dump",
@@ -160,9 +61,9 @@ def test_a_deploy_stops_the_server_before_replacing_anything():
 
 def test_the_upload_lands_beside_the_project_not_in_it():
     prod = FakeProd()
-    _deploy(prod)
+    run_deploy(prod)
     ((archive, command),) = prod.uploads
-    assert archive == _RELEASE.archive
+    assert archive == RELEASE.archive
     stage = "/root/renar-deploy/0.26.0"
     assert command == f"rm -rf {stage} && mkdir -p {stage} && tar -xf - -C {stage}"
 
@@ -170,7 +71,7 @@ def test_the_upload_lands_beside_the_project_not_in_it():
 def test_the_new_server_gets_time_to_come_up():
     prod = FakeProd()
     prod._effect = _starting_slowly(prod)
-    assert _deploy(prod) == EXIT_OK
+    assert run_deploy(prod) == EXIT_OK
     assert prod.log.count("curl -sk --max-time 5 https://127.0.0.1:8000/") == 5  # preflight + 3 refusals + the answer
 
 
@@ -202,7 +103,7 @@ def _starting_slowly(prod: FakeProd):
 )
 def test_a_failed_check_or_preparation_leaves_prod_running(prod, reason, caplog):
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert not prod.ran("systemctl stop")
     assert prod.running == "0.25.0"
     assert reason in caplog.text
@@ -210,7 +111,7 @@ def test_a_failed_check_or_preparation_leaves_prod_running(prod, reason, caplog)
 
 def test_foreign_objects_are_found_before_the_backup():
     prod = FakeProd(foreign="TYPE|public.mediatype|postgres")
-    _deploy(prod)
+    run_deploy(prod)
     assert not prod.ran("pg_dump")
 
 
@@ -224,7 +125,7 @@ def test_only_a_newer_release_replaces_prod(caplog, running, reason):
     prod = FakeProd()
     prod.running = running
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert reason in caplog.text
     assert not prod.ran("SET ROLE")
 
@@ -233,7 +134,7 @@ def test_long_commands_are_shortened_in_the_log(caplog):
     prod = FakeProd()
     long_query = "SELECT\n    " + "x, " * 200
     with caplog.at_level(logging.INFO):
-        Deployer(prod, _RELEASE, long_query, stamp="s").preflight()
+        Deployer(prod, RELEASE, long_query, stamp="s").preflight()
     line = next(r.getMessage() for r in caplog.records if "SET ROLE" in r.getMessage())
     assert line.endswith("chars)") and "\n" not in line and len(line) < 250
 
@@ -241,7 +142,7 @@ def test_long_commands_are_shortened_in_the_log(caplog):
 def test_a_server_answering_something_else_is_refused():
     prod = FakeProd()
     prod.run = lambda command, seconds=300: "<html>Bad gateway</html>"
-    assert _deploy(prod) == EXIT_UNCHANGED
+    assert run_deploy(prod) == EXIT_UNCHANGED
 
 
 # ---------- rollbacks ----------
@@ -249,7 +150,7 @@ def test_a_server_answering_something_else_is_refused():
 
 def test_a_failed_migration_puts_the_old_release_back():
     prod = FakeProd(fail={"upgrade head": 1})
-    assert _deploy(prod) == EXIT_UNCHANGED
+    assert run_deploy(prod) == EXIT_UNCHANGED
     assert prod.ran("alembic downgrade e9b27d5a1c48")  # a no-op: the failed upgrade was one transaction
     assert prod.index("tar -xzf /root/renar-backups/code-pre-0.26.0-20261129-100000.tgz") > prod.index("upgrade head")
     assert prod.running == "0.25.0"
@@ -257,7 +158,7 @@ def test_a_failed_migration_puts_the_old_release_back():
 
 def test_the_rollback_stops_the_new_code_before_downgrading():
     prod = FakeProd(fail={"upgrade head": 1})
-    _deploy(prod)
+    run_deploy(prod)
     stops = [i for i, line in enumerate(prod.log) if "systemctl stop" in line]
     assert len(stops) == 2 and stops[1] < prod.index("alembic downgrade")
 
@@ -273,7 +174,7 @@ def test_ctrl_c_after_the_stop_rolls_back(caplog):
 
     prod._effect = interrupted
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert "interrupted" in caplog.text and prod.running == "0.25.0"
     assert prod.log[-1] == "rm -rf /root/renar-deploy/0.26.0"
 
@@ -289,13 +190,13 @@ def test_ctrl_c_during_the_rollback_says_prod_may_be_down(caplog):
 
     prod._effect = interrupted
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_DOWN
+        assert run_deploy(prod) == EXIT_DOWN
     assert "prod may be down" in caplog.text
 
 
 def test_a_failed_sync_rolls_back_without_touching_the_schema():
     prod = FakeProd(fail={"sync --no-dev": 1})
-    assert _deploy(prod) == EXIT_UNCHANGED
+    assert run_deploy(prod) == EXIT_UNCHANGED
     assert not prod.ran("downgrade")
     assert prod.running == "0.25.0"
 
@@ -304,7 +205,7 @@ def test_a_new_release_that_never_answers_is_downgraded_and_replaced(caplog):
     prod = FakeProd()
     prod.never_starts = True
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert prod.ran("alembic downgrade e9b27d5a1c48")
     assert prod.running == "0.25.0"
     assert "after 120 s" in caplog.text and "rolled back" in caplog.text
@@ -323,14 +224,14 @@ def test_a_release_reporting_the_wrong_version_is_rolled_back(caplog):
 
     prod._effect = wrong_version
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert "prod reports 0.25.9, expected 0.26.0" in caplog.text
 
 
 def test_a_failed_rollback_says_prod_may_be_down(caplog):
     prod = FakeProd(fail={"upgrade head": 1, "tar -xzf": 1})
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_DOWN
+        assert run_deploy(prod) == EXIT_DOWN
     assert "prod may be down" in caplog.text and "code-pre-0.26.0-20261129-100000.tgz" in caplog.text
 
 
@@ -338,7 +239,7 @@ def test_a_stage_that_won_t_go_is_reported_not_fatal(caplog):
     prod = FakeProd(fail={"rm -rf /root/renar-deploy/0.26.0": 2})  # the upload's own rm runs first
     prod.upload = lambda archive, command: None
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_OK
+        assert run_deploy(prod) == EXIT_OK
     assert "delete it by hand" in caplog.text
 
 
@@ -395,7 +296,7 @@ def test_the_entry_point_exits_with_the_result(monkeypatch):
 def test_a_secret_key_the_server_would_refuse_stops_the_deploy_first(secret, reason, caplog):
     prod = FakeProd(secret=secret)
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert reason in caplog.text and "nothing was changed" in caplog.text
     assert not prod.ran("pg_dump") and not prod.ran("systemctl stop")
     assert prod.running == "0.25.0"
@@ -461,7 +362,7 @@ def test_a_downgrade_refused_for_a_too_big_total_says_what_to_do_by_hand(caplog)
     prod = FakeProd(refused=("downgrade",))
     prod.never_starts = True
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_DOWN
+        assert run_deploy(prod) == EXIT_DOWN
     message = caplog.text
     assert "above 2147483647; nothing was changed, and the database stays on the newer schema" in message
     assert "tar -xzf /root/renar-backups/code-pre-0.26.0-20261129-100000.tgz" in message
@@ -476,7 +377,7 @@ def test_a_downgrade_failing_for_another_reason_is_reported_as_it_was(caplog):
     prod = FakeProd(fail={"downgrade": 1})
     prod.never_starts = True
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_DOWN
+        assert run_deploy(prod) == EXIT_DOWN
     assert "downgrade broke" in caplog.text and "prod may be down" in caplog.text
     assert "database downgrade refused" not in caplog.text
 
@@ -494,7 +395,7 @@ def test_an_unexpected_error_after_the_stop_rolls_back(caplog):
 
     prod.run = swap_fails
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_UNCHANGED
+        assert run_deploy(prod) == EXIT_UNCHANGED
     assert "rolling back" in caplog.text
     assert prod.running == "0.25.0"
 
@@ -510,7 +411,7 @@ def test_an_unexpected_error_after_the_stop_whose_rollback_fails_exits_2(caplog)
 
     prod.run = swap_fails
     with caplog.at_level(logging.ERROR):
-        assert _deploy(prod) == EXIT_DOWN
+        assert run_deploy(prod) == EXIT_DOWN
     assert "prod may be down" in caplog.text
 
 
@@ -518,5 +419,5 @@ def test_a_dump_that_does_not_list_stops_the_deploy_before_the_server_stops():
     """Regression: a broken dump was only found after the stop, when the rollback
     needed it. pg_restore --list now runs before the stop and aborts the deploy."""
     prod = FakeProd(fail={"pg_restore --list": 1})
-    assert _deploy(prod) == EXIT_UNCHANGED
+    assert run_deploy(prod) == EXIT_UNCHANGED
     assert not any("systemctl stop" in command for command in prod.log)

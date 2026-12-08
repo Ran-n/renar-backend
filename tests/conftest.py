@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 22:21:53.709098
+Revised: 2026/12/08 23:27:20.703526
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -176,7 +176,7 @@ def _reset_process_state() -> None:
 
 
 @pytest.fixture(autouse=True)
-def _fresh_db():
+def _fresh_db(monkeypatch):
     """Every test starts from an empty schema.
 
     The pool must be disposed after the drop/create: psycopg3 auto-prepares
@@ -189,13 +189,11 @@ def _fresh_db():
     engine.dispose()
     _reset_process_state()
     # The admin toggle defaults to on (production). The suite's register() calls
-    # expect no Turnstile check, so it starts off; test_turnstile.py switches it on.
-    from renar_backend.database import SessionLocal
-    from renar_backend.site_settings import get_site_settings
-
-    with SessionLocal() as db:
-        get_site_settings(db).turnstile_enabled = False
-        db.commit()
+    # expect no Turnstile check, so the seed starts off; test_turnstile.py switches
+    # it on. Only the seed: writing the row here would create it before a test's
+    # own settings (small rate limits and the like) are in place, and before the
+    # bootstrap tests that create it themselves.
+    monkeypatch.setattr(settings, "turnstile_enabled", False)
     yield
 
 
