@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 18:24:10.778178
++ Revised: 	2026/12/08 18:24:16.484612
 -->
 
 # Changelog
@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The admin sign-in's return address refuses percent-encoded `..` segments and `//`, so it never leaves the panel
 - An account whose e-mail address was saved with capitals before July 2026 can sign in with it again: every stored address is lower-cased and trimmed, and the database now refuses any other form
 - A follow sent while the other person blocks you can no longer slip past the block, and the activity feed leaves out anyone on the other side of a block
+- Banned accounts no longer count in the watch-time ranking, neither ahead of you nor in the total
 
 ## [0.28.0] - 2026-12-08
 

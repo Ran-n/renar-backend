@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:54:55.646441
-Revised: 2026/12/07 15:39:09.400205
+Revised: 2026/12/08 18:06:44.160057
 
 Postgres functions/triggers that keep denormalized aggregate columns in sync
 at the database level — see docs/design-decisions.md, "users.total_watch_minutes:
@@ -446,8 +446,9 @@ EXECUTE FUNCTION trg_media_items_correction_relink();
 """
 
 # app_counters.total_users backs /stats/ranking's percentile denominator
-# (routers/stats.py._compute_ranking) and counts CONFIRMED users only (see
-# users.email_confirmed) — an unconfirmed/throwaway account must not pad the
+# (routers/stats.py._compute_ranking) and counts CONFIRMED, NOT BANNED users
+# only (users.email_confirmed, users.banned; migration 2b8d5f0c7e13) — an
+# unconfirmed/throwaway or banned account must not pad the
 # denominator or the "ahead of me" comparison, closing the ranking-inflation
 # gap a captcha alone doesn't (bulk hand-registered accounts still pass a
 # captcha). COUNT(*) FROM users WHERE email_confirmed has no O(1) shortcut in
@@ -460,8 +461,8 @@ EXECUTE FUNCTION trg_media_items_correction_relink();
 #
 # Two triggers, not one: INSERT/DELETE (trg_users_count) only ever sees a
 # confirmed row on DELETE (a brand-new user is always email_confirmed=false),
-# so a second trigger (trg_users_email_confirmed) watches the UPDATE that
-# flips the flag, in either direction.
+# so a second trigger (trg_users_counted) watches the UPDATE that confirms,
+# unconfirms, bans or unbans, in either direction.
 #
 # The (id=1) row is seeded here rather than assumed present, so this stays
 # safe to run against a database that hasn't been through the seeding
@@ -471,12 +472,12 @@ USER_COUNT_TRIGGER_SQL = """
 CREATE OR REPLACE FUNCTION trg_users_count() RETURNS trigger AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        IF NEW.email_confirmed THEN
+        IF NEW.email_confirmed AND NOT NEW.banned THEN
             UPDATE app_counters SET total_users = total_users + 1 WHERE id = 1;
         END IF;
         RETURN NEW;
     ELSIF TG_OP = 'DELETE' THEN
-        IF OLD.email_confirmed THEN
+        IF OLD.email_confirmed AND NOT OLD.banned THEN
             UPDATE app_counters SET total_users = total_users - 1 WHERE id = 1;
         END IF;
         RETURN OLD;
@@ -485,11 +486,14 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE OR REPLACE FUNCTION trg_users_email_confirmed() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION trg_users_counted() RETURNS trigger AS $$
+DECLARE
+    was BOOLEAN := OLD.email_confirmed AND NOT OLD.banned;
+    now_counted BOOLEAN := NEW.email_confirmed AND NOT NEW.banned;
 BEGIN
-    IF NEW.email_confirmed AND NOT OLD.email_confirmed THEN
+    IF now_counted AND NOT was THEN
         UPDATE app_counters SET total_users = total_users + 1 WHERE id = 1;
-    ELSIF OLD.email_confirmed AND NOT NEW.email_confirmed THEN
+    ELSIF was AND NOT now_counted THEN
         UPDATE app_counters SET total_users = total_users - 1 WHERE id = 1;
     END IF;
     RETURN NEW;
@@ -497,7 +501,7 @@ END;
 $$ LANGUAGE plpgsql;
 
 INSERT INTO app_counters (id, total_users)
-VALUES (1, (SELECT COUNT(*) FROM users WHERE email_confirmed))
+VALUES (1, (SELECT COUNT(*) FROM users WHERE email_confirmed AND NOT banned))
 ON CONFLICT (id) DO NOTHING;
 
 DROP TRIGGER IF EXISTS users_count_iud ON users;
@@ -505,12 +509,12 @@ CREATE TRIGGER users_count_iud
 AFTER INSERT OR DELETE ON users
 FOR EACH ROW EXECUTE FUNCTION trg_users_count();
 
-DROP TRIGGER IF EXISTS users_email_confirmed_update ON users;
-CREATE TRIGGER users_email_confirmed_update
+DROP TRIGGER IF EXISTS users_counted_update ON users;
+CREATE TRIGGER users_counted_update
 AFTER UPDATE ON users
 FOR EACH ROW
-WHEN (OLD.email_confirmed IS DISTINCT FROM NEW.email_confirmed)
-EXECUTE FUNCTION trg_users_email_confirmed();
+WHEN (OLD.email_confirmed IS DISTINCT FROM NEW.email_confirmed OR OLD.banned IS DISTINCT FROM NEW.banned)
+EXECUTE FUNCTION trg_users_counted();
 """
 
 # titles.rating_sum/rating_count and episode_rating_aggregates back

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:55:31.503656
-Revised: 2026/12/07 15:39:17.578123
+Revised: 2026/12/08 18:06:44.050855
 
 Watch-time leaderboard (/stats/ranking): the users.total_watch_minutes
 column maintained by a Postgres trigger (migration a7c2e9f4b816, mirrored
@@ -623,6 +623,48 @@ def test_total_users_counter_decrements_on_account_deletion(client, alice):
     before = _total_users_counter()
     hard_delete(user["id"])
     assert _total_users_counter() == before - 1
+
+
+def _set_banned(user_id: int, banned: bool) -> None:
+    with SessionLocal() as db:
+        db.get(User, user_id).banned = banned
+        db.commit()
+
+
+def test_a_banned_account_is_neither_ahead_nor_in_the_total(client, alice, bob):
+    """A banned account can't be competition: it leaves "ahead of me" and the
+    counter at once, and comes back on an unban."""
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+    _set_premium(alice_user["id"])
+    client.post(
+        "/media",
+        json={"media_type": "film", "title": "Heat", "status": "completed", "runtime_minutes": 100},
+        headers=alice_headers,
+    )
+    client.post(
+        "/media",
+        json={"media_type": "film", "title": "Alien", "status": "completed", "runtime_minutes": 200},
+        headers=bob_headers,
+    )
+    before = _total_users_counter()
+
+    _set_banned(bob_user["id"], True)
+    r = client.get("/stats/ranking", headers=alice_headers).json()
+    assert (r["rank"], r["total_users"]) == (1, before - 1)
+    assert _total_users_counter() == before - 1
+
+    _set_banned(bob_user["id"], False)
+    assert client.get("/stats/ranking", headers=alice_headers).json()["rank"] == 2
+    assert _total_users_counter() == before
+
+
+def test_deleting_a_banned_account_leaves_the_counter_alone(client, alice):
+    user, _ = alice
+    _set_banned(user["id"], True)
+    before = _total_users_counter()
+    hard_delete(user["id"])
+    assert _total_users_counter() == before
 
 
 def test_app_counters_singleton_constraint(client):

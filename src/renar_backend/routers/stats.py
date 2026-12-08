@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.713668
-Revised: 2026/12/07 15:39:11.625224
+Revised: 2026/12/08 18:06:44.324904
 
 Watch-time and library statistics for the current user.
 """
@@ -322,7 +322,8 @@ def _compute_ranking(db: Session, user: User, ranking_metric: RankingMetric) -> 
     at real scale that would mean scanning the entire users table on every
     ranking request just to answer the denominator.
 
-    Only email_confirmed users count, on both sides of this fraction — a
+    Only email_confirmed, not banned users count, on both sides of this
+    fraction (a banned account can't be competition) — a
     hand-registered throwaway account otherwise pads the "ahead of me" count
     and app_counters.total_users equally (see db_triggers.py's confirmed-only
     counter and TODO.md's ranking-exploit note). The viewing `user`
@@ -334,6 +335,7 @@ def _compute_ranking(db: Session, user: User, ranking_metric: RankingMetric) -> 
         db.query(func.count(User.id))
         .filter(
             User.email_confirmed.is_(True),
+            User.banned.is_(False),
             or_(
                 column > own_value,
                 and_(column == own_value, User.created_at < user.created_at),
