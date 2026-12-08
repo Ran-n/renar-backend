@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 15:59:25.523371
-Revised: 2026/11/09 15:59:25.523371
+Revised: 2026/12/08 21:06:06.097382
 """
 
 """airing shows are never completed
@@ -50,4 +50,8 @@ def upgrade() -> None:
 def downgrade() -> None:
     # Not reversible: which of these were auto-completed vs set by hand
     # wasn't recorded, and either way the old state was the wrong one.
-    pass
+    # Raises rather than passing, so a rollback across it fails loudly.
+    raise NotImplementedError(
+        "c4e8a1d07f52 cannot be reversed: which entries were auto-completed by hand is not recorded. "
+        "Restore a database backup taken before this upgrade."
+    )

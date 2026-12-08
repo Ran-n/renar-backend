@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:00:47.855143
-Revised: 2026/12/07 15:39:17.331363
+Revised: 2026/12/08 21:06:05.944660
 
 Alembic history guard: the migrations must build, on an empty database,
 the same schema the models describe.
@@ -154,6 +154,19 @@ _ADD_DECISION = text(
     """
 )
 _ACTIONS_SQL = text("SELECT unnest(enum_range(NULL::moderationaction))::text")
+
+
+@pytest.mark.parametrize("revision", ["148493887b66", "a3f8c1e97b52", "c4e8a1d07f52"])
+def test_an_irreversible_revision_refuses_to_downgrade(revision):
+    """Regression: these downgrades were `pass`, so a rollback across them reported
+    success with the new schema or data still in place. Each now raises
+    NotImplementedError naming the revision and the way out."""
+    path = next(_VERSIONS.glob(f"{revision}_*.py"))
+    spec = importlib.util.spec_from_file_location(f"irreversible_{revision}", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with pytest.raises(NotImplementedError, match=f"{revision} cannot be reversed"):
+        migration.downgrade()
 
 
 def test_profile_report_dismissed_can_be_downgraded(migrated_engine: Engine):

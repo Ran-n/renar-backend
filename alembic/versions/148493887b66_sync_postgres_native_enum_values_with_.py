@@ -30,5 +30,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Postgres has no ALTER TYPE ... DROP VALUE; not reversible."""
-    pass
+    """Postgres has no ALTER TYPE ... DROP VALUE; not reversible.
+
+    Raises rather than passing: a rollback across this revision must fail
+    loudly (self_update reports it), not report success with the enum values
+    still in place."""
+    raise NotImplementedError(
+        "148493887b66 cannot be reversed: Postgres can't drop enum values. "
+        "Restore a database backup taken before this upgrade."
+    )

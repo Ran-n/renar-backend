@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/18 18:30:00.000000
-Revised: 2026/07/18 18:30:00.000000
+Revised: 2026/12/08 21:06:06.055209
 """
 
 """remove book and youtube media types
@@ -57,5 +57,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Not reversible: the enum values and deleted rows are gone."""
-    pass
+    """Not reversible: the enum values and deleted rows are gone.
+
+    Raises rather than passing: a rollback across this revision must fail
+    loudly (self_update reports it), not report success with the schema and
+    data the old code expects missing."""
+    raise NotImplementedError(
+        "a3f8c1e97b52 cannot be reversed: the deleted book and YouTube rows and enum values are gone. "
+        "Restore a database backup taken before this upgrade."
+    )

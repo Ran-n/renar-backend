@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.910309
-Revised: 2026/12/01 10:28:35.569751
+Revised: 2026/12/08 21:06:05.981975
 
 The self-update helper (self_update.py) in tarball mode, end to end: a real release tarball
 unpacked by update_check.prepare() into a real project directory, with
@@ -224,6 +224,21 @@ def test_rollback_failure_reports_failed(setup, monkeypatch):
     assert st["failed_step"] == "sync"
     assert "rollback-sync" in st["error"]
     assert_old_release(setup["project"])  # the files still went back before the sync failed
+    assert not (setup["project"] / "logs" / self_update.LOCK_FILE).exists()
+
+
+def test_a_rollback_whose_downgrade_refuses_reports_failed(setup, monkeypatch):
+    """Regression: a downgrade with no way back (one that now raises, see the
+    no-op revisions in alembic/versions) must end the rollback as failed, naming
+    the rollback step. Before, the no-op downgrades passed, and the rollback
+    reported success with the new schema still in place."""
+    monkeypatch.setenv("FAKE_UV_FAIL", "downgrade")
+    with FakeReloadingServer(setup["project"], frozen_version="0.1.0") as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+    st = status(setup)
+    assert st["status"] == "failed"
+    assert st["failed_step"] == "verify"
+    assert "rollback-migrate" in st["error"]
     assert not (setup["project"] / "logs" / self_update.LOCK_FILE).exists()
 
 
