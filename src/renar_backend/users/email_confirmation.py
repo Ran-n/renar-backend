@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/12/08 19:11:00.848223
+Revised: 2026/12/08 20:45:10.472431
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -225,7 +225,7 @@ def claim_code(db: Session, user: User, code: str) -> EmailConfirmationCode:
 # fixing an unconfirmed address, starting an address change) draws on one
 # budget per account: each send is an e-mail to an address the caller picked
 # and a fresh MAX_ATTEMPTS guesses. Same sliding-window deque pattern as
-# users/security.py::check_login_allowed, gated by the same admin toggle.
+# users/security.py::check_guess_allowed, gated by the same admin toggle.
 # Keyed by user id, so renaming the account doesn't buy a new budget.
 # ---------------------------------------------------------------------------
 

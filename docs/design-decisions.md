@@ -1125,6 +1125,27 @@ attack (many IPs, one target account) through, while a naive shared-IP
 lockout would collateral-damage everyone behind that IP for one person's
 typos. The two trackers cover both attack shapes without either failure mode.
 
+The account-wide tracker is a slow-down on password steps, not a lock. A lock
+at that layer lets one griefer spend the budget from many addresses and then
+refuse the owner's right password everywhere: a denial of sign-in. So a wrong
+password over the budget waits a fixed `ACCOUNT_CEILING_PENALTY_SECONDS` and
+gets the same `401`, and a right password signs in. The wait keys only on what
+was typed, which is counted whether or not an account answers to it, so timing
+doesn't reveal which names are accounts.
+
+**Trade-off:** the wait holds a threadpool thread and a pooled connection. It
+is capped by the per-address auth rate limit, so one address can't tie up the
+pool, but a large distributed attack can. Distributed guessing is slowed, not
+stopped. The two guesses that run only after the password was proven (the admin
+code step, `/auth/change_password`) still refuse at the account-wide budget,
+since a stranger can't reach them and that is what keeps an owner from being
+locked out of changing the password.
+
+Each attempt is counted before its password is checked, in the same critical
+section as the budget check. Counting after bcrypt (check, verify, then record
+the failure) let about thirty concurrent requests from one address all pass,
+because each ran before any had been recorded.
+
 ### `/svc/bans` + `/svc/strikes` share ban/strike state with the frontend, not a separate DB for it
 
 `renar-frontend`'s own web server (`uv run web`) is internet-facing and

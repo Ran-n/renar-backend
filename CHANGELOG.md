@@ -13,7 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
-- A sign-in attempt is counted before its password is checked, so a burst of simultaneous guesses from one address can no longer get all of them checked with spaces or a line break around it is accepted
+- A right password signs in even after wrong guesses at the same name from other addresses have spent the account-wide budget: those wrong guesses are slowed instead of refusing the owner's sign-in, while the admin code step and password changes still refuse its password is checked, so a burst of simultaneous guesses from one address can no longer get all of them checked with spaces or a line break around it is accepted
 - The admin sign-in's return address refuses percent-encoded `..` segments and `//`, so it never leaves the panel
 - An account whose e-mail address was saved with capitals before July 2026 can sign in with it again: every stored address is lower-cased and trimmed, and the database now refuses any other form
 - A follow sent while the other person blocks you can no longer slip past the block, and the activity feed leaves out anyone on the other side of a block

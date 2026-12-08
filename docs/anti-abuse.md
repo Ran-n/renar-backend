@@ -95,10 +95,17 @@ endpoint knows which *account* was targeted and whether the attempt
 succeeded. Login, the credential-based confirmation endpoints and the web
 account-deletion form share one budget, counted both against what was typed
 and against the account's id, so its username and its e-mail address are not
-two budgets and a rename doesn't start a new one. A typed identifier out of
-budget answers `429`, whether or not an account has it; an account out of
-budget answers like a wrong password (`401`, password untested), since a
-`429` would tell which address belongs to which username.
+two budgets and a rename doesn't start a new one. From one address, a typed
+identifier out of budget answers `429`, whether or not an account has it. The
+account's own id out of budget from that address answers like a wrong
+password (`401`, password untested), since a `429` would tell which address
+belongs to which username. Across addresses, the password step's account-wide
+budget never refuses: a wrong password over it waits
+`ACCOUNT_CEILING_PENALTY_SECONDS` (1 s, `users/security.py`) and gets the same
+`401`, and a right password still signs in, so one griefer can't lock the
+owner out from elsewhere. The two guesses that run only after the password was
+proven (the admin code step, and `/auth/change_password`) keep the account-wide
+refusal, since a stranger can't reach them.
 `/auth/change_password` counts its own wrong guesses separately, so failed
 sign-ins by strangers can't keep the owner from changing the password. Two
 independent trackers:
@@ -107,10 +114,11 @@ independent trackers:
   that specific account+IP combination out for `LOGIN_BACKOFF_MINUTES`
   (default 15) — stops one source from brute-forcing one account.
 - **Per account, across all IPs**: `LOGIN_BACKOFF_ACCOUNT_THRESHOLD` (default
-  30) failures locks the account out regardless of source IP — blunts
-  distributed credential stuffing (many IPs, one target account) without
-  letting a griefer lock a victim out by spraying a handful of failures from
-  one IP.
+  30) failures slows every further wrong password for that name, from any
+  address, by a fixed delay: blunts distributed credential stuffing (many IPs,
+  one target account), while a right password always signs in, so a griefer
+  spraying failures can't lock the owner out. Refusal at this layer applies
+  only to the admin code step and `/auth/change_password`.
 
 A successful login clears both trackers for that account immediately; so
 does "Reset sign-in rate limit" in the admin panel, for every budget of the account.

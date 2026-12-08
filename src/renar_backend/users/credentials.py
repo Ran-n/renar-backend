@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/08 20:39:44.452699
+Revised: 2026/12/08 20:45:25.051791
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -24,9 +24,11 @@ from .security import (
     Subject,
     admin_code_subject,
     admin_password_subject,
-    admit_login_attempt,
-    check_login_allowed,
+    check_guess_allowed,
+    check_password_attempt_allowed,
+    note_login_failure,
     note_login_success,
+    reserve_password_attempt,
     reset_login_backoff,
 )
 
@@ -74,18 +76,23 @@ def _password_change_subject(user: User) -> Subject:
 
 
 def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> User:
-    """The account these credentials open. 429 while what was typed is under
-    backoff, 401 when the credentials don't fit, 403 when the account is
-    banned. Failures also count against the account itself, so its username
-    and its address share one budget. Running out of that one is answered
-    like a wrong password, with the password untested: a 429 would tell that
-    an address and a username are the same person's."""
-    check_login_allowed(identifier, ip)
+    """The account these credentials open. 429 while what was typed is out of
+    budget from this address, 401 when the credentials don't fit, 403 when the
+    account is banned.
+
+    Two budgets, see users/security.py: from one address, an out-of-budget
+    name or account is refused, with the password untested, and answered like
+    a wrong password. Across addresses the account-wide budget only slows a
+    wrong password (note_login_failure): a right password always signs in, so
+    a griefer can't lock an owner out from elsewhere. The account's own id is
+    counted too, so its username and its address share one budget."""
+    check_password_attempt_allowed(identifier, ip)
     user = find_account(identifier, db)
-    if user is not None and not admit_login_attempt(_login_subject(user), ip):
+    if user is not None and not reserve_password_attempt(_login_subject(user), ip):
         _log.warning("sign-in to user id=%s from %s refused: too many failures", user.id, ip)
         user = None
     if not _password_fits(user, password):
+        note_login_failure(identifier)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)
@@ -99,7 +106,7 @@ def require_current_password(user: User, password: str, ip: str) -> None:
     give unlimited guesses at it; the budget is not the sign-in one, which
     anybody can run out to keep the owner from changing the password."""
     subject = _password_change_subject(user)
-    check_login_allowed(subject, ip)
+    check_guess_allowed(subject, ip)
     if not verify_password(password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
     note_login_success(subject, ip)

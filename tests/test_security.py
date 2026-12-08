@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 20:39:44.576399
+Revised: 2026/12/08 20:45:25.157242
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -14,9 +14,11 @@ build a minimal app of their own with the middleware attached.
 # File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
 import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import jwt
 import pytest
@@ -32,7 +34,11 @@ from renar_backend.users.security import (
     AbuseGuardMiddleware,
     OriginCheckMiddleware,
     SecurityHeadersMiddleware,
-    check_login_allowed,
+    check_guess_allowed,
+    check_password_attempt_allowed,
+    note_login_failure,
+    reserve_guess,
+    reserve_password_attempt,
 )
 
 
@@ -248,22 +254,71 @@ def test_register_throttled_per_hour():
 
 def test_login_backoff_per_account_and_ip():
     for _ in range(3):
-        check_login_allowed("alice", "1.2.3.4")
+        check_password_attempt_allowed("alice", "1.2.3.4")
     with pytest.raises(HTTPException) as exc:
-        check_login_allowed("alice", "1.2.3.4")
+        check_password_attempt_allowed("alice", "1.2.3.4")
     assert exc.value.status_code == 429
     assert "Retry-After" in exc.value.headers
     # same account from the owner's own IP is unaffected
-    check_login_allowed("alice", "5.6.7.8")
+    check_password_attempt_allowed("alice", "5.6.7.8")
     # other accounts from the attacker's IP are unaffected
-    check_login_allowed("bob", "1.2.3.4")
+    check_password_attempt_allowed("bob", "1.2.3.4")
 
 
-def test_login_backoff_across_ips_blunts_stuffing():
-    for i in range(6):
-        check_login_allowed("alice", f"10.0.0.{i}")
-    with pytest.raises(HTTPException):
-        check_login_allowed("alice", "10.9.9.9")  # a fresh IP is still blocked
+def _spend_account_budget(subject: str, reserve) -> None:
+    """One attempt per address until the account-wide budget is spent."""
+    for n in range(site_settings.current().login_backoff_account_threshold):
+        assert reserve(subject, f"192.0.2.{n + 1}")
+
+
+def test_account_wide_budget_never_refuses_a_password_step():
+    """Regression: a griefer spending the account-wide budget from many addresses
+    used to refuse the owner's right password from every other address too. A
+    password step from a fresh address is still admitted once it is spent."""
+    subject = f"spread-{uuid.uuid4()}"
+    try:
+        _spend_account_budget(subject, reserve_password_attempt)
+        assert reserve_password_attempt(subject, "203.0.113.200")
+    finally:
+        security.reset_login_backoff(subject)
+
+
+def test_account_wide_budget_still_refuses_a_guess_at_a_proven_secret():
+    """change_password and the admin code step keep the account-wide refusal: a
+    stranger's guesses must not keep the owner from changing the password."""
+    subject = f"guessed-{uuid.uuid4()}"
+    try:
+        _spend_account_budget(subject, reserve_guess)
+        assert not reserve_guess(subject, "203.0.113.200")
+        with pytest.raises(HTTPException) as exc:
+            check_guess_allowed(subject, "203.0.113.200")
+        assert exc.value.status_code == 429
+    finally:
+        security.reset_login_backoff(subject)
+
+
+def test_wrong_password_over_the_account_budget_waits_once(monkeypatch):
+    """Over the account-wide budget a wrong password is slowed by the penalty, not
+    refused; a wrong password under it is answered at once."""
+    waits: list[float] = []
+    monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=waits.append))
+    subject = f"slowed-{uuid.uuid4()}"
+    try:
+        note_login_failure(subject)
+        assert waits == []
+        _spend_account_budget(subject, reserve_password_attempt)
+        note_login_failure(subject)
+        assert waits == [security._ACCOUNT_CEILING_PENALTY_SECONDS]
+    finally:
+        security.reset_login_backoff(subject)
+
+
+def test_wrong_password_waits_nothing_while_the_guard_is_disabled(monkeypatch):
+    waits: list[float] = []
+    monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=waits.append))
+    monkeypatch.setattr(settings, "abuse_guard_enabled", False)
+    note_login_failure(f"off-{uuid.uuid4()}")
+    assert waits == []
 
 
 def test_admin_bans_page_and_unban(client, admin_enabled):
@@ -290,14 +345,13 @@ def test_simultaneous_attempts_never_pass_the_budget():
     failure counted, so thirty requests arriving together from one address all
     saw room and all got a password check. The attempt is now counted in the same
     critical section as the check: exactly the budget is admitted."""
-    ss = site_settings.current()
-    budget = min(ss.login_backoff_threshold, ss.login_backoff_account_threshold)
+    budget = site_settings.current().login_backoff_threshold
     subject = f"racer-{uuid.uuid4()}"
     barrier = threading.Barrier(30)
 
     def attempt(_):
         barrier.wait()
-        return security.admit_login_attempt(subject, "192.0.2.50")
+        return security.reserve_password_attempt(subject, "192.0.2.50")
 
     try:
         with ThreadPoolExecutor(max_workers=30) as pool:
@@ -314,20 +368,20 @@ def test_refused_attempts_count_nothing_and_success_refunds_the_budget():
     subject = f"refund-{uuid.uuid4()}"
     try:
         for _ in range(ss.login_backoff_threshold):
-            assert security.admit_login_attempt(subject, "192.0.2.51")
-        assert not security.admit_login_attempt(subject, "192.0.2.51")
-        assert not security.admit_login_attempt(subject, "192.0.2.51")
+            assert security.reserve_password_attempt(subject, "192.0.2.51")
+        assert not security.reserve_password_attempt(subject, "192.0.2.51")
+        assert not security.reserve_password_attempt(subject, "192.0.2.51")
         security.note_login_success(subject, "192.0.2.51")
-        assert security.admit_login_attempt(subject, "192.0.2.51")
+        assert security.reserve_password_attempt(subject, "192.0.2.51")
     finally:
         security.reset_login_backoff(subject)
 
 
 def test_login_backoff_case_insensitive():
     for _ in range(3):
-        check_login_allowed("Alice", "1.2.3.4")
+        check_password_attempt_allowed("Alice", "1.2.3.4")
     with pytest.raises(HTTPException):
-        check_login_allowed("alice", "1.2.3.4")
+        check_password_attempt_allowed("alice", "1.2.3.4")
 
 
 # --- origin check (CSRF defense-in-depth) ------------------------------------
@@ -519,12 +573,12 @@ def test_reset_login_backoff_clears_all_tracked_failures():
     from renar_backend.users.security import reset_login_backoff
 
     for ip in ("1.2.3.4", "5.6.7.8", "9.9.9.9"):
-        check_login_allowed("charlie", ip)
+        check_password_attempt_allowed("charlie", ip)
     reset_login_backoff("charlie")
     # All IPs cleared — no 429 should be raised for charlie
-    check_login_allowed("charlie", "1.2.3.4")
-    check_login_allowed("charlie", "5.6.7.8")
-    check_login_allowed("charlie", "9.9.9.9")
+    check_password_attempt_allowed("charlie", "1.2.3.4")
+    check_password_attempt_allowed("charlie", "5.6.7.8")
+    check_password_attempt_allowed("charlie", "9.9.9.9")
 
 
 def test_client_ip_reads_x_forwarded_for_when_trust_proxy_enabled():

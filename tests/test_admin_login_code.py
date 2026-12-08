@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/08 19:09:22.932313
+Revised: 2026/12/08 20:45:10.634473
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -230,11 +230,16 @@ def test_a_right_code_clears_the_accounts_failures(client, ada, enrolled, clock,
         security._login_failures_by_account.clear()
 
 
-def test_wrong_passwords_from_many_addresses_put_the_name_under_backoff(client, enrolled, monkeypatch):
-    """The password step has its own per-account budget: guesses spread over
-    addresses, in any letter case, still meet it, and then even the right
-    password waits."""
+def test_wrong_passwords_from_many_addresses_slow_the_name_but_never_refuse_the_right_one(
+    client, enrolled, monkeypatch
+):
+    """Regression: the password step's account-wide budget refused the right
+    password from every address once guesses spread over addresses (in any letter
+    case) had spent it, so one griefer locked the admin out. Now a wrong password
+    over the budget is answered after a delay, and the right password still signs
+    in from another address."""
     monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    monkeypatch.setattr(security, "_ACCOUNT_CEILING_PENALTY_SECONDS", 0)
     real_current = site_settings.current
     monkeypatch.setattr(site_settings, "current", lambda: _Lowered(real_current()))
     monkeypatch.setattr(security, "client_ip", lambda request: request.headers.get("x-test-ip", "testclient"))
@@ -249,13 +254,20 @@ def test_wrong_passwords_from_many_addresses_put_the_name_under_backoff(client, 
                 follow_redirects=False,
             )
             assert r.status_code == 401
-        blocked = client.post(
+        wrong = client.post(
             "/admin/login",
-            data={"username": "ada", "password": PASSWORD},
+            data={"username": "ada", "password": "still not it"},
             headers={"x-test-ip": "203.0.113.9"},
             follow_redirects=False,
         )
-        assert blocked.status_code == 429 and "Too many wrong passwords" in blocked.text
+        assert wrong.status_code == 401 and "Wrong username or password" in wrong.text
+        right = client.post(
+            "/admin/login",
+            data={"username": "ada", "password": PASSWORD},
+            headers={"x-test-ip": "203.0.113.10"},
+            follow_redirects=False,
+        )
+        assert right.status_code == 303
     finally:
         security._login_failures_by_key.clear()
         security._login_failures_by_account.clear()

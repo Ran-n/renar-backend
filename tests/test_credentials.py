@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/08 20:39:44.662386
+Revised: 2026/12/08 20:45:10.593054
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -12,9 +12,11 @@ endpoint draws on one brute-force budget per account.
 import pytest
 from conftest import PASSWORD, login, register
 
+from renar_backend import site_settings
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import User
+from renar_backend.routers import auth as auth_router
 from renar_backend.users import credentials, security
 
 NEW_PASSWORD = "new-password-1"
@@ -97,6 +99,36 @@ def test_username_and_address_share_one_backoff_without_telling_it(guard_on, cli
     assert checked == [credentials.decoy_hash()]
 
 
+class _SmallAccountBudget:
+    """The site settings with the account-wide password budget at three attempts."""
+
+    def __init__(self, base):
+        self._base = base
+
+    def __getattr__(self, name):
+        return 3 if name == "login_backoff_account_threshold" else getattr(self._base, name)
+
+
+def _login_from(client, address: str, username: str, password: str) -> int:
+    data = {"username": username, "password": password}
+    return client.post("/auth/login", data=data, headers={"x-test-ip": address}).status_code
+
+
+def test_right_password_signs_in_from_elsewhere_once_the_name_budget_is_spent(guard_on, client, alice, monkeypatch):
+    """Regression: wrong passwords spread over addresses spent the account-wide
+    budget, and then the owner's right password was refused from every address.
+    Now the wrong guesses are only slowed, and the right password signs in from
+    another address."""
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _SmallAccountBudget(real_current()))
+    monkeypatch.setattr(security, "_ACCOUNT_CEILING_PENALTY_SECONDS", 0)
+    monkeypatch.setattr(auth_router, "client_ip", lambda request: request.headers["x-test-ip"])
+    for n in range(3):
+        assert _login_from(client, f"192.0.2.{n + 1}", "alice", "wrong-password") == 401
+    assert _login_from(client, "192.0.2.50", "alice", "wrong-password") == 401
+    assert _login_from(client, "192.0.2.60", "alice", PASSWORD) == 200
+
+
 def test_renaming_does_not_give_the_account_a_new_budget(guard_on, client, alice):
     _fail(client, "alice", "alice", "alice")
     _set(alice[0]["id"], username="alicia")
@@ -135,10 +167,10 @@ def test_resetting_the_backoff_clears_every_budget_of_the_account(guard_on, clie
         client.post("/auth/change_password", json=body, headers=headers)
     code_budget = security.admin_code_subject(user["id"])
     for _ in range(3):
-        security.check_login_allowed(code_budget, "testclient")
+        security.check_guess_allowed(code_budget, "testclient")
     with SessionLocal() as db:
         credentials.reset_backoff(db.get(User, user["id"]))
-    assert security.admit_login_attempt(code_budget, "testclient")
+    assert security.reserve_guess(code_budget, "testclient")
     assert _login(client, "alice").status_code == 200
     body["current_password"] = PASSWORD
     assert client.post("/auth/change_password", json=body, headers=headers).status_code == 200

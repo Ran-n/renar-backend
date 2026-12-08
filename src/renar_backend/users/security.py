@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/08 20:39:41.382463
+Revised: 2026/12/08 20:45:10.247090
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -16,8 +16,10 @@ attracts, tuned so that legitimate users are never banned:
 - Rate limiting is throttle-first: exceeding the soft limit answers 429
   until the window clears; only a flood far above it earns a ban. Many
   users share one IP (offices, mobile CGNAT), so bans are a last resort.
-- Login protection is per-account (see check_login_allowed), not per-IP,
-  so credential stuffing is blunted without locking out a whole office.
+- Login protection is per (account, IP) and refuses only there, so one
+  office's shared address is never locked out by someone else's guessing; the
+  account-wide layer only slows wrong passwords (see reserve_password_attempt),
+  so one griefer can't lock an owner out from elsewhere.
 
 Rate-limit windows (hits/auth_hits/probe_hits) are in-memory and reset on
 restart by design — that's fine, a scanner just re-earns its ban within
@@ -337,11 +339,13 @@ def _cleanup_old_strikes(now: float) -> None:
 # Per-account login backoff (used by the /auth/login endpoint, not the
 # middleware — only the endpoint knows the username and the outcome).
 # Two layers:
-#   - per (account, ip): stops a single source guessing one account, while
+#   - per (account, ip): refuses a single source guessing one account, while
 #     the account owner on another IP is unaffected.
-#   - per account across all IPs, with a much higher ceiling: blunts
-#     distributed credential stuffing without letting one griefer lock a
-#     victim out by spamming failures.
+#   - per account across all IPs, with a much higher ceiling. On a password
+#     step it only slows a wrong password (note_login_failure), so distributed
+#     credential stuffing is slowed without letting one griefer lock a victim
+#     out. On a guess at a secret already proven (the admin code step,
+#     change_password) it refuses, since nothing typed by a stranger reaches it.
 # What is counted against is either what somebody typed (a string, whether or
 # not an account answers to it) or one thing about one existing account (a
 # purpose and its id): a tuple, which nothing typed can produce, and which a
@@ -372,14 +376,17 @@ def _subject_key(subject: Subject) -> Subject:
     return subject.strip().lower() if isinstance(subject, str) else subject
 
 
-def _reserve(subject: Subject, ip: str) -> int:
+def _reserve(subject: Subject, ip: str, *, account_refuses: bool) -> int:
     """Count one attempt against both budgets, or refuse it. Returns 0 when the
     attempt is admitted, else the seconds to wait.
 
     The attempt is counted here, before the password is checked, and the check
     and the count happen in one critical section: concurrent requests can't all
     pass the budget before any of them is counted. A refused attempt counts
-    nothing. A success refunds the attempts (note_login_success).
+    nothing. A success refunds the attempts (note_login_success). The account-
+    wide budget refuses only when `account_refuses` (a guess at a secret the
+    caller has already been proven to hold, see reserve_guess); for a password
+    step it only counts, so a correct password is never refused by it.
     """
     if not settings.abuse_guard_enabled:
         return 0
@@ -392,32 +399,79 @@ def _reserve(subject: Subject, ip: str) -> int:
         per_account = _login_failures_by_account[key]
         _prune(per_ip, now - window)
         _prune(per_account, now - window)
-        for dq, limit in (
-            (per_ip, ss.login_backoff_threshold),
-            (per_account, ss.login_backoff_account_threshold),
+        for dq, limit, refuses in (
+            (per_ip, ss.login_backoff_threshold, True),
+            (per_account, ss.login_backoff_account_threshold, account_refuses),
         ):
-            if len(dq) >= limit:
+            if refuses and len(dq) >= limit:
                 return int(dq[0] + window - now) + 1
         per_ip.append(now)
         per_account.append(now)
     return 0
 
 
-def admit_login_attempt(subject: Subject, ip: str) -> bool:
-    """True when the attempt may proceed (and is now counted). False when the
-    subject is out of budget: the caller refuses without checking the password."""
-    return _reserve(subject, ip) == 0
-
-
-def check_login_allowed(subject: Subject, ip: str) -> None:
-    """Count one attempt, or raise 429 (with Retry-After) if out of budget."""
-    retry_after = _reserve(subject, ip)
+def _raise_if_refused(retry_after: int) -> None:
     if retry_after:
         raise HTTPException(
             status_code=429,
             detail="Too many failed sign-in attempts. Please try again later.",
             headers={"Retry-After": str(retry_after)},
         )
+
+
+def reserve_password_attempt(subject: Subject, ip: str) -> bool:
+    """Count one password attempt; False when this (subject, IP) is out of budget,
+    and the caller refuses without checking the password. The account-wide count
+    never refuses here (see note_login_failure for what it does)."""
+    return _reserve(subject, ip, account_refuses=False) == 0
+
+
+def reserve_guess(subject: Subject, ip: str) -> bool:
+    """Count one guess at a secret whose holder has already been proven (the admin
+    code step, change_password): both budgets refuse. False when out of budget."""
+    return _reserve(subject, ip, account_refuses=True) == 0
+
+
+def check_password_attempt_allowed(subject: Subject, ip: str) -> None:
+    """Count one password attempt, or raise 429 (Retry-After) when this
+    (subject, IP) is out of budget."""
+    _raise_if_refused(_reserve(subject, ip, account_refuses=False))
+
+
+def check_guess_allowed(subject: Subject, ip: str) -> None:
+    """Count one guess, or raise 429 when either budget is spent."""
+    _raise_if_refused(_reserve(subject, ip, account_refuses=True))
+
+
+# How long a wrong password waits once its name is over the account-wide budget.
+# Only a delay: the answer is the same wrong-password 401, and a right password
+# still signs in. Tests set it to 0.
+_ACCOUNT_CEILING_PENALTY_SECONDS = 1.0
+
+
+def _over_account_ceiling(subject: Subject) -> bool:
+    ss = site_settings.current()
+    window = ss.login_backoff_minutes * _MINUTE
+    with _failures_lock:
+        per_account = _login_failures_by_account.get(_subject_key(subject))
+        if per_account is None:
+            return False
+        _prune(per_account, time.time() - window)
+        return len(per_account) >= ss.login_backoff_account_threshold
+
+
+def note_login_failure(subject: Subject) -> None:
+    """Answer a wrong password for a typed name (a password step; guesses at a
+    proven secret don't call this). Once the name is over its account-wide budget,
+    the answer waits _ACCOUNT_CEILING_PENALTY_SECONDS, so a guesser spread over
+    many addresses is slowed. The wait depends only on what was typed, which is
+    counted whether or not an account answers to it, so it tells nothing about
+    which names are accounts."""
+    if not settings.abuse_guard_enabled:
+        return
+    if _over_account_ceiling(subject):
+        _log.warning("account-wide sign-in budget spent: answering a wrong password after a delay")
+        time.sleep(_ACCOUNT_CEILING_PENALTY_SECONDS)
 
 
 def note_login_success(subject: Subject, ip: str) -> None:
