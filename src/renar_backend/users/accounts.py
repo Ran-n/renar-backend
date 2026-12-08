@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 03:02:57.798569
-Revised: 2026/12/01 10:28:28.961858
+Revised: 2026/12/09 00:20:14.451832
 
 Account deletion: the one purge path, shared by self-service
 (DELETE /auth/me) and the admin panel's delete-user action.
@@ -173,7 +173,6 @@ def delete_account(user: User, db: Session) -> None:
     image_ids = _owned_image_ids(db, user)
     _delete_activity(db, user_id)
     _delete_lists_and_reviews(db, user_id)
-    delete_export(user_id)  # the zip lives on disk, not in a row this delete() touches
     # LibraryEntry.episode_custom_stills cascades too; this bulk delete keeps the
     # still rows out of the session when a user has many.
     db.query(EpisodeCustomStill).filter(
@@ -188,6 +187,9 @@ def delete_account(user: User, db: Session) -> None:
     for pid in image_ids:
         gc_image(pid, db)
     db.commit()
+    # The zip lives on disk, not in a row: removed only once the account is gone,
+    # so a refused commit leaves the export the user can still download.
+    delete_export(user_id)
     _log.info("deleted account id=%s", user_id)
 
 

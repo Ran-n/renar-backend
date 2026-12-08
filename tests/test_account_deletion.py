@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.855061
-Revised: 2026/12/07 15:39:14.555286
+Revised: 2026/12/09 00:20:14.598481
 
 Soft-delete account deletion: DELETE /auth/me starts a grace period instead
 of purging immediately (see users/accounts.py's request_deletion/
@@ -16,10 +16,13 @@ from datetime import timedelta
 import pytest
 from conftest import PASSWORD, hard_delete, register
 from PIL import Image as PILImage
+from sqlalchemy.orm import Session
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import Image, SiteSettings, User, utcnow
 from renar_backend.social.notifier import purge_expired_deletions_once
+from renar_backend.users import accounts
+from renar_backend.users import export as export_module
 
 pytestmark = pytest.mark.regression
 
@@ -334,3 +337,36 @@ def test_bulk_batches_never_delete_a_parent_before_its_replies(client, alice, mo
     _comment_tree(user["id"], bob["id"])
     hard_delete(user["id"])
     assert _count_rows(Comment) == 0
+
+
+def _export_file(user_id: int):
+    path = export_module.export_path(user_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"zip")
+    return path
+
+
+def test_deleting_an_account_removes_its_export_file(alice):
+    user, _ = alice
+    path = _export_file(user["id"])
+    with SessionLocal() as db:
+        accounts.delete_account(db.get(User, user["id"]), db)
+    assert not path.exists()
+
+
+def test_a_refused_account_deletion_keeps_the_export_file(alice, monkeypatch):
+    """Regression: the export was deleted before the commit, so a deletion the
+    database refused still removed the zip the user could download."""
+    user, _ = alice
+    path = _export_file(user["id"])
+
+    def refuse(self):
+        raise RuntimeError("commit refused")
+
+    monkeypatch.setattr(Session, "commit", refuse)
+    try:
+        with SessionLocal() as db, pytest.raises(RuntimeError, match="commit refused"):
+            accounts.delete_account(db.get(User, user["id"]), db)
+        assert path.is_file()
+    finally:
+        path.unlink(missing_ok=True)
