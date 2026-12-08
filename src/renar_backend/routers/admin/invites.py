@@ -175,9 +175,11 @@ def _parse_expires_at(expires_at: str | None) -> datetime | None:
     if not expires_at:
         return None
     try:
-        return datetime.fromisoformat(expires_at).replace(tzinfo=UTC)
+        parsed = datetime.fromisoformat(expires_at)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="Invalid expires_at format") from exc
+    # an explicit offset is kept: converted to UTC, not overwritten
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 class _InviteState(NamedTuple):

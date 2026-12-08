@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/12/08 21:35:42.446594
+Revised: 2026/12/08 22:03:59.733952
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -11,7 +11,7 @@ Admin panel: HTTP Basic gate and the user-delete action.
 
 import base64
 import io
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
@@ -1215,6 +1215,30 @@ def test_admin_cancel_deletion_missing_user(client, admin_enabled):
 
 
 # ---------- reviewer whitelist ----------
+
+
+def test_an_expiry_with_an_offset_is_kept_as_that_instant(client, admin_enabled):
+    """Regression: an explicit offset was overwritten with UTC, so "12:00+02:00"
+    was stored as 12:00 UTC, two hours late. It is converted, not replaced."""
+    db = SessionLocal()
+    client.post("/admin/invites/create", data={"max_uses": "5"}, headers=admin_enabled)
+    try:
+        code_id = db.query(InviteCode).first().id
+    finally:
+        db.close()
+    r = client.post(
+        f"/admin/invites/{code_id}/restore-expiry",
+        data={"expires_at": "2030-06-01T12:00:00+02:00"},
+        headers=admin_enabled,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    db = SessionLocal()
+    try:
+        stored = db.get(InviteCode, code_id).expires_at
+    finally:
+        db.close()
+    assert stored == datetime(2030, 6, 1, 10, 0, tzinfo=UTC)  # the same instant, whatever zone it is read in
 
 
 def test_admin_whitelist_review(client, admin_enabled, alice):
