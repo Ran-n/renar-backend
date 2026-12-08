@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:11.065381
+Revised: 2026/12/08 18:03:00.065374
 
 Admin user-management: list, detail, library drill-down, and all user
 action endpoints (ban/unban, premium, verify, edit, password, delete).
@@ -1114,7 +1114,7 @@ def _clean_username(db: Session, user: User, value: str | None) -> str | None:
 
 def _clean_email(db: Session, user: User, value: str | None) -> str | None:
     """The address to store, None when it doesn't change."""
-    email = user.email if value is None else value.strip().lower()
+    email = user.email if value is None else credentials.normalize_email(value)
     if email == user.email:
         return None
     if not _EMAIL_RE.match(email):

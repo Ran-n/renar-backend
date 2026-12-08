@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 16:33:42.443637
++ Revised: 	2026/12/08 18:23:47.048008
 -->
 
 # Changelog
@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - An invite code pasted with spaces or a line break around it is accepted
 - The admin sign-in's return address refuses percent-encoded `..` segments and `//`, so it never leaves the panel
+- An account whose e-mail address was saved with capitals before July 2026 can sign in with it again: every stored address is lower-cased and trimmed, and the database now refuses any other form
 
 ## [0.28.0] - 2026-12-08
 

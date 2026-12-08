@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/01 10:28:24.350090
+Revised: 2026/12/08 18:02:59.970161
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -191,7 +191,17 @@ class User(Base):
     # Composite, not a plain index on total_watch_minutes: the rank query
     # (routers/stats.py _compute_ranking) breaks ties on created_at, and
     # this is the index the migration built (a7c2e9f4b816).
-    __table_args__ = (Index("ix_users_total_watch_minutes", "total_watch_minutes", "created_at"),)
+    # The e-mail checks: an address is stored only lower-cased and trimmed
+    # (credentials.normalize_email), so the unique index means "the same
+    # address" and sign-in finds it however it is typed (migration 95aea857ab64).
+    __table_args__ = (
+        Index("ix_users_total_watch_minutes", "total_watch_minutes", "created_at"),
+        CheckConstraint("email = lower(btrim(email))", name="ck_users_email_normalized"),
+        CheckConstraint(
+            "pending_email IS NULL OR pending_email = lower(btrim(pending_email))",
+            name="ck_users_pending_email_normalized",
+        ),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
