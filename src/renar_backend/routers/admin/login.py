@@ -192,7 +192,7 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
     require_configured(db)
     ip = security.client_ip(request)
     target = safe_next(form.next)
-    # Per account as well as per IP: guesses spread over many addresses still meet one budget.
+    # Per account as well as per IP. Over the account-wide budget a wrong password is slowed, never refused.
     subject = security.admin_password_subject(form.username)
     if not security.reserve_password_attempt(subject, ip):
         _log.warning("admin password step under backoff ip=%s", ip)

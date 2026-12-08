@@ -89,8 +89,10 @@ scanner gets progressively longer bans automatically.
 
 ### 4. Per-account login backoff
 
-This one lives in `check_login_allowed()` / `note_login_failure()`, called
-from `users/credentials.py` rather than the middleware, because only the
+This one lives in `users/security.py` (`reserve_password_attempt()`,
+`reserve_guess()`, `check_guess_allowed()`, `note_login_failure()`), called
+from `users/credentials.py`, the admin sign-in and `change_password` rather
+than the middleware, because only the
 endpoint knows which *account* was targeted and whether the attempt
 succeeded. Login, the credential-based confirmation endpoints and the web
 account-deletion form share one budget, counted both against what was typed

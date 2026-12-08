@@ -890,12 +890,15 @@ set of guesses, so a budget per endpoint (or per username, which a rename
 resets) is no budget. Without the lock, parallel guesses all read the same
 attempt count.
 
-### Confirmation codes reach the log only at `LOG_LEVEL=DEBUG`
+### Confirmation codes are never logged
 
-With `BREVO_API_KEY` unset nothing is mailed, and a developer still needs the
-code. It is logged at DEBUG with the user id, never with the address; the
-default `INFO` says only that no mail was sent. Account and invite log lines
-name ids, never addresses, codes or typed identifiers.
+With `BREVO_API_KEY` unset nothing is mailed, and the code is not written to
+the log at any level: whoever can read the log could confirm the account. The
+log warns that e-mail sending is not configured, naming the user id and the
+purpose. No dev-only logging flag exists, so none is used; a developer who
+needs to pass confirmation switches the confirmation toggle off in the admin
+settings. Account and invite log lines name ids, never addresses, codes or
+typed identifiers.
 
 ### Account deletion has exactly one purge path (`accounts.delete_account`)
 
