@@ -3963,6 +3963,26 @@ prod. A key that never reaches a forge closes that. Checking before the
 download means a forged release costs one small request, and minisign's
 format lets anyone check a tarball by hand with a common tool.
 
+### A banned account is hidden everywhere, with a neutral notice on its profile (decided 2026-12-08)
+
+The user decided on 2026-12-08 that a banned account disappears from every
+place it would show, and that its own profile answers with a neutral notice
+rather than "not found", the way X, Reddit and Mastodon do. A banned profile
+(`GET /users/{id}` and the profile's sub-endpoints) answers `410 Gone` with
+exactly `{"detail": "This account is suspended"}`, with no username, reason or
+dates in the body. The frontend translates that detail string, so it stays
+word for word.
+
+Hidden for everyone (lists and pages, not the profile): search, the activity
+feed, follower and following lists, comments and reviews on title pages, and
+the rankings' rank count. A banned account can't be replied to or reviewed
+against, which answers `404`, the same as a missing comment. Unbanning brings
+each of them back at once, since nothing is copied: every surface reads the
+current `banned` flag (`social/blocks.py`, `hidden_user_ids`).
+
+Why: a `404` makes a suspended account look deleted and leaves users asking
+why it vanished; the notice says what happened without telling anyone why.
+
 ### Paired-phone sessions can reset passwords, edit accounts and grant premium (decided 2026-12-08)
 
 A session from a paired phone is not a strong session, and the user decided

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:53.243082
-Revised: 2026/12/08 18:04:15.344774
+Revised: 2026/12/09 00:20:14.244478
 
 User blocks. A block is stored one-way (who blocked whom, because only the
 blocker may undo it) but its effect is symmetric: neither side sees the
@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..models import Follow, UserBlock
+from ..models import Follow, User, UserBlock
 
 _log = logging.getLogger(__name__)
 
@@ -41,6 +41,14 @@ def blocked_pair_ids(db: Session, me_id: int) -> set[int]:
         )
     ).all()
     return {blocked if blocker == me_id else blocker for blocker, blocked in rows}
+
+
+def hidden_user_ids(db: Session, me_id: int) -> set[int]:
+    """The users whose content is left out of lists and pages for `me_id`: every
+    block either way, plus every banned account (for everyone). The banned set is
+    small, so it is read whole; unbanning an account shows it again."""
+    banned = set(db.scalars(select(User.id).where(User.banned.is_(True))))
+    return blocked_pair_ids(db, me_id) | banned
 
 
 def block_user(db: Session, blocker_id: int, blocked_id: int) -> bool:

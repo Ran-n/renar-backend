@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/12/08 18:37:26.707755
+Revised: 2026/12/09 00:20:14.335767
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -21,7 +21,7 @@ from ..catalog.titles import TitleSpec, find_or_create_title, find_title
 from ..database import get_db
 from ..models import Review, ReviewLike, ReviewReport, ReviewWhitelist, User
 from ..schemas import ReportCreate, ReviewCreate, ReviewOut, ReviewUpdate
-from ..social.blocks import blocked_pair_ids
+from ..social.blocks import hidden_user_ids
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
@@ -104,7 +104,7 @@ def list_reviews(
         .options(selectinload(Review.author), selectinload(Review.likes), selectinload(Review.reports))
         .filter(Review.title_id == target.id)
     )
-    blocked = blocked_pair_ids(db, me.id)
+    blocked = hidden_user_ids(db, me.id)
     if blocked:
         query = query.filter(Review.user_id.notin_(blocked))
     # Not paged on purpose: one review per user and title (uq_review_user_title),
@@ -188,7 +188,7 @@ def _set_reaction(db: Session, review_id: int, me: User, *, value: int) -> None:
     comments: reading is open to everyone, so reacting is too. A review
     hidden by a block answers like a missing one."""
     review = db.get(Review, review_id)
-    if review is None or review.user_id in blocked_pair_ids(db, me.id):
+    if review is None or review.user_id in hidden_user_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     set_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=value)
 
@@ -238,7 +238,7 @@ def report_review(
 ):
     review = db.get(Review, review_id)
     # A review hidden by a block answers like a missing one, as for reactions.
-    if review is None or review.user_id in blocked_pair_ids(db, me.id):
+    if review is None or review.user_id in hidden_user_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if review.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own review")

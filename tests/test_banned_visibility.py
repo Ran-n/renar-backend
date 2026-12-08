@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""
+Authors: Ran# <ran.hash@proton.me>
+Created: 2026/12/08 23:20:00.000000
+Revised: 2026/12/09 00:20:14.540303
+
+A banned account is hidden everywhere it would show: search, the profile
+(410 with a neutral notice, nothing about the account), its library, the
+activity feed, follower and following lists, title comments and reviews, and
+it can't be replied to. Unbanning brings every one of them back.
+"""
+
+import pytest
+
+from renar_backend.database import SessionLocal
+from renar_backend.models import ReviewWhitelist, User
+
+FILM = {"media_type": "film", "tmdb_id": 949}
+SUSPENDED = {"detail": "This account is suspended"}
+
+
+def _set_banned(user_id: int, banned: bool) -> None:
+    with SessionLocal() as db:
+        db.get(User, user_id).banned = banned
+        db.commit()
+
+
+def _comment_texts(client, headers) -> list[str]:
+    return [c["text"] for c in client.get("/comments", params=FILM, headers=headers).json()]
+
+
+def _review_names(client, headers) -> list[str]:
+    return [
+        r["username"] for r in client.get("/media/reviews", params={**FILM, "title": "Heat"}, headers=headers).json()
+    ]
+
+
+def _comment(client, headers, text: str) -> dict:
+    r = client.post("/comments", json={**FILM, "title": "Heat", "text": text}, headers=headers)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def _review(client, user: dict, headers) -> None:
+    with SessionLocal() as db:
+        db.add(ReviewWhitelist(user_id=user["id"]))
+        db.commit()
+    r = client.post(
+        "/media/reviews",
+        params={**FILM, "title": "Heat"},
+        json={"text": "A genuine masterpiece.", "rating": 95},
+        headers=headers,
+    )
+    assert r.status_code == 201, r.text
+
+
+@pytest.fixture
+def bob_has_a_film(client, bob):
+    _, bob_headers = bob
+    r = client.post(
+        "/media",
+        json={"media_type": "film", "title": "Alien", "runtime_minutes": 117, "status": "completed"},
+        headers=bob_headers,
+    )
+    assert r.status_code in (200, 201), r.text
+
+
+def test_a_banned_profile_answers_410_with_only_the_notice(client, alice, bob):
+    _, headers = alice
+    bob_user, _ = bob
+    _set_banned(bob_user["id"], True)
+    r = client.get(f"/users/{bob_user['id']}", headers=headers)
+    assert r.status_code == 410
+    assert r.json() == SUSPENDED
+    assert "bob" not in r.text  # no username, reason or dates
+    _set_banned(bob_user["id"], False)
+    assert client.get(f"/users/{bob_user['id']}", headers=headers).json()["username"] == "bob"
+
+
+def test_a_banned_account_is_left_out_of_search_until_unbanned(client, alice, bob):
+    _, headers = alice
+    bob_user, _ = bob
+    _set_banned(bob_user["id"], True)
+    assert client.get("/users/search", params={"q": "b"}, headers=headers).json() == []
+    _set_banned(bob_user["id"], False)
+    assert [u["username"] for u in client.get("/users/search", params={"q": "b"}, headers=headers).json()] == ["bob"]
+
+
+def test_a_banned_library_answers_410_and_comes_back_on_unban(client, alice, bob, bob_has_a_film):
+    _, headers = alice
+    bob_user, _ = bob
+    _set_banned(bob_user["id"], True)
+    r = client.get(f"/users/{bob_user['id']}/media", headers=headers)
+    assert r.status_code == 410 and r.json() == SUSPENDED
+    _set_banned(bob_user["id"], False)
+    assert len(client.get(f"/users/{bob_user['id']}/media", headers=headers).json()) == 1
+
+
+def test_a_banned_account_leaves_the_feed_and_the_follow_lists(client, alice, bob, bob_has_a_film):
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+    assert client.post(f"/users/{bob_user['id']}/follow", headers=alice_headers).status_code == 204
+    assert client.post(f"/users/{alice_user['id']}/follow", headers=bob_headers).status_code == 204
+    assert len(client.get("/feed", headers=alice_headers).json()) >= 1
+
+    _set_banned(bob_user["id"], True)
+    assert client.get("/feed", headers=alice_headers).json() == []
+    assert client.get(f"/users/{alice_user['id']}/followers", headers=alice_headers).json() == []
+    assert client.get(f"/users/{alice_user['id']}/following", headers=alice_headers).json() == []
+    assert client.get(f"/users/{bob_user['id']}/followers", headers=alice_headers).status_code == 410
+
+    _set_banned(bob_user["id"], False)
+    assert len(client.get("/feed", headers=alice_headers).json()) >= 1
+    assert [
+        u["username"] for u in client.get(f"/users/{alice_user['id']}/followers", headers=alice_headers).json()
+    ] == ["bob"]
+
+
+def test_a_banned_accounts_comments_leave_the_title_page_and_cannot_be_replied_to(client, alice, bob):
+    _, alice_headers = alice
+    bob_user, bob_headers = bob
+    comment = _comment(client, bob_headers, "A classic.")
+    assert _comment_texts(client, alice_headers) == ["A classic."]
+
+    _set_banned(bob_user["id"], True)
+    assert _comment_texts(client, alice_headers) == []
+    reply = client.post(
+        "/comments",
+        json={**FILM, "title": "Heat", "text": "Agreed.", "parent_id": comment["id"]},
+        headers=alice_headers,
+    )
+    assert reply.status_code == 404
+
+    _set_banned(bob_user["id"], False)
+    assert _comment_texts(client, alice_headers) == ["A classic."]
+
+
+def test_a_banned_accounts_reviews_leave_the_title_page_until_unbanned(client, alice, bob):
+    _, alice_headers = alice
+    bob_user, bob_headers = bob
+    _review(client, bob_user, bob_headers)
+    assert _review_names(client, alice_headers) == ["bob"]
+
+    _set_banned(bob_user["id"], True)
+    assert _review_names(client, alice_headers) == []
+
+    _set_banned(bob_user["id"], False)
+    assert _review_names(client, alice_headers) == ["bob"]

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/07 15:39:11.189955
+Revised: 2026/12/09 00:20:14.305246
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -21,7 +21,7 @@ from ..database import get_db
 from ..events import publish as publish_event
 from ..models import Comment, CommentLike, CommentReport, EpisodeWatch, LibraryEntry, MediaType, Title, User
 from ..schemas import CommentCreate, CommentOut, ReportCreate
-from ..social.blocks import blocked_pair_ids
+from ..social.blocks import hidden_user_ids
 from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_scope
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
@@ -188,7 +188,7 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     target = find_title(db, TitleSpec(q.media_type, tmdb_id=q.tmdb_id, title=q.title))
     if target is None:  # nobody has tracked or commented on this title yet
         return []
-    blocked = blocked_pair_ids(db, me.id)
+    blocked = hidden_user_ids(db, me.id)
     root_ids = _root_page(db, target.id, q, blocked=blocked)
     if not root_ids:
         return []
@@ -224,7 +224,7 @@ def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: T
     parent = db.get(Comment, data.parent_id)
     # A blocked pair can't reply to each other; same answer as a comment
     # that doesn't exist, so a block can't be detected by probing.
-    if parent is None or parent.user_id in blocked_pair_ids(db, me.id):
+    if parent is None or parent.user_id in hidden_user_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found")
     root_title_id, root_season, root_episode = resolve_root_scope(db, parent)
     if root_title_id != target.id or root_season != data.season or root_episode != data.episode:
@@ -293,7 +293,7 @@ def _set_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None
     must exist, and tell the caller's other sessions when it changed. A
     comment hidden by a block answers like a missing one."""
     comment = db.get(Comment, comment_id)
-    if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
+    if comment is None or comment.user_id in hidden_user_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
         publish_event(me.id, "comment_changed")
@@ -349,7 +349,7 @@ def report_comment(
 ):
     comment = db.get(Comment, comment_id)
     # A comment hidden by a block answers like a missing one, as for reactions.
-    if comment is None or comment.user_id in blocked_pair_ids(db, me.id):
+    if comment is None or comment.user_id in hidden_user_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if comment.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own comment")

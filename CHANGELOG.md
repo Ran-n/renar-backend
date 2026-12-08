@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 A production deploy whose rollback is refused by an upgrade with no way back gives the same by-hand steps as the INT32 refusal, and a self-update whose schema downgrade fails still puts the old files back before reporting the rollback as failed
 - An X-Forwarded-For entry that isn't an IP address is no longer used as the client's address: the trusted proxy's own address is used instead
 - An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge
+- A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
 - A slowed wrong sign-in password no longer holds a database connection while it waits, and at most 4 such waits run at once: past that, the wrong password is answered at once without the delay
 - A sign-in attempt is counted before its password is checked, so a burst of simultaneous guesses from one address can no longer all be checked
 - A right password signs in even after wrong guesses at the same name from other addresses have spent the account-wide budget: those wrong guesses are slowed instead of refused, while the admin code step and password changes still refuse

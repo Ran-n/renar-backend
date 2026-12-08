@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/08 21:35:42.601758
+Revised: 2026/12/09 00:20:14.274003
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -21,7 +21,7 @@ from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
 from ..database import get_db, is_unique_violation
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
-from ..social.blocks import blocked_pair_ids, lock_pair
+from ..social.blocks import blocked_pair_ids, hidden_user_ids, lock_pair
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
@@ -48,8 +48,12 @@ def _user_or_404(user_id: int, db: Session) -> User:
 def visible_user_or_404(user_id: int, me: User, db: Session) -> User:
     """The user, unless they don't exist or a block stands between them and
     `me` (either direction): both answer the same 404, so a block can't be
-    detected by probing."""
+    detected by probing. A banned account answers 410 with a neutral notice
+    (the same for every banned account, with nothing about it), and it is back
+    as soon as it is unbanned."""
     target = _user_or_404(user_id, db)
+    if target.banned:
+        raise HTTPException(status_code=status.HTTP_410_GONE, detail="This account is suspended")
     if user_id in blocked_pair_ids(db, me.id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     return target
@@ -175,7 +179,7 @@ def search_users(
     me: User = Depends(get_current_user),
 ):
     query = db.query(User).filter(User.username.ilike(f"%{escape_like(q)}%", escape="\\"), User.id != me.id)
-    blocked = blocked_pair_ids(db, me.id)
+    blocked = hidden_user_ids(db, me.id)
     if blocked:
         query = query.filter(User.id.notin_(blocked))
     users = query.limit(20).all()
@@ -285,7 +289,7 @@ def _follow_list(db: Session, me: User, user_id: int, *, query: _FollowQuery) ->
     limit = _DEFAULT_LIST_LIMIT if query.limit is None else query.limit
     shown_column = getattr(Follow, query.side.shown)
     statement = db.query(Follow).filter(getattr(Follow, query.side.owned) == user_id)
-    blocked = blocked_pair_ids(db, me.id)
+    blocked = hidden_user_ids(db, me.id)
     if blocked:
         statement = statement.filter(shown_column.notin_(blocked))
     follows = statement.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(query.offset).limit(limit).all()
@@ -360,7 +364,7 @@ def activity_feed(
         .options(*WITH_TITLE_GENRES)
         .filter(LibraryEntry.user_id.in_(followed))
     )
-    blocked = blocked_pair_ids(db, me.id)
+    blocked = hidden_user_ids(db, me.id)
     if blocked:
         query = query.filter(LibraryEntry.user_id.notin_(blocked))
     entries = (
