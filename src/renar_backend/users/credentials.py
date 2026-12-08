@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/08 19:09:22.997831
+Revised: 2026/12/08 20:39:44.452699
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -24,11 +24,10 @@ from .security import (
     Subject,
     admin_code_subject,
     admin_password_subject,
+    admit_login_attempt,
     check_login_allowed,
-    note_login_failure,
     note_login_success,
     reset_login_backoff,
-    under_backoff,
 )
 
 _log = logging.getLogger(__name__)
@@ -83,13 +82,10 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
     an address and a username are the same person's."""
     check_login_allowed(identifier, ip)
     user = find_account(identifier, db)
-    if user is not None and under_backoff(_login_subject(user), ip):
+    if user is not None and not admit_login_attempt(_login_subject(user), ip):
         _log.warning("sign-in to user id=%s from %s refused: too many failures", user.id, ip)
         user = None
     if not _password_fits(user, password):
-        note_login_failure(identifier, ip)
-        if user is not None:
-            note_login_failure(_login_subject(user), ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)
@@ -105,7 +101,6 @@ def require_current_password(user: User, password: str, ip: str) -> None:
     subject = _password_change_subject(user)
     check_login_allowed(subject, ip)
     if not verify_password(password, user.password_hash):
-        note_login_failure(subject, ip)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
     note_login_success(subject, ip)
 

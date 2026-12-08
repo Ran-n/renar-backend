@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.717531
-Revised: 2026/12/08 13:07:57.705390
+Revised: 2026/12/08 20:39:44.534818
 
 Admin sign-in, second step: the authenticator code (or one recovery code) of
 an account that passed the password step (login.py) and has an authenticator.
@@ -95,13 +95,12 @@ def code_submit(request: Request, code: str = Form(""), next: str = Form(""), db
     target = safe_next(next)
     # Per account as well as per IP: whoever has the password can't spread code guesses over many addresses.
     subject = security.admin_code_subject(admin.user_id)
-    if security.under_backoff(subject, ip):
+    if not security.admit_login_attempt(subject, ip):
         _log.warning("admin %s: code step under backoff ip=%s", admin.username, ip)
         return HTMLResponse(_page(admin.username, target, error=TOO_MANY_CODES), status_code=429)
     sign_in = admin_login.check_code(db, admin.user_id, code)
     if sign_in is None:
         _log.warning("admin %s: sign-in code refused ip=%s", admin.username, ip)
-        security.note_login_failure(subject, ip)
         strike(ip)
         return HTMLResponse(_page(admin.username, target, error=WRONG_CODE), status_code=401)
     security.note_login_success(subject, ip)

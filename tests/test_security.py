@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 19:08:31.939894
+Revised: 2026/12/08 20:39:44.576399
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -13,6 +13,9 @@ build a minimal app of their own with the middleware attached.
 
 # File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
+import threading
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import jwt
@@ -20,6 +23,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from renar_backend import site_settings
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import BannedIP
@@ -29,7 +33,6 @@ from renar_backend.users.security import (
     OriginCheckMiddleware,
     SecurityHeadersMiddleware,
     check_login_allowed,
-    note_login_failure,
 )
 
 
@@ -245,7 +248,7 @@ def test_register_throttled_per_hour():
 
 def test_login_backoff_per_account_and_ip():
     for _ in range(3):
-        note_login_failure("alice", "1.2.3.4")
+        check_login_allowed("alice", "1.2.3.4")
     with pytest.raises(HTTPException) as exc:
         check_login_allowed("alice", "1.2.3.4")
     assert exc.value.status_code == 429
@@ -258,7 +261,7 @@ def test_login_backoff_per_account_and_ip():
 
 def test_login_backoff_across_ips_blunts_stuffing():
     for i in range(6):
-        note_login_failure("alice", f"10.0.0.{i}")
+        check_login_allowed("alice", f"10.0.0.{i}")
     with pytest.raises(HTTPException):
         check_login_allowed("alice", "10.9.9.9")  # a fresh IP is still blocked
 
@@ -282,9 +285,47 @@ def test_admin_bans_page_and_unban(client, admin_enabled):
         assert db.query(BannedIP).count() == 0
 
 
+def test_simultaneous_attempts_never_pass_the_budget():
+    """Regression: the budget was checked, bcrypt ran, and only then was the
+    failure counted, so thirty requests arriving together from one address all
+    saw room and all got a password check. The attempt is now counted in the same
+    critical section as the check: exactly the budget is admitted."""
+    ss = site_settings.current()
+    budget = min(ss.login_backoff_threshold, ss.login_backoff_account_threshold)
+    subject = f"racer-{uuid.uuid4()}"
+    barrier = threading.Barrier(30)
+
+    def attempt(_):
+        barrier.wait()
+        return security.admit_login_attempt(subject, "192.0.2.50")
+
+    try:
+        with ThreadPoolExecutor(max_workers=30) as pool:
+            admitted = sum(pool.map(attempt, range(30)))
+    finally:
+        security.reset_login_backoff(subject)
+    assert admitted == budget
+
+
+def test_refused_attempts_count_nothing_and_success_refunds_the_budget():
+    """A refused attempt must not extend the window, and a success clears what
+    was counted, so the owner's next wrong guesses start from zero."""
+    ss = site_settings.current()
+    subject = f"refund-{uuid.uuid4()}"
+    try:
+        for _ in range(ss.login_backoff_threshold):
+            assert security.admit_login_attempt(subject, "192.0.2.51")
+        assert not security.admit_login_attempt(subject, "192.0.2.51")
+        assert not security.admit_login_attempt(subject, "192.0.2.51")
+        security.note_login_success(subject, "192.0.2.51")
+        assert security.admit_login_attempt(subject, "192.0.2.51")
+    finally:
+        security.reset_login_backoff(subject)
+
+
 def test_login_backoff_case_insensitive():
     for _ in range(3):
-        note_login_failure("Alice", "1.2.3.4")
+        check_login_allowed("Alice", "1.2.3.4")
     with pytest.raises(HTTPException):
         check_login_allowed("alice", "1.2.3.4")
 
@@ -478,7 +519,7 @@ def test_reset_login_backoff_clears_all_tracked_failures():
     from renar_backend.users.security import reset_login_backoff
 
     for ip in ("1.2.3.4", "5.6.7.8", "9.9.9.9"):
-        note_login_failure("charlie", ip)
+        check_login_allowed("charlie", ip)
     reset_login_backoff("charlie")
     # All IPs cleared — no 429 should be raised for charlie
     check_login_allowed("charlie", "1.2.3.4")

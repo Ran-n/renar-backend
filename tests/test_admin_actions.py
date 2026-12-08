@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:07.830724
-Revised: 2026/12/01 10:28:31.822809
+Revised: 2026/12/08 20:39:44.616757
 
 Admin actions that finish the job and leave a clean trail: an unban that
 forgets the strikes, a rename that is refused whole or recorded whole, a
@@ -105,8 +105,8 @@ def test_unbanning_a_ban_that_is_gone_says_so(client, admin_enabled):
 def test_rate_limit_reset_covers_signing_in_by_email(client, admin_enabled, alice, monkeypatch):
     user, _ = alice
     monkeypatch.setattr(settings, "abuse_guard_enabled", True)
-    for _ in range(40):
-        security.note_login_failure("alice@example.com", "198.51.100.4")
+    for _ in range(5):
+        security.check_login_allowed("alice@example.com", "198.51.100.4")
     with pytest.raises(Exception, match="429"):
         security.check_login_allowed("alice@example.com", "198.51.100.4")
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/08 13:07:57.560202
+Revised: 2026/12/08 20:39:44.662386
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -135,10 +135,10 @@ def test_resetting_the_backoff_clears_every_budget_of_the_account(guard_on, clie
         client.post("/auth/change_password", json=body, headers=headers)
     code_budget = security.admin_code_subject(user["id"])
     for _ in range(3):
-        security.note_login_failure(code_budget, "testclient")
+        security.check_login_allowed(code_budget, "testclient")
     with SessionLocal() as db:
         credentials.reset_backoff(db.get(User, user["id"]))
-    assert not security.under_backoff(code_budget, "testclient")
+    assert security.admit_login_attempt(code_budget, "testclient")
     assert _login(client, "alice").status_code == 200
     body["current_password"] = PASSWORD
     assert client.post("/auth/change_password", json=body, headers=headers).status_code == 200

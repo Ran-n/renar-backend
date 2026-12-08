@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/08 19:08:31.889663
+Revised: 2026/12/08 20:39:41.382463
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -372,8 +372,15 @@ def _subject_key(subject: Subject) -> Subject:
     return subject.strip().lower() if isinstance(subject, str) else subject
 
 
-def _backoff_seconds(subject: Subject, ip: str) -> int:
-    """How long `subject` has to wait, 0 when it may be tried."""
+def _reserve(subject: Subject, ip: str) -> int:
+    """Count one attempt against both budgets, or refuse it. Returns 0 when the
+    attempt is admitted, else the seconds to wait.
+
+    The attempt is counted here, before the password is checked, and the check
+    and the count happen in one critical section: concurrent requests can't all
+    pass the budget before any of them is counted. A refused attempt counts
+    nothing. A success refunds the attempts (note_login_success).
+    """
     if not settings.abuse_guard_enabled:
         return 0
     now = time.time()
@@ -381,39 +388,36 @@ def _backoff_seconds(subject: Subject, ip: str) -> int:
     window = ss.login_backoff_minutes * _MINUTE
     key = _subject_key(subject)
     with _failures_lock:
+        per_ip = _login_failures_by_key[key, ip]
+        per_account = _login_failures_by_account[key]
+        _prune(per_ip, now - window)
+        _prune(per_account, now - window)
         for dq, limit in (
-            (_login_failures_by_key[key, ip], ss.login_backoff_threshold),
-            (_login_failures_by_account[key], ss.login_backoff_account_threshold),
+            (per_ip, ss.login_backoff_threshold),
+            (per_account, ss.login_backoff_account_threshold),
         ):
-            _prune(dq, now - window)
             if len(dq) >= limit:
                 return int(dq[0] + window - now) + 1
+        per_ip.append(now)
+        per_account.append(now)
     return 0
 
 
-def under_backoff(subject: Subject, ip: str) -> bool:
-    return _backoff_seconds(subject, ip) > 0
+def admit_login_attempt(subject: Subject, ip: str) -> bool:
+    """True when the attempt may proceed (and is now counted). False when the
+    subject is out of budget: the caller refuses without checking the password."""
+    return _reserve(subject, ip) == 0
 
 
 def check_login_allowed(subject: Subject, ip: str) -> None:
-    """Raise 429 (with Retry-After) if this subject is under backoff."""
-    retry_after = _backoff_seconds(subject, ip)
+    """Count one attempt, or raise 429 (with Retry-After) if out of budget."""
+    retry_after = _reserve(subject, ip)
     if retry_after:
         raise HTTPException(
             status_code=429,
             detail="Too many failed sign-in attempts. Please try again later.",
             headers={"Retry-After": str(retry_after)},
         )
-
-
-def note_login_failure(subject: Subject, ip: str) -> None:
-    if not settings.abuse_guard_enabled:
-        return
-    now = time.time()
-    key = _subject_key(subject)
-    with _failures_lock:
-        _login_failures_by_key[key, ip].append(now)
-        _login_failures_by_account[key].append(now)
 
 
 def note_login_success(subject: Subject, ip: str) -> None:
