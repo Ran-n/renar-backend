@@ -11,6 +11,7 @@ place, and shard-directory pruning that has to stop at a non-empty folder.
 """
 
 import io
+import logging
 from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
@@ -172,12 +173,45 @@ def test_failed_collection_is_logged_and_spares_the_request(db, alice, monkeypat
     monkeypatch.setattr(image_service, "_is_referenced", fail)
     db.commit()
 
-    assert busy == [1]  # the committing session gave its connection back first
+    # the committing session gave its connection back; what is left is the lock's
+    # connection and the collection's own session
+    assert busy == [2]
     assert f"image id={image.id} was not collected" in caplog.text
     assert storage.image_path(image.hash).is_file()
     with SessionLocal() as other:
         assert other.get(Image, image.id) is not None
         assert other.get(User, alice[0]["id"]).avatar_id is None
+
+
+def test_the_file_is_deleted_only_after_its_row_is_committed_away(db, alice, monkeypatch):
+    """Regression: the file went before the commit, so a commit that failed left a
+    row pointing at a missing file. The row must already be gone when the file goes."""
+    image = _dropped_avatar(db, alice[0]["id"], b"deleted after the commit")
+    seen = []
+
+    def record(hash_: str) -> None:
+        with SessionLocal() as other:
+            seen.append(other.get(Image, image.id) is None)
+
+    monkeypatch.setattr(image_service, "delete_image", record)
+    db.commit()
+    assert seen == [True]
+
+
+def test_a_file_that_cannot_be_deleted_is_logged_as_an_error_and_spares_the_request(db, alice, monkeypatch, caplog):
+    """Regression: an OSError there escaped the hook and turned a committed request
+    into a 500. The request now succeeds, and the leftover file is logged at ERROR."""
+    image = _dropped_avatar(db, alice[0]["id"], b"file cannot be removed")
+
+    def cannot_delete(hash_: str) -> None:
+        raise OSError("permission denied")
+
+    monkeypatch.setattr(image_service, "delete_image", cannot_delete)
+    with caplog.at_level(logging.ERROR, logger="renar_backend.media.image_service"):
+        db.commit()  # must not raise
+    assert f"image id={image.id} was not collected cleanly" in caplog.text
+    with SessionLocal() as other:
+        assert other.get(Image, image.id) is None
 
 
 # ---------------------------------------------------------------------------

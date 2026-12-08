@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- An image no longer used is removed from disk only after its database row is committed away, and a failure to remove it is logged as an error without failing the request that caused it
 - The release signing key is created owner-only from the start, instead of readable by other users on the machine
 - A production deploy checks its database dump before stopping the server, and keeps only the newest 10 dumps and code archives on the server
 - An invite code's expiry entered with a time zone offset is stored as that instant, instead of being read as UTC and landing hours late

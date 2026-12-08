@@ -21,7 +21,7 @@ from sqlalchemy import event, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, SessionTransaction
 
-from ..database import SessionLocal
+from ..database import SessionLocal, engine
 from ..models import EpisodeCustomStill, ExternalImage, Image, LibraryEntry, User
 from .storage import delete_image, hash_bytes, store_image
 
@@ -92,31 +92,50 @@ def _collect_candidates(session: Session, transaction: SessionTransaction) -> No
     for image_id in sorted(session.info.pop(_CANDIDATES, ())):
         try:
             _collect(image_id)
-        except SQLAlchemyError:
-            # the caller's own change is committed: an image left over must
-            # not turn it into an error
-            _log.exception("image id=%s was not collected and stays stored", image_id)
+        except (SQLAlchemyError, OSError):
+            # the caller's own change is committed: an image left over (a row or
+            # a file) must not turn it into an error, but it is logged loudly
+            _log.exception("image id=%s was not collected cleanly; it may be left over", image_id)
 
 
 def _collect(image_id: int) -> None:
-    """Delete an image nobody references. It has a transaction of its own and
-    waits for a single lock, so it can't deadlock with the request it follows
-    or with another collection."""
+    """Delete an image nobody references: its row, then its file.
+
+    A session-level advisory lock, held on its own connection past the row's
+    commit and until the file is gone, makes an upload of the same bytes (which
+    takes the shared lock) wait for the whole collection. Otherwise an upload
+    could adopt the file in the gap between the commit and the file delete, and
+    the delete would then remove the file under the row it just attached. The
+    lock waits at most 5 s, so a collection can't deadlock with a request.
+    """
+    with SessionLocal() as probe:
+        hash_ = probe.query(Image.hash).filter_by(id=image_id).scalar()
+    if hash_ is None:
+        return
+    key = _lock_key(hash_)
+    with engine.connect() as locked:
+        locked.execute(text("SET lock_timeout = '5s'"))
+        locked.execute(select(func.pg_advisory_lock(key)))
+        try:
+            if _delete_row_unless_referenced(image_id, hash_):
+                delete_image(hash_)  # after the commit, still under the lock
+        finally:
+            locked.execute(select(func.pg_advisory_unlock(key)))
+            locked.execute(text("RESET lock_timeout"))
+
+
+def _delete_row_unless_referenced(image_id: int, hash_: str) -> bool:
+    """Delete the image row and commit it, unless it was attached or collected
+    meanwhile. True when the row is gone for good."""
     with SessionLocal() as db:
-        hash_ = db.query(Image.hash).filter_by(id=image_id).scalar()
-        if hash_ is None:
-            return
-        db.execute(text("SET LOCAL lock_timeout = '5s'"))
-        db.execute(select(func.pg_advisory_xact_lock(_lock_key(hash_))))
         # read again: it may have been attached or collected meanwhile
         image = db.get(Image, image_id)
         if image is None or _is_referenced(image_id, db):
-            return
+            return False
         _log.debug("collecting image id=%s hash=%s", image_id, hash_[:12])
         db.delete(image)
-        db.flush()
-        delete_image(hash_)  # before the commit, which releases the lock
         db.commit()
+        return True
 
 
 def _is_referenced(image_id: int, db: Session) -> bool:

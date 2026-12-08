@@ -87,7 +87,7 @@ def delete_image(hash_: str) -> None:
     except FileNotFoundError:
         return  # already gone — nothing to prune either
     except OSError:
-        _log.warning("could not delete image file %s", path, exc_info=True)
+        _log.error("could not delete image file %s; it is left behind", path, exc_info=True)
         return
     for parent in (path.parent, path.parent.parent):
         try:
