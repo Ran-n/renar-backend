@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/08 16:31:10.867817
+Revised: 2026/12/08 22:03:59.700059
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -802,9 +802,9 @@ def test_register_race_condition_returns_409(client, monkeypatch):
 
     def _raise_on_user_commit(self):
         call_count[0] += 1
-        # Allow the first commit (site_settings creation) and raise on the
-        # second (User row insert) to simulate the race condition.
-        if call_count[0] >= 2:
+        # The suite's fixture already created the site_settings row, so the first
+        # commit is the User insert: raise there to simulate the race condition.
+        if call_count[0] >= 1:
             sqlalchemy.orm.Session.commit = original_commit
             raise IntegrityError("", {}, Exception("duplicate"))
         return original_commit(self)
