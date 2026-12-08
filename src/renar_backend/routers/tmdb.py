@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.044778
-Revised: 2026/12/07 15:39:11.691065
+Revised: 2026/12/08 18:38:13.703741
 
 Proxy against TMDB so the API key never reaches clients.
 
@@ -502,11 +502,32 @@ def alternate_episode_stills(
     ]
 
 
+# The same ceiling as an uploaded image (CustomPosterSet.image_b64's
+# 8,000,000 base64 characters decode to 6 MB): TMDB's own images are far
+# smaller, so this only stops a body that keeps coming.
+POSTER_DOWNLOAD_MAX_BYTES = 6_000_000
+
+
+def _read_capped(resp: httpx.Response) -> bytes:
+    """The body, or 422 as soon as it passes POSTER_DOWNLOAD_MAX_BYTES: never
+    held whole in memory first."""
+    body = bytearray()
+    for chunk in resp.iter_bytes():
+        body += chunk
+        if len(body) > POSTER_DOWNLOAD_MAX_BYTES:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="That image is too large")
+    return bytes(body)
+
+
 def fetch_poster_bytes(url: str) -> bytes:
     """Download a TMDB image a user picked as their custom poster/backdrop
-    (the URL prefix is validated by the CustomPosterSet schema)."""
+    (the URL prefix is validated by the CustomPosterSet schema), up to
+    POSTER_DOWNLOAD_MAX_BYTES."""
     try:
-        resp = http_client.get(url)
+        with http_client.stream("GET", url) as resp:
+            if resp.status_code != 200:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Poster not found on TMDB")
+            return _read_capped(resp)
     except httpx.InvalidURL as exc:
         # Not an httpx.HTTPError subclass (it derives straight from Exception),
         # so the transport-failure handler below never caught it and a URL
@@ -519,9 +540,6 @@ def fetch_poster_bytes(url: str) -> bytes:
         ) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach TMDB images") from exc
-    if resp.status_code != 200:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Poster not found on TMDB")
-    return resp.content
 
 
 def _person(p: dict) -> dict:

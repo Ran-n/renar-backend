@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 18:37:02.307379
++ Revised: 	2026/12/08 18:41:26.552950
 -->
 
 # Changelog
@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Banned accounts no longer count in the watch-time ranking, neither ahead of you nor in the total
 - Pairing a phone with a code made before the account lost its admin role, or was banned or closed, is refused instead of failing with a server error
 - Aired, upcoming and release-date checks use the UTC date everywhere, so the day no longer turns at a different hour depending on the server's time zone
+- A custom poster picked from TMDB is refused as soon as its download passes 6 MB, the same limit as an uploaded image, instead of being read whole first
 
 ## [0.28.0] - 2026-12-08
 
