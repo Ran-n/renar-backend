@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - An image no longer used is removed from disk only after its database row is committed away, and a failure to remove it is logged as an error without failing the request that caused it
 - The release signing key is created owner-only from the start, instead of readable by other users on the machine
+- The release signing key's file takes its folder's permissions on Windows, where the owner-only mode can't be set: keep the key in a folder only its owner can read
 - A production deploy checks its database dump before stopping the server, and keeps only the newest 10 dumps and code archives on the server
 - An invite code's expiry entered with a time zone offset is stored as that instant, instead of being read as UTC and landing hours late
 - Registration is refused with 503 when Turnstile is switched on and no secret key serves the host, instead of passing unchecked (a local dev setup, reached at localhost from the same machine, still registers without keys); the widget page answers 404 when Turnstile is off, and the callback refuses tokens longer than 2048 characters

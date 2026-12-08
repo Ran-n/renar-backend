@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.530491
-Revised: 2026/12/08 22:21:53.511951
+Revised: 2026/12/09 00:20:14.423525
 
 ``uv run renar-backend-sign``: makes and checks the release signatures the
 one-click update trusts (minisign's format, see release_signature.py).
@@ -104,8 +104,10 @@ def verify_asset(tarball: Path, version: str, keys: tuple[ReleaseKey, ...] | Non
 
 
 def _keygen(path: Path) -> None:
-    """Write a new signing key, owner-only from the start (no window where it is
-    world-readable). An existing file is never overwritten."""
+    """Write a new signing key, created with mode 0600 so it is never
+    world-readable on POSIX. On Windows that mode only sets the read-only bit:
+    the file takes its folder's ACL, so keep the key in a folder only its owner
+    can read. An existing file is never overwritten."""
     path.parent.mkdir(parents=True, exist_ok=True)
     secret = secrets.token_bytes(_SECRET_BYTES)
     try:
