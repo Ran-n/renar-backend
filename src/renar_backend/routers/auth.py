@@ -334,7 +334,10 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
             user.email = user.pending_email
             user.pending_email = None
             user.email_confirmed = True
-    except IntegrityError:
+    except IntegrityError as exc:
+        if not any(is_unique_violation(exc, name) for name in _EMAIL_INDEX):
+            _log.error("the e-mail change failed on a database constraint that is not a duplicate: %s", exc)
+            raise
         db.refresh(user)
         cancel_email_change(db, user)
         db.commit()

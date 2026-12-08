@@ -24,7 +24,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ...constants import USERNAME_NO_AT
-from ...database import get_db
+from ...database import get_db, is_unique_violation
 from ...models import (
     AdminAccount,
     Comment,
@@ -47,6 +47,7 @@ from ...schemas import BCRYPT_MAX_PASSWORD_BYTES
 from ...users import accounts, admin_devices, credentials
 from ...users.auth import hash_password
 from ...users.auth import require_admin as _require_admin
+from ...users.registration import IDENTITY_INDEXES
 from ._html import (
     _BASE_CSS,
     _CHART_DAYS,
@@ -1153,6 +1154,9 @@ def _apply_edit(db: Session, user: User, new_username: str | None, *, new_email:
         db.flush()
     except IntegrityError as exc:
         db.rollback()
+        if not any(is_unique_violation(exc, name) for name in IDENTITY_INDEXES):
+            _log.error("the account edit failed on a database constraint that is not a duplicate: %s", exc)
+            raise
         raise HTTPException(status_code=409, detail="Username or email already taken") from exc
 
 

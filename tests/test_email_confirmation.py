@@ -23,6 +23,7 @@ import pytest
 from _race_helpers import integrity_error
 from conftest import PASSWORD, admin_headers, hard_delete
 from fastapi import HTTPException
+from sqlalchemy.exc import IntegrityError
 
 from renar_backend import site_settings
 from renar_backend.config import settings
@@ -959,6 +960,30 @@ def test_address_registered_by_someone_else_meanwhile_cancels_the_change(client,
     row = _get_user(user["id"])
     assert (row.email, row.pending_email, row.email_confirmed) == ("alice@example.com", None, True)
     assert _latest_unused(user["id"]) is None
+
+
+def test_a_non_duplicate_error_on_the_e_mail_change_is_raised_not_a_409(client, changing, monkeypatch, caplog):
+    """Regression: every IntegrityError on the swap was reported as a taken address.
+    Only a duplicate on the e-mail index is; any other is logged and raised, and
+    the pending change is kept (the swap was rolled back)."""
+    user, headers = changing
+    _raw_register(client, "bob", email="new@example.com")
+    with SessionLocal() as db:
+        db.query(EmailConfirmationCode).filter(EmailConfirmationCode.user_id == user["id"]).delete()
+        db.add(
+            EmailConfirmationCode(
+                user_id=user["id"],
+                code_hash=ec.hash_code(CODE),
+                purpose="change_confirm",
+                expires_at=utcnow() + timedelta(hours=1),
+            )
+        )
+        db.commit()
+    monkeypatch.setattr("renar_backend.routers.auth.is_unique_violation", lambda *_: False)
+    with caplog.at_level(logging.ERROR), pytest.raises(IntegrityError):
+        client.post("/auth/confirm-email-session", json={"code": CODE}, headers=headers)
+    assert "not a duplicate" in caplog.text
+    assert _get_user(user["id"]).pending_email == "new@example.com"
 
 
 def test_unconfirmed_address_taken_between_check_and_write_is_409(client, monkeypatch):

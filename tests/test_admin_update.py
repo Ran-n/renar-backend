@@ -18,7 +18,10 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 
 from renar_backend import self_update, update_check
+from renar_backend.database import SessionLocal
+from renar_backend.models import User
 from renar_backend.routers.admin import update as update_page
+from renar_backend.routers.admin import users as admin_users
 
 
 @pytest.fixture
@@ -368,3 +371,27 @@ def test_new_update_result_shows_again_after_a_seen_one(client, admin_enabled, s
     client.get("/admin/update", headers=admin_enabled)
     path.write_text('{"status": "ok", "from_version": "0.2.0", "to_version": "0.3.0"}', encoding="utf-8")
     assert "Updated 0.2.0 &rarr; 0.3.0" in client.get("/admin/update", headers=admin_enabled).text
+
+
+def test_an_admin_edit_that_takes_a_name_in_use_is_409(alice, bob):
+    """The real duplicate on the username index: the edit is refused with 409."""
+    from fastapi import HTTPException
+
+    with SessionLocal() as db:
+        user = db.get(User, alice[0]["id"])
+        with pytest.raises(HTTPException) as refused:
+            admin_users._apply_edit(db, user, bob[0]["username"], new_email=None)
+    assert refused.value.status_code == 409
+
+
+def test_an_admin_edit_hitting_another_constraint_is_raised_not_409(alice, bob, monkeypatch, caplog):
+    """Regression: every IntegrityError on the edit's flush was reported as a taken
+    name. A duplicate that is not on the username or e-mail index now re-raises."""
+    from sqlalchemy.exc import IntegrityError
+
+    monkeypatch.setattr(admin_users, "is_unique_violation", lambda *_: False)
+    with SessionLocal() as db:
+        user = db.get(User, alice[0]["id"])
+        with caplog.at_level("ERROR"), pytest.raises(IntegrityError):
+            admin_users._apply_edit(db, user, bob[0]["username"], new_email=None)
+    assert "not a duplicate" in caplog.text

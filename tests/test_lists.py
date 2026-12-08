@@ -245,7 +245,7 @@ def test_add_item_integrity_error_returns_409(client, alice, monkeypatch):
         if new_items and call_count[0] == 0:
             call_count[0] += 1
             self.rollback()
-            raise SAIntegrityError("INSERT INTO list_items", {}, Exception("unique violation"))
+            raise SAIntegrityError("INSERT INTO list_items", {}, _unique_violation("uq_list_item"))
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
@@ -347,3 +347,34 @@ def test_blank_list_name_rejected_and_padding_trimmed(client, alice):
     assert client.patch(url, json={"name": " Top "}, headers=headers).json()["name"] == "Top"
     # the limit applies to what is stored
     assert _create_list(client, headers, name=" " + "x" * 100 + " ")["name"] == "x" * 100
+
+
+def _unique_violation(constraint: str):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(sqlstate="23505", diag=SimpleNamespace(constraint_name=constraint))
+
+
+def test_a_list_item_failure_on_another_constraint_is_raised_not_409(client, alice, monkeypatch):
+    """Regression: any IntegrityError on the add was reported as 'already in this
+    list'. Only uq_list_item is; another constraint is logged and raised."""
+    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+    from sqlalchemy.orm import Session
+
+    _, headers = alice
+    lst = _create_list(client, headers)
+    original_commit = Session.commit
+
+    def failing_commit(self):
+        if any(type(obj).__name__ == "ListItem" for obj in self.new):
+            self.rollback()
+            raise SAIntegrityError("INSERT INTO list_items", {}, _unique_violation("ck_list_items_other"))
+        return original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    with pytest.raises(SAIntegrityError):
+        client.post(
+            f"/lists/{lst['id']}/items",
+            json={"media_type": "film", "tmdb_id": 550, "title": "Fight Club"},
+            headers=headers,
+        )

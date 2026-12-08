@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..catalog.titles import TitleSpec, find_or_create_title, find_title
-from ..database import get_db
+from ..database import get_db, is_unique_violation
 from ..models import List, ListItem, User
 from ..schemas import ListCreate, ListDetailOut, ListItemCreate, ListItemOut, ListItemReorder, ListOut, ListUpdate
 from ..schemas.lists import MAX_ITEMS_PER_LIST
@@ -24,6 +24,7 @@ from ..users.auth import get_current_user
 
 router = APIRouter(prefix="/lists", tags=["lists"])
 _log = logging.getLogger(__name__)
+_LIST_ITEM_CONSTRAINT = "uq_list_item"
 
 
 def _require_target(tmdb_id: int | None, title: str | None) -> None:
@@ -157,13 +158,22 @@ def add_list_item(
     next_position = (max((item.position for item in lst.items), default=-1)) + 1
     item = ListItem(list_id=lst.id, title_id=target.id, position=next_position)
     db.add(item)
-    try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Title already in this list") from None
+    _commit_new_item(db)
     db.refresh(item)
     return _item_out(item)
+
+
+def _commit_new_item(db: Session) -> None:
+    """Commit the new list item. A duplicate on uq_list_item is the title already
+    being in the list (409); any other constraint failure is logged and raised."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if not is_unique_violation(exc, _LIST_ITEM_CONSTRAINT):
+            _log.error("adding a list item failed on a database constraint that is not a duplicate: %s", exc)
+            raise
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Title already in this list") from None
 
 
 @router.delete("/{list_id}/items/{item_id}", status_code=status.HTTP_204_NO_CONTENT)
