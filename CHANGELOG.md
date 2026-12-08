@@ -33,6 +33,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A list takes at most 40 titles: adding one more answers 409 with that limit, instead of letting a list grow without bound
 - Deleting an account removes its data export only once the deletion is committed, so a deletion the database refuses keeps the export the user can download
 - Creating an account from the command line reports a name as taken only for a duplicate username or e-mail; any other database error is logged as an error and raised
+- When an import's worker can't start and recording that failure also fails, the failure is logged as an error and the answer stays 503, instead of a 500
 - A slowed wrong sign-in password no longer holds a database connection while it waits, and at most 4 such waits run at once: past that, the wrong password is answered at once without the delay
 - A sign-in attempt is counted before its password is checked, so a burst of simultaneous guesses from one address can no longer all be checked
 - A right password signs in even after wrong guesses at the same name from other addresses have spent the account-wide budget: those wrong guesses are slowed instead of refused, while the admin code step and password changes still refuse

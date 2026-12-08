@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/08 20:50:58.623305
+Revised: 2026/12/09 00:20:14.657992
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -1265,6 +1265,32 @@ def test_a_worker_that_cannot_start_releases_its_claims_and_answers_503(client, 
     retried = client.post("/import", files=upload, headers=headers)
     assert retried.status_code == 202, "a claim, slot or budget was left held"
     _wait_until(lambda: router_mod._bytes_in_flight.used == 0)
+
+
+def test_a_failed_record_of_the_start_failure_still_answers_503_and_logs_an_error(client, alice, monkeypatch, caplog):
+    """Regression: when recording the failed start (abandon_job) also failed, its
+    exception replaced the 503 with a 500 and the claims were released with no
+    error logged. Now the record failure is logged at ERROR, the claims are still
+    released, and the answer stays 503."""
+    from renar_backend.routers import imports as router_mod
+
+    headers = alice[1]
+    _patch_tmdb(monkeypatch)
+    upload = {"file": ("export.zip", _build_zip(), "application/zip")}
+
+    def database_is_down(user_id, error):
+        raise RuntimeError("database is down")
+
+    for importer in router_mod.IMPORTERS:
+        monkeypatch.setattr(importer, "abandon_job", database_is_down)
+    with monkeypatch.context() as refused:
+        refused.setattr(router_mod.threading, "Thread", _WorkerThatCannotStart)
+        with caplog.at_level(logging.ERROR, logger="renar_backend.routers.imports"):
+            r = client.post("/import", files=upload, headers=headers)
+    assert r.status_code == 503
+    assert r.json()["detail"] == "The import could not be started. Please try again shortly."
+    assert "could not record the failed import start for user id=" in caplog.text
+    assert router_mod._bytes_in_flight.used == 0
 
 
 @pytest.mark.parametrize("importer", [renar_mod, imports_mod], ids=["renar", "tvtime"])

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/08 23:29:17.033411
+Revised: 2026/12/09 00:20:14.510851
 
 One upload endpoint, many import origins: POST /import takes whatever file
 the user picked, auto-detects which registered importer it belongs to (by
@@ -212,6 +212,8 @@ def _start_worker(importer, user_id: int, *, data: bytes, held: int) -> None:
         _log.exception("could not start the import worker for user id=%s", user_id)
         try:
             importer.abandon_job(user_id, _START_FAILED)
+        except Exception:
+            _log.exception("could not record the failed import start for user id=%s", user_id)
         finally:
             _release()
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_START_FAILED) from exc
