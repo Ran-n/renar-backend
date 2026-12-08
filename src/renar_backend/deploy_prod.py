@@ -209,13 +209,14 @@ class Deployer:
             return EXIT_UNCHANGED
         try:
             self.install()
-        except (DeployError, KeyboardInterrupt) as exc:
-            # Ctrl+C after the stop would leave prod down: roll back as for a failure.
-            reason = exc if isinstance(exc, DeployError) else "interrupted"
+        except (Exception, KeyboardInterrupt) as exc:
+            # Any failure after the stop, Ctrl+C included, would leave prod down:
+            # roll back as for a failure, whatever the exception type.
+            reason = "interrupted" if isinstance(exc, KeyboardInterrupt) else exc
             _log.error("deploy failed (%s); rolling back to %s", reason, self.old_version)
             try:
                 self.rollback()
-            except (DeployError, KeyboardInterrupt) as again:
+            except (Exception, KeyboardInterrupt) as again:
                 _log.error("rollback failed (%s): prod may be down; restore %s by hand", again, self.code_backup)
                 return EXIT_DOWN
             _log.error("rolled back: prod runs %s again", self.old_version)

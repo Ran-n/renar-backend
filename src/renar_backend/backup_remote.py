@@ -174,6 +174,7 @@ def run_command(spec: CommandSpec) -> subprocess.CompletedProcess:
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",  # a server's stray byte must not turn a failure into a crash
             timeout=spec.seconds,
             check=False,
         )

@@ -13,6 +13,7 @@ and every step ends on the server before this PC stops waiting for it.
 
 import shlex
 import subprocess
+import sys
 
 import pytest
 
@@ -110,3 +111,14 @@ def test_a_failed_ssh_is_a_deploy_error(monkeypatch):
     )
     with pytest.raises(DeployError, match="refused"):
         SshRemote("renar-prod").run("true")
+
+
+def test_a_stray_byte_in_the_output_is_replaced_not_a_crash():
+    """Regression: the output was decoded strictly, so a non-UTF-8 byte on stderr
+    raised UnicodeDecodeError past DeployError, and the deploy skipped its rollback.
+    Undecodable bytes are replaced; the failure is still reported as a DeployError."""
+    script = "import sys; sys.stderr.buffer.write(b'boom \\xff here'); sys.exit(3)"
+    spec = backup_remote.CommandSpec("probe", [sys.executable, "-c", script], 30, DeployError)
+    with pytest.raises(DeployError, match="boom") as exc:
+        backup_remote.run_command(spec)
+    assert "probe failed (3)" in str(exc.value)

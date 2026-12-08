@@ -479,3 +479,36 @@ def test_a_downgrade_failing_for_another_reason_is_reported_as_it_was(caplog):
         assert _deploy(prod) == EXIT_DOWN
     assert "downgrade broke" in caplog.text and "prod may be down" in caplog.text
     assert "database downgrade refused" not in caplog.text
+
+
+def test_an_unexpected_error_after_the_stop_rolls_back(caplog):
+    """Regression: only DeployError and Ctrl+C started the rollback, so a
+    UnicodeDecodeError mid-swap left prod stopped with the new code in place."""
+    prod = FakeProd()
+    real_run = prod.run
+
+    def swap_fails(command, seconds=300):
+        if "mv --" in command:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        return real_run(command, seconds)
+
+    prod.run = swap_fails
+    with caplog.at_level(logging.ERROR):
+        assert _deploy(prod) == EXIT_UNCHANGED
+    assert "rolling back" in caplog.text
+    assert prod.running == "0.25.0"
+
+
+def test_an_unexpected_error_after_the_stop_whose_rollback_fails_exits_2(caplog):
+    prod = FakeProd(fail={"tar -xzf": 1})  # the restore of the old code fails too
+    real_run = prod.run
+
+    def swap_fails(command, seconds=300):
+        if "mv --" in command:
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        return real_run(command, seconds)
+
+    prod.run = swap_fails
+    with caplog.at_level(logging.ERROR):
+        assert _deploy(prod) == EXIT_DOWN
+    assert "prod may be down" in caplog.text
