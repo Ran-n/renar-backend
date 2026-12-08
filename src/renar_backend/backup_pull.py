@@ -29,7 +29,6 @@ import logging
 import os
 import re
 import shutil
-import tarfile
 import time
 from pathlib import Path, PurePosixPath
 
@@ -199,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
     for attempt in range(1, ATTEMPTS + 1):
         try:
             pull(SshRemote(args.host), args.dest, dt.date.today())
-        except (BackupError, OSError, tarfile.TarError) as exc:
+        except Exception as exc:  # any failure is retried, then logged and exits 1
             if attempt == ATTEMPTS:
                 _log.error("backup-pull failed: %s", exc)
                 return 1

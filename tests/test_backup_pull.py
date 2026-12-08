@@ -473,3 +473,21 @@ def test_stream_tar_kills_the_child_when_unpacking_fails_outside_tar_and_os_erro
         backup_remote.stream_tar(_python("import time; time.sleep(60)"), ["p/x"], tmp_path)
     assert time.monotonic() - started < 30
     assert children[0].poll() is not None
+
+
+def test_an_unexpected_error_is_retried_and_logged_then_exits_1(dest, monkeypatch, caplog):
+    """Regression: only BackupError, OSError and TarError were caught, so a
+    ValueError from a malformed listing line escaped main() as a traceback. Any
+    failure is now retried, logged as "backup-pull failed", and exits 1."""
+
+    def malformed(_self):
+        raise ValueError("invalid literal for int() with base 10: 'x'")
+
+    waits = []
+    monkeypatch.setattr(backup_pull.time, "sleep", waits.append)
+    monkeypatch.setattr(SshRemote, "list_dumps", malformed)
+    with caplog.at_level(logging.ERROR, logger="renar_backend.backup_pull"):
+        assert backup_pull.main(["--host", "renar-prod", "--dest", str(dest)]) == 1
+    assert "backup-pull failed" in caplog.text and "invalid literal" in caplog.text
+    assert waits == [backup_pull.RETRY_SECONDS]  # tried twice, like every other failure
+    logging.getLogger().handlers[-1].close()
