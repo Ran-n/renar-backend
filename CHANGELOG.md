@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 13:07:26.131512
++ Revised: 	2026/12/08 13:56:30.417249
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.28.0] - 2026-12-08
 
 ### Added
 - The admin Users list and each account's page show an `admin` or `moderator` pill beside the username
