@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/08 22:21:53.785571
+Revised: 2026/12/09 00:12:58.974515
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -31,11 +31,11 @@ from renar_backend.models import (
     LibraryEntry,
     LoginEvent,
     ReleasedUsername,
-    SiteSettings,
     User,
     WatchEvent,
     utcnow,
 )
+from renar_backend.site_settings import get_site_settings
 
 pytestmark = pytest.mark.regression
 
@@ -99,13 +99,12 @@ def test_register_bad_email_rejected(client):
 
 
 def _set_site_settings(**kwargs):
-    """Directly write site_settings fields for test setup."""
+    """Directly write site_settings fields for test setup. The row is created
+    the way the app creates it (seeded from config, where the suite switches
+    Turnstile off), never from the model's bare defaults."""
     db = SessionLocal()
     try:
-        row = db.get(SiteSettings, 1)
-        if row is None:
-            row = SiteSettings(id=1, registration_open=True, invite_only=False)
-            db.add(row)
+        row = get_site_settings(db)
         for k, v in kwargs.items():
             setattr(row, k, v)
         db.commit()
@@ -798,13 +797,11 @@ def test_register_race_condition_returns_409(client, monkeypatch):
     import sqlalchemy.orm
 
     original_commit = sqlalchemy.orm.Session.commit
-    call_count = [0]
 
     def _raise_on_user_commit(self):
-        call_count[0] += 1
-        # The suite's fixture already created the site_settings row, so the first
-        # commit is the User insert: raise there to simulate the race condition.
-        if call_count[0] >= 1:
+        # Only the commit carrying the new User races; the site_settings row
+        # (created on first read) and anything else commit normally.
+        if any(isinstance(pending, User) for pending in self.new):
             sqlalchemy.orm.Session.commit = original_commit
             raise IntegrityError("", {}, Exception("duplicate"))
         return original_commit(self)
