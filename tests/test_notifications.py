@@ -2,18 +2,18 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.529415
-Revised: 2026/12/01 10:28:34.900827
+Revised: 2026/12/08 18:28:16.806245
 
 Notification center + the new-episode checker (with an injected TMDB fetch).
 """
 
-from datetime import date, timedelta
+from datetime import timedelta
 
 from _events_helpers import InlineLoop
 from fastapi import HTTPException
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import LibraryEntry, Notification, Title, WatchStatus
+from renar_backend.models import LibraryEntry, Notification, Title, WatchStatus, utc_today
 from renar_backend.social import notifier
 from renar_backend.social.notifier import check_new_episodes, check_upcoming_films
 
@@ -146,7 +146,7 @@ def test_checker_notifies_about_recent_episode(client, alice):
 
     user, headers = alice
     _tracked_show(client, headers)
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     queue = events.subscribe(user["id"], InlineLoop())
     try:
         db = SessionLocal()
@@ -176,8 +176,8 @@ def test_checker_skips_old_future_and_malformed_air_dates(client, alice):
     _tracked_show(client, headers)
     db = SessionLocal()
     try:
-        old = (date.today() - timedelta(days=30)).isoformat()
-        future = (date.today() + timedelta(days=7)).isoformat()
+        old = (utc_today() - timedelta(days=30)).isoformat()
+        future = (utc_today() + timedelta(days=7)).isoformat()
         for air in (old, future, "not-a-date"):
             assert check_new_episodes(db, fetch=_fake_fetch(air)) == 0
     finally:
@@ -188,7 +188,7 @@ def test_checker_skips_already_watched_episode(client, alice):
     _, headers = alice
     show = _tracked_show(client, headers)
     client.put(f"/media/{show['id']}/episodes/2/3", json={"watched": True}, headers=headers)
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     db = SessionLocal()
     try:
         assert check_new_episodes(db, fetch=_fake_fetch(aired)) == 0
@@ -264,7 +264,7 @@ def test_checker_reactivates_completed_show_on_new_episode(client, alice):
     finally:
         db.close()
 
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     db = SessionLocal()
     try:
         n = check_new_episodes(db, fetch=_fake_fetch(aired))
@@ -297,7 +297,7 @@ def test_checker_goes_on_after_a_title_that_cannot_be_stored(client, alice, monk
     _, headers = alice
     _tracked_show(client, headers)
     _second_show(client, headers)
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     real, seen = notifier.store_details, []
 
     def first_fails(db, title, data):
@@ -317,7 +317,7 @@ def test_checker_skips_a_title_deleted_while_it_was_fetched(client, alice):
     _, headers = alice
     _tracked_show(client, headers)
     _second_show(client, headers)
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
 
     def fetch(tmdb_id: int) -> dict:
         if tmdb_id == 70523:
@@ -345,7 +345,7 @@ def test_checker_skips_a_failed_fetch_of_a_title_deleted_meanwhile(client, alice
 def test_checker_does_not_store_details_under_a_relinked_title(client, alice):
     _, headers = alice
     _tracked_show(client, headers)
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
 
     def fetch(tmdb_id: int) -> dict:
         with SessionLocal() as other:

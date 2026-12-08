@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 08:13:13.022305
-Revised: 2026/12/01 10:28:23.450533
+Revised: 2026/12/08 18:27:58.758462
 
 Home's "Watch Next" list (`GET /media?status_filter=watching&order_by=last_watched`):
 which in-progress entries it shows, in what order, and keeping the
@@ -23,12 +23,12 @@ an episode airs with the user doing nothing.
 """
 
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 
 from sqlalchemy import Date, and_, cast, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchEvent, WatchStatus
+from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchEvent, WatchStatus, utc_today
 from .progress import SPECIALS_SEASON
 
 # a timestamp older than any real watch, so GREATEST/comparisons never see NULL
@@ -48,7 +48,7 @@ def _unwatched_aired_conditions() -> list:
         Episode.title_id == LibraryEntry.title_id,
         Episode.season > SPECIALS_SEASON,  # specials don't count, as in progress.py
         Episode.air_date.isnot(None),
-        Episode.air_date <= date.today(),
+        Episode.air_date <= utc_today(),
         ~exists()
         .where(
             EpisodeWatch.media_item_id == LibraryEntry.id,
@@ -72,7 +72,7 @@ def has_known_aired_episode():
         Episode.title_id == LibraryEntry.title_id,
         Episode.season > SPECIALS_SEASON,
         Episode.air_date.isnot(None),
-        Episode.air_date <= date.today(),
+        Episode.air_date <= utc_today(),
     )
 
 

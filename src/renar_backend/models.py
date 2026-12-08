@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/08 18:02:59.970161
+Revised: 2026/12/08 18:27:58.485459
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -47,6 +47,12 @@ from .db_triggers import (
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def utc_today() -> date:
+    """Today in UTC, the day every date comparison uses (air and release
+    dates): never the host's local date, which depends on where it runs."""
+    return utcnow().date()
 
 
 def normalize_title_key(title: str) -> str:

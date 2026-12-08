@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 11:49:59.650423
-Revised: 2026/12/07 15:39:15.396435
+Revised: 2026/12/08 18:28:16.544958
 
 Episodes TMDB adds to a season after all the ones it listed have aired: the
 show's details announce them, and the catalog must fetch the season again
@@ -17,7 +17,7 @@ import pytest
 from fastapi import HTTPException, status
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, utcnow
+from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, utc_today, utcnow
 from renar_backend.social.notifier import check_new_episodes
 from renar_backend.tmdb import tmdb_episodes, tmdb_store
 from renar_backend.tmdb.tmdb_store import NO_SEASON
@@ -198,7 +198,7 @@ def _caught_up_show(client, headers, show: tuple[str, int], *, last_watched) -> 
         entry.last_watched_at = last_watched
         entry.title_ref.total_seasons = 1
         for number in (1, 2):
-            aired = date.today() - timedelta(days=30 - number)
+            aired = utc_today() - timedelta(days=30 - number)
             db.add(Episode(title_id=entry.title_id, season=1, episode_number=number, air_date=aired))
             db.add(EpisodeWatch(media_item_id=entry.id, season=1, episode=number))
         db.commit()
@@ -229,7 +229,7 @@ def test_background_check_puts_a_new_episode_on_home(client, alice, monkeypatch)
     _caught_up_show(client, headers, ("Weekly", 1), last_watched=now - timedelta(days=9))
     assert _watch_next(client, headers) == ["Last Watched", "Older"]
 
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     announced = {"season_number": 1, "episode_number": 3, "air_date": aired, "name": "New"}
 
     def season_page(path, params=None):

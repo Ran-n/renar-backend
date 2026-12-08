@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/07 15:39:19.602052
+Revised: 2026/12/08 18:28:17.659596
 
 GET /media?status_filter=watching&order_by=last_watched — Home's "Watch
 Next"/"Continue Watching" list. The rules live in catalog/watch_next.py:
@@ -21,7 +21,7 @@ from datetime import date, timedelta
 
 from renar_backend.catalog.watch_next import restamp_last_watched
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, WatchEvent, WatchStatus, utcnow
+from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, WatchEvent, WatchStatus, utc_today, utcnow
 
 
 def _add(client, headers, **kwargs) -> dict:
@@ -71,7 +71,7 @@ def _watch_next(client, headers) -> list[str]:
 def test_fully_caught_up_show_excluded(client, alice):
     _, headers = alice
     show = _add(client, headers, title="Dark")
-    _add_episode(show["id"], 1, 1, air_date=date.today() - timedelta(days=5))
+    _add_episode(show["id"], 1, 1, air_date=utc_today() - timedelta(days=5))
     _mark_watched(show["id"], 1, 1)
     _set_last_watched(show["id"], utcnow())
 
@@ -81,8 +81,8 @@ def test_fully_caught_up_show_excluded(client, alice):
 def test_show_with_unwatched_aired_episode_stays_included(client, alice):
     _, headers = alice
     show = _add(client, headers, title="Dark")
-    _add_episode(show["id"], 1, 1, air_date=date.today() - timedelta(days=5))
-    _add_episode(show["id"], 1, 2, air_date=date.today() - timedelta(days=2))
+    _add_episode(show["id"], 1, 1, air_date=utc_today() - timedelta(days=5))
+    _add_episode(show["id"], 1, 2, air_date=utc_today() - timedelta(days=2))
     _mark_watched(show["id"], 1, 1)  # episode 2 still unwatched
     _set_last_watched(show["id"], utcnow())
 
@@ -95,8 +95,8 @@ def test_unaired_remaining_episode_does_not_prevent_exclusion(client, alice):
     once that episode's own air_date passes."""
     _, headers = alice
     show = _add(client, headers, title="Dark")
-    _add_episode(show["id"], 1, 1, air_date=date.today() - timedelta(days=5))
-    _add_episode(show["id"], 1, 2, air_date=date.today() + timedelta(days=5))
+    _add_episode(show["id"], 1, 1, air_date=utc_today() - timedelta(days=5))
+    _add_episode(show["id"], 1, 2, air_date=utc_today() + timedelta(days=5))
     _mark_watched(show["id"], 1, 1)
     _set_last_watched(show["id"], utcnow())
 
@@ -132,8 +132,8 @@ def _in_progress(client, headers, title: str, *, last_watched) -> dict:
     """A show with an old unwatched episode left (so rule 1 keeps it) and
     the given last watch."""
     show = _add(client, headers, title=title)
-    _add_episode(show["id"], 1, 1, air_date=date.today() - timedelta(days=60))
-    _add_episode(show["id"], 1, 2, air_date=date.today() - timedelta(days=50))
+    _add_episode(show["id"], 1, 1, air_date=utc_today() - timedelta(days=60))
+    _add_episode(show["id"], 1, 2, air_date=utc_today() - timedelta(days=50))
     _mark_watched(show["id"], 1, 1)
     _set_last_watched(show["id"], last_watched)
     return show
@@ -161,7 +161,7 @@ def test_a_new_episode_puts_its_show_at_second_place(client, alice):
     _in_progress(client, headers, "Show A", last_watched=now)
     _in_progress(client, headers, "Show B", last_watched=now - timedelta(hours=1))
     show_c = _in_progress(client, headers, "Show C", last_watched=now - timedelta(days=5))
-    _add_episode(show_c["id"], 1, 3, air_date=date.today() - timedelta(days=1))
+    _add_episode(show_c["id"], 1, 3, air_date=utc_today() - timedelta(days=1))
 
     assert _watch_next(client, headers) == ["Show A", "Show C", "Show B"]
 
@@ -171,9 +171,9 @@ def test_new_episodes_rank_by_air_date_newest_first(client, alice):
     now = utcnow()
     _in_progress(client, headers, "Show A", last_watched=now)
     older_news = _in_progress(client, headers, "Older News", last_watched=now - timedelta(days=20))
-    _add_episode(older_news["id"], 1, 3, air_date=date.today() - timedelta(days=10))
+    _add_episode(older_news["id"], 1, 3, air_date=utc_today() - timedelta(days=10))
     newer_news = _in_progress(client, headers, "Newer News", last_watched=now - timedelta(days=30))
-    _add_episode(newer_news["id"], 1, 3, air_date=date.today() - timedelta(days=2))
+    _add_episode(newer_news["id"], 1, 3, air_date=utc_today() - timedelta(days=2))
     _in_progress(client, headers, "Show B", last_watched=now - timedelta(days=1))
 
     assert _watch_next(client, headers) == ["Show A", "Newer News", "Older News", "Show B"]
@@ -183,7 +183,7 @@ def test_the_last_watched_show_stays_first_even_with_news_elsewhere(client, alic
     _, headers = alice
     now = utcnow()
     show_c = _in_progress(client, headers, "Show C", last_watched=now - timedelta(days=5))
-    _add_episode(show_c["id"], 1, 3, air_date=date.today())
+    _add_episode(show_c["id"], 1, 3, air_date=utc_today())
     _in_progress(client, headers, "Show B", last_watched=now - timedelta(days=1))
 
     assert _watch_next(client, headers) == ["Show B", "Show C"]
@@ -193,7 +193,7 @@ def test_a_new_episode_on_the_top_show_keeps_it_first(client, alice):
     _, headers = alice
     now = utcnow()
     top = _in_progress(client, headers, "Top", last_watched=now - timedelta(days=3))
-    _add_episode(top["id"], 1, 3, air_date=date.today() - timedelta(days=1))
+    _add_episode(top["id"], 1, 3, air_date=utc_today() - timedelta(days=1))
     _in_progress(client, headers, "Show B", last_watched=now - timedelta(days=4))
 
     assert _watch_next(client, headers) == ["Top", "Show B"]
@@ -216,7 +216,7 @@ def test_never_watched_entries_sort_last(client, alice):
     actually watch."""
     _, headers = alice
     untouched = _add(client, headers, title="Never Started")
-    _add_episode(untouched["id"], 1, 1, air_date=date.today() - timedelta(days=1))
+    _add_episode(untouched["id"], 1, 1, air_date=utc_today() - timedelta(days=1))
     _set_last_watched(untouched["id"], None)
     _in_progress(client, headers, "Show A", last_watched=utcnow() - timedelta(days=30))
     _in_progress(client, headers, "Show B", last_watched=utcnow() - timedelta(days=40))
@@ -241,7 +241,7 @@ def test_pages_follow_the_ranked_order(client, alice):
     for days, title in enumerate(("Show A", "Show B", "Show C")):
         _in_progress(client, headers, title, last_watched=now - timedelta(days=days))
     news = _in_progress(client, headers, "News", last_watched=now - timedelta(days=9))
-    _add_episode(news["id"], 1, 3, air_date=date.today() - timedelta(days=1))
+    _add_episode(news["id"], 1, 3, air_date=utc_today() - timedelta(days=1))
     params = {"status_filter": "watching", "order_by": "last_watched", "limit": 2, "offset": 1}
     r = client.get("/media", params=params, headers=headers)
     assert [i["title"] for i in r.json()] == ["News", "Show B"]
@@ -389,13 +389,13 @@ def test_an_unwatched_aired_special_neither_keeps_a_show_in_nor_lifts_it_in_the_
     _, headers = alice
     film = client.post("/media", json={"media_type": "film", "title": "Heat", "status": "watching"}, headers=headers)
     alpha = _add(client, headers, title="Alpha")
-    _add_episode(alpha["id"], 1, 1, air_date=date.today() - timedelta(days=10))
-    _add_episode(alpha["id"], 0, 1, air_date=date.today() - timedelta(days=1))  # a special, aired, unwatched
+    _add_episode(alpha["id"], 1, 1, air_date=utc_today() - timedelta(days=10))
+    _add_episode(alpha["id"], 0, 1, air_date=utc_today() - timedelta(days=1))  # a special, aired, unwatched
     _mark_watched(alpha["id"], 1, 1)
     _set_last_watched(alpha["id"], utcnow() - timedelta(days=3))
     bravo = _add(client, headers, title="Bravo")
-    _add_episode(bravo["id"], 1, 1, air_date=date.today() - timedelta(days=10))
-    _add_episode(bravo["id"], 1, 2, air_date=date.today() - timedelta(days=2))  # a regular episode, aired, unwatched
+    _add_episode(bravo["id"], 1, 1, air_date=utc_today() - timedelta(days=10))
+    _add_episode(bravo["id"], 1, 2, air_date=utc_today() - timedelta(days=2))  # a regular episode, aired, unwatched
     _mark_watched(bravo["id"], 1, 1)
     _set_last_watched(bravo["id"], utcnow() - timedelta(days=2))
     _set_last_watched(film.json()["id"], utcnow())

@@ -2,14 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/07 15:39:11.444337
+Revised: 2026/12/08 18:27:58.889177
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
 
 import logging
 from dataclasses import dataclass, replace
-from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response, status
@@ -74,6 +73,7 @@ from ..models import (
     WatchPlace,
     WatchStatus,
     prefetch_episode_cache,
+    utc_today,
     utcnow,
 )
 from ..schemas import (
@@ -584,7 +584,7 @@ def _mark_all_aired_watched(item: LibraryEntry, db: Session, moment: WatchMoment
     _lock_entry(item, db)
     aired = (
         db.query(Episode)
-        .filter(Episode.title_id == item.title_id, Episode.air_date.isnot(None), Episode.air_date <= date.today())
+        .filter(Episode.title_id == item.title_id, Episode.air_date.isnot(None), Episode.air_date <= utc_today())
         .all()
     )
     if not aired:
@@ -1487,7 +1487,7 @@ def _assert_not_future_episode(item: LibraryEntry, season: int, episode_number: 
         .filter(Episode.title_id == item.title_id, Episode.season == season, Episode.episode_number == episode_number)
         .first()
     )
-    if ep is not None and ep.air_date is not None and ep.air_date > date.today():
+    if ep is not None and ep.air_date is not None and ep.air_date > utc_today():
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"S{season:02d}E{episode_number:02d} has not aired yet (air date: {ep.air_date})",
@@ -1505,7 +1505,7 @@ def _assert_no_future_episodes(item: LibraryEntry, season: int, episode_numbers:
             Episode.season == season,
             Episode.episode_number.in_(episode_numbers),
             Episode.air_date.isnot(None),
-            Episode.air_date > date.today(),
+            Episode.air_date > utc_today(),
         )
         .order_by(Episode.episode_number)
         .first()

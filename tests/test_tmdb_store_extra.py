@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/12/07 15:39:18.668766
+Revised: 2026/12/08 18:28:17.202562
 
 tmdb_store.py coverage gaps: _parse_date ValueError, localized_titles,
 warm_title_translations, sync_title_details edge paths (original_title,
@@ -20,7 +20,7 @@ import pytest
 from fastapi import HTTPException, status
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, MediaType, Title, TmdbCache
+from renar_backend.models import Episode, MediaType, Title, TmdbCache, utc_today
 from renar_backend.tmdb import tmdb_episodes, tmdb_store
 from renar_backend.tmdb.tmdb_http import BACKDROP_BASE
 from renar_backend.tmdb.tmdb_store import NO_SEASON, _parse_date, localized_titles
@@ -471,7 +471,7 @@ def test_sync_show_episodes_skips_show_with_no_total_seasons(db):
 def test_sync_show_episodes_skips_already_aired_season(db, monkeypatch):
     """A season whose last known episode has already aired must be skipped
     without a TMDB fetch (line 304 continue branch)."""
-    from datetime import date, timedelta
+    from datetime import timedelta
 
     title = _make_title(db)
     title.total_seasons = 1
@@ -479,7 +479,7 @@ def test_sync_show_episodes_skips_already_aired_season(db, monkeypatch):
     db.commit()
 
     # Pre-insert an episode for season 1 with a past air_date.
-    past_date = date.today() - timedelta(days=10)
+    past_date = utc_today() - timedelta(days=10)
     # with a runtime: an aired season without any is asked again every 30 days (item 62)
     db.add(Episode(title_id=title.id, season=1, episode_number=1, air_date=past_date, runtime_minutes=40))
     db.commit()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:44.159221
-Revised: 2026/12/08 13:53:38.397015
+Revised: 2026/12/08 18:28:16.946575
 
 Per-season ratings: a season can be rated once every aired episode of it is
 watched; the grade is one editable fact per (library entry, season), shown
@@ -26,13 +26,13 @@ from hypothesis import strategies as st
 
 from renar_backend.catalog.progress import completed_seasons, season_is_complete
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, LibraryEntry, SeasonRating
+from renar_backend.models import Episode, LibraryEntry, SeasonRating, utc_today
 from renar_backend.tmdb import tmdb_episodes
 
 pytestmark = pytest.mark.regression
 
-PAST = date.today() - timedelta(days=30)
-FUTURE = date.today() + timedelta(days=30)
+PAST = utc_today() - timedelta(days=30)
+FUTURE = utc_today() + timedelta(days=30)
 
 
 def _show(client, headers, **overrides) -> dict:

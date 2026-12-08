@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:22:54.723786
-Revised: 2026/12/07 15:39:11.832784
+Revised: 2026/12/08 18:27:59.157843
 
 Background checkers: new-episode notifications, film release-date refresh,
 episode history backfill, and periodic TMDB metadata resync for every
@@ -28,7 +28,7 @@ from ..catalog.titles import TitleFill, TitleSpec, backfill_title_tmdb_id, find_
 from ..constants import ENDED_STATUSES
 from ..database import SessionLocal
 from ..events import publish as publish_event
-from ..models import EpisodeWatch, LibraryEntry, MediaType, Notification, Title, WatchStatus, utcnow
+from ..models import EpisodeWatch, LibraryEntry, MediaType, Notification, Title, WatchStatus, utc_today, utcnow
 from ..tmdb.tmdb_episodes import sync_announced_seasons, sync_show_episodes
 from ..tmdb.tmdb_http import tmdb_get
 from ..tmdb.tmdb_store import DETAILS_EXTRAS, store_details
@@ -120,7 +120,7 @@ def _recent_episode(title: Title, data: dict) -> _AiredEpisode | None:
     except ValueError:
         _log.warning("malformed air_date %r for title %s", air_str, title.id)
         return None
-    today = date.today()
+    today = utc_today()
     if air > today or air < today - timedelta(days=RECENT_DAYS):
         return None
     name = last.get("name") or f"Episode {number}"
@@ -207,7 +207,7 @@ def check_upcoming_films(db: Session, fetch=fetch_film) -> int:
             LibraryEntry.status == WatchStatus.want_to_watch,
             # already-released films have nothing left to change, and
             # /upcoming ignores them anyway once release_date is in the past
-            or_(Title.release_date.is_(None), Title.release_date >= date.today()),
+            or_(Title.release_date.is_(None), Title.release_date >= utc_today()),
         )
         .distinct()
         .all()

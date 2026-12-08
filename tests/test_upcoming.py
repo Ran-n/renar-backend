@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 18:10:00.000000
-Revised: 2026/09/02 10:58:34.701773
+Revised: 2026/12/08 18:28:17.410874
 
 /upcoming reads next-episode/release-date data straight off Title (synced
 by the background pollers) instead of hitting TMDB on the request path;
@@ -11,13 +11,13 @@ these tests seed that data directly. Also covers the film-release poller.
 
 import base64
 import io
-from datetime import date, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Title, User, utcnow
+from renar_backend.models import Title, User, utc_today, utcnow
 from renar_backend.social.notifier import check_upcoming_films
 
 
@@ -65,7 +65,7 @@ def test_upcoming_empty(client, alice):
 def test_upcoming_lists_tv_show_with_future_episode(client, alice):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
-    when = date.today() + timedelta(days=5)
+    when = utc_today() + timedelta(days=5)
     _set_title_for_entry(
         client,
         headers,
@@ -86,7 +86,7 @@ def test_upcoming_uses_premium_users_custom_poster(client, alice):
     user, headers = alice
     _set_premium(user["id"])
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
-    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=date.today() + timedelta(days=5))
+    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=utc_today() + timedelta(days=5))
 
     r = client.put(f"/media/{show['id']}/poster", json={"image_b64": _png_b64()}, headers=headers)
     assert r.status_code == 200
@@ -103,21 +103,21 @@ def test_upcoming_excludes_tv_show_with_no_or_past_episode(client, alice):
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     # no next_episode_air_date set at all
     assert client.get("/upcoming", headers=headers).json() == []
-    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=date.today() - timedelta(days=1))
+    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=utc_today() - timedelta(days=1))
     assert client.get("/upcoming", headers=headers).json() == []
 
 
 def test_upcoming_excludes_dropped_tv_show(client, alice):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="dropped")
-    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=date.today() + timedelta(days=5))
+    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=utc_today() + timedelta(days=5))
     assert client.get("/upcoming", headers=headers).json() == []
 
 
 def test_upcoming_lists_want_to_watch_film_with_future_release(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Dune Part Three", tmdb_id=999, status="want_to_watch")
-    when = date.today() + timedelta(days=30)
+    when = utc_today() + timedelta(days=30)
     _set_title_for_entry(client, headers, film["id"], release_date=when)
     out = client.get("/upcoming", headers=headers).json()
     assert len(out) == 1
@@ -128,20 +128,20 @@ def test_upcoming_lists_want_to_watch_film_with_future_release(client, alice):
 def test_upcoming_excludes_already_released_or_non_want_to_watch_film(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Old Movie", tmdb_id=998, status="want_to_watch")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=1))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() - timedelta(days=1))
     assert client.get("/upcoming", headers=headers).json() == []
 
     watched = _add(client, headers, media_type="film", title="Watched Movie", tmdb_id=997, status="completed")
-    _set_title_for_entry(client, headers, watched["id"], release_date=date.today() + timedelta(days=10))
+    _set_title_for_entry(client, headers, watched["id"], release_date=utc_today() + timedelta(days=10))
     assert client.get("/upcoming", headers=headers).json() == []
 
 
 def test_upcoming_status_filter(client, alice):
     _, headers = alice
     watching = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
-    _set_title_for_entry(client, headers, watching["id"], next_episode_air_date=date.today() + timedelta(days=1))
+    _set_title_for_entry(client, headers, watching["id"], next_episode_air_date=utc_today() + timedelta(days=1))
     want = _add(client, headers, media_type="film", title="Dune Part Three", tmdb_id=999, status="want_to_watch")
-    _set_title_for_entry(client, headers, want["id"], release_date=date.today() + timedelta(days=1))
+    _set_title_for_entry(client, headers, want["id"], release_date=utc_today() + timedelta(days=1))
 
     out = client.get("/upcoming", params={"status_filter": "watching"}, headers=headers).json()
     assert len(out) == 1
@@ -151,9 +151,9 @@ def test_upcoming_status_filter(client, alice):
 def test_upcoming_media_type_filter(client, alice):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
-    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=date.today() + timedelta(days=1))
+    _set_title_for_entry(client, headers, show["id"], next_episode_air_date=utc_today() + timedelta(days=1))
     film = _add(client, headers, media_type="film", title="Dune Part Three", tmdb_id=999, status="want_to_watch")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() + timedelta(days=1))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() + timedelta(days=1))
 
     tv_out = client.get("/upcoming", params={"media_type": "tv_show"}, headers=headers).json()
     assert len(tv_out) == 1
@@ -179,7 +179,7 @@ def _fake_fetch(release_date: str):
 def test_film_checker_refreshes_release_date(client, alice):
     _, headers = alice
     _add(client, headers, media_type="film", title="Dune Part Three", tmdb_id=999, status="want_to_watch")
-    new_date = (date.today() + timedelta(days=60)).isoformat()
+    new_date = (utc_today() + timedelta(days=60)).isoformat()
 
     db = SessionLocal()
     try:
@@ -195,7 +195,7 @@ def test_film_checker_refreshes_release_date(client, alice):
 def test_film_checker_skips_already_released_film(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Old Movie", tmdb_id=998, status="want_to_watch")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=1))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() - timedelta(days=1))
 
     def fail_if_called(tmdb_id: int) -> dict:
         raise AssertionError("should not poll an already-released film")

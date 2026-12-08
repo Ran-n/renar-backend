@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.262466
-Revised: 2026/12/07 15:39:15.956503
+Revised: 2026/12/08 18:28:16.673129
 
 Per-episode tracking: set/unset, bulk, progress sync, rewatches, ratings.
 """
@@ -11,14 +11,14 @@ Per-episode tracking: set/unset, bulk, progress sync, rewatches, ratings.
 
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import timedelta
 
 from _events_helpers import InlineLoop
 
 from renar_backend import events
 from renar_backend.catalog.progress import aired_episode_total, regular_episode_count
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, Title, WatchEvent, WatchStatus
+from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, Title, WatchEvent, WatchStatus, utc_today
 from renar_backend.routers import media
 from renar_backend.tmdb import tmdb_store
 
@@ -161,7 +161,7 @@ def test_set_episode_future_air_date_rejected(client, alice, monkeypatch):
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    future = date.today() + timedelta(days=10)
+    future = utc_today() + timedelta(days=10)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -180,7 +180,7 @@ def test_set_episode_past_air_date_allowed(client, alice, monkeypatch):
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    past = date.today() - timedelta(days=3)
+    past = utc_today() - timedelta(days=3)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -224,8 +224,8 @@ def test_bulk_episodes_future_air_date_rejected(client, alice, monkeypatch):
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523, total_episodes=3)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    past = date.today() - timedelta(days=3)
-    future = date.today() + timedelta(days=10)
+    past = utc_today() - timedelta(days=3)
+    future = utc_today() + timedelta(days=10)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -611,8 +611,8 @@ def test_status_completed_marks_only_aired_episodes_watched(client, alice, monke
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = date.today() - timedelta(days=3)
-    unaired = date.today() + timedelta(days=10)
+    aired = utc_today() - timedelta(days=3)
+    unaired = utc_today() + timedelta(days=10)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -638,7 +638,7 @@ def test_status_completed_backfill_creates_watch_events(client, alice, monkeypat
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = date.today() - timedelta(days=3)
+    aired = utc_today() - timedelta(days=3)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -655,7 +655,7 @@ def test_status_completed_with_explicit_episodes_watched_skips_auto_mark(client,
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = date.today() - timedelta(days=3)
+    aired = utc_today() - timedelta(days=3)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -682,7 +682,7 @@ def test_status_completed_does_not_remark_already_watched_episodes(client, alice
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = date.today() - timedelta(days=3)
+    aired = utc_today() - timedelta(days=3)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -706,8 +706,8 @@ def _two_aired_one_upcoming(client, headers, monkeypatch, *, show_status):
     # Episode catalog count (2) is the real "caught up" threshold.
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523, total_episodes=3)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1, show_status=show_status)
-    aired = date.today() - timedelta(days=3)
-    unaired = date.today() + timedelta(days=10)
+    aired = utc_today() - timedelta(days=3)
+    unaired = utc_today() + timedelta(days=10)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -749,7 +749,7 @@ def test_setting_airing_show_completed_marks_aired_and_stays_watching(client, al
     _, headers = alice
     show = _show(client, headers, media_type="tv_show", tmdb_id=70523, total_episodes=2)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1, show_status="Returning Series")
-    aired = date.today() - timedelta(days=3)
+    aired = utc_today() - timedelta(days=3)
     monkeypatch.setattr(
         tmdb_store,
         "tmdb_get",
@@ -1242,7 +1242,7 @@ def test_aired_total_leaves_specials_out(client, alice):
     show = _show(client, headers, total_episodes=None)
     with SessionLocal() as db:
         title_id = db.get(LibraryEntry, show["id"]).title_id
-        aired = date.today() - timedelta(days=9)
+        aired = utc_today() - timedelta(days=9)
         db.add_all(Episode(title_id=title_id, season=s, episode_number=1, air_date=aired) for s in (0, 1))
         db.commit()
         assert aired_episode_total(title_id, db) == 1
@@ -1364,7 +1364,7 @@ def test_refreshing_a_title_counts_its_aired_episodes_once_not_per_entry(client,
     try:
         title = db.query(Title).filter(Title.tmdb_id == 70523).one()
         db.add_all(
-            Episode(title_id=title.id, season=1, episode_number=n, air_date=date.today() - timedelta(days=n))
+            Episode(title_id=title.id, season=1, episode_number=n, air_date=utc_today() - timedelta(days=n))
             for n in (1, 2)
         )
         db.commit()

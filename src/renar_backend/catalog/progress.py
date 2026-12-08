@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 15:59:25.836736
-Revised: 2026/12/01 10:28:23.202809
+Revised: 2026/12/08 18:27:58.618627
 
 Watch-status rules shared by every path that recomputes a library entry's
 progress: per-episode toggles, imports, and a show's production status
@@ -16,13 +16,12 @@ has ended (or a film) can be completed.
 
 import logging
 from collections.abc import Iterable
-from datetime import date
 
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..constants import ENDED_STATUSES
-from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchStatus
+from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchStatus, utc_today
 
 _log = logging.getLogger(__name__)
 
@@ -75,7 +74,7 @@ def aired_episode_total(title_id: int, db: Session) -> int | None:
     known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id, Episode.season > SPECIALS_SEASON)
     if not known.scalar():
         return None
-    return known.filter(Episode.air_date.isnot(None), Episode.air_date <= date.today()).scalar()
+    return known.filter(Episode.air_date.isnot(None), Episode.air_date <= utc_today()).scalar()
 
 
 def completed_seasons(db: Session, item: LibraryEntry, season: int | None = None) -> list[int]:
@@ -89,7 +88,7 @@ def completed_seasons(db: Session, item: LibraryEntry, season: int | None = None
     back, so a season still airing is complete while the owner is caught up
     and stops being so when its next episode airs."""
     aired = db.query(Episode.season, Episode.episode_number).filter(
-        Episode.title_id == item.title_id, Episode.air_date.isnot(None), Episode.air_date <= date.today()
+        Episode.title_id == item.title_id, Episode.air_date.isnot(None), Episode.air_date <= utc_today()
     )
     watched = db.query(EpisodeWatch.season, EpisodeWatch.episode).filter(EpisodeWatch.media_item_id == item.id)
     if season is not None:

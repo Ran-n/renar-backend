@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 23:11:08.595505
-Revised: 2026/12/07 15:39:12.220955
+Revised: 2026/12/08 18:27:59.354044
 
 Episode catalog sync from TMDB season payloads: which seasons a show
 needs fetched (announced vs stored), the episodes table write path, and
@@ -13,14 +13,14 @@ and stale fallback apply here too.
 
 import logging
 import time
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
 from ..catalog.runtime import positive_minutes
-from ..models import Episode, Title, TmdbCache
+from ..models import Episode, Title, TmdbCache, utc_today
 from .tmdb_store import NO_SEASON, CacheSlot, TmdbFetch, _cache_row, _parse_date, cached_tmdb
 
 _log = logging.getLogger(__name__)
@@ -149,7 +149,7 @@ def _season_is_settled(latest: Episode | None, announced_count: int) -> bool:
     return (
         latest is not None
         and latest.air_date is not None
-        and latest.air_date < date.today()
+        and latest.air_date < utc_today()
         and latest.episode_number >= announced_count
     )
 

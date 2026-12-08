@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:18.246595
-Revised: 2026/12/07 15:39:18.514779
+Revised: 2026/12/08 18:28:17.068330
 
 TMDB write-through cache: persistence for tracked titles, freshness
 window, offline fallback, typed Title columns, notifier integration and
@@ -20,7 +20,7 @@ from PIL import Image as PILImage
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.media.storage import image_path
-from renar_backend.models import ExternalImage, Image, Notification, Title, TmdbCache, User, utcnow
+from renar_backend.models import ExternalImage, Image, Notification, Title, TmdbCache, User, utc_today, utcnow
 from renar_backend.routers import tmdb as tmdb_router
 from renar_backend.social.notifier import check_new_episodes
 from renar_backend.tmdb import tmdb_store
@@ -192,7 +192,7 @@ def test_notifier_persists_status_and_skips_ended_shows(client, alice, monkeypat
     _, headers = alice
     add_show(client, headers, monkeypatch)
 
-    aired = (date.today() - timedelta(days=1)).isoformat()
+    aired = (utc_today() - timedelta(days=1)).isoformat()
     ended = {
         **RAW_TV,
         "status": "Ended",

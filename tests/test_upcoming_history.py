@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/13 09:21:11.000000
-Revised: 2026/12/01 10:28:37.208426
+Revised: 2026/12/08 18:28:17.540541
 
 /upcoming/history: past aired episodes and released films for tracked
 titles. Episode data is backfilled lazily (through the same TMDB season
@@ -17,7 +17,7 @@ from datetime import date, timedelta
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, LibraryEntry, User, utcnow
+from renar_backend.models import Episode, LibraryEntry, User, utc_today, utcnow
 from renar_backend.routers import upcoming as upcoming_router
 from renar_backend.tmdb import tmdb_episodes, tmdb_store
 
@@ -68,7 +68,7 @@ def test_history_empty(client, alice):
 def test_history_lists_past_tv_episode(client, alice, monkeypatch):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
-    aired = date.today() - timedelta(days=3)
+    aired = utc_today() - timedelta(days=3)
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
 
     monkeypatch.setattr(
@@ -100,7 +100,7 @@ def test_history_excludes_future_episode(client, alice, monkeypatch):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    future = (date.today() + timedelta(days=5)).isoformat()
+    future = (utc_today() + timedelta(days=5)).isoformat()
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Next", future)))
     assert client.get("/upcoming/history", headers=headers).json() == []
 
@@ -112,7 +112,7 @@ def test_history_excludes_episode_airing_today(client, alice, monkeypatch):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    today = date.today().isoformat()
+    today = utc_today().isoformat()
     monkeypatch.setattr(
         tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Today's Episode", today))
     )
@@ -123,10 +123,10 @@ def test_history_media_type_filter(client, alice, monkeypatch):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = (date.today() - timedelta(days=3)).isoformat()
+    aired = (utc_today() - timedelta(days=3)).isoformat()
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=10))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() - timedelta(days=10))
 
     tv_out = client.get("/upcoming/history", params={"media_type": "tv_show"}, headers=headers).json()
     assert len(tv_out) == 1
@@ -142,7 +142,7 @@ def test_history_media_type_filter(client, alice, monkeypatch):
 def test_history_lists_past_film_release(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
-    released = date.today() - timedelta(days=100)
+    released = utc_today() - timedelta(days=100)
     _set_title_for_entry(client, headers, film["id"], release_date=released)
     out = client.get("/upcoming/history", headers=headers).json()
     assert len(out) == 1
@@ -155,7 +155,7 @@ def test_history_uses_premium_users_custom_poster(client, alice):
     user, headers = alice
     _set_premium(user["id"])
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=100))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() - timedelta(days=100))
 
     r = client.put(f"/media/{film['id']}/poster", json={"image_b64": _png_b64()}, headers=headers)
     assert r.status_code == 200
@@ -170,7 +170,7 @@ def test_history_uses_premium_users_custom_poster(client, alice):
 def test_history_excludes_future_film(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Dune Part Three", tmdb_id=999, status="want_to_watch")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() + timedelta(days=30))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() + timedelta(days=30))
     assert client.get("/upcoming/history", headers=headers).json() == []
 
 
@@ -178,10 +178,10 @@ def test_history_status_filter(client, alice, monkeypatch):
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = (date.today() - timedelta(days=3)).isoformat()
+    aired = (utc_today() - timedelta(days=3)).isoformat()
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
-    _set_title_for_entry(client, headers, film["id"], release_date=date.today() - timedelta(days=10))
+    _set_title_for_entry(client, headers, film["id"], release_date=utc_today() - timedelta(days=10))
 
     out = client.get("/upcoming/history", params={"status_filter": "completed"}, headers=headers).json()
     assert len(out) == 1
@@ -191,11 +191,11 @@ def test_history_status_filter(client, alice, monkeypatch):
 def test_history_pagination_with_before_cursor(client, alice):
     _, headers = alice
     film = _add(client, headers, media_type="film", title="Heat", tmdb_id=100, status="completed")
-    old = date.today() - timedelta(days=200)
+    old = utc_today() - timedelta(days=200)
     _set_title_for_entry(client, headers, film["id"], release_date=old)
 
     film2 = _add(client, headers, media_type="film", title="Old Movie", tmdb_id=101, status="completed")
-    older = date.today() - timedelta(days=400)
+    older = utc_today() - timedelta(days=400)
     _set_title_for_entry(client, headers, film2["id"], release_date=older)
 
     page1 = client.get("/upcoming/history", params={"limit": 1}, headers=headers).json()
@@ -211,7 +211,7 @@ def test_history_second_call_does_not_refetch_fully_aired_season(client, alice, 
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = (date.today() - timedelta(days=3)).isoformat()
+    aired = (utc_today() - timedelta(days=3)).isoformat()
 
     calls = {"n": 0}
 
@@ -294,7 +294,7 @@ def test_sync_show_episodes_no_deadline_is_unaffected(client, alice, monkeypatch
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = (date.today() - timedelta(days=3)).isoformat()
+    aired = (utc_today() - timedelta(days=3)).isoformat()
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
 
     db = SessionLocal()
@@ -321,7 +321,7 @@ def test_history_tiny_budget_defers_to_background_then_shows_up_next_call(client
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
     _set_title_for_entry(client, headers, show["id"], total_seasons=1)
-    aired = (date.today() - timedelta(days=3)).isoformat()
+    aired = (utc_today() - timedelta(days=3)).isoformat()
     monkeypatch.setattr(tmdb_store, "tmdb_get", lambda path, params=None: _season_payload((1, "Pilot", aired)))
     monkeypatch.setattr(upcoming_router, "_HISTORY_SYNC_BUDGET_S", -1.0)  # already-expired for every title
 
@@ -356,8 +356,8 @@ def test_history_shows_a_whole_season_released_at_once(client, alice, monkeypatc
     _, headers = alice
     show = _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523)
     monkeypatch.setattr(upcoming_router, "sync_show_episodes", lambda db, title, deadline=None: None)
-    drop = date.today() - timedelta(days=10)
-    older = date.today() - timedelta(days=40)
+    drop = utc_today() - timedelta(days=10)
+    older = utc_today() - timedelta(days=40)
     _aired(show["id"], 2, [drop] * 5)
     _aired(show["id"], 1, [older] * 3)
 
@@ -370,7 +370,7 @@ def test_history_shows_a_whole_season_released_at_once(client, alice, monkeypatc
 
 def test_history_page_ends_with_the_last_whole_day(client, alice):
     _, headers = alice
-    days = [date.today() - timedelta(days=n) for n in (3, 5, 5, 9)]
+    days = [utc_today() - timedelta(days=n) for n in (3, 5, 5, 9)]
     for n, when in enumerate(days):
         film = _add(client, headers, media_type="film", title=f"Film {n}", tmdb_id=100 + n, status="completed")
         _set_title_for_entry(client, headers, film["id"], release_date=when)

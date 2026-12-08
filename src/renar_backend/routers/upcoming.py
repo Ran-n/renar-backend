@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/12/07 15:39:11.758171
+Revised: 2026/12/08 18:27:59.007242
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session, aliased
 
 from ..catalog.titles import WITH_TITLE_GENRES
 from ..database import SessionLocal, get_db
-from ..models import Episode, LibraryEntry, MediaType, Title, User, WatchStatus
+from ..models import Episode, LibraryEntry, MediaType, Title, User, WatchStatus, utc_today
 from ..schemas import UpcomingItemOut
 from ..tmdb.tmdb_episodes import sync_show_episodes
 from ..users.auth import get_current_user
@@ -109,7 +109,7 @@ def get_upcoming(
     user: User = Depends(get_current_user),
 ):
     rows = _upcoming_query(db, user.id, status_filter, media_type=media_type).all()
-    today = date.today()
+    today = utc_today()
     # Next-episode/release-date data is synced onto Title in the background
     # (notifier.run_periodic) and on add/visit (refresh_title_details), so
     # this is a plain DB read — no per-title TMDB round trips on the request path.
@@ -305,7 +305,7 @@ def get_upcoming_history(
     titles, most recent first. `before` (an ISO date from a previous
     page's oldest entry) pages further into the past. A page never ends
     mid-day, so it can hold more than `limit` entries."""
-    today = date.today()
+    today = utc_today()
     cut = _HistoryCut(query.status_filter, _history_cutoff(query.before, today), today, query.limit)
     out = []
     if query.media_type is None or query.media_type == MediaType.tv_show:
