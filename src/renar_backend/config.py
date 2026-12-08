@@ -47,8 +47,9 @@ class Settings(BaseSettings):
     # Cloudflare Turnstile (challenges.cloudflare.com) on /auth/register.
     # Site key is public — served back to clients via /auth/registration-status
     # so the register screen can build the widget without a separate config
-    # round trip. Secret key never leaves the backend. Empty secret disables
-    # the check entirely (dev default) rather than 503-ing registration. The
+    # round trip. Secret key never leaves the backend. The admin toggle skips
+    # the check entirely when off; with the toggle on, an
+    # empty secret refuses registration with 503 (never an unchecked pass). The
     # on/off switch itself is `registration_open`-style (see below) — a seed
     # default here, owned live by the admin panel from then on.
     prod_turnstile_site_key: str = ""

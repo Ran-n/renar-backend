@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/07 15:39:11.129327
+Revised: 2026/12/08 22:01:12.297075
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -13,7 +13,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
@@ -52,6 +52,8 @@ from ..users.email_confirmation import cancel_email_change, claim_code, claim_se
 from ..users.premium import FREE_EPISODE_LABEL_STYLES, FREE_PROGRESS_STYLES, FREE_THEMES, premium_active
 from ..users.security import client_ip
 from ..users.turnstile import (
+    MAX_TURNSTILE_TOKEN_LENGTH,
+    TurnstileNotConfigured,
     clear_widget_session,
     get_widget_token,
     new_widget_session,
@@ -141,6 +143,8 @@ def turnstile_widget(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session expired — reload the register page")
     ss = get_site_settings(db)
     site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    if not ss.turnstile_enabled or not site_key:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turnstile is not configured")
     render = standalone_widget_html if query.standalone else widget_html
     return HTMLResponse(render(site_key, session_id, query.theme), headers=_NO_STORE)
 
@@ -149,7 +153,12 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 
 @router.post("/turnstile-callback/{session_id}", response_class=PlainTextResponse, include_in_schema=False)
-def turnstile_callback(session_id: str, token: str, response: Response, db: Session = Depends(get_db)):
+def turnstile_callback(
+    session_id: str,
+    response: Response,
+    token: str = Query(max_length=MAX_TURNSTILE_TOKEN_LENGTH),
+    db: Session = Depends(get_db),
+):
     response.headers["Cache-Control"] = "no-store"
     if not set_widget_token(db, session_id, token):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session expired")
@@ -189,7 +198,11 @@ def _require_registration_allowed(data: UserCreate, request: Request, ss: SiteSe
         if ss.turnstile_enabled
         else None
     )
-    if not verify_turnstile(data.turnstile_token, client_ip(request), secret_key=secret_key):
+    try:
+        verified = verify_turnstile(data.turnstile_token, client_ip(request), secret_key=secret_key)
+    except TurnstileNotConfigured as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+    if not verified:
         raise _rejected(status.HTTP_400_BAD_REQUEST, "Human verification failed — please try again")
 
 

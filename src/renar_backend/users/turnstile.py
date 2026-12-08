@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/01 10:28:30.307357
+Revised: 2026/12/08 22:01:12.269648
 
 Cloudflare Turnstile verification for /auth/register. See tmdb/tmdb_http.py
 for the same pooled-client pattern this mirrors.
@@ -32,6 +32,8 @@ from ..models import TurnstileWidgetSession, utcnow
 _log = logging.getLogger(__name__)
 
 SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+# Cloudflare's documented upper bound for a token; a longer query value is refused.
+MAX_TURNSTILE_TOKEN_LENGTH = 2048
 
 # One pooled client: reusing connections to Cloudflare saves a TLS handshake
 # on every registration.
@@ -40,20 +42,23 @@ http_client = httpx.Client(timeout=10)
 _WIDGET_SESSION_TTL_SECONDS = 10 * 60  # a register screen left open longer than this gets a fresh session
 
 
+class TurnstileNotConfigured(RuntimeError):
+    """Turnstile is switched on but no secret key serves this host. The caller
+    refuses the request: an unchecked registration must never pass."""
+
+
 def verify_turnstile(token: str, remote_ip: str | None, *, secret_key: str | None) -> bool:
     """True if Cloudflare accepts the token. `secret_key` is None when the
     site_settings admin toggle is off (see models.SiteSettings): a no-op true.
-    An empty secret_key means the deployment hasn't set Turnstile up yet — not
-    that every registration should start failing, so it passes too, loudly.
+    An empty secret_key while the toggle is on is a deployment error: it raises
+    TurnstileNotConfigured (logged at ERROR) rather than let the check pass.
     The key is already resolved by the caller (see Settings.turnstile_secret_key_for)
     — this module doesn't need to know about hostnames or dev/prod at all."""
     if secret_key is None:
         return True
     if not secret_key:
-        # Switched on but with no secret for this host: let it through, but
-        # never quietly, or a missing .env line turns the captcha off unseen.
-        _log.warning("Turnstile is on but has no secret key for this host; registration isn't checked")
-        return True
+        _log.error("Turnstile is on but has no secret key for this host; refusing the request")
+        raise TurnstileNotConfigured("Turnstile is enabled but has no secret key for this host")
     if not token:
         return False
 

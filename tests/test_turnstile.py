@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/01 10:28:36.670620
+Revised: 2026/12/08 22:03:59.621186
 
 Cloudflare Turnstile gate on /auth/register. Mocks the siteverify HTTP call
 (no real network dependency in the suite) — verify_turnstile() itself is a
@@ -14,6 +14,7 @@ import logging
 from datetime import timedelta
 
 import httpx
+import pytest
 
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
@@ -40,16 +41,26 @@ SITEVERIFY_PASS = {"success": True}
 SITEVERIFY_FAIL = {"success": False}
 
 
+def _set_admin_toggle(enabled: bool) -> None:
+    from renar_backend.site_settings import get_site_settings
+
+    with SessionLocal() as db:
+        get_site_settings(db).turnstile_enabled = enabled
+        db.commit()
+
+
 def _configure_turnstile(monkeypatch, *, siteverify: dict):
     """Enable Turnstile for one test and return a callable that restores the
-    conftest default (unconfigured — see conftest.py's env setup)."""
+    conftest default (keys empty, admin toggle off — see conftest.py)."""
     settings.prod_turnstile_site_key = "test-site-key"
     settings.prod_turnstile_secret_key = "test-secret-key"
+    _set_admin_toggle(True)
     monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: _FakeResponse(siteverify))
 
     def cleanup():
         settings.prod_turnstile_site_key = ""
         settings.prod_turnstile_secret_key = ""
+        _set_admin_toggle(False)
 
     return cleanup
 
@@ -119,14 +130,33 @@ def test_register_succeeds_with_valid_token(client, monkeypatch):
         cleanup()
 
 
-def test_register_unaffected_when_turnstile_unconfigured(client):
-    # No monkeypatch, no configured keys — same as every other pre-existing
-    # register test: the check is a no-op when TURNSTILE_SECRET_KEY is empty.
+def test_register_unaffected_when_turnstile_is_switched_off_in_the_admin_panel(client):
+    from renar_backend.site_settings import get_site_settings
+
+    with SessionLocal() as db:
+        get_site_settings(db).turnstile_enabled = False
+        db.commit()
+    try:
+        r = client.post(
+            "/auth/register",
+            json={"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD},
+        )
+        assert r.status_code == 201, r.text
+    finally:
+        with SessionLocal() as db:
+            get_site_settings(db).turnstile_enabled = True
+            db.commit()
+
+
+def test_register_refused_503_when_turnstile_is_on_without_keys(client):
+    """Regression: an enabled Turnstile with no keys passed registrations
+    unchecked. With the toggle on and no secret for this host, the answer is 503."""
+    _set_admin_toggle(True)
     r = client.post(
         "/auth/register",
         json={"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD},
     )
-    assert r.status_code == 201, r.text
+    assert r.status_code == 503
 
 
 def test_turnstile_session_404_when_unconfigured(client):
@@ -205,7 +235,7 @@ def test_turnstile_enabled_flag_off_disables_check_even_with_keys_set(client, mo
     whether the keys are still populated — see config.py's own docstring on
     why the flag exists separately from the keys."""
     cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
-    settings.turnstile_enabled = False
+    _set_admin_toggle(False)
     try:
         status_resp = client.get("/auth/registration-status")
         assert status_resp.json()["turnstile_site_key"] is None
@@ -216,7 +246,7 @@ def test_turnstile_enabled_flag_off_disables_check_even_with_keys_set(client, mo
         )
         assert r.status_code == 201, r.text
     finally:
-        settings.turnstile_enabled = True
+        _set_admin_toggle(True)
         cleanup()
 
 
@@ -252,12 +282,64 @@ def test_turnstile_widget_page_is_not_cacheable(client, monkeypatch):
         cleanup()
 
 
-def test_verify_turnstile_without_a_secret_lets_through_but_warns(caplog):
-    from renar_backend.users.turnstile import verify_turnstile
+def test_verify_turnstile_without_a_secret_refuses_and_logs_an_error(caplog):
+    """Regression: an enabled Turnstile with no secret for this host passed every
+    registration unchecked. It now raises, and the log says so at ERROR."""
+    from renar_backend.users.turnstile import TurnstileNotConfigured, verify_turnstile
 
-    with caplog.at_level(logging.WARNING, logger="renar_backend.users.turnstile"):
-        assert verify_turnstile("", None, secret_key="") is True
-    assert "no secret key" in caplog.text
+    with caplog.at_level(logging.ERROR, logger="renar_backend.users.turnstile"), pytest.raises(TurnstileNotConfigured):
+        verify_turnstile("", None, secret_key="")
+    assert any(r.levelno == logging.ERROR and "no secret key" in r.getMessage() for r in caplog.records)
+
+
+def test_register_is_refused_503_when_turnstile_has_no_secret_for_the_host(client, monkeypatch):
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
+    try:
+        settings.prod_turnstile_secret_key = ""
+        r = client.post(
+            "/auth/register",
+            json={"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD},
+        )
+        assert r.status_code == 503
+        assert "no secret key" in r.json()["detail"]
+    finally:
+        cleanup()
+
+
+def test_turnstile_widget_404_when_the_admin_toggle_is_off(client, monkeypatch):
+    from renar_backend.site_settings import get_site_settings
+
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
+    try:
+        session_id = client.post("/auth/turnstile-session").json()["session_id"]
+        with SessionLocal() as db:
+            get_site_settings(db).turnstile_enabled = False
+            db.commit()
+        r = client.get(f"/auth/turnstile-widget/{session_id}")
+        assert r.status_code == 404
+    finally:
+        with SessionLocal() as db:
+            get_site_settings(db).turnstile_enabled = True
+            db.commit()
+        cleanup()
+
+
+def test_turnstile_callback_refuses_a_token_longer_than_cloudflare_allows(client, monkeypatch):
+    from renar_backend.users.turnstile import MAX_TURNSTILE_TOKEN_LENGTH
+
+    cleanup = _configure_turnstile(monkeypatch, siteverify=SITEVERIFY_PASS)
+    try:
+        session_id = client.post("/auth/turnstile-session").json()["session_id"]
+        too_long = client.post(
+            f"/auth/turnstile-callback/{session_id}", params={"token": "t" * (MAX_TURNSTILE_TOKEN_LENGTH + 1)}
+        )
+        assert too_long.status_code == 422
+        at_limit = client.post(
+            f"/auth/turnstile-callback/{session_id}", params={"token": "t" * MAX_TURNSTILE_TOKEN_LENGTH}
+        )
+        assert at_limit.status_code == 200
+    finally:
+        cleanup()
 
 
 def test_verify_turnstile_switched_off_is_silent(caplog):

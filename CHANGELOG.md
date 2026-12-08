@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Registration is refused with 503 when Turnstile is switched on and no secret key serves the host, instead of passing unchecked; the widget page answers 404 when Turnstile is off, and the callback refuses tokens longer than 2048 characters
 - A failure after the server stop during a production deploy rolls back for any error, including command output that isn't UTF-8, instead of leaving prod stopped
 - An import whose job fails to start no longer locks the user out of imports until the server restarts: the claim and the importer slot are given back, and the error is raised
 - The prod backup pull retries and logs any failure, not only the expected kinds, and exits 1 instead of printing a traceback

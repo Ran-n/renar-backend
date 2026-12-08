@@ -188,6 +188,14 @@ def _fresh_db():
     Base.metadata.create_all(engine)
     engine.dispose()
     _reset_process_state()
+    # The admin toggle defaults to on (production). The suite's register() calls
+    # expect no Turnstile check, so it starts off; test_turnstile.py switches it on.
+    from renar_backend.database import SessionLocal
+    from renar_backend.site_settings import get_site_settings
+
+    with SessionLocal() as db:
+        get_site_settings(db).turnstile_enabled = False
+        db.commit()
     yield
 
 
