@@ -19,7 +19,7 @@ into that file, so `.env` only needs to override what you care about;
 | `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `CORS_ORIGINS` | `["http://localhost:8550", "http://127.0.0.1:8550"]` | Browser origins allowed to call the API (JSON list). Add your deployed frontend's URL here; the mobile/desktop app isn't a browser so it isn't affected by CORS. |
-| `LOG_LEVEL` | `INFO` | Lowest level that reaches the console and the log files: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (any case; anything else stops the server). `DEBUG` also prints confirmation codes while `BREVO_API_KEY` is empty, so use it on a development machine only. **Stays in `.env`**. |
+| `LOG_LEVEL` | `INFO` | Lowest level that reaches the console and the log files: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (any case; anything else stops the server). `DEBUG` is verbose only: confirmation codes are never logged, even while `BREVO_API_KEY` is empty. **Stays in `.env`**. |
 
 ## External metadata sources
 
@@ -51,7 +51,7 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `BREVO_API_KEY` | empty | API key for [Brevo](https://www.brevo.com) transactional email, used to send registration/email-change confirmation codes. Empty means no mail is sent; the code is then only readable in the log at `LOG_LEVEL=DEBUG` — safe to leave unset until a verified sending domain is ready. **Stays in `.env`** (a real secret, not runtime-tunable). |
+| `BREVO_API_KEY` | empty | API key for [Brevo](https://www.brevo.com) transactional email, used to send registration/email-change confirmation codes. Empty means no mail is sent and no code is logged; the log says e-mail sending is not configured. Safe to leave unset until a verified sending domain is ready. **Stays in `.env`** (a real secret, not runtime-tunable). |
 
 Sender name/address, confirmation-code lifetime, the login grace period, and
 the unconfirmed-account cleanup age are **seed defaults only** — see

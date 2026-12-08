@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/12/01 10:28:23.528028
+Revised: 2026/12/08 21:19:23.871519
 """
 
 from pathlib import Path
@@ -33,8 +33,6 @@ class Settings(BaseSettings):
     # Secrets carry repr=False: a failing assertion or a log line that prints
     # these settings must not print them.
 
-    # DEBUG also shows confirmation codes while BREVO_API_KEY is unset
-    # (users/email_confirmation.py): development only.
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     secret_key: str = Field(default="dev-only-secret-change-me-in-production-0000", repr=False)
     database_url: str = Field(repr=False)  # holds the password
@@ -70,8 +68,8 @@ class Settings(BaseSettings):
     # as exempt_ips below.
     turnstile_dev_hostnames: list[str] = []
     # Brevo (transactional email) for the registration/email-change confirmation
-    # codes. Empty key means nothing is sent (the code is only readable in the
-    # log at LOG_LEVEL=DEBUG) — see users/email_confirmation.py::
+    # codes. Empty key means nothing is sent (and no code is logged) — see
+    # users/email_confirmation.py::
     # send_confirmation_email — so this stays safe to leave unset until a
     # verified sending domain exists.
     brevo_api_key: str = Field(default="", repr=False)

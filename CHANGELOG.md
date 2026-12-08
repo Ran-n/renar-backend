@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A confirmation code is never written to the log: without a Brevo key the log says e-mail sending is not configured, instead of printing the code at DEBUG
 - A rollback that has to undo an upgrade which can't be reversed (migrations 148493887b66, a3f8c1e97b52 and c4e8a1d07f52) now fails and names the revision, instead of reporting success with the new schema or data left in place
 - An X-Forwarded-For entry that isn't an IP address is no longer used as the client's address: the trusted proxy's own address is used instead
 - An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge

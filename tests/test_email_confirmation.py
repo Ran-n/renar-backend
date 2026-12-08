@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/08 19:11:00.879929
+Revised: 2026/12/08 21:19:23.900009
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -1060,13 +1060,33 @@ def test_one_undeletable_account_does_not_keep_the_rest(client, monkeypatch, cap
 # ---------- what the logs may say ----------
 
 
-def test_unsent_code_is_logged_at_debug_only_and_without_the_address(monkeypatch, caplog):
+def test_unsent_code_is_never_logged_at_any_level(monkeypatch, caplog):
+    """Regression: the code was logged at DEBUG whenever BREVO_API_KEY was unset,
+    and a log reader could confirm the account with it. No level shows it now."""
     monkeypatch.setattr(settings, "brevo_api_key", "")
     with caplog.at_level(logging.DEBUG, logger=ec.__name__):
         ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
+    assert "123456" not in caplog.text
     assert "user@example.com" not in caplog.text
-    assert [r.levelname for r in caplog.records if "123456" in r.getMessage()] == ["DEBUG"]
-    assert any(r.levelname == "INFO" and "user id=7" in r.getMessage() for r in caplog.records)
+
+
+def test_unsent_mail_says_that_sending_is_not_configured(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "brevo_api_key", "")
+    with caplog.at_level(logging.DEBUG, logger=ec.__name__):
+        ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
+    [warning] = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert "not configured" in warning.getMessage() and "BREVO_API_KEY" in warning.getMessage()
+    assert "user id=7" in warning.getMessage() and "(register)" in warning.getMessage()
+
+
+def test_a_configured_send_hands_the_code_to_the_mailer_and_never_logs_it(monkeypatch, caplog):
+    monkeypatch.setattr(settings, "brevo_api_key", "fake-api-key")
+    sent = []
+    monkeypatch.setattr(ec.mailer, "deliver", lambda *args, **kwargs: sent.append((args, kwargs)))
+    with caplog.at_level(logging.DEBUG, logger=ec.__name__):
+        ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
+    assert sent and "123456" in sent[0][0][2] + str(sent[0][1])
+    assert "123456" not in caplog.text
 
 
 @pytest.mark.parametrize("api_key", ["", "key"])

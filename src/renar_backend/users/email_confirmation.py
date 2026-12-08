@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/12/08 20:45:10.472431
+Revised: 2026/12/08 21:19:23.843502
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -129,12 +129,16 @@ def verify_code(code: str, code_hash: str) -> bool:
 
 
 def send_confirmation_email(to_address: str, code: str, purpose: str, *, user_id: int) -> None:
-    """Without BREVO_API_KEY nothing is sent; the code is then only readable
-    in the log at LOG_LEVEL=DEBUG (a development machine), never with the
-    address it belongs to."""
+    """Without BREVO_API_KEY nothing is sent, and the code is never logged: a
+    log reader could then confirm the account. The log says e-mail sending is
+    not configured instead. No dev-only logging flag exists, so none is used."""
     if not settings.brevo_api_key:
-        _log.info("confirmation code for user id=%s (%s) not sent: BREVO_API_KEY unset", user_id, purpose)
-        _log.debug("confirmation code for user id=%s (%s): %s", user_id, purpose, code)
+        _log.warning(
+            "confirmation e-mail for user id=%s (%s) not sent: e-mail sending is not configured "
+            "(BREVO_API_KEY is empty)",
+            user_id,
+            purpose,
+        )
         return
     ss = site_settings.current()
     intro = _INTROS.get(purpose, _DEFAULT_INTRO)
