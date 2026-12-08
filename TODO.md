@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/07 23:07:09.018692
++ Revised: 	2026/12/08 14:42:29.796891
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **15** | **34** |
+| **16** | **34** |
 
-Next item number: 78
+Next item number: 79
 
 ## Index
 
@@ -44,6 +44,7 @@ Next item number: 78
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
 - [71. Give every panel action a server command](#71-give-every-panel-action-a-server-command)
 - [77. Authenticator code at app login: optional for users, required for admins](#77-authenticator-code-at-app-login-optional-for-users-required-for-admins)
+- [78. Make usernames unique regardless of case, spaces and look-alike letters](#78-make-usernames-unique-regardless-of-case-spaces-and-look-alike-letters)
 
 ## Adding an item
 
@@ -962,3 +963,88 @@ email-confirmation flow; `GET|POST /auth/account-deletion` takes a password.
 - [ ] An admin signing in to the app with only the right password gets no token.
 - [ ] A user can turn the authenticator on and off, and login asks for it only while it is on.
 - [ ] The full suite passes with the coverage gate.
+
+## 78. Make usernames unique regardless of case, spaces and look-alike letters
+
+[Blocking for 1.0]
+
+Area: Auth / Accounts
+
+**Why:** usernames are unique only by their exact spelling. `users.username` has `unique=True` (`models.py`, `User`),
+and every check compares with `==`: signup (`users/registration.py` `identity_taken`), the app's rename
+(`routers/auth.py` `_rename`), the panel's rename (`routers/admin/users.py` `_clean_username`), sign-in
+(`users/credentials.py` `find_account`), the deleted-name cooldown (`users/credentials.py` `username_on_cooldown`),
+the admin sign-in (`users/admin_login.py`), `users/admin_accounts.py` and the Renar import (`users/renar_import.py`
+`_account_id`). So `Alice`, `alice` and `alice ` (trailing space, the `Username` type in `schemas/common.py` doesn't
+trim) can be three accounts, and `аlice` with a Cyrillic `а` passes as a fourth. Anyone can take a name that looks
+exactly like someone else's and comment or share as them. Found 2026-12-08 when the owner asked how a free username
+is checked at signup; the owner chose to do it after the 0.28.0 release.
+
+**Goal:** a username that differs from an existing one (or one in its 30-day cooldown) only by letter case, by
+surrounding spaces or by look-alike letters is refused as taken. Each account keeps the spelling its owner typed
+for display, and signing in works with any case.
+
+### Behaviour
+- Signup, the app's rename and the panel's rename trim surrounding whitespace before any check; the trimmed name is
+  what is stored.
+- `bob` is refused when `Bob` exists (409 "Username or email already taken" at signup, "Username already taken" on a
+  rename), and the same for a name released less than `username_cooldown_days` ago in any case.
+- A name that mixes scripts (Latin with Cyrillic or Greek) or that is confusable with an existing name under the
+  Unicode skeleton of UTS #39 (`аlice` vs `alice`) is refused like a taken one.
+- An account renamed to a different case of its own name (`bob` to `Bob`) is allowed.
+- Sign-in with `BOB` opens `bob`'s account; the e-mail address still wins over a username, as today.
+- Two signups racing for `Bob` and `bob` at the same moment: one is created, the other gets the 409 (the database
+  index decides, through `_conflict_as_409`).
+- Existing accounts that already clash keep working until the operator resolves them; the migration refuses to add
+  the index while clashes remain and lists them.
+
+### Out of scope
+- Changing the allowed length (3-50) or the "no `@`" rule.
+- Renaming existing accounts automatically.
+- Search (`routers/social.py` already uses `ilike`).
+
+### Implementation
+1. `src/renar_backend/users/username_key.py` (new): `username_key(name: str) -> str`, which returns the UTS #39
+   skeleton of `name.strip().casefold()` after NFKC, and `mixed_script(name: str) -> bool`. Use a maintained
+   confusables library, checked against its official docs and pinned with `uv add`; if none fits, vendor the
+   Unicode `confusables.txt` mapping with its version and licence noted. Log nothing (it runs on every check).
+2. `src/renar_backend/models.py` `User`: add `username_key: Mapped[str] = mapped_column(String(50), unique=True,
+   index=True)`; `ReleasedUsername`: add `username_key` (indexed, not unique). Keep `username` unique too.
+3. `alembic/versions/<rev>_username_keys.py`: add both columns nullable, fill them with `username_key()` row by row,
+   query for duplicate keys in `users`; if any, raise with the list of clashing usernames and ids and tell the
+   operator to rename one of each pair in the panel (Users, edit; `user-rename` arrives with item 71) and run the
+   upgrade again; then set
+   NOT NULL and add the unique index. Downgrade drops the columns. Within the clean-code limits (helpers per step).
+4. `src/renar_backend/schemas/common.py` `Username`: strip surrounding whitespace before the length checks
+   (`StringConstraints(strip_whitespace=True)`, as `TrimmedStr` does), and refuse `mixed_script()` names with a clear
+   message in `constants.py` next to `USERNAME_NO_AT`.
+5. Compare by key everywhere: `registration.identity_taken`, `routers/auth.py` `_rename` (allow the user's own key),
+   `routers/admin/users.py` `_clean_username` (strip, mixed-script check, key), `credentials.find_account`,
+   `credentials.username_on_cooldown`, `users/admin_login.py`, `users/admin_accounts.py`,
+   `users/renar_import.py` `_account_id`, `_test_server.py`. Set `username_key` wherever `username` is set
+   (`registration.new_user`, both renames, `users/accounts.py` where `ReleasedUsername` is written).
+6. Grep `User.username ==` and `ReleasedUsername.username` again afterwards; none may be left outside display code.
+
+### Tests
+- `tests/test_username_key.py`: the key folds case, trims, maps `а` to `a`, leaves distinct names distinct; mixed
+  scripts detected; a property test that the key is idempotent.
+- `tests/test_auth.py` (or a new `tests/test_username_uniqueness.py`): signup refused for `bob` after `Bob`, for
+  ` bob ` (stored trimmed when free), for `bоb` with a Cyrillic `о`; rename to another case of one's own name
+  allowed, to another account's name in any case refused; sign-in with `BOB` works.
+- `tests/test_username_cooldown.py`: a released `Bob` blocks `bob` until the cooldown ends.
+- `tests/test_admin_users.py`: the panel rename trims, refuses a clash in any case.
+- The race: two threads register `Bob` and `bob`; exactly one 201, one 409.
+- `tests/test_migration_*`: upgrade fills keys; with a clash seeded it stops and names both accounts; downgrade
+  works (use `_migration_helpers.ScratchSchema`).
+
+### Docs
+- `README.md` (account rules) and `docs/design-decisions.md`: a section "Usernames compare by a key" with the reason
+  (impersonation), the library chosen and why.
+- Changelog: "Usernames that differ only by letter case, surrounding spaces or look-alike letters count as the same
+  name: signup and rename refuse them, and sign-in accepts any case".
+
+### Done when
+- [ ] Every path in Behaviour has a passing test.
+- [ ] The migration stops on a seeded clash and names both accounts, and runs clean without one.
+- [ ] No `User.username ==` comparison is left outside display code.
+- [ ] Ruff, the limits test and the full suite with the coverage gate pass.
