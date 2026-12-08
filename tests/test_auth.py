@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/09 00:12:58.974515
+Revised: 2026/12/09 00:35:30.710660
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -11,8 +11,10 @@ Auth endpoints: register, login, me, profile, password change, account delete.
 
 import base64
 import io
+import logging
 import secrets
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from conftest import PASSWORD, hard_delete, login, register
@@ -791,28 +793,45 @@ def test_confirm_email_banned_user_returns_403(client):
 # ---------- register IntegrityError race (lines 268-272) ----------
 
 
-def test_register_race_condition_returns_409(client, monkeypatch):
-    """Two registrations that race past the duplicate-check SELECT both land
-    the same 409 — the IntegrityError path inside register (lines 268-272)."""
+def _fail_the_user_commit(monkeypatch, sqlstate: str, constraint: str) -> None:
+    """Make the commit carrying a new User fail as Postgres would, with
+    `sqlstate` on `constraint`; the site_settings row (created on first read)
+    and anything else commit normally."""
     import sqlalchemy.orm
 
     original_commit = sqlalchemy.orm.Session.commit
 
     def _raise_on_user_commit(self):
-        # Only the commit carrying the new User races; the site_settings row
-        # (created on first read) and anything else commit normally.
         if any(isinstance(pending, User) for pending in self.new):
             sqlalchemy.orm.Session.commit = original_commit
-            raise IntegrityError("", {}, Exception("duplicate"))
+            orig = SimpleNamespace(sqlstate=sqlstate, diag=SimpleNamespace(constraint_name=constraint))
+            raise IntegrityError("INSERT INTO users ...", {}, orig)
         return original_commit(self)
 
     monkeypatch.setattr(sqlalchemy.orm.Session, "commit", _raise_on_user_commit)
 
+
+def test_register_race_condition_returns_409(client, monkeypatch):
+    """Two registrations that race past the duplicate-check SELECT both land
+    the same 409: the duplicate on the username index answers like the check."""
+    _fail_the_user_commit(monkeypatch, "23505", "ix_users_username")
     r = client.post(
         "/auth/register",
         json={"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD},
     )
     assert r.status_code == 409
+
+
+def test_register_failing_another_constraint_is_not_reported_as_taken(client, monkeypatch, caplog):
+    """Regression: any IntegrityError became "already taken". A failure on a
+    constraint that isn't the username or e-mail index is logged and raised."""
+    _fail_the_user_commit(monkeypatch, "23514", "ck_users_email_normalized")
+    with caplog.at_level(logging.ERROR, logger="renar_backend.routers.auth"), pytest.raises(IntegrityError):
+        client.post(
+            "/auth/register",
+            json={"accepts_terms": True, "username": "alice", "email": "alice@example.com", "password": PASSWORD},
+        )
+    assert "not a duplicate" in caplog.text
 
 
 # ---------- unknown confirmation purpose (lines 402-407) ----------

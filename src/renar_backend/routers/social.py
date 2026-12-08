@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/09 00:20:14.274003
+Revised: 2026/12/09 00:35:30.680229
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -99,7 +99,7 @@ def _counts_by(db: Session, column, target_ids: list[int]) -> dict[int, int]:
     return dict(db.execute(select(column, func.count()).where(column.in_(target_ids)).group_by(column)).all())
 
 
-def _follow_counts(db: Session, group, counted, target_ids: list[int]) -> dict[int, int]:
+def _follow_counts(db: Session, target_ids: list[int], *, group, counted) -> dict[int, int]:
     """Per target, how many follows sit on its `group` side, leaving out the
     banned accounts on the `counted` side (the people counted)."""
     return dict(
@@ -156,8 +156,8 @@ def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]
     if not targets:
         return []
     target_ids = [t.id for t in targets]
-    followers_by_id = _follow_counts(db, Follow.followed_id, Follow.follower_id, target_ids)
-    following_by_id = _follow_counts(db, Follow.follower_id, Follow.followed_id, target_ids)
+    followers_by_id = _follow_counts(db, target_ids, group=Follow.followed_id, counted=Follow.follower_id)
+    following_by_id = _follow_counts(db, target_ids, group=Follow.follower_id, counted=Follow.followed_id)
     items_by_id = _counts_by(db, LibraryEntry.user_id, target_ids)
     watch_minutes_by_id = _watch_minutes_by_user(db, target_ids)
     following_ids, reported_ids = _viewer_marks(db, me, target_ids)

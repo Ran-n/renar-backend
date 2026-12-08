@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/08 23:53:03.353513
++ Revised: 	2026/12/09 00:37:34.542874
 -->
 
 # Changelog
@@ -31,6 +31,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge
 - A profile's follower and following counts leave out banned accounts, and a banned account's rank no longer counts toward the total
 - A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
+- Signing up, renaming or changing an e-mail address answers "already taken" only for a real duplicate name or address; any other database refusal is logged and reported as an error instead of being passed off as a taken name
 - A list takes at most 2000 titles: adding one more answers 409 with that limit, instead of letting a list grow without bound
 - An export file that the server can't remove is logged as an error for the operator to delete by hand, instead of failing a deletion whose account is already gone
 - Deleting an account removes its data export only once the deletion is committed, so a deletion the database refuses keeps the export the user can download

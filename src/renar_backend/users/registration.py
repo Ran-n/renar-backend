@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.988054
-Revised: 2026/12/09 00:20:14.481005
+Revised: 2026/12/09 00:35:30.650499
 
 Making an account: the one path behind POST /auth/register and the server's
 ``user-create`` command, so both keep the same username rules, email
@@ -29,7 +29,7 @@ from .credentials import normalize_email, username_on_cooldown
 
 _log = logging.getLogger(__name__)
 # The unique indexes behind the username and e-mail checks (models.User, unique=True).
-_IDENTITY_INDEXES = ("ix_users_username", "ix_users_email")
+IDENTITY_INDEXES = ("ix_users_username", "ix_users_email")
 
 
 class AccountRefused(Exception):
@@ -87,7 +87,7 @@ def create_for_operator(db: Session, username: str, email: str, *, password: str
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if not any(is_unique_violation(exc, name) for name in _IDENTITY_INDEXES):
+        if not any(is_unique_violation(exc, name) for name in IDENTITY_INDEXES):
             _log.error("operator create failed on a database constraint that is not a duplicate: %s", exc)
             raise
         raise AccountRefused("username or email already taken") from None

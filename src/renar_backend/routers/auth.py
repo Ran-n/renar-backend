@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/08 23:27:20.642357
+Revised: 2026/12/09 00:35:30.620237
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..config import settings
 from ..constants import USERNAME_NO_AT
-from ..database import get_db
+from ..database import get_db, is_unique_violation
 from ..events import publish as publish_event
 from ..media.image_service import gc_image, image_row_for
 from ..media.image_utils import decode_b64_image, normalize_jpeg
@@ -71,14 +71,23 @@ AVATAR_SIZE = 256
 BACKGROUND_MAX = (1280, 480)  # landscape banner: 8:3 aspect
 
 
+_USERNAME_INDEX = ("ix_users_username",)
+_EMAIL_INDEX = ("ix_users_email",)
+
+
 @contextmanager
-def _conflict_as_409(db: Session, detail: str) -> Iterator[None]:
+def _conflict_as_409(db: Session, detail: str, constraints: tuple[str, ...]) -> Iterator[None]:
     """A unique value another request committed after our own check passed
-    answers 409 like the check itself, not 500."""
+    answers 409 like the check itself, not 500. Only a duplicate on one of
+    `constraints` counts: any other constraint failure is logged and re-raised,
+    never reported as a taken name."""
     try:
         yield
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if not any(is_unique_violation(exc, name) for name in constraints):
+            _log.error("a database constraint that is not a duplicate failed: %s", exc)
+            raise
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from None
 
 
@@ -266,7 +275,7 @@ def register(data: UserCreate, request: Request, background_tasks: BackgroundTas
     if invite is not None:
         invite.uses += 1
         invite.last_used_at = utcnow()
-    with _conflict_as_409(db, _IDENTITY_TAKEN):
+    with _conflict_as_409(db, _IDENTITY_TAKEN, registration.IDENTITY_INDEXES):
         db.commit()
     db.refresh(user)
     _log.info("new user registered: id=%s invite id=%s", user.id, invite.id if invite is not None else None)
@@ -402,7 +411,7 @@ def _change_unconfirmed_email(
         _require_email_free(new_email, db)
     claim_send_slot(user.id)
     user.email = new_email
-    with _conflict_as_409(db, _EMAIL_TAKEN):
+    with _conflict_as_409(db, _EMAIL_TAKEN, _EMAIL_INDEX):
         db.flush()
     create_and_send_code(db, user, "register", background_tasks=background_tasks)
     return ChangeUnconfirmedEmailResult(email=user.email)
@@ -561,7 +570,7 @@ def _rename(user: User, username: str | None, db: Session) -> None:
     if taken or username_on_cooldown(username, db):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
     user.username = username
-    with _conflict_as_409(db, "Username already taken"):
+    with _conflict_as_409(db, "Username already taken", _USERNAME_INDEX):
         db.flush()
 
 
