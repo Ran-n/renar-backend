@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/08 19:11:39.133929
+Revised: 2026/12/08 20:49:58.345960
 
 One upload endpoint, many import origins: POST /import takes whatever file
 the user picked, auto-detects which registered importer it belongs to (by
@@ -22,6 +22,7 @@ renar_import.py, users/tvtime_import.py, ...) exposing a common shape:
   progress(user_id) -> dict | None  live in-memory status, or None if idle
   is_running(user_id) -> bool
   start_job(user_id) -> None        records job start (memory + ImportJob)
+  abandon_job(user_id, error) -> None  records a claimed job that never ran as failed
   acquire_slot() -> bool            non-blocking; this importer's own
   release_slot() -> None            concurrency budget (independent of the
                                      others' — a slow origin can't starve a
@@ -98,9 +99,15 @@ class _ByteBudget:
         with self._lock:
             self._used -= size
 
+    @property
+    def used(self) -> int:
+        with self._lock:
+            return self._used
+
 
 _bytes_in_flight = _ByteBudget(MAX_BYTES_IN_FLIGHT)
 _BUSY = "Too many imports running right now. Please try again shortly."
+_START_FAILED = "The import could not be started. Please try again shortly."
 
 
 def _detect(data: bytes):
@@ -174,16 +181,35 @@ async def import_data(
         if not started:
             _bytes_in_flight.give(held)
 
-    def _run():
-        try:
-            importer.run(user.id, data)
-        finally:
-            importer.finish_user(user.id)
-            importer.release_slot()
-            _bytes_in_flight.give(held)
-
-    threading.Thread(target=_run, daemon=True).start()
+    _start_worker(importer, user.id, data, held)
     return {"status": "started", "kind": importer.KIND}
+
+
+def _start_worker(importer, user_id: int, data: bytes, held: int) -> None:
+    """Run the import on its own thread. Whatever the claim took is released
+    when the run ends; if the thread can't start, nothing else will release it,
+    so it is released here and the answer is 503."""
+
+    def _release() -> None:
+        importer.finish_user(user_id)
+        importer.release_slot()
+        _bytes_in_flight.give(held)
+
+    def _run() -> None:
+        try:
+            importer.run(user_id, data)
+        finally:
+            _release()
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+    except (RuntimeError, OSError) as exc:
+        _log.exception("could not start the import worker for user id=%s", user_id)
+        try:
+            importer.abandon_job(user_id, _START_FAILED)
+        finally:
+            _release()
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=_START_FAILED) from exc
 
 
 @router.get("/status", response_model=ImportStatusOut)

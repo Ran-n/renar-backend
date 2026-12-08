@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/08 19:11:53.398371
+Revised: 2026/12/08 20:50:58.623305
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -12,13 +12,26 @@ TV Time import reconciliation: merging into titles the user already tracks
 
 import csv
 import io
+import logging
+import time
 
 import pytest
 from _gdpr_zip import build_gdpr_zip, make_list_row
 
+import renar_backend.users.renar_import as renar_mod
 import renar_backend.users.tvtime_import as imports_mod
 from renar_backend.database import SessionLocal
-from renar_backend.models import Comment, Episode, EpisodeWatch, LibraryEntry, List, ListItem, Title, WatchEvent
+from renar_backend.models import (
+    Comment,
+    Episode,
+    EpisodeWatch,
+    ImportJob,
+    LibraryEntry,
+    List,
+    ListItem,
+    Title,
+    WatchEvent,
+)
 
 
 def _csv_bytes(rows: list[dict], fieldnames: list[str]) -> bytes:
@@ -1204,6 +1217,77 @@ def test_import_rejects_concurrent_duplicate_start(client, alice, monkeypatch):
     data = _build_zip()
     r = client.post("/import", files={"file": ("export.zip", data, "application/zip")}, headers=headers)
     assert r.status_code == 409
+
+
+class _WorkerThatCannotStart:
+    """Stands in for threading.Thread where the OS refuses a new thread."""
+
+    def __init__(self, **_kwargs):
+        pass
+
+    def start(self):
+        raise RuntimeError("can't start new thread")
+
+
+def _wait_until(condition, seconds: float = 10.0) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "the import worker did not finish in time"
+        time.sleep(0.01)
+
+
+def test_a_worker_that_cannot_start_releases_its_claims_and_answers_503(client, alice, monkeypatch, caplog):
+    """Regression: the worker thread was started outside the try/finally that
+    holds the user's job, the importer's run slot and the upload's bytes, so a
+    thread the OS refused left all three held: the user could never import again
+    and the byte budget leaked. Now they are released, the failure is logged,
+    and the answer is 503; the next upload runs."""
+    from renar_backend.routers import imports as router_mod
+
+    user = alice[0]
+    user_id, headers = user["id"], alice[1]
+    upload = {"file": ("export.zip", _build_zip(), "application/zip")}
+    with monkeypatch.context() as refused:
+        refused.setattr(router_mod.threading, "Thread", _WorkerThatCannotStart)
+        with caplog.at_level(logging.ERROR, logger="renar_backend.routers.imports"):
+            r = client.post("/import", files=upload, headers=headers)
+    assert r.status_code == 503
+    assert "could not start the import worker" in caplog.text
+    assert router_mod._bytes_in_flight.used == 0
+    status = client.get("/import/status", headers=headers).json()
+    assert (status["stage"], status["finished"]) == ("Failed", True)
+    assert "could not be started" in status["error"]
+    with SessionLocal() as db:
+        job = db.query(ImportJob).filter(ImportJob.user_id == user_id).one()
+        assert (job.finished, job.error) == (True, status["error"])
+
+    retried = client.post("/import", files=upload, headers=headers)
+    assert retried.status_code == 202, "a claim, slot or budget was left held"
+    _wait_until(lambda: router_mod._bytes_in_flight.used == 0)
+
+
+@pytest.mark.parametrize("importer", [renar_mod, imports_mod], ids=["renar", "tvtime"])
+def test_an_abandoned_claim_is_recorded_as_a_failed_job(alice, importer):
+    """A claimed job whose worker never ran is no longer reported as running,
+    and its error is the one given."""
+    user_id = alice[0]["id"]
+    assert importer.try_start_job(user_id)
+    importer.abandon_job(user_id, "could not start")
+    importer.finish_user(user_id)
+    assert not importer.is_running(user_id)
+    assert importer.progress(user_id)["error"] == "could not start"
+
+
+def test_a_finished_import_gives_back_every_byte_it_held(client, alice):
+    """The budget is back to zero once the worker has run to its end: each
+    upload's bytes are given back exactly once, on the worker's own path."""
+    from renar_backend.routers import imports as router_mod
+
+    headers = alice[1]
+    r = client.post("/import", files={"file": ("export.zip", _build_zip(), "application/zip")}, headers=headers)
+    assert r.status_code == 202
+    _wait_until(lambda: router_mod._bytes_in_flight.used == 0)
+    assert router_mod._bytes_in_flight.used == 0
 
 
 def test_import_rejects_when_the_byte_budget_is_spent(client, alice, monkeypatch):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/07 15:39:13.774015
+Revised: 2026/12/08 20:49:58.413906
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -1030,6 +1030,12 @@ class _RewatchImport:
 def _finish_failed(user_id: int, error: str, summary: dict) -> None:
     _set(user_id, stage="Failed", finished=True, error=error, summary=summary)
     _mark_job_finished(user_id, error, summary)
+
+
+def abandon_job(user_id: int, error: str) -> None:
+    """Record a claimed job whose worker never ran as failed: no longer reported
+    as running, and not left unfinished in the database."""
+    _finish_failed(user_id, error, _empty_summary())
 
 
 def _empty_summary() -> dict:

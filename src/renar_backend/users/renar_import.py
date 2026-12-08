@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/07 15:39:13.074494
+Revised: 2026/12/08 20:49:58.380803
 
 Import a Renar-native export (users/export.py's .7z of profile/library/
 comments/social JSON) back into an account — the write side of GDPR Art.
@@ -824,6 +824,12 @@ def _import_social(db: Session, user_id: int, social: dict, *, summary: dict) ->
 def _finish_failed(user_id: int, error: str, summary: dict) -> None:
     _set(user_id, stage="Failed", finished=True, error=error, summary=summary)
     _mark_job_finished(user_id, error, summary)
+
+
+def abandon_job(user_id: int, error: str) -> None:
+    """Record a claimed job whose worker never ran as failed: no longer reported
+    as running, and not left unfinished in the database."""
+    _finish_failed(user_id, error, _empty_summary())
 
 
 def _empty_summary() -> dict:
