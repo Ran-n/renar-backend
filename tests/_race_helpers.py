@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.062622
-Revised: 2026/12/01 10:28:30.670535
+Revised: 2026/12/08 21:37:19.574416
 
 Staging for "another worker inserted it first" branches. They can't be hit
 by timing in a single-threaded test, so the competing row is committed from
@@ -12,8 +12,11 @@ unique-index IntegrityError, the savepoint rollback and the re-query all
 still run against real Postgres.
 """
 
+from contextlib import contextmanager
+
 from sqlalchemy import event, false
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from renar_backend.database import SessionLocal
 
@@ -56,3 +59,21 @@ def hide_selects(session, entity, *, times: int | None, unless=None):
 
 def integrity_error() -> IntegrityError:
     return IntegrityError("INSERT ...", {}, Exception("duplicate key value violates unique constraint"))
+
+
+@contextmanager
+def fail_commit_adding(entity, error: Exception):
+    """Make the next commit that adds an `entity` row fail with `error`, the way
+    a constraint the code didn't expect would. Other commits are left alone."""
+
+    def _fail(session):
+        if any(isinstance(row, entity) for row in session.new) and not fired:
+            fired.append(True)
+            raise error
+
+    fired: list[bool] = []
+    event.listen(Session, "before_commit", _fail)
+    try:
+        yield
+    finally:
+        event.remove(Session, "before_commit", _fail)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/12/07 15:39:14.614740
+Revised: 2026/12/08 21:35:42.446594
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -14,7 +14,9 @@ import io
 from datetime import timedelta
 
 import pytest
+from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
 from conftest import PASSWORD
+from sqlalchemy.exc import IntegrityError
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import (
@@ -1239,6 +1241,35 @@ def test_admin_whitelist_review_already_whitelisted_noop(client, admin_enabled, 
     db = SessionLocal()
     try:
         assert db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user["id"]).count() == 1
+    finally:
+        db.close()
+
+
+def test_whitelist_race_with_the_same_user_counts_as_done(client, admin_enabled, alice):
+    """Regression: any IntegrityError on the whitelist insert used to count as the
+    duplicate and log success. Here the check found no row because another request
+    committed one first: that duplicate is the outcome asked for, so the answer is
+    the same redirect."""
+    user, _ = alice
+    commit_elsewhere(ReviewWhitelist(user_id=user["id"]))
+    stop_hiding = hide_selects(SessionLocal, ReviewWhitelist, times=1)
+    try:
+        r = client.post(f"/admin/users/{user['id']}/whitelist-review", headers=admin_enabled, follow_redirects=False)
+    finally:
+        stop_hiding()
+    assert r.status_code == 303
+
+
+def test_whitelist_failure_that_is_not_a_duplicate_surfaces(client, admin_enabled, alice):
+    """Regression: a constraint failure other than the whitelist's own unique key
+    was logged as success. It is an error: the request fails, and nothing is
+    recorded as done."""
+    user, _ = alice
+    with fail_commit_adding(ReviewWhitelist, integrity_error()), pytest.raises(IntegrityError):
+        client.post(f"/admin/users/{user['id']}/whitelist-review", headers=admin_enabled, follow_redirects=False)
+    db = SessionLocal()
+    try:
+        assert db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user["id"]).count() == 0
     finally:
         db.close()
 

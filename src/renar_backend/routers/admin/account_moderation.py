@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.060053
-Revised: 2026/12/07 15:39:10.043406
+Revised: 2026/12/08 21:35:42.569697
 
 Admin measures on a whole account: ban and unban, withdraw and restore the
 right to post reviews, and delete the account. Each measure records a
@@ -18,7 +18,7 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...database import get_db
+from ...database import get_db, is_unique_violation
 from ...models import ModerationAction, ReviewWhitelist, User, UserReport
 from ...moderation.decisions import Measure, end_measure, profile_reporters, record_and_notify
 from ...users import accounts, admin_devices
@@ -29,6 +29,7 @@ from ._moderation_form import DecisionForm, decision_form, optional_decision_for
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
+_WHITELIST_CONSTRAINT = "uq_review_whitelist_user_id"  # models.ReviewWhitelist
 
 
 def _user_or_404(db: Session, user_id: int) -> User:
@@ -98,8 +99,11 @@ def whitelist_review(
         db.add(ReviewWhitelist(user_id=user_id))
     try:
         db.commit()
-    except IntegrityError:
-        db.rollback()  # double-submit race — already whitelisted
+    except IntegrityError as exc:
+        db.rollback()
+        if not is_unique_violation(exc, _WHITELIST_CONSTRAINT):
+            raise
+        # double-submit race: the other request already whitelisted this user
     _log.info("admin=%s added user id=%s to reviewer whitelist", admin_user, user_id)
     return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 

@@ -2,15 +2,18 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/12/07 15:39:17.998863
+Revised: 2026/12/08 21:37:19.417057
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
 
+import pytest
 from _query_count import recorded_queries
+from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
+from sqlalchemy.exc import IntegrityError
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Episode, LibraryEntry
+from renar_backend.models import Episode, Follow, LibraryEntry
 
 
 def test_search_finds_others_but_not_self(client, alice, bob):
@@ -71,6 +74,35 @@ def test_follow_unfollow_roundtrip(client, alice, bob):
     profile = client.get(f"/users/{bob_user['id']}", headers=headers).json()
     assert profile["is_following"] is False
     assert profile["followers"] == 0
+
+
+def test_follow_race_with_an_existing_follow_counts_as_done(client, alice, bob):
+    """Regression: any IntegrityError on the follow insert used to count as the
+    duplicate. Here the check missed a follow another request had just committed:
+    that duplicate is the outcome asked for, so the answer is the same 204."""
+    alice_user, headers = alice
+    bob_user, _ = bob
+    commit_elsewhere(Follow(follower_id=alice_user["id"], followed_id=bob_user["id"]))
+    stop_hiding = hide_selects(SessionLocal, Follow, times=1)
+    try:
+        r = client.post(f"/users/{bob_user['id']}/follow", headers=headers)
+    finally:
+        stop_hiding()
+    assert r.status_code == 204
+
+
+def test_follow_failure_that_is_not_a_duplicate_surfaces(client, alice, bob):
+    """Regression: a constraint failure other than the follow pair's unique key was
+    treated as a duplicate. It is an error: the request fails and no follow exists."""
+    alice_user, headers = alice
+    bob_user, _ = bob
+    with fail_commit_adding(Follow, integrity_error()), pytest.raises(IntegrityError):
+        client.post(f"/users/{bob_user['id']}/follow", headers=headers)
+    db = SessionLocal()
+    try:
+        assert db.query(Follow).filter(Follow.follower_id == alice_user["id"]).count() == 0
+    finally:
+        db.close()
 
 
 def test_follow_is_idempotent(client, alice, bob):
@@ -231,35 +263,6 @@ def test_unfollow_someone_not_followed_is_a_noop(client, alice, bob):
     # Never followed bob — unfollow must succeed without error
     r = client.delete(f"/users/{bob_user['id']}/follow", headers=headers)
     assert r.status_code == 204
-
-
-def test_follow_concurrent_integrity_error_is_swallowed(client, alice, bob, monkeypatch):
-    """When db.commit() raises IntegrityError (concurrent follow from two
-    simultaneous requests) the handler rolls back and continues silently —
-    covers social.py follow_user's db.rollback() branch (lines 188-189)."""
-    from sqlalchemy.exc import IntegrityError as SAIntegrityError
-    from sqlalchemy.orm import Session
-
-    _, headers = alice
-    bob_user, _ = bob
-
-    call_count = [0]
-    original_commit = Session.commit
-
-    def patched_commit(self):
-        # Only raise on the first commit that's adding a Follow
-        from renar_backend.models import Follow
-
-        new_follows = [obj for obj in self.new if isinstance(obj, Follow)]
-        if new_follows and call_count[0] == 0:
-            call_count[0] += 1
-            self.rollback()
-            raise SAIntegrityError("INSERT INTO follows", {}, Exception("unique violation"))
-        return original_commit(self)
-
-    monkeypatch.setattr(Session, "commit", patched_commit)
-    r = client.post(f"/users/{bob_user['id']}/follow", headers=headers)
-    assert r.status_code == 204  # no error propagated
 
 
 def test_following_list_limit_bounds(client, alice, bob):

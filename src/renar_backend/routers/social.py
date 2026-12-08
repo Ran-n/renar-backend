@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/08 18:04:15.447383
+Revised: 2026/12/08 21:35:42.601758
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from ..catalog.titles import WITH_TITLE_GENRES, escape_like
 from ..catalog.watch_corrections import corrections_expr
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
-from ..database import get_db
+from ..database import get_db, is_unique_violation
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
 from ..social.blocks import blocked_pair_ids, lock_pair
@@ -29,6 +29,7 @@ from .reviews import reviewer_ids
 
 router = APIRouter(tags=["social"])
 _log = logging.getLogger(__name__)
+_FOLLOW_CONSTRAINT = "uq_follow_pair"  # models.Follow
 
 # default page size when the caller omits `limit` — same unbounded-default
 # bug shape as `list_media` (see routers/media.py's `_DEFAULT_LIST_LIMIT`),
@@ -204,8 +205,11 @@ def follow_user(
         db.add(Follow(follower_id=me.id, followed_id=user_id))
         try:
             db.commit()
-        except IntegrityError:
-            db.rollback()  # concurrent follow request beat us — already following
+        except IntegrityError as exc:
+            db.rollback()
+            if not is_unique_violation(exc, _FOLLOW_CONSTRAINT):
+                raise
+            # a concurrent follow request beat us: already following
 
 
 @router.delete("/users/{user_id}/follow", status_code=status.HTTP_204_NO_CONTENT)
