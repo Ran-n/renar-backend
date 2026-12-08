@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **34** |
+| **20** | **34** |
 
-Next item number: 82
+Next item number: 83
 
 ## Index
 
@@ -48,6 +48,7 @@ Next item number: 82
 - [79. Answer "is this username free?" for the signup's live check](#79-answer-is-this-username-free-for-the-signups-live-check)
 - [80. Count requests in memory and write the counters in batches](#80-count-requests-in-memory-and-write-the-counters-in-batches)
 - [81. Put time limits on database statements and idle transactions](#81-put-time-limits-on-database-statements-and-idle-transactions)
+- [82. Sign-check git-mode self-updates and check both forges](#82-sign-check-git-mode-self-updates-and-check-both-forges)
 
 ## Adding an item
 
@@ -1221,3 +1222,44 @@ legitimately long jobs keep working.
 ### Done when
 - [ ] The measured numbers and chosen limits are in the design doc.
 - [ ] The tests pass with the full suite and its coverage gate.
+
+## 82. Sign-check git-mode self-updates and check both forges
+
+[Blocking for 1.0]
+
+**Why:** a git checkout updates by fast-forwarding `origin/master` with no signature and no checksum check. `update_check.py` fetches `origin master` (lines ~183-184) and passes the commit range to the helper (lines ~212-218); `self_update.py` line ~194 runs `git merge --ff-only`. Tarball installs, by contrast, must carry a minisign signature from a built-in key and match a BLAKE3 sum (see item 69). A compromised or hijacked remote therefore becomes code the server runs, with no check. `docs/design-decisions.md` (section "Self-update: git checkouts fast-forward, everything else installs release tarballs") records this as deliberate; this item reverses that decision. The update feed also reads one source only: `update_release_url` in `config.py` (line ~122) points at GitHub's API alone, while the in-app updater spec requires GitHub and GitLab.
+**Goal:** a git-mode update moves the code only when the release it moves to is signed by the built-in release key, and the update check reads GitHub and GitLab, so one forge being unreachable or lying does not decide the update.
+
+### Behaviour
+- Git mode fast-forwards to a target only when that target is a published release whose signed source archive matches the commit. Chosen approach: for the release tag, `git archive <tag>` must produce the same file contents as the release's `renar_backend-<version>.tar.gz`, and that tarball must pass the existing minisign check (`release_signature.py`) and the `.b3` BLAKE3 sum. Plain `master` commits that have no signed release are refused with a message saying so.
+- The check runs before any file moves. A failed check changes nothing and reports `failed` at a step named `verify-source`.
+- The update check queries the release list on GitHub and on GitLab (both configured URLs, in `config.py`). It offers the newest release that both forges report with the same tag and commit. If they disagree on the newest tag, it offers nothing and shows "the forges disagree about the latest release; try again later".
+- One forge unreachable: the other one decides, with a log line naming the unreachable forge. Both unreachable: "Couldn't check for updates", retryable, as today.
+- Tarball mode is unchanged.
+
+### Out of scope
+- Signing individual git commits or tags with GPG; the release key and the tarball signature remain the one trust root.
+- Changing the release process itself (item 69 owns signing the releases).
+
+### Implementation
+1. `src/renar_backend/config.py` (line ~122): replace `update_release_url` with a list of feed URLs, GitHub's and GitLab's `releases` API, one per forge, with a `.env` override.
+2. `src/renar_backend/update_check.py` (lines ~170-220, and the git branch near ~681): query every feed, pick the release both forges agree on, and log a WARNING per unreachable forge.
+3. `src/renar_backend/self_update.py` (the git path, before `git merge --ff-only` at line ~194): fetch the release tarball for the target tag, run `release_signature.py` and the BLAKE3 check, compare `git archive <tag>` with the tarball's contents, and raise a `verify-source` failure on any mismatch.
+4. `docs/design-decisions.md` (section "Self-update: git checkouts fast-forward, everything else installs release tarballs"): replace the "deliberate" statement with the approach above and its reason.
+5. `docs/environment-variables.md`: document the feed override variable that replaces `UPDATE_RELEASE_URL`.
+
+### Tests
+- `tests/test_self_update_git.py`: a target without a signed release is refused and nothing moves; a valid signed release moves; a tarball whose contents differ from `git archive` is refused; a bad minisign or BLAKE3 sum is refused. Each refusal reports `failed` at `verify-source`.
+- `tests/test_update_check_git.py`: one forge down still offers the release from the other; the two forges naming different newest tags offer nothing; both down reports the retryable error.
+- `tests/test_update_check.py`: the configured feed list is read in order, and an empty list is refused at start-up.
+
+### Docs
+- `docs/design-decisions.md`: the new git-mode rule and why it replaces the old one.
+- `docs/environment-variables.md`: the feed list variable.
+- Changelog: "Git-checkout updates check the release signature before moving the code, and the update check reads GitHub and GitLab".
+
+### Done when
+- [ ] A git checkout refuses an unsigned `master` commit and says why, with no file changed.
+- [ ] A checkout with a signed release updates, and the update log names the forge that answered.
+- [ ] One forge being down still lets the update check answer.
+- [ ] The tests above pass, and the design doc no longer calls the old behaviour deliberate.
