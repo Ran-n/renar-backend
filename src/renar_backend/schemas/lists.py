@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.254130
-Revised: 2026/11/30 00:50:16.745049
+Revised: 2026/12/09 00:20:14.393943
 
 User list and social feed schemas.
 """
@@ -13,6 +13,9 @@ from pydantic import BaseModel, Field
 
 from ..models import MediaType
 from .common import PG_INT32_MAX, SafeStr, TrimmedStr
+
+# The most titles one list holds. Adding past it answers 409 with the same number.
+MAX_ITEMS_PER_LIST = 40
 
 # ---------- lists ----------
 

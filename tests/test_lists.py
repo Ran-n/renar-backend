@@ -2,13 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.981313
-Revised: 2026/12/01 10:28:34.099212
+Revised: 2026/12/09 00:20:14.569278
 
 Custom lists: create/rename/delete a list, add/remove/reorder items,
 ownership, and normalization.
 """
 
 import pytest
+
+from renar_backend.schemas.lists import MAX_ITEMS_PER_LIST
 
 pytestmark = pytest.mark.regression
 
@@ -79,6 +81,25 @@ def test_adding_same_title_twice_conflicts(client, alice):
         headers=headers,
     )
     assert r.status_code == 409
+
+
+def test_a_list_holds_at_most_the_shared_number_of_titles(client, alice):
+    """Regression: a list took titles without limit. The add past the cap answers
+    409 with the number, and removing one makes room again."""
+    _, headers = alice
+    lst = _create_list(client, headers)
+    items = [
+        _add_item(client, headers, lst["id"], tmdb_id=1000 + n, title=f"Film {n}") for n in range(MAX_ITEMS_PER_LIST)
+    ]
+    r = client.post(
+        f"/lists/{lst['id']}/items",
+        json={"media_type": "film", "tmdb_id": 9999, "title": "One too many"},
+        headers=headers,
+    )
+    assert r.status_code == 409
+    assert r.json()["detail"] == f"A list holds at most {MAX_ITEMS_PER_LIST} titles"
+    assert client.delete(f"/lists/{lst['id']}/items/{items[0]['id']}", headers=headers).status_code == 204
+    _add_item(client, headers, lst["id"], tmdb_id=9999, title="Fits now")
 
 
 def test_add_item_by_tmdb_id_without_title_needs_known_title(client, alice):
