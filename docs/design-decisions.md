@@ -3961,6 +3961,25 @@ prod. A key that never reaches a forge closes that. Checking before the
 download means a forged release costs one small request, and minisign's
 format lets anyone check a tarball by hand with a common tool.
 
+### Paired-phone sessions can reset passwords, edit accounts and grant premium (decided 2026-12-08)
+
+A session from a paired phone is not a strong session, and the user decided
+on 2026-12-08 that it keeps these actions. Do not flag them in an audit, and
+do not add `require_strong` to them:
+
+- Allowed on a phone session (no `require_strong`): setting a user's password
+  (`set_user_password`), editing an account (`edit_user`) and granting premium
+  (`grant_premium`), all in `routers/admin/users.py`.
+- Needs a strong session (`require_strong`, password plus authenticator code
+  in the same sign-in): pairing a phone (`POST /admin/devices/pair-code`),
+  sending legal notices (`POST /admin/legal-notices/send`) and making new
+  recovery codes (`POST /admin/security/recovery-codes`).
+
+Why: the phone holds its key in secure hardware and can be cut off alone, and
+the owner wants the everyday moderation and account work done from the phone.
+The three decisions above stay the owner's; any change to them is a new
+decision, recorded here.
+
 ### Paired admin phones sign a challenge with a key that never leaves them
 
 The Phones page pairs a phone: after a current authenticator code it shows a
