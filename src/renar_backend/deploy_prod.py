@@ -33,6 +33,9 @@ The order makes neither possible again:
              version within 2 minutes
 
 Steps 1-4 change nothing the server runs, so a failure there just stops.
+The backup step checks the new dump with ``pg_restore --list`` before the stop,
+and keeps the newest ``KEEP_DEPLOY_BACKUPS`` (10) dumps and code archives on the
+server; older ones are deleted.
 A failure from step 5 on, or Ctrl+C there, rolls back: stop, ``alembic
 downgrade`` to the noted revision when step 8 ran, the old code back from
 the tarball, ``uv sync``, start, and ``GET /`` must report the old version.

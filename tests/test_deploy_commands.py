@@ -11,6 +11,7 @@ Each step's command does what the deploy relies on: the backup keeps
 and every step ends on the server before this PC stops waiting for it.
 """
 
+import os
 import shlex
 import subprocess
 import sys
@@ -122,3 +123,23 @@ def test_a_stray_byte_in_the_output_is_replaced_not_a_crash():
     with pytest.raises(DeployError, match="boom") as exc:
         backup_remote.run_command(spec)
     assert "probe failed (3)" in str(exc.value)
+
+
+def test_the_backup_lists_the_dump_before_the_code_archive_and_prunes_after():
+    """The dump is checked with pg_restore --list between its own creation and the
+    code archive, so a broken dump stops the deploy before the server is stopped."""
+    command, _ = cmd.backup("0.26.0", "s")
+    assert command.index("pg_dump") < command.index("pg_restore --list") < command.index("tar -czf")
+    assert command.index("tar -czf") < command.index("tail -n +11")
+    assert cmd.KEEP_DEPLOY_BACKUPS == 10
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the POSIX shell the server uses")
+def test_pruning_keeps_the_newest_backups_and_deletes_the_rest(tmp_path):
+    for index in range(12):
+        path = tmp_path / f"renar-pre-{index:02d}.dump"
+        path.write_text("dump", encoding="utf-8")
+        os.utime(path, (1_000_000 + index, 1_000_000 + index))  # index 11 is the newest
+    subprocess.run(["sh", "-c", cmd._keep_newest(f"{tmp_path}/renar-pre-*.dump")], check=True)
+    kept = sorted(path.name for path in tmp_path.iterdir())
+    assert kept == [f"renar-pre-{index:02d}.dump" for index in range(2, 12)]

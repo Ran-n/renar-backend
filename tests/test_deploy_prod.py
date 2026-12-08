@@ -512,3 +512,11 @@ def test_an_unexpected_error_after_the_stop_whose_rollback_fails_exits_2(caplog)
     with caplog.at_level(logging.ERROR):
         assert _deploy(prod) == EXIT_DOWN
     assert "prod may be down" in caplog.text
+
+
+def test_a_dump_that_does_not_list_stops_the_deploy_before_the_server_stops():
+    """Regression: a broken dump was only found after the stop, when the rollback
+    needed it. pg_restore --list now runs before the stop and aborts the deploy."""
+    prod = FakeProd(fail={"pg_restore --list": 1})
+    assert _deploy(prod) == EXIT_UNCHANGED
+    assert not any("systemctl stop" in command for command in prod.log)

@@ -137,14 +137,28 @@ def version_of(answer: str) -> str:
     return version
 
 
+# Newest deploy backups kept per kind (database dumps, code archives) on prod.
+KEEP_DEPLOY_BACKUPS = 10
+
+
+def _keep_newest(pattern: str) -> str:
+    """Delete every file matching ``pattern`` beyond the newest KEEP_DEPLOY_BACKUPS."""
+    return f"ls -1t {pattern} | tail -n +{KEEP_DEPLOY_BACKUPS + 1} | xargs -r rm -f --"
+
+
 def backup(version: str, stamp: str) -> tuple[str, str]:
     """The command that writes the database dump and the code backup, and the
-    code backup's path (the rollback restores from it)."""
+    code backup's path (the rollback restores from it). The dump is listed with
+    pg_restore before anything else runs, so a broken dump stops the deploy before
+    the server is stopped; then the oldest backups beyond KEEP_DEPLOY_BACKUPS go."""
     dump = f"{BACKUP_DIR}/renar-pre-{version}-{stamp}.dump"
     code = f"{BACKUP_DIR}/code-pre-{version}-{stamp}.tgz"
     command = (
         f"umask 077 && mkdir -p {BACKUP_DIR} && runuser -u postgres -- pg_dump -F c -d {DATABASE} > {dump}"
+        f" && pg_restore --list {dump} > /dev/null"
         f" && tar -czf {code} -C {PROJECT} {_BACKUP_EXCLUDES} ."
+        f" && {_keep_newest(f'{BACKUP_DIR}/renar-pre-*.dump')}"
+        f" && {_keep_newest(f'{BACKUP_DIR}/code-pre-*.tgz')}"
     )
     return command, code
 
