@@ -34,11 +34,12 @@ def list_blocked_users(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    """The users the caller blocked, newest block first."""
+    """The users the caller blocked, newest block first. A banned account is left out
+    while it is banned, like every other list; unbanning brings it back."""
     users = (
         db.query(User)
         .join(UserBlock, UserBlock.blocked_id == User.id)
-        .filter(UserBlock.blocker_id == me.id)
+        .filter(UserBlock.blocker_id == me.id, User.banned.is_(False))
         .order_by(UserBlock.created_at.desc(), UserBlock.id.desc())
         .all()
     )

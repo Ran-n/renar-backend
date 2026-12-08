@@ -43,7 +43,7 @@ def _comment(client, headers, text: str) -> dict:
     return r.json()
 
 
-def _review(client, user: dict, headers) -> None:
+def _review(client, user: dict, headers) -> dict:
     with SessionLocal() as db:
         db.add(ReviewWhitelist(user_id=user["id"]))
         db.commit()
@@ -54,6 +54,7 @@ def _review(client, user: dict, headers) -> None:
         headers=headers,
     )
     assert r.status_code == 201, r.text
+    return r.json()
 
 
 @pytest.fixture
@@ -190,3 +191,41 @@ def test_banned_accounts_do_not_count_in_the_ranking(client, alice, bob):
     assert (_standing(client, alice_headers)["rank"], _standing(client, alice_headers)["total_users"]) == (1, 1)
     _set_banned(bob_user["id"], False)
     assert (_standing(client, alice_headers)["rank"], _standing(client, alice_headers)["total_users"]) == (2, 2)
+
+
+def test_a_banned_account_leaves_my_blocked_list_until_unbanned(client, alice, bob):
+    alice_user, alice_headers = alice
+    bob_user, _ = bob
+    assert client.post(f"/users/{bob_user['id']}/block", headers=alice_headers).status_code == 204
+    assert [u["username"] for u in client.get("/users/blocked", headers=alice_headers).json()] == ["bob"]
+    _set_banned(bob_user["id"], True)
+    assert client.get("/users/blocked", headers=alice_headers).json() == []
+    _set_banned(bob_user["id"], False)
+    assert [u["username"] for u in client.get("/users/blocked", headers=alice_headers).json()] == ["bob"]
+
+
+def test_a_banned_authors_review_and_comment_refuse_reactions_and_reports(client, alice, bob):
+    """Like, dislike and report on a banned author's comment or review answer 404,
+    the same as a missing one; unbanning lets the reaction through again."""
+    _, alice_headers = alice
+    bob_user, bob_headers = bob
+    comment = _comment(client, bob_headers, "A classic.")
+    review = _review(client, bob_user, bob_headers)
+    targets = [f"/comments/{comment['id']}", f"/media/reviews/{review['id']}"]
+    _set_banned(bob_user["id"], True)
+    for target in targets:
+        for action in ("like", "dislike", "report"):
+            r = client.post(f"{target}/{action}", headers=alice_headers)
+            assert r.status_code == 404, (target, action)
+    _set_banned(bob_user["id"], False)
+    assert client.post(f"{targets[0]}/like", headers=alice_headers).status_code == 204
+
+
+def test_the_admin_listing_still_shows_a_banned_account(client, admin_enabled, bob):
+    """Admins must see banned accounts to review and unban them: only the public
+    surfaces leave them out."""
+    bob_user, _ = bob
+    _set_banned(bob_user["id"], True)
+    r = client.get("/admin/users", headers=admin_enabled)
+    assert r.status_code == 200
+    assert "bob" in r.text
