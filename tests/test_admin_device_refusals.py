@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.140446
-Revised: 2026/12/07 15:39:14.805404
+Revised: 2026/12/08 18:25:14.656628
 
 Phones paired with admin accounts, what is refused: spent or expired codes
 and challenges, wrong keys and signatures, a phone's session doing what
@@ -143,6 +143,27 @@ def test_a_revoked_account_loses_its_phones(client, enrolled, clock, issued, pai
     assert refused(phone_sign_in(client, phone))
     with SessionLocal() as db:
         assert db.query(AdminDevice).count() == 0
+
+
+def test_a_code_made_before_the_role_was_revoked_is_refused_not_a_crash(client, enrolled, clock, issued):
+    """The code outlives the role: pairing with it answers the usual refusal
+    (it used to insert a phone for a deleted admin account: a 500)."""
+    code = pair_code(client, enrolled, clock, issued=issued)
+    register(client, "bea")
+    grant("bea")  # ada can't be the last admin
+    with SessionLocal() as db:
+        admin_accounts.revoke(db, "ada")
+    assert refused(pair(client, Phone(), code))
+    with SessionLocal() as db:
+        assert db.query(AdminDevice).count() == 0
+
+
+def test_a_code_made_before_a_ban_is_refused(client, enrolled, clock, issued):
+    code = pair_code(client, enrolled, clock, issued=issued)
+    with SessionLocal() as db:
+        db.get(User, _ada_id()).banned = True
+        db.commit()
+    assert refused(pair(client, Phone(), code))
 
 
 def test_a_banned_account_loses_its_phones(client, enrolled, clock, issued, pairing):

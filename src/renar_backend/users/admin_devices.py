@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.479870
-Revised: 2026/12/07 15:39:12.483032
+Revised: 2026/12/08 18:25:14.766153
 
 Phones paired with admin accounts: a phone proves it is the paired one by
 signing a fresh challenge with its own P-256 key, made inside its secure
@@ -137,7 +137,12 @@ def pair(db: Session, code: str, name: str, *, public_key_b64: str) -> AdminDevi
     der = _unb64(public_key_b64, 512)
     _public_key(der)
     name = (name or "").strip()[:NAME_MAX] or "Phone"
-    db.get(AdminAccount, user_id, with_for_update=True)  # one pairing at a time per account
+    account = db.get(AdminAccount, user_id, with_for_update=True)  # one pairing at a time per account
+    user = db.get(User, user_id)
+    if account is None or user is None or user.banned or user.deletion_requested_at is not None:
+        # the role was revoked (or the account closed) after the code was made
+        db.rollback()
+        raise DeviceRefused(f"user id={user_id} can no longer pair a phone")
     if _device_count(db, user_id) >= MAX_DEVICES:
         db.rollback()
         raise DeviceRefused(f"user id={user_id} already has {MAX_DEVICES} phones")
