@@ -10,7 +10,7 @@ ownership, and normalization.
 
 import pytest
 
-from renar_backend.schemas.lists import MAX_ITEMS_PER_LIST
+from renar_backend.routers import lists as lists_router
 
 pytestmark = pytest.mark.regression
 
@@ -83,21 +83,21 @@ def test_adding_same_title_twice_conflicts(client, alice):
     assert r.status_code == 409
 
 
-def test_a_list_holds_at_most_the_shared_number_of_titles(client, alice):
+def test_a_list_holds_at_most_the_shared_number_of_titles(client, alice, monkeypatch):
     """Regression: a list took titles without limit. The add past the cap answers
-    409 with the number, and removing one makes room again."""
+    409 with the number, and removing one makes room again. The cap is patched
+    small here; the shipped value is MAX_ITEMS_PER_LIST (schemas/lists.py)."""
+    monkeypatch.setattr(lists_router, "MAX_ITEMS_PER_LIST", 3)
     _, headers = alice
     lst = _create_list(client, headers)
-    items = [
-        _add_item(client, headers, lst["id"], tmdb_id=1000 + n, title=f"Film {n}") for n in range(MAX_ITEMS_PER_LIST)
-    ]
+    items = [_add_item(client, headers, lst["id"], tmdb_id=1000 + n, title=f"Film {n}") for n in range(3)]
     r = client.post(
         f"/lists/{lst['id']}/items",
         json={"media_type": "film", "tmdb_id": 9999, "title": "One too many"},
         headers=headers,
     )
     assert r.status_code == 409
-    assert r.json()["detail"] == f"A list holds at most {MAX_ITEMS_PER_LIST} titles"
+    assert r.json()["detail"] == "A list holds at most 3 titles"
     assert client.delete(f"/lists/{lst['id']}/items/{items[0]['id']}", headers=headers).status_code == 204
     _add_item(client, headers, lst["id"], tmdb_id=9999, title="Fits now")
 

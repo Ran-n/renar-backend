@@ -14,8 +14,9 @@ from pydantic import BaseModel, Field
 from ..models import MediaType
 from .common import PG_INT32_MAX, SafeStr, TrimmedStr
 
-# The most titles one list holds. Adding past it answers 409 with the same number.
-MAX_ITEMS_PER_LIST = 40
+# The most titles one list holds: adding past it answers 409 with this number, and a
+# reorder names at most this many items.
+MAX_ITEMS_PER_LIST = 2000
 
 # ---------- lists ----------
 
@@ -40,7 +41,7 @@ class ListItemReorder(BaseModel):
     # every item id currently in the list, in the caller's desired order —
     # position is rewritten wholesale from this, not diffed against the
     # existing order (see routers/lists.py)
-    item_ids: list[int] = Field(min_length=1, max_length=2000)
+    item_ids: list[int] = Field(min_length=1, max_length=MAX_ITEMS_PER_LIST)
 
 
 class ListItemOut(BaseModel):
