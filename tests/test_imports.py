@@ -1246,6 +1246,7 @@ def test_a_worker_that_cannot_start_releases_its_claims_and_answers_503(client, 
 
     user = alice[0]
     user_id, headers = user["id"], alice[1]
+    _patch_tmdb(monkeypatch)
     upload = {"file": ("export.zip", _build_zip(), "application/zip")}
     with monkeypatch.context() as refused:
         refused.setattr(router_mod.threading, "Thread", _WorkerThatCannotStart)
@@ -1278,11 +1279,12 @@ def test_an_abandoned_claim_is_recorded_as_a_failed_job(alice, importer):
     assert importer.progress(user_id)["error"] == "could not start"
 
 
-def test_a_finished_import_gives_back_every_byte_it_held(client, alice):
+def test_a_finished_import_gives_back_every_byte_it_held(client, alice, monkeypatch):
     """The budget is back to zero once the worker has run to its end: each
     upload's bytes are given back exactly once, on the worker's own path."""
     from renar_backend.routers import imports as router_mod
 
+    _patch_tmdb(monkeypatch)
     headers = alice[1]
     r = client.post("/import", files={"file": ("export.zip", _build_zip(), "application/zip")}, headers=headers)
     assert r.status_code == 202
