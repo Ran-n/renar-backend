@@ -167,7 +167,12 @@ def try_start_job(user_id: int) -> bool:
         if user_id in _active_users:
             return False
         _active_users.add(user_id)
-    start_job(user_id)
+    try:
+        start_job(user_id)
+    except BaseException:
+        # the job never started: give the claim back, or the user is locked out until restart
+        finish_user(user_id)
+        raise
     return True
 
 

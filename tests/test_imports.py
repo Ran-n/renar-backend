@@ -1279,6 +1279,42 @@ def test_an_abandoned_claim_is_recorded_as_a_failed_job(alice, importer):
     assert importer.progress(user_id)["error"] == "could not start"
 
 
+@pytest.mark.parametrize("importer", [renar_mod, imports_mod], ids=["renar", "tvtime"])
+def test_a_claim_whose_job_fails_to_start_is_given_back(alice, importer, monkeypatch):
+    """Regression: the user was added to the running set before start_job wrote
+    the job row; when that raised, the user stayed in the set and could never
+    import again until a restart. The claim is now given back and the error raised."""
+    user_id = alice[0]["id"]
+    real_start_job = importer.start_job
+
+    def refuse(_user_id):
+        raise RuntimeError("database unavailable")
+
+    monkeypatch.setattr(importer, "start_job", refuse)
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        importer.try_start_job(user_id)
+    monkeypatch.setattr(importer, "start_job", real_start_job)
+    assert importer.try_start_job(user_id)
+    importer.finish_user(user_id)
+
+
+def test_a_failed_job_start_in_the_upload_gives_back_the_importer_slot(client, alice, monkeypatch):
+    """The upload's importer slot is released when the claim raises, and the next
+    upload from the same user runs."""
+    user_id, headers = alice[0]["id"], alice[1]
+    _patch_tmdb(monkeypatch)
+    slots_before = imports_mod._slots._value  # a semaphore's free count, read to see a leak
+    upload = {"file": ("export.zip", _build_zip(), "application/zip")}
+    real_start_job = imports_mod.start_job
+    monkeypatch.setattr(imports_mod, "start_job", lambda _user_id: (_ for _ in ()).throw(RuntimeError("no db")))
+    with pytest.raises(RuntimeError, match="no db"):
+        client.post("/import", files=upload, headers=headers)
+    assert imports_mod._slots._value == slots_before
+    monkeypatch.setattr(imports_mod, "start_job", real_start_job)
+    assert client.post("/import", files=upload, headers=headers).status_code == 202
+    _wait_until(lambda: not imports_mod.is_running(user_id))
+
+
 def test_a_finished_import_gives_back_every_byte_it_held(client, alice, monkeypatch):
     """The budget is back to zero once the worker has run to its end: each
     upload's bytes are given back exactly once, on the worker's own path."""

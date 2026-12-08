@@ -149,7 +149,12 @@ async def _claim_and_read(file: UploadFile, claimed_kind: str | None, user_id: i
     # Atomic check-and-set: if a concurrent request for the same user won the
     # race between is_running and here, try_start_job returns False and the
     # slot is released rather than launching a duplicate thread.
-    if not await anyio.to_thread.run_sync(importer.try_start_job, user_id):
+    try:
+        started = await anyio.to_thread.run_sync(importer.try_start_job, user_id)
+    except BaseException:
+        importer.release_slot()
+        raise
+    if not started:
         importer.release_slot()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An import is already running")
     return importer, data
