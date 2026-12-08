@@ -13,7 +13,6 @@ on export_queue's worker rather than inline in a request (see that module's
 docstring for why a queue exists at all).
 """
 
-import contextlib
 import io
 import json
 import logging
@@ -121,8 +120,16 @@ def write_export(user_id: int, content: bytes) -> None:
 
 
 def delete_export(user_id: int) -> None:
-    with contextlib.suppress(FileNotFoundError):
-        export_path(user_id).unlink()
+    """Remove the user's export zip. A zip that is already gone is fine; any other
+    failure is logged as an error and left for the operator, so the caller that
+    has already deleted the account or the job carries on."""
+    path = export_path(user_id)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError:
+        _log.error("could not delete export file %s; delete it by hand", path, exc_info=True)
 
 
 def purge_expired_exports(db: Session) -> int:

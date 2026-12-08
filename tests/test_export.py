@@ -11,6 +11,7 @@ ever blocking the free path outright.
 
 import io
 import json
+import logging
 import threading
 import time
 from datetime import UTC, datetime, timedelta
@@ -434,3 +435,21 @@ def test_purge_expired_exports_skips_free_user_within_free_window(client, alice)
 
     assert purged == 0  # free user is still within their window
     assert export_module.export_path(user["id"]).is_file()
+
+
+def test_an_export_file_that_cannot_be_removed_is_logged_not_raised(monkeypatch, caplog):
+    """Regression: a delete that failed for any reason but a missing file raised
+    after the account was already gone. It is logged as an error and left for the
+    operator, and the caller carries on."""
+
+    class _LockedFile:
+        def unlink(self):
+            raise PermissionError("the file is in use")
+
+        def __str__(self):
+            return "/var/lib/renar/exports/7.zip"
+
+    monkeypatch.setattr(export_module, "export_path", lambda user_id: _LockedFile())
+    with caplog.at_level(logging.ERROR, logger="renar_backend.users.export"):
+        export_module.delete_export(7)
+    assert "could not delete export file /var/lib/renar/exports/7.zip" in caplog.text

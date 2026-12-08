@@ -32,6 +32,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A profile's follower and following counts leave out banned accounts, and a banned account's rank no longer counts toward the total
 - A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
 - A list takes at most 2000 titles: adding one more answers 409 with that limit, instead of letting a list grow without bound
+- An export file that the server can't remove is logged as an error for the operator to delete by hand, instead of failing a deletion whose account is already gone
 - Deleting an account removes its data export only once the deletion is committed, so a deletion the database refuses keeps the export the user can download
 - Creating an account from the command line reports a name as taken only for a duplicate username or e-mail; any other database error is logged as an error and raised
 - When an import's worker can't start and recording that failure also fails, the failure is logged as an error and the answer stays 503, instead of a 500
