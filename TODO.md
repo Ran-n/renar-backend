@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/08 14:42:29.796891
++ Revised: 	2026/12/08 14:46:48.788086
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **16** | **34** |
+| **17** | **34** |
 
-Next item number: 79
+Next item number: 80
 
 ## Index
 
@@ -45,6 +45,7 @@ Next item number: 79
 - [71. Give every panel action a server command](#71-give-every-panel-action-a-server-command)
 - [77. Authenticator code at app login: optional for users, required for admins](#77-authenticator-code-at-app-login-optional-for-users-required-for-admins)
 - [78. Make usernames unique regardless of case, spaces and look-alike letters](#78-make-usernames-unique-regardless-of-case-spaces-and-look-alike-letters)
+- [79. Answer "is this username free?" for the signup's live check](#79-answer-is-this-username-free-for-the-signups-live-check)
 
 ## Adding an item
 
@@ -1047,4 +1048,71 @@ for display, and signing in works with any case.
 - [ ] Every path in Behaviour has a passing test.
 - [ ] The migration stops on a seeded clash and names both accounts, and runs clean without one.
 - [ ] No `User.username ==` comparison is left outside display code.
+- [ ] Ruff, the limits test and the full suite with the coverage gate pass.
+
+## 79. Answer "is this username free?" for the signup's live check
+
+[Blocking for 1.0]
+
+Area: Auth / Accounts
+
+**Why:** the signup learns that a username is taken only after **Create account**: `POST /auth/register`
+(`routers/auth.py` `register` → `_require_identity_free` → `users/registration.py` `identity_taken`) answers 409
+"Username or email already taken", without saying which of the two, and the person guesses and submits again. The
+owner chose on 2026-12-08 to check the username as it is typed, like GitHub's signup, after weighing the load: one
+indexed lookup per check, a handful per signup. renar-frontend item 69 shows the result under the field. Do it after
+item 78, whose comparison key this check uses.
+
+**Goal:** `GET /auth/username-available?username=<name>` tells the app, without signing in, whether the name can be
+registered right now, with the same rule as the signup itself.
+
+### Behaviour
+- Free name: `200 {"available": true, "reason": null}`.
+- Taken in any case, spacing or look-alike spelling (item 78's key), or released less than `username_cooldown_days`
+  ago: `200 {"available": false, "reason": "taken"}`. Taken and cooling down give the same answer, so the cooldown
+  isn't revealed.
+- A name the signup form would refuse (under 3 or over 50 characters after trimming, containing `@`, mixed scripts,
+  a NUL byte): `200 {"available": false, "reason": "invalid", "message": "<the form's own message>"}`.
+- Missing parameter: 422 as FastAPI gives it.
+- Each IP gets `username_check_per_minute` checks a minute (default 60, an admin-panel setting next to the other
+  anti-abuse limits); over it, 429 with `Retry-After`, and the request is not counted against the login and
+  registration budget (`_AUTH_PATHS`), so typing never blocks the submit. An exempt IP isn't limited.
+- The answer carries `Cache-Control: no-store`. The e-mail address is never checked here.
+- Logging: DEBUG per check (no name logged at INFO: it is typed text), WARNING when an IP hits the limit.
+
+### Out of scope
+- Suggesting free alternatives.
+- The registration rules themselves (item 78).
+
+### Implementation
+1. `src/renar_backend/schemas/auth.py`: `UsernameAvailability` (`available: bool`, `reason: Literal["taken",
+   "invalid"] | None`, `message: str | None`).
+2. `src/renar_backend/users/registration.py`: `username_availability(name, db) -> UsernameAvailability`, validating
+   through the `Username` type (the same messages as the form) and then item 78's key against `users` and the
+   cooldown; reuse it inside `identity_taken` so the two can't drift.
+3. `src/renar_backend/routers/auth.py`: the route, `response_model=UsernameAvailability`.
+4. `src/renar_backend/models.py` `SiteSettings`, `config.py`, `site_settings.py` defaults, the admin settings form
+   and an Alembic migration: `username_check_per_minute` (default 60).
+5. `src/renar_backend/users/security.py`: a per-IP counter for `/auth/username-available` in the middleware, apart
+   from `auth_hits`, answering 429 over the limit, skipping exempt IPs.
+6. `tests/snapshots/api_surface.json`: accept the new route (`UPDATE_SNAPSHOTS=1`).
+
+### Tests
+- `tests/test_username_available.py`: free, taken in another case, taken with spaces, look-alike, cooling down
+  (same answer as taken), each invalid reason with the form's message, missing parameter 422, `no-store` header.
+- The limit: with the guard on, the 61st check in a minute is 429 and a following `POST /auth/register` from that IP
+  still goes through; an exempt IP is never limited.
+- A property test: for any string, `username_availability(...).available` is true exactly when a register with it
+  (and a fresh e-mail) succeeds.
+- Contract test picks up the response model; `-m integration` smoke-calls the route on the live server.
+
+### Docs
+- `README.md` API list and `docs/anti-abuse.md` (the new per-IP limit and why it is separate from the login budget).
+- `docs/environment-variables.md`: `USERNAME_CHECK_PER_MINUTE`.
+- Changelog: "`GET /auth/username-available` tells the signup whether a username is free as it is typed, with its
+  own per-address limit".
+
+### Done when
+- [ ] Every Behaviour case has a passing test.
+- [ ] The register route and the check use one function, proven by the property test.
 - [ ] Ruff, the limits test and the full suite with the coverage gate pass.
