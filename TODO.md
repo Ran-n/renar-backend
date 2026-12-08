@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/08 14:46:48.788086
++ Revised: 	2026/12/08 14:47:34.941001
 -->
 
 # TODO
@@ -1083,6 +1083,10 @@ registered right now, with the same rule as the signup itself.
 ### Out of scope
 - Suggesting free alternatives.
 - The registration rules themselves (item 78).
+- A Bloom filter or other in-memory set in front of the database (considered 2026-12-08): the check is one indexed
+  lookup of about a millisecond; a Bloom filter can't drop names whose cooldown ended, still needs the database for
+  every "maybe", must stay in step with every signup, rename, deletion and restart across processes, and sent to the
+  app it would let anyone test which names exist. Revisit only if metrics show these checks as real load.
 
 ### Implementation
 1. `src/renar_backend/schemas/auth.py`: `UsernameAvailability` (`available: bool`, `reason: Literal["taken",
