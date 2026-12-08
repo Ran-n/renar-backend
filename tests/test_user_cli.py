@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:58.686425
-Revised: 2026/12/06 21:51:24.365049
+Revised: 2026/12/09 00:20:14.628223
 
 The server's ``user-create`` command (user_cli.py, users/registration.py), on
 the real Postgres test schema: the account it makes signs in and can be given
@@ -11,9 +11,12 @@ a role, the register form's rules still hold, and a stranger's gates
 """
 
 import io
+import logging
 
 import pytest
 from conftest import PASSWORD, login, register
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
 from renar_backend import admin_cli, user_cli
 from renar_backend.database import SessionLocal
@@ -135,6 +138,21 @@ def test_a_name_taken_after_the_check_is_refused_not_crashed(client, monkeypatch
     monkeypatch.setattr("renar_backend.users.registration.identity_taken", lambda *_: False)
     assert _create(monkeypatch, "alice", "other@example.com") == 1
     assert capsys.readouterr().err == "user-create: username or email already taken\n"
+
+
+def test_a_database_error_that_is_not_a_duplicate_is_raised_and_logged(monkeypatch, caplog):
+    """Regression: every IntegrityError from the insert was reported as a taken
+    name. Only a duplicate on the username or e-mail index is; anything else is
+    logged and raised."""
+    monkeypatch.setattr("renar_backend.users.registration.identity_taken", lambda *_: False)
+
+    def refuse(self):
+        raise IntegrityError("INSERT", {}, Exception("some other constraint"))
+
+    monkeypatch.setattr(Session, "commit", refuse)
+    with caplog.at_level(logging.ERROR), pytest.raises(IntegrityError):
+        _create(monkeypatch, "rut", "rut@example.com")
+    assert "not a duplicate" in caplog.text
 
 
 def test_entry_point_exits_with_the_command_result(monkeypatch):
