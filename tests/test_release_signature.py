@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:26:37.017272
-Revised: 2026/12/08 22:03:59.660748
+Revised: 2026/12/08 22:21:53.919360
 
 Release signatures (release_signature.py) and the ``renar-backend-sign``
 command (release_sign.py): a signature verifies; a changed byte, another key,

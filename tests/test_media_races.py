@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/12/07 15:39:16.454050
+Revised: 2026/12/08 22:21:53.885332
 
 Image store and APK store fallbacks: concurrent inserts of the same image
 row or external-image mapping, an upload racing the collection of the same

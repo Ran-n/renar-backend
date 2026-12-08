@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/08 22:03:59.700059
+Revised: 2026/12/08 22:21:53.785571
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """

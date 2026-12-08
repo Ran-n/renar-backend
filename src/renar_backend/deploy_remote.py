@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.259907
-Revised: 2026/12/02 14:51:01.145695
+Revised: 2026/12/08 22:21:53.305601
 
 The prod VPS as seen by ``deploy-prod``: where things are, the shell command
 for each step, and the real server reached with the system ``ssh``. Kept

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 15:13:07.503147
-Revised: 2026/12/01 10:28:44.200955
+Revised: 2026/12/08 22:21:53.817374
 
 The shell commands ``deploy-prod`` runs on prod, and the ssh that runs them.
 

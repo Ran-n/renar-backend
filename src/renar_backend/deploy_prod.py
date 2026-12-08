@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.055036
-Revised: 2026/12/01 10:28:39.728855
+Revised: 2026/12/08 22:21:53.269998
 
 Deploy a release tag to the prod VPS by hand: ``uv run deploy-prod v1.2.3``.
 

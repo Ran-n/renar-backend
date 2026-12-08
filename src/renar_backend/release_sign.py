@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.530491
-Revised: 2026/12/07 15:39:09.658713
+Revised: 2026/12/08 22:21:53.511951
 
 ``uv run renar-backend-sign``: makes and checks the release signatures the
 one-click update trusts (minisign's format, see release_signature.py).

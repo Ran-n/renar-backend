@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/08 22:01:12.269648
+Revised: 2026/12/08 22:21:53.667319
 
 Cloudflare Turnstile verification for /auth/register. See tmdb/tmdb_http.py
 for the same pooled-client pattern this mirrors.

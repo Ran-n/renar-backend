@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:10.493863
+Revised: 2026/12/08 22:21:53.583133
 
 Admin invite-codes page: list, generate, revoke, restore, and delete
 registration invite codes.

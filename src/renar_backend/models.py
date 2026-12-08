@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/08 18:27:58.485459
+Revised: 2026/12/08 22:21:53.475768
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.

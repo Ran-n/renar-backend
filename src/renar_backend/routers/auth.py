@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/08 22:01:12.297075
+Revised: 2026/12/08 22:21:53.629291
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.

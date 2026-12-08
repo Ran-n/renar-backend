@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.236748
-Revised: 2026/12/07 15:39:09.961259
+Revised: 2026/12/08 22:21:53.547738
 
 What each admin role may open in the panel.
 

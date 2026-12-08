@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.200759
-Revised: 2026/11/25 10:50:20.238182
+Revised: 2026/12/08 22:21:53.338026
 
 DB-side helpers for the content-addressed image store.
 

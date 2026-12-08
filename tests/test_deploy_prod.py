@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.459843
-Revised: 2026/12/02 14:51:01.185736
+Revised: 2026/12/08 22:21:53.853401
 
 ``deploy-prod``: the hand deploy that can't take prod down the way 0.25.0's
 copy-pasted recipe did.

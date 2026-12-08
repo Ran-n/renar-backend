@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.395889
-Revised: 2026/12/01 10:28:24.284102
+Revised: 2026/12/08 22:21:53.436025
 
 Content-addressed file store.
 
