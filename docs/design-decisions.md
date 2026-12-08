@@ -3975,10 +3975,12 @@ word for word.
 
 Hidden for everyone (lists and pages, not the profile): search, the activity
 feed, follower and following lists, comments and reviews on title pages, and
-the rankings' rank count. A banned account can't be replied to or reviewed
-against, which answers `404`, the same as a missing comment. Unbanning brings
-each of them back at once, since nothing is copied: every surface reads the
-current `banned` flag (`social/blocks.py`, `hidden_user_ids`).
+the rankings' rank count and total, and the follower and following counts on
+a profile. A banned account's comments and reviews can't be replied to, liked,
+disliked or reported, which answers `404`, the same as a missing comment.
+Unbanning brings each of them back at once, since nothing is copied: every
+surface reads the current `banned` flag (`social/blocks.py`,
+`hidden_user_ids`).
 
 Why: a `404` makes a suspended account look deleted and leaves users asking
 why it vanished; the notice says what happened without telling anyone why.

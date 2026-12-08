@@ -99,6 +99,20 @@ def _counts_by(db: Session, column, target_ids: list[int]) -> dict[int, int]:
     return dict(db.execute(select(column, func.count()).where(column.in_(target_ids)).group_by(column)).all())
 
 
+def _follow_counts(db: Session, group, counted, target_ids: list[int]) -> dict[int, int]:
+    """Per target, how many follows sit on its `group` side, leaving out the
+    banned accounts on the `counted` side (the people counted)."""
+    return dict(
+        db.execute(
+            select(group, func.count())
+            .select_from(Follow)
+            .join(User, User.id == counted)
+            .where(group.in_(target_ids), User.banned.is_(False))
+            .group_by(group)
+        ).all()
+    )
+
+
 def _watch_minutes_by_user(db: Session, target_ids: list[int]) -> dict[int, int]:
     return dict(
         db.execute(
@@ -142,8 +156,8 @@ def public_users_batch(targets: list[User], me: User, db: Session) -> list[dict]
     if not targets:
         return []
     target_ids = [t.id for t in targets]
-    followers_by_id = _counts_by(db, Follow.followed_id, target_ids)
-    following_by_id = _counts_by(db, Follow.follower_id, target_ids)
+    followers_by_id = _follow_counts(db, Follow.followed_id, Follow.follower_id, target_ids)
+    following_by_id = _follow_counts(db, Follow.follower_id, Follow.followed_id, target_ids)
     items_by_id = _counts_by(db, LibraryEntry.user_id, target_ids)
     watch_minutes_by_id = _watch_minutes_by_user(db, target_ids)
     following_ids, reported_ids = _viewer_marks(db, me, target_ids)

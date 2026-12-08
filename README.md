@@ -295,7 +295,9 @@ API docs: http://127.0.0.1:8000/docs
   the caller's own
 - `GET /users/search`, `GET /users/{id}[/followers|/following|/media]`,
   `POST/DELETE /users/{id}/follow`, `GET /feed` — social graph and activity feed
-  (`/media` and `/feed` page with `offset`: 100 and 50 entries a page)
+  (`/media` and `/feed` page with `offset`: 100 and 50 entries a page). A banned
+  account's profile and sub-endpoints answer `410 Gone` ("This account is suspended"),
+  and it is left out of search, the feed, follower and following lists
 - `POST/DELETE /users/{id}/block`, `GET /users/blocked` — block a user (neither
   side sees the other's comments, reviews, profile or library, and a blocked
   profile answers 404 like a missing one), undo it, and list your own blocks

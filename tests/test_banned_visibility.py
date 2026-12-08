@@ -10,10 +10,12 @@ activity feed, follower and following lists, title comments and reviews, and
 it can't be replied to. Unbanning brings every one of them back.
 """
 
+from datetime import timedelta
+
 import pytest
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import ReviewWhitelist, User
+from renar_backend.models import ReviewWhitelist, User, utcnow
 
 FILM = {"media_type": "film", "tmdb_id": 949}
 SUSPENDED = {"detail": "This account is suspended"}
@@ -146,3 +148,45 @@ def test_a_banned_accounts_reviews_leave_the_title_page_until_unbanned(client, a
 
     _set_banned(bob_user["id"], False)
     assert _review_names(client, alice_headers) == ["bob"]
+
+
+def test_banned_accounts_are_left_out_of_the_follow_counts(client, alice, bob):
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+    assert client.post(f"/users/{bob_user['id']}/follow", headers=alice_headers).status_code == 204
+    assert client.get(f"/users/{bob_user['id']}", headers=bob_headers).json()["followers"] == 1
+    _set_banned(alice_user["id"], True)
+    assert client.get(f"/users/{bob_user['id']}", headers=bob_headers).json()["followers"] == 0
+    _set_banned(alice_user["id"], False)
+    assert client.get(f"/users/{bob_user['id']}", headers=bob_headers).json()["followers"] == 1
+
+
+def _standing(client, headers) -> dict:
+    return client.get("/stats/ranking", params={"metric": "watch_time"}, headers=headers).json()
+
+
+def _premium(user_id: int) -> None:
+    with SessionLocal() as db:
+        db.get(User, user_id).premium_until = utcnow() + timedelta(days=30)
+        db.commit()
+
+
+def test_banned_accounts_do_not_count_in_the_ranking(client, alice, bob):
+    """The rank and the total leave a banned account out, and unbanning counts it again."""
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+    _premium(alice_user["id"])
+    _premium(bob_user["id"])
+    # two titles: a runtime is kept per title, so one shared title would give both 200
+    for headers, title, minutes in ((alice_headers, "Heat", 200), (bob_headers, "Alien", 300)):
+        r = client.post(
+            "/media",
+            json={"media_type": "film", "title": title, "status": "completed", "runtime_minutes": minutes},
+            headers=headers,
+        )
+        assert r.status_code in (200, 201), r.text
+    assert (_standing(client, alice_headers)["rank"], _standing(client, alice_headers)["total_users"]) == (2, 2)
+    _set_banned(bob_user["id"], True)
+    assert (_standing(client, alice_headers)["rank"], _standing(client, alice_headers)["total_users"]) == (1, 1)
+    _set_banned(bob_user["id"], False)
+    assert (_standing(client, alice_headers)["rank"], _standing(client, alice_headers)["total_users"]) == (2, 2)

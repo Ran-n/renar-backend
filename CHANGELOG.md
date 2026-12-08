@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 A production deploy whose rollback is refused by an upgrade with no way back gives the same by-hand steps as the INT32 refusal, and a self-update whose schema downgrade fails still puts the old files back before reporting the rollback as failed
 - An X-Forwarded-For entry that isn't an IP address is no longer used as the client's address: the trusted proxy's own address is used instead
 - An untrusted peer that sends X-Forwarded-For is logged once, naming the Cloudflare range list in users/proxy_networks.py as a possible cause when the peer is a Cloudflare edge
+- A profile's follower and following counts leave out banned accounts, and a banned account's rank no longer counts toward the total
 - A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
 - A list takes at most 2000 titles: adding one more answers 409 with that limit, instead of letting a list grow without bound
 - Deleting an account removes its data export only once the deletion is committed, so a deletion the database refuses keeps the export the user can download
