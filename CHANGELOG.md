@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/09 09:52:24.120167
++ Revised: 	2026/12/09 11:09:41.205933
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.28.2] - 2026-12-09
 
 ### Fixed
 - An authenticator code that is right but was already used (the one just typed to sign in, or a second sign-in within the same 30 seconds) is refused with "That code was just used" and costs nothing: no IP ban at the admin sign-in's code step, and no guess from the account's code budget there or in Pair a phone and New recovery codes; wrong codes are counted as before
