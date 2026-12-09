@@ -540,11 +540,14 @@ EXECUTE FUNCTION trg_users_counted();
 RATING_AGGREGATES_TRIGGER_SQL = """
 -- A banned owner's ratings count nowhere: they are left out of every total here,
 -- and a ban or an unban moves the user's contributions out or back in the same
--- transaction (trg_users_ratings_banned). A row whose owner is missing (its
--- media item is already gone) is skipped the same way.
+-- transaction (trg_users_ratings_banned). The owner row is locked FOR SHARE: a
+-- ban's UPDATE of that row waits for a rating write in flight, and a rating write
+-- waits for a ban in flight, so the two can't interleave. A missing owner (its
+-- row already deleted, so its ratings are being removed) counts as not banned,
+-- and its contribution is still taken off.
 CREATE OR REPLACE FUNCTION _rating_owner_counts(p_user_id integer) RETURNS boolean AS $$
-    SELECT EXISTS (SELECT 1 FROM users WHERE id = p_user_id AND NOT banned);
-$$ LANGUAGE sql STABLE;
+    SELECT NOT COALESCE((SELECT banned FROM users WHERE id = p_user_id FOR SHARE), false);
+$$ LANGUAGE sql;
 
 CREATE OR REPLACE FUNCTION _apply_user_ratings(p_user_id integer, p_sign integer) RETURNS void AS $$
 BEGIN
@@ -704,13 +707,6 @@ DROP TRIGGER IF EXISTS episode_watches_rating_iud ON episode_watches;
 CREATE TRIGGER episode_watches_rating_iud
 AFTER INSERT OR DELETE ON episode_watches
 FOR EACH ROW EXECUTE FUNCTION trg_episode_watches_rating();
-
-DROP TRIGGER IF EXISTS episode_watches_rating_update ON episode_watches;
-CREATE TRIGGER episode_watches_rating_update
-AFTER UPDATE ON episode_watches
-FOR EACH ROW
-WHEN (OLD.rating IS DISTINCT FROM NEW.rating)
-EXECUTE FUNCTION trg_episode_watches_rating();
 
 DROP TRIGGER IF EXISTS episode_watches_rating_update ON episode_watches;
 CREATE TRIGGER episode_watches_rating_update

@@ -32,6 +32,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A profile's follower and following counts leave out banned accounts, and a banned account's rank no longer counts toward the total
 - A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
 - Signing up, renaming or changing an e-mail address answers "already taken" only for a real duplicate name or address; any other database refusal is logged and reported as an error instead of being passed off as a taken name
+- A rating saved at the same moment as its owner's ban is counted once and never left counted for a banned account
 - A banned account's ratings and likes or dislikes leave the averages, counts and reaction totals until it is unbanned
 - A banned account can still request, check and download its own data export with the token it already holds; every other route still refuses it
 - A TV Time import takes the same list lock as the app's add, so two writers can't both pass a list's cap

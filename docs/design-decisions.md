@@ -3999,9 +3999,14 @@ data. The rules:
   count only ratings whose owner isn't banned. The rating triggers skip a banned
   owner's rows, and the `users` trigger `users_ratings_banned_update` moves a
   user's contributions out on a ban and back in on an unban, in the same
-  transaction (`_apply_user_ratings`). A row whose owner is gone is skipped the
-  same way, so a deletion never takes a contribution off twice. Migration
-  `ebf19d9add86` recounts once; its downgrade restores the every-owner triggers.
+  transaction (`_apply_user_ratings`). The owner check locks the owner's row
+  (`FOR SHARE`), so a ban and a rating write in flight wait for each other and
+  can't interleave. A missing owner counts as not banned: its row is already
+  gone, so its ratings are being removed and the contribution is taken off once.
+  A rating whose media item is also gone has no title to take it from, so the
+  episode part skips it; the app's deletion path removes children first, so
+  this doesn't happen there. Migration `ebf19d9add86` recounts once; its
+  downgrade restores the every-owner triggers.
 - Reactions (likes and dislikes on comments and reviews) are counted in Python,
   so a banned reactor's reaction is simply left out (`reaction_counts`). Nothing
   is stored, so an unban counts it again.
