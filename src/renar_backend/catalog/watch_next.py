@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 08:13:13.022305
-Revised: 2026/12/08 18:27:58.758462
+Revised: 2026/12/09 08:58:52.422343
 
 Home's "Watch Next" list (`GET /media?status_filter=watching&order_by=last_watched`):
 which in-progress entries it shows, in what order, and keeping the
@@ -16,16 +16,18 @@ watch, newest first, and last the entries never watched (imported as
 on the newest entry, so the order never depends on how the database
 happens to return equal rows.
 
-A tv_show caught up on everything aired so far is left out until a new
-episode airs. That's checked live against `episodes`/`episode_watches`, not
-the stored `status`, which only changes on a write and goes stale as soon as
-an episode airs with the user doing nothing.
+A tv_show caught up on everything aired after its position (its highest
+watched episode) is left out until a new episode airs; an unwatched episode
+behind the position (a skipped earlier season) doesn't count. That's
+checked live against `episodes`/`episode_watches`, not the stored `status`,
+which only changes on a write and goes stale as soon as an episode airs
+with the user doing nothing.
 """
 
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import Date, and_, cast, exists, func, or_, select, update
+from sqlalchemy import Date, and_, cast, exists, func, or_, select, tuple_, update
 from sqlalchemy.orm import Session
 
 from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, WatchEvent, WatchStatus, utc_today
@@ -49,6 +51,7 @@ def _unwatched_aired_conditions() -> list:
         Episode.season > SPECIALS_SEASON,  # specials don't count, as in progress.py
         Episode.air_date.isnot(None),
         Episode.air_date <= utc_today(),
+        _after_position(),
         ~exists()
         .where(
             EpisodeWatch.media_item_id == LibraryEntry.id,
@@ -57,6 +60,20 @@ def _unwatched_aired_conditions() -> list:
         )
         .correlate(LibraryEntry, Episode),
     ]
+
+
+def _after_position():
+    """The episode comes after the entry's position (its highest watched
+    episode), or the entry has none. An episode behind it is a gap the user
+    skipped, such as the earlier seasons of a show followed from season 17:
+    it is never "next", so it must not keep a caught-up show on Home, where
+    the card would offer the next episode, one that hasn't aired."""
+    return or_(
+        LibraryEntry.current_season.is_(None),
+        LibraryEntry.current_episode.is_(None),
+        tuple_(Episode.season, Episode.episode_number)
+        > tuple_(LibraryEntry.current_season, LibraryEntry.current_episode),
+    )
 
 
 def has_unwatched_aired_episode():

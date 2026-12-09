@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/09 01:57:59.579100
++ Revised: 	2026/12/09 09:03:48.243260
 -->
 
 # Changelog
@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A show you are caught up on leaves Home's in-progress list even when you never marked its earlier seasons, instead of offering to mark the next episode, which hasn't aired; only aired episodes after the last one you watched keep it there
 - An image no longer used is removed from disk only after its database row is committed away, and a failure to remove it is logged as an error without failing the request that caused it
 - The release signing key is created owner-only from the start, instead of readable by other users on the machine
 - The release signing key's file takes its folder's permissions on Windows, where the owner-only mode can't be set: keep the key in a folder only its owner can read

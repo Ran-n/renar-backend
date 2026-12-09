@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/08 18:28:17.659596
+Revised: 2026/12/09 08:58:52.456420
 
 GET /media?status_filter=watching&order_by=last_watched — Home's "Watch
 Next"/"Continue Watching" list. The rules live in catalog/watch_next.py:
@@ -401,3 +401,56 @@ def test_an_unwatched_aired_special_neither_keeps_a_show_in_nor_lifts_it_in_the_
     _set_last_watched(film.json()["id"], utcnow())
 
     assert _watch_next(client, headers) == ["Heat", "Bravo"]
+
+
+def _set_position(item_id: int, season: int, episode: int) -> None:
+    db = SessionLocal()
+    try:
+        entry = db.get(LibraryEntry, item_id)
+        entry.current_season, entry.current_episode = season, episode
+        db.commit()
+    finally:
+        db.close()
+
+
+def test_a_skipped_earlier_season_does_not_keep_a_caught_up_show(client, alice):
+    """Regression (2026-12-09): a show followed from season 17, caught up on
+    17x06 with 17x07 not aired, stayed on Home because seasons 1-16 have aired
+    episodes never marked; its card offered to mark the unaired 17x07."""
+    _, headers = alice
+    show = _add(client, headers, title="La que se avecina")
+    _add_episode(show["id"], 16, 1, air_date=utc_today() - timedelta(days=400))
+    _add_episode(show["id"], 17, 6, air_date=utc_today() - timedelta(days=2))
+    _add_episode(show["id"], 17, 7, air_date=utc_today() + timedelta(days=5))
+    _mark_watched(show["id"], 17, 6)
+    _set_position(show["id"], 17, 6)
+    _set_last_watched(show["id"], utcnow())
+
+    assert _watch_next(client, headers) == []
+
+
+def test_an_aired_episode_after_the_position_keeps_the_show(client, alice):
+    _, headers = alice
+    show = _add(client, headers, title="La que se avecina")
+    _add_episode(show["id"], 16, 1, air_date=utc_today() - timedelta(days=400))
+    _add_episode(show["id"], 17, 6, air_date=utc_today() - timedelta(days=9))
+    _add_episode(show["id"], 17, 7, air_date=utc_today() - timedelta(days=2))
+    _mark_watched(show["id"], 17, 6)
+    _set_position(show["id"], 17, 6)
+    _set_last_watched(show["id"], utcnow() - timedelta(days=5))
+
+    r = client.get("/media", params={"status_filter": "watching", "order_by": "last_watched"}, headers=headers)
+    assert [(i["title"], i["next_season"], i["next_episode"]) for i in r.json()] == [("La que se avecina", 17, 7)]
+
+
+def test_marking_through_the_api_hides_the_show_once_caught_up(client, alice):
+    _, headers = alice
+    show = _add(client, headers, title="La que se avecina")
+    _add_episode(show["id"], 1, 1, air_date=utc_today() - timedelta(days=400))
+    _add_episode(show["id"], 2, 1, air_date=utc_today() - timedelta(days=2))
+    _add_episode(show["id"], 2, 2, air_date=utc_today() + timedelta(days=5))
+
+    r = client.put(f"/media/{show['id']}/episodes/2/1", json={"watched": True}, headers=headers)
+
+    assert r.status_code == 200, r.text
+    assert _watch_next(client, headers) == []
