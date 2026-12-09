@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/12/08 18:04:15.233296
+Revised: 2026/12/09 08:57:00.990601
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -424,3 +424,9 @@ def test_a_follow_waiting_on_a_block_sees_it_and_is_refused(client, alice, bob):
     assert result == {"status": 404}
     with SessionLocal() as db:
         assert db.query(Follow).count() == 0
+
+
+def test_hidden_among_no_ids_asks_nothing(client, alice, monkeypatch):
+    with SessionLocal() as db:
+        monkeypatch.setattr(blocks, "blocked_pair_ids", lambda *_: pytest.fail("no ids: nothing to look up"))
+        assert blocks.hidden_among(db, alice[0]["id"], []) == set()

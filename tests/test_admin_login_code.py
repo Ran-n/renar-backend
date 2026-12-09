@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/09 00:06:38.455469
+Revised: 2026/12/09 08:57:01.019858
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -302,6 +302,22 @@ def test_a_slowed_admin_password_step_holds_no_pooled_connection(client, enrolle
             )
             assert r.status_code == 401
         assert held_during_wait and all(held == 0 for held in held_during_wait)
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()
+
+
+def test_wrong_passwords_from_one_address_put_it_under_backoff(client, enrolled, monkeypatch):
+    # the per-address budget refuses before the password is checked, the right one included
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    try:
+        for _ in range(5):  # login_backoff_threshold
+            wrong = {"username": "ada", "password": "not the password"}
+            assert client.post("/admin/login", data=wrong, follow_redirects=False).status_code == 401
+        blocked = _password_step(client)
+        assert blocked.status_code == 429 and "Too many wrong passwords" in blocked.text
     finally:
         security._login_failures_by_key.clear()
         security._login_failures_by_account.clear()

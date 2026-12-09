@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/07 01:04:06.188309
++ Revised: 	2026/12/09 08:22:25.843252
 -->
 
 # Renar Backend
@@ -512,6 +512,14 @@ own Postgres schema and temp folder (`tests/conftest.py`), and coverage
 merges the workers' data. Leave it out to run in one process, e.g. to read
 a failure's output in order. Hypothesis tests draw other examples per
 worker, so a line only a random example reaches gets a direct test.
+
+Every test drops and rebuilds its tables, and Postgres keeps an empty file
+for each dropped one until its next checkpoint. If a run crawls (a few
+percent an hour, `select 1` taking seconds), count the files in the test
+database's folder (`data/base/<oid of reska>`): on 2026-12-09 a killed run
+plus a hung one left 1.1 million, and every create or drop slowed to
+seconds. Stop the run, wait for the count to fall (the next checkpoints
+remove them, usually within ten minutes), then start again.
 
 Mutation testing (`mutmut`, config in `pyproject.toml`'s `[tool.mutmut]`)
 needs WSL or Linux — it has no native Windows support and isn't runnable
