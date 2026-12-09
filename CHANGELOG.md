@@ -35,7 +35,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A banned account's ratings and likes or dislikes leave the averages, counts and reaction totals until it is unbanned
 - A banned account can still request, check and download its own data export with the token it already holds; every other route still refuses it
 - A TV Time import takes the same list lock as the app's add, so two writers can't both pass a list's cap
-- Banned accounts are left out of lists through one subquery, so the cost of a list page doesn't grow with the number of bans
+- Banned accounts are left out of search, follow lists, the activity feed, title-page comments and reviews through one subquery, so the cost doesn't grow with the number of bans
 - A banned account is left out of your blocked-users list while it is banned, and comes back when it is unbanned
 - Changing an e-mail address, an admin's account edit and adding a list item answer 409 only for a real duplicate; any other database error is logged and raised
 - A list takes at most 2000 titles: adding one more answers 409 with that limit, instead of letting a list grow without bound; a TV Time import stops at the same limit and counts the rest as skipped

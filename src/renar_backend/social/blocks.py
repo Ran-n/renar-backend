@@ -7,8 +7,10 @@ Revised: 2026/12/09 00:20:14.244478
 User blocks. A block is stored one-way (who blocked whom, because only the
 blocker may undo it) but its effect is symmetric: neither side sees the
 other's comments, reviews, profile or library, and neither can follow the
-other. Every router that hides content asks `blocked_pair_ids`, so the
-symmetric rule lives in one place.
+other. The rule lives here: `blocked_pair_ids` gives the pairs, and banned
+accounts are hidden alongside them by `hidden_filter` (a SQL condition for list
+queries, with a banned-user subquery), `hidden_among` (the hidden ids in a set,
+one query) and `is_hidden` (one user, for a single item).
 """
 
 import logging
