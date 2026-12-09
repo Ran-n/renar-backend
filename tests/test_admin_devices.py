@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/09 08:50:41.177856
+Revised: 2026/12/09 10:41:11.085641
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -83,6 +83,54 @@ def test_a_new_phone_shows_on_the_dashboard_for_a_week(client, enrolled, clock, 
             device.created_at = device.created_at.replace(year=device.created_at.year - 1)
         db.commit()
     assert "New phone paired" not in client.get("/admin/").text
+
+
+def test_it_was_me_hides_the_new_phone_notice_for_good(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing, name="Pixel 9")
+    dashboard = client.get("/admin/").text
+    assert "New phone paired: Pixel 9" in dashboard
+    assert f'action="/admin/devices/{phone.device_id}/acknowledge"' in dashboard and "It was me" in dashboard
+
+    r = client.post(f"/admin/devices/{phone.device_id}/acknowledge", follow_redirects=False)
+
+    assert (r.status_code, r.headers["location"]) == (303, "/admin/")
+    assert "New phone paired" not in client.get("/admin/").text
+    with SessionLocal() as db:
+        assert db.get(AdminDevice, phone.device_id).acknowledged_at is not None
+    assert "Pixel 9" in client.get("/admin/devices").text  # still paired, only the notice is gone
+
+
+def test_each_new_phone_is_confirmed_on_its_own(client, enrolled, clock, issued, pairing):
+    first = paired(client, pairing, name="Pixel")
+    paired(client, pairing, name="Tablet")
+
+    client.post(f"/admin/devices/{first.device_id}/acknowledge")
+
+    dashboard = client.get("/admin/").text
+    assert "New phone paired: Tablet" in dashboard and "New phone paired: Pixel" not in dashboard
+
+
+def test_a_phone_session_sees_the_notice_but_cannot_confirm_it(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing, name="Pixel 9")
+    assert phone_sign_in(client, phone).status_code == 200
+
+    dashboard = client.get("/admin/").text
+    assert "New phone paired: Pixel 9" in dashboard and "It was me" not in dashboard
+    r = client.post(f"/admin/devices/{phone.device_id}/acknowledge", follow_redirects=False)
+
+    assert r.status_code == 403
+    with SessionLocal() as db:
+        assert db.get(AdminDevice, phone.device_id).acknowledged_at is None
+
+
+def test_only_the_owner_confirms_a_phone(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
+    with SessionLocal() as db:
+        owner = db.get(AdminDevice, phone.device_id).user_id
+        assert admin_devices.acknowledge(db, owner + 1000, phone.device_id) is False
+        assert admin_devices.acknowledge(db, owner, phone.device_id) is True
+        assert admin_devices.acknowledge(db, owner, phone.device_id) is False  # already confirmed
+        db.commit()
 
 
 def test_an_account_pairs_at_most_five_phones(client, enrolled, clock, issued, pairing):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/08 22:21:53.475768
+Revised: 2026/12/09 10:41:10.308103
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -611,6 +611,8 @@ class AdminDevice(Base):
     public_key: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # when its admin said "It was me" to the dashboard's new-phone notice (routers/admin/devices.py)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class EmailConfirmationCode(Base):

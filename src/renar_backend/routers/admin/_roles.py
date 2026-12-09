@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.236748
-Revised: 2026/12/08 22:21:53.547738
+Revised: 2026/12/09 10:41:10.514436
 
 What each admin role may open in the panel.
 
@@ -45,6 +45,7 @@ MODERATOR_ROUTES: frozenset[tuple[str, str]] = frozenset({
     ("GET", "/devices"),
     ("POST", "/devices/pair-code"),
     ("POST", "/devices/{device_id}/remove"),
+    ("POST", "/devices/{device_id}/acknowledge"),
     # moderation
     ("GET", "/comments"),
     ("POST", "/comments/{comment_id}/delete"),

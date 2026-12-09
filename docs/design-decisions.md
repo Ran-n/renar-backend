@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/09 01:56:03.539917
++ Revised: 	2026/12/09 10:41:10.160020
 -->
 
 # Design decisions
@@ -4053,7 +4053,9 @@ signature gets a panel session that names the device, so removing the phone
 ends it at once. Such a session isn't "strong": pairing another phone and
 making recovery codes still need the password and a code. A new password, a
 ban or a revoke removes every phone; a new phone shows on the dashboard for
-a week. Pairing codes and challenges live in memory (one worker), bounded in
+a week, or until its admin presses "It was me" (`admin_devices.acknowledged_at`).
+Only a strong session gets that button and may send it, so a phone paired by
+someone else can't hide its own notice. Pairing codes and challenges live in memory (one worker), bounded in
 number.
 
 **Why:** keeping the panel signed in on a phone otherwise means saving the

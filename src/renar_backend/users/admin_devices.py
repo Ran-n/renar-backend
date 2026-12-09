@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.479870
-Revised: 2026/12/08 18:25:14.766153
+Revised: 2026/12/09 10:41:10.935999
 
 Phones paired with admin accounts: a phone proves it is the paired one by
 signing a fresh challenge with its own P-256 key, made inside its secure
@@ -34,7 +34,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.serialization import load_der_public_key
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..models import AdminAccount, AdminDevice, User, utcnow
@@ -208,6 +208,17 @@ def check_signature(db: Session, host: str, answer: SignedChallenge) -> AdminDev
 def remove(db: Session, user_id: int, device_id: int) -> bool:
     """Remove one of ``user_id``'s phones (no commit)."""
     stmt = delete(AdminDevice).where(AdminDevice.id == device_id, AdminDevice.user_id == user_id)
+    return db.execute(stmt).rowcount == 1
+
+
+def acknowledge(db: Session, user_id: int, device_id: int) -> bool:
+    """Mark one of ``user_id``'s phones as paired by its admin (no commit): the
+    dashboard stops naming it as a new phone. False when it isn't theirs."""
+    stmt = (
+        update(AdminDevice)
+        .where(AdminDevice.id == device_id, AdminDevice.user_id == user_id, AdminDevice.acknowledged_at.is_(None))
+        .values(acknowledged_at=utcnow())
+    )
     return db.execute(stmt).rowcount == 1
 
 

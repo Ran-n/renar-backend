@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/09 11:09:41.205933
++ Revised: 	2026/12/09 11:12:49.595716
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- The dashboard's "New phone paired" notice has an "It was me" button: pressing it hides that phone's notice for good instead of showing it for a week. Only a sign-in with password and code gets the button, so a phone paired by someone else can't hide its own notice
 
 ## [0.28.2] - 2026-12-09
 

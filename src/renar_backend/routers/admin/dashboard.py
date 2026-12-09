@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:24.854948
+Revised: 2026/12/09 10:41:10.678822
 
 Admin dashboard: the tile-grid landing page at /admin (or the configured
 admin path).
@@ -16,8 +16,9 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ...models import AdminRole, utcnow
+from ...models import AdminDevice, AdminRole, utcnow
 from ...users import admin_devices
+from ...users.admin_session import AdminUser
 from ...users.auth import require_admin as _require_admin
 from ._html import (
     _BASE_CSS,
@@ -42,6 +43,10 @@ _DASHBOARD_CSS = """
     .notice { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent);
       border-radius: 10px; padding: .7rem .9rem; font-size: .85rem; color: var(--text); margin-bottom: 1.5rem; }
     .notice a { color: var(--accent); }
+    .notice-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+    .notice-btn { background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px;
+      padding: .3rem .7rem; font: inherit; font-size: .8rem; cursor: pointer; white-space: nowrap; }
+    .notice-btn:hover { background: var(--accent); color: var(--surface); }
 
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
     .tile {
@@ -282,17 +287,29 @@ def _service_tile(svc: dict) -> str:
     )
 
 
-def new_phone_notice(db: Session, user_id: int) -> str:
-    """A line naming the phones paired in the last week, so a pairing the
-    admin didn't make is seen (and removed) soon."""
+def new_phone_notice(db: Session, admin: AdminUser) -> str:
+    """A line for each phone paired in the last week and not yet confirmed, so a
+    pairing the admin didn't make is seen (and removed) soon. "It was me" hides
+    it; only a password-and-code session gets the button, so a phone paired by
+    someone else can't hide its own notice."""
     since = utcnow() - timedelta(days=NEW_PHONE_DAYS)
-    names = [d.name for d in admin_devices.devices_of(db, user_id) if d.created_at >= since]
-    if not names:
-        return ""
-    listed = ", ".join(html.escape(n) for n in names)
+    fresh = [
+        d for d in admin_devices.devices_of(db, admin.user_id) if d.created_at >= since and d.acknowledged_at is None
+    ]
+    return "".join(_new_phone_line(d, _confirm_button(d) if admin.strong else "") for d in fresh)
+
+
+def _confirm_button(device: AdminDevice) -> str:
     return (
-        f'<div class="notice" role="status">New phone paired: {listed}. Not you? '
-        f'<a href="{_P}/devices">Remove it</a> and change your password.</div>'
+        f'<form method="post" action="{_P}/devices/{device.id}/acknowledge">'
+        '<button class="notice-btn" type="submit">It was me</button></form>'
+    )
+
+
+def _new_phone_line(device: AdminDevice, confirm: str) -> str:
+    return (
+        f'<div class="notice notice-row" role="status"><span>New phone paired: {html.escape(device.name)}. Not you? '
+        f'<a href="{_P}/devices">Remove it</a> and change your password.</span>{confirm}</div>'
     )
 
 
@@ -339,4 +356,4 @@ def _render_dashboard(role: str = AdminRole.admin, notice: str = "") -> str:
 @router.get("/", response_class=HTMLResponse, include_in_schema=False)
 def admin_dashboard(request: Request, _: str = Depends(_require_admin), db: Session = Depends(get_db)):
     admin = request.state.admin
-    return _render_dashboard(admin.role, new_phone_notice(db, admin.user_id))
+    return _render_dashboard(admin.role, new_phone_notice(db, admin))

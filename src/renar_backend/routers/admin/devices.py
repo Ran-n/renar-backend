@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.456017
-Revised: 2026/12/09 08:57:01.080011
+Revised: 2026/12/09 10:41:10.823902
 
 Phones: pair a phone with the signed-in admin account, list and remove them.
 The JSON routes the paired phone signs in with are in phone_auth.py.
@@ -137,6 +137,23 @@ def pair_code(
     )
     page = page.replace("</body>", f"{_COUNTDOWN_SCRIPT}\n</body>", 1)
     return HTMLResponse(page, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/devices/{device_id}/acknowledge", include_in_schema=False)
+def acknowledge_device(
+    device_id: int,
+    request: Request,
+    _: str = Depends(_require_admin),
+    __: None = Depends(require_strong),
+    db: Session = Depends(get_db),
+):
+    """ "It was me" on the dashboard's new-phone notice. Not from a phone's own
+    session: a phone paired by someone else must not hide its own notice."""
+    admin = request.state.admin
+    if admin_devices.acknowledge(db, admin.user_id, device_id):
+        db.commit()
+        _log.info("admin %s confirmed pairing phone id=%s", admin.username, device_id)
+    return RedirectResponse(f"{_P}/", status_code=303)
 
 
 @router.post("/devices/{device_id}/remove", include_in_schema=False)
