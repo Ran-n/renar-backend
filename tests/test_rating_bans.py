@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 12:00:00.000000
-Revised: 2026/12/09 12:00:00.000000
+Revised: 2026/12/09 01:56:03.499204
 
 Banned accounts leave ratings out of every average and count (film ratings,
 episode ratings, the show's episode list): the rating triggers skip a banned
@@ -16,6 +16,7 @@ import time
 import pytest
 from conftest import hard_delete
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry, User
@@ -171,7 +172,7 @@ def _start_ban(user_id: int, errors: list) -> threading.Thread:
 
 def test_a_rating_written_while_a_ban_is_in_flight_is_counted_exactly_once(client, alice, bob):
     """Race: a rating insert holds its transaction open while another session bans
-    its owner. The owner row lock (FOR SHARE in the rating trigger) makes the ban
+    its owner. The owner row lock (FOR NO KEY UPDATE in the rating trigger) makes the ban
     wait for the rating; the ban then removes the committed rating, once."""
     bob_user, _bob_headers = bob
     _, alice_headers = alice
@@ -201,7 +202,7 @@ def test_a_rating_written_while_a_ban_is_in_flight_is_counted_exactly_once(clien
 
 def test_the_owner_check_holds_the_owner_row_until_its_transaction_ends(bob):
     """The race's mechanism, on its own: the owner check locks the owner's row
-    (FOR SHARE), so a ban's UPDATE of that row waits until the check's transaction
+    (FOR NO KEY UPDATE), so a ban's UPDATE of that row waits until the check's transaction
     ends. Without the lock the ban would run past a rating write in flight."""
     bob_user, _ = bob
     checker = SessionLocal()
@@ -220,3 +221,23 @@ def test_the_owner_check_holds_the_owner_row_until_its_transaction_ends(bob):
     assert errors == []
     with SessionLocal() as db:
         assert db.get(User, bob_user["id"]).banned is True
+
+
+def test_two_owner_checks_for_one_user_never_share_the_lock(bob):
+    """Regression: the owner check locked FOR SHARE. A media_items insert runs it
+    before the watch-minutes trigger updates the same users row, so two inserts
+    for one user both held the shared lock and deadlocked on the upgrade. The
+    check now takes FOR NO KEY UPDATE: a second check waits for the first."""
+    bob_id = bob[0]["id"]
+    first = SessionLocal()
+    second = SessionLocal()
+    try:
+        first.execute(text("SELECT _rating_owner_counts(:u)"), {"u": bob_id})
+        second.execute(text("SET LOCAL lock_timeout = '500ms'"))
+        with pytest.raises(OperationalError):
+            second.execute(text("SELECT _rating_owner_counts(:u)"), {"u": bob_id})
+    finally:
+        second.rollback()
+        second.close()
+        first.rollback()
+        first.close()

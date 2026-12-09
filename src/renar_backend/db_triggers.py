@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:54:55.646441
-Revised: 2026/12/08 18:06:44.160057
+Revised: 2026/12/09 01:56:03.413993
 
 Postgres functions/triggers that keep denormalized aggregate columns in sync
 at the database level — see docs/design-decisions.md, "users.total_watch_minutes:
@@ -540,13 +540,16 @@ EXECUTE FUNCTION trg_users_counted();
 RATING_AGGREGATES_TRIGGER_SQL = """
 -- A banned owner's ratings count nowhere: they are left out of every total here,
 -- and a ban or an unban moves the user's contributions out or back in the same
--- transaction (trg_users_ratings_banned). The owner row is locked FOR SHARE: a
--- ban's UPDATE of that row waits for a rating write in flight, and a rating write
--- waits for a ban in flight, so the two can't interleave. A missing owner (its
+-- transaction (trg_users_ratings_banned). The owner row is locked FOR NO KEY
+-- UPDATE: a ban's UPDATE of that row waits for a rating write in flight, and a
+-- rating write waits for a ban in flight, so the two can't interleave. Not FOR
+-- SHARE: a media_items insert fires this trigger before the watch-minutes one,
+-- which updates the same users row, and two such inserts holding a shared lock
+-- would each wait for the other to upgrade it (a deadlock). A missing owner (its
 -- row already deleted, so its ratings are being removed) counts as not banned,
 -- and its contribution is still taken off.
 CREATE OR REPLACE FUNCTION _rating_owner_counts(p_user_id integer) RETURNS boolean AS $$
-    SELECT NOT COALESCE((SELECT banned FROM users WHERE id = p_user_id FOR SHARE), false);
+    SELECT NOT COALESCE((SELECT banned FROM users WHERE id = p_user_id FOR NO KEY UPDATE), false);
 $$ LANGUAGE sql;
 
 CREATE OR REPLACE FUNCTION _apply_user_ratings(p_user_id integer, p_sign integer) RETURNS void AS $$

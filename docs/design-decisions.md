@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/08 19:08:46.721882
++ Revised: 	2026/12/09 01:56:03.539917
 -->
 
 # Design decisions
@@ -4000,8 +4000,11 @@ data. The rules:
   owner's rows, and the `users` trigger `users_ratings_banned_update` moves a
   user's contributions out on a ban and back in on an unban, in the same
   transaction (`_apply_user_ratings`). The owner check locks the owner's row
-  (`FOR SHARE`), so a ban and a rating write in flight wait for each other and
-  can't interleave. A missing owner counts as not banned: its row is already
+  (`FOR NO KEY UPDATE`), so a ban and a rating write in flight wait for each
+  other and can't interleave. Not `FOR SHARE`: a `media_items` insert runs this
+  check before the watch-minutes trigger updates the same `users` row, and two
+  concurrent inserts for one user holding a shared lock would deadlock on the
+  upgrade. A missing owner counts as not banned: its row is already
   gone, so its ratings are being removed and the contribution is taken off once.
   A rating whose media item is also gone has no title to take it from, so the
   episode part skips it; the app's deletion path removes children first, so
