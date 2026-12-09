@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.764624
-Revised: 2026/12/09 08:50:40.988659
+Revised: 2026/12/09 09:52:23.910606
 
 Checking what someone types on the admin sign-in and enrolment pages.
 
@@ -133,17 +133,19 @@ def check_password(db: Session, username: str, password: str) -> SignIn | None:
     return SignIn(user_id=user.id, username=user.username, stage=stage)
 
 
-def check_code(db: Session, user_id: int, code: str, *, now: float | None = None) -> SignIn | None:
+def check_code(db: Session, user_id: int, code: str, *, now: float | None = None) -> SignIn | CodeCheck:
     """The second step: an authenticator code (or one recovery code) for the
-    account that passed check_password."""
+    account that passed check_password. Refused: CodeCheck.WRONG, or
+    CodeCheck.REUSED for a right authenticator code whose time step was used."""
     user, account = db.get(User, user_id), db.get(AdminAccount, user_id)
     if user is None or account is None or account.totp_secret_enc is None or not _may_sign_in(user):
-        return None
+        return CodeCheck.WRONG
     if admin_recovery.looks_like_recovery_code(code):
         left = admin_recovery.use_code(db, user.id, code)
         if left is None:
-            return None
+            return CodeCheck.WRONG
         return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL, recovery_left=left)
-    if not use_authenticator_code(db, account, code, now=now):
-        return None
+    checked = check_authenticator_code(db, account, code, now=now)
+    if checked is not CodeCheck.ACCEPTED:
+        return checked
     return SignIn(user_id=user.id, username=user.username, stage=STAGE_FULL)

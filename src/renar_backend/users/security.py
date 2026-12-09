@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/09 00:06:38.192510
+Revised: 2026/12/09 09:52:23.941774
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -433,6 +433,17 @@ def reserve_guess(subject: Subject, ip: str) -> bool:
     """Count one guess at a secret whose holder has already been proven (the admin
     code step, change_password): both budgets refuse. False when out of budget."""
     return _reserve(subject, ip, account_refuses=True) == 0
+
+
+def refund_guess(subject: Subject, ip: str) -> None:
+    """Give back the guess reserve_guess just counted, for a code that was right
+    but already used: typing it proves the secret, so it costs nothing. Earlier
+    wrong guesses stay counted (unlike note_login_success)."""
+    key = _subject_key(subject)
+    with _failures_lock:
+        for dq in (_login_failures_by_key.get((key, ip)), _login_failures_by_account.get(key)):
+            if dq:
+                dq.pop()
 
 
 def check_password_attempt_allowed(subject: Subject, ip: str) -> None:

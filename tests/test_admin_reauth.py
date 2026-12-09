@@ -2,12 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 08:50:40.895682
-Revised: 2026/12/09 08:50:40.895682
+Revised: 2026/12/09 09:52:24.026520
 
 Confirming with an authenticator code while signed in (routers/admin/_reauth.py):
 Pair a phone and New recovery codes. A wrong or just-used code is refused with
-its own message and never an abuse strike; guesses spend the account's code
-budget instead, and a right code refunds it.
+its own message and never an abuse strike; wrong guesses spend the account's
+code budget instead, a just-used code spends nothing, and a right code refunds it.
 
 Regression: on 2026-12-09 an admin signed in, opened Pair a phone and typed
 the code still on the authenticator's screen; the reused code counted as a
@@ -73,6 +73,16 @@ def test_wrong_codes_spend_the_accounts_code_budget(client, ada, enrolled, clock
 
     assert blocked.status_code == 429 and TOO_MANY_CODES in blocked.text
     assert strikes() == 0 and not issued
+
+
+@pytest.mark.parametrize("route", _ROUTES)
+def test_a_reused_code_spends_no_budget(client, ada, enrolled, clock, issued, guard_on, route):
+    assert client.post(route, data={"code": "000000"}).status_code == 401
+    for _ in range(6):  # past login_backoff_threshold: only the wrong guess stays counted
+        r = client.post(route, data={"code": enrolled.at(clock.now)})
+        assert r.status_code == 401 and JUST_USED in r.text
+    assert len(security._login_failures_by_account[security.admin_code_subject(ada["id"])]) == 1
+    assert strikes() == 0
 
 
 def test_a_right_code_refunds_the_budget(client, ada, enrolled, clock, issued, guard_on):

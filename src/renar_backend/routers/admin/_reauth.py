@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 08:50:40.818436
-Revised: 2026/12/09 08:57:01.048763
+Revised: 2026/12/09 09:52:23.851125
 
 Confirming an action with an authenticator code while already signed in
 (Pair a phone, new recovery codes).
@@ -12,7 +12,8 @@ the admin's slip, not a stranger's guess: it is never an abuse strike (which
 bans the IP from the first one). Guesses still have a cap: each one counts
 against the account's code budget, the one the sign-in's code step spends, so
 a stolen session can't try every code. A code whose time step was already
-used, typically the one just typed at sign-in, gets its own message.
+used, typically the one just typed at sign-in, gets its own message and costs
+nothing: it is the right code.
 """
 
 import logging
@@ -25,11 +26,9 @@ from ...models import AdminAccount
 from ...users import admin_login, security
 from ...users.admin_session import AdminUser
 from .login import WRONG_CODE
-from .login_code import TOO_MANY_CODES
+from .login_code import JUST_USED, TOO_MANY_CODES
 
 _log = logging.getLogger(__name__)
-
-JUST_USED = "That code was just used. Wait for the next one in your authenticator app."
 
 
 @dataclass(frozen=True)
@@ -52,4 +51,7 @@ def confirm_with_code(request: Request, db: Session, admin: AdminUser, *, code: 
         security.note_login_success(subject, ip)
         return None
     _log.warning("admin %s: confirming code refused (%s) ip=%s", admin.username, result.value, ip)
-    return Refusal(JUST_USED if result is admin_login.CodeCheck.REUSED else WRONG_CODE, 401)
+    if result is admin_login.CodeCheck.REUSED:
+        security.refund_guess(subject, ip)
+        return Refusal(JUST_USED, 401)
+    return Refusal(WRONG_CODE, 401)

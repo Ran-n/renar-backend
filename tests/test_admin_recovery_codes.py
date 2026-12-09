@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.299709
-Revised: 2026/12/09 08:50:41.238242
+Revised: 2026/12/09 09:52:24.058926
 
 Recovery codes for admin accounts (users/admin_recovery.py and the Security
 page): ten shown once at the end of the authenticator set-up, each signing
@@ -69,7 +69,7 @@ def test_two_sign_ins_with_one_recovery_code_let_one_in(client, ada, clock):
     for thread in threads:
         thread.join(timeout=30)
 
-    assert sorted(r is None for r in results) == [False, True]
+    assert sorted(isinstance(r, admin_login.SignIn) for r in results) == [False, True]
 
 
 def test_new_codes_replace_the_old_ones(client, ada, clock):

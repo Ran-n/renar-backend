@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/09 08:57:01.019858
+Revised: 2026/12/09 09:52:23.999295
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -96,6 +96,30 @@ def test_a_wrong_code_is_refused_with_a_strike_and_the_step_stays_open(client, e
     assert (retry.status_code, retry.headers["location"]) == (303, "/admin")
 
 
+def test_a_reused_code_is_refused_without_a_strike_or_a_guess(client, ada, enrolled, clock, monkeypatch):
+    # a second sign-in within the same 30 s types the right code again: no IP ban for it
+    monkeypatch.setattr(settings, "abuse_guard_enabled", True)
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
+    try:
+        code = enrolled.at(clock.now)
+        _password_step(client)
+        assert client.post("/admin/login/code", data={"code": code}, follow_redirects=False).status_code == 303
+        client.cookies.clear()
+        _password_step(client)
+        for _ in range(6):  # past login_backoff_threshold: a reused code spends nothing
+            r = client.post("/admin/login/code", data={"code": code}, follow_redirects=False)
+            assert r.status_code == 401 and "That code was just used" in r.text
+        assert strikes() == 0
+        assert not security._login_failures_by_account.get(security.admin_code_subject(ada["id"]))
+        clock.tick()
+        retry = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
+        assert (retry.status_code, retry.headers["location"]) == (303, "/admin")
+    finally:
+        security._login_failures_by_key.clear()
+        security._login_failures_by_account.clear()
+
+
 def test_a_recovery_code_signs_in_and_shows_what_is_left(client, ada, clock):
     codes = enrol(client, clock)[1]
     client.cookies.clear()
@@ -136,15 +160,15 @@ def test_the_code_step_refuses_an_account_banned_after_its_password(client, enro
     with SessionLocal() as db:
         db.get(User, ada["id"]).banned = True
         db.commit()
-        assert admin_login.check_code(db, ada["id"], enrolled.at(clock.now)) is None
+        assert admin_login.check_code(db, ada["id"], enrolled.at(clock.now)) is admin_login.CodeCheck.WRONG
     r = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/admin/login"
 
 
 def test_check_code_refuses_an_unknown_or_unenrolled_account(client, ada):
     with SessionLocal() as db:
-        assert admin_login.check_code(db, 999999, "123456") is None
-        assert admin_login.check_code(db, ada["id"], "123456") is None
+        assert admin_login.check_code(db, 999999, "123456") is admin_login.CodeCheck.WRONG
+        assert admin_login.check_code(db, ada["id"], "123456") is admin_login.CodeCheck.WRONG
 
 
 def test_sign_in_as_someone_else_logs_out_to_the_password_form(client, enrolled):

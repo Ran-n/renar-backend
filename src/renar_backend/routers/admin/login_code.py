@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.717531
-Revised: 2026/12/08 20:45:10.431672
+Revised: 2026/12/09 09:52:23.880166
 
 Admin sign-in, second step: the authenticator code (or one recovery code) of
 an account that passed the password step (login.py) and has an authenticator.
@@ -83,6 +83,7 @@ def code_page(request: Request, next: str | None = None, db: Session = Depends(g
 
 
 TOO_MANY_CODES = "Too many wrong codes for this account. Wait a few minutes and try again."
+JUST_USED = "That code was just used. Wait for the next one in your authenticator app."
 
 
 @router.post("/login/code", response_class=HTMLResponse, include_in_schema=False)
@@ -99,7 +100,12 @@ def code_submit(request: Request, code: str = Form(""), next: str = Form(""), db
         _log.warning("admin %s: code step under backoff ip=%s", admin.username, ip)
         return HTMLResponse(_page(admin.username, target, error=TOO_MANY_CODES), status_code=429)
     sign_in = admin_login.check_code(db, admin.user_id, code)
-    if sign_in is None:
+    if sign_in is admin_login.CodeCheck.REUSED:
+        # Right but already used (a second sign-in within the same 30 s): it proves the secret, so no strike.
+        _log.warning("admin %s: sign-in code reused ip=%s", admin.username, ip)
+        security.refund_guess(subject, ip)
+        return HTMLResponse(_page(admin.username, target, error=JUST_USED), status_code=401)
+    if sign_in is admin_login.CodeCheck.WRONG:
         _log.warning("admin %s: sign-in code refused ip=%s", admin.username, ip)
         strike(ip)
         return HTMLResponse(_page(admin.username, target, error=WRONG_CODE), status_code=401)

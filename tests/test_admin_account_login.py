@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:08:39.260928
-Revised: 2026/12/07 15:39:14.674450
+Revised: 2026/12/09 09:52:23.971691
 
 Signing in to the admin panel with a renar account that has a role
 (users/admin_login.py, users/admin_enrol.py, routers/admin/login.py and
@@ -146,7 +146,8 @@ def test_two_sign_ins_with_one_code_at_once_let_one_in(client, ada, clock):
     for thread in threads:
         thread.join(timeout=30)
 
-    assert sorted(r is None for r in results) == [False, True]
+    assert sorted(isinstance(r, admin_login.SignIn) for r in results) == [False, True]
+    assert admin_login.CodeCheck.REUSED in results
 
 
 @pytest.mark.parametrize(
