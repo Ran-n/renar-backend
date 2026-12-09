@@ -1501,7 +1501,7 @@ class _Import:
         db, summary = self.db, self.summary
         # Reconcile by (user_id, name): re-import merges items into the
         # existing list rather than creating a second one with the same name.
-        lst, _existing = self._get_or_create_list(_list_name(row))
+        lst = self._get_or_create_list(_list_name(row))
         lock_list_for_add(db, lst)  # the same lock the app's add takes: the cap check below sees every committed add
         existing_items = lst.items
         existing_title_ids: set[int] = {item.title_id for item in existing_items}
@@ -1530,17 +1530,17 @@ class _Import:
             summary["list_items"] += 1
         db.commit()
 
-    def _get_or_create_list(self, list_name: str) -> tuple[List, list]:
+    def _get_or_create_list(self, list_name: str) -> List:
         db, user_id, summary = self.db, self.user_id, self.summary
         lst = db.query(List).filter_by(user_id=user_id, name=list_name).first()
         if lst is not None:
             summary["lists_updated"] += 1
-            return lst, db.query(ListItem).filter_by(list_id=lst.id).all()
+            return lst
         lst = List(user_id=user_id, name=list_name)
         db.add(lst)
         db.flush()  # populate lst.id before creating ListItem rows below
         summary["lists"] += 1
-        return lst, []
+        return lst
 
     def _list_object_title(self, obj: dict, caches: _ListCaches) -> int | None:
         obj_type = (obj.get("type") or "").strip()

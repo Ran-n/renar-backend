@@ -35,6 +35,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A rating saved at the same moment as its owner's ban is counted once and never left counted for a banned account
 - A banned account's ratings and likes or dislikes leave the averages, counts and reaction totals until it is unbanned
 - A banned account can still request, check and download its own data export with the token it already holds; every other route still refuses it
+- A TV Time import no longer loads every item of a list it is about to update, only the list row and its lock
 - A TV Time import takes the same list lock as the app's add, so two writers can't both pass a list's cap
 - Banned accounts are left out of search, follow lists, the activity feed, title-page comments and reviews through one subquery, so the cost doesn't grow with the number of bans
 - A banned account is left out of your blocked-users list while it is banned, and comes back when it is unbanned

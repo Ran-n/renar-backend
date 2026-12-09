@@ -2354,23 +2354,30 @@ def test_import_show_skipped_when_upsert_returns_none_no_error(client, alice, mo
 
 def test_the_import_takes_the_list_row_lock_before_it_reads_the_items(client, alice, monkeypatch):
     """Regression: the import read a list's items and added to them without the row
-    lock the app's add takes, so two writers could both pass the cap. It now takes
-    the same lock first, for each list it writes."""
+    lock the app's add takes, so two writers could both pass the cap. The statement
+    order proves it: the FOR UPDATE on the list row runs before any read of its items."""
+    from sqlalchemy import event
+
+    from renar_backend.database import engine
+
     user, _headers = alice
     _patch_tmdb(monkeypatch)
     monkeypatch.setattr(imports_mod, "_find_tv_by_tvdb", {"200": {"id": 501, "name": "First"}}.get)
-    locked: list[str] = []
-    real_lock = imports_mod.lock_list_for_add
-
-    def recording_lock(db, lst):
-        locked.append(lst.name)
-        real_lock(db, lst)
-
-    monkeypatch.setattr(imports_mod, "lock_list_for_add", recording_lock)
     objects = _objects_str({"type": "series", "id": "200", "uuid": "s1"})
-    summary = _run(user["id"], _build_zip(lists=[_make_list_row(name="Locked", objects=objects)]))
+    statements: list[str] = []
+
+    def record(_conn, _cursor, statement, *_rest):
+        statements.append(" ".join(statement.split()))
+
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        summary = _run(user["id"], _build_zip(lists=[_make_list_row(name="Locked", objects=objects)]))
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
     assert summary.get("error") is None
-    assert locked == ["Locked"]
+    lock_at = next(i for i, sql in enumerate(statements) if "FOR UPDATE" in sql and "FROM lists" in sql)
+    item_reads = [i for i, sql in enumerate(statements) if sql.startswith("SELECT") and "list_items" in sql]
+    assert item_reads and min(item_reads) > lock_at
 
 
 def test_import_stops_adding_to_a_list_at_the_list_cap(client, alice, monkeypatch):
