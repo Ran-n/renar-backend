@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.211065
-Revised: 2026/12/07 15:39:10.882416
+Revised: 2026/12/09 08:57:01.111475
 
 The signed-in admin's own Security page: how many recovery codes are left,
 and "New recovery codes", which asks for a current authenticator code and
@@ -11,25 +11,22 @@ authenticator set-up (enrol.py), shown once with "I saved them".
 """
 
 import html
-import logging
 
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ...models import AdminAccount
-from ...users import admin_login, admin_recovery, security
+from ...users import admin_recovery
 from ...users.admin_session import AdminUser
 from ...users.auth import require_admin as _require_admin
 from ._guard import require_strong
 from ._html import _P, admin_document
 from ._panel_ui import PANEL_UI_CSS, card, code_field, notice
 from ._panel_ui import error as error_html
-from .login import WRONG_CODE, strike
+from ._reauth import confirm_with_code
 
 router = APIRouter()
-_log = logging.getLogger(__name__)
 
 _ICON = "&#x1F511;"
 _CSS = (
@@ -153,12 +150,9 @@ def new_recovery_codes(
     db: Session = Depends(get_db),
 ):
     admin: AdminUser = request.state.admin
-    account = db.get(AdminAccount, admin.user_id)
-    if not admin_login.use_authenticator_code(db, account, code):
-        ip = security.client_ip(request)
-        _log.warning("admin %s: new recovery codes refused, wrong authenticator code ip=%s", admin.username, ip)
-        strike(ip)
-        return HTMLResponse(_security_page(db, admin, error=WRONG_CODE), status_code=401)
+    refusal = confirm_with_code(request, db, admin, code=code)
+    if refusal is not None:
+        return HTMLResponse(_security_page(db, admin, error=refusal.message), status_code=refusal.status_code)
     return HTMLResponse(
         codes_page(admin_recovery.replace_codes(db, admin.user_id)), headers={"Cache-Control": "no-store"}
     )

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.456017
-Revised: 2026/12/07 15:39:10.353446
+Revised: 2026/12/09 08:57:01.080011
 
 Phones: pair a phone with the signed-in admin account, list and remove them.
 The JSON routes the paired phone signs in with are in phone_auth.py.
@@ -25,14 +25,13 @@ from sqlalchemy.orm import Session
 
 from ...config import settings
 from ...database import get_db
-from ...models import AdminAccount
-from ...users import admin_devices, admin_login, admin_session, security
+from ...users import admin_devices, admin_session
 from ...users.auth import require_admin as _require_admin
 from ._guard import require_strong
 from ._html import _P, _fmt_ts, admin_document
 from ._panel_ui import PANEL_UI_CSS, card, code_field
 from ._panel_ui import error as error_html
-from .login import WRONG_CODE, strike
+from ._reauth import confirm_with_code
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -123,9 +122,9 @@ def pair_code(
     db: Session = Depends(get_db),
 ):
     admin = request.state.admin
-    if not admin_login.use_authenticator_code(db, db.get(AdminAccount, admin.user_id), code):
-        strike(security.client_ip(request))
-        return HTMLResponse(_devices_page(db, admin, error=WRONG_CODE), status_code=401)
+    refusal = confirm_with_code(request, db, admin, code=code)
+    if refusal is not None:
+        return HTMLResponse(_devices_page(db, admin, error=refusal.message), status_code=refusal.status_code)
     pairing = admin_devices.new_pairing_code(admin.user_id)
     qr = segno.make(json.dumps(qr_payload(request, pairing))).svg_inline(scale=4, dark="#000", light="#fff")
     body = f"""<p class="pu-lead">Scan this with the renar admin app</p>

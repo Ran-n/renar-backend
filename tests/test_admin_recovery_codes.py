@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.299709
-Revised: 2026/12/07 15:39:15.195554
+Revised: 2026/12/09 08:50:41.238242
 
 Recovery codes for admin accounts (users/admin_recovery.py and the Security
 page): ten shown once at the end of the authenticator set-up, each signing
@@ -91,7 +91,7 @@ def test_new_codes_need_a_right_authenticator_code(client, ada, clock):
 
     r = client.post("/admin/security/recovery-codes", data={"code": "000000"})
 
-    assert r.status_code == 401 and strikes() == 1
+    assert r.status_code == 401 and strikes() == 0  # signed in already: no abuse strike
     _fresh(client)
     assert sign_in(client, code=old[0]).status_code == 303  # the old ones still work
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/07 15:39:14.867215
+Revised: 2026/12/09 08:50:41.177856
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -68,9 +68,10 @@ _qr = devices_router.qr_payload
 
 
 def test_pairing_needs_a_current_authenticator_code(client, enrolled, clock, issued):
+    # a signed-in admin's slip: refused, but never an abuse strike (tests/test_admin_reauth.py)
     before = strikes()
     r = client.post("/admin/devices/pair-code", data={"code": "000000"})
-    assert r.status_code == 401 and not issued and strikes() == before + 1
+    assert r.status_code == 401 and not issued and strikes() == before
 
 
 def test_a_new_phone_shows_on_the_dashboard_for_a_week(client, enrolled, clock, issued, pairing):

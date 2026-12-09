@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.764624
-Revised: 2026/12/07 15:39:12.607381
+Revised: 2026/12/09 08:50:40.988659
 
 Checking what someone types on the admin sign-in and enrolment pages.
 
@@ -21,6 +21,7 @@ only the code step (check_code); one without signs in with the password alone
 and has to set one up (users/admin_enrol.py).
 """
 
+import enum
 import logging
 import time
 from dataclasses import dataclass
@@ -86,23 +87,38 @@ def _may_sign_in(user: User) -> bool:
     return not user.banned and user.deletion_requested_at is None
 
 
-def use_authenticator_code(db: Session, account: AdminAccount, code: str, *, now: float | None = None) -> bool:
+class CodeCheck(enum.Enum):
+    """What an authenticator code turned out to be."""
+
+    ACCEPTED = "accepted"
+    WRONG = "wrong"
+    REUSED = "reused"  # right, but its time step was already used
+
+
+def check_authenticator_code(db: Session, account: AdminAccount, code: str, *, now: float | None = None) -> CodeCheck:
     """Accept ``code`` for ``account`` once: locks the row, checks the step is
     newer than the last used one and records it. Commits."""
     locked = db.get(AdminAccount, account.user_id, with_for_update=True, populate_existing=True)
     if locked is None or locked.totp_secret_enc is None:
         db.rollback()
-        return False
+        return CodeCheck.WRONG
     secret = admin_crypto.decrypt(secret_key(db), locked.user_id, locked.totp_secret_enc)
     step = matching_step(secret, code, now)
-    if step is None or (locked.totp_last_step is not None and step <= locked.totp_last_step):
+    if step is None:
         db.rollback()
-        if step is not None:
-            _log.warning("admin login refused for user id=%s: authenticator code reused", locked.user_id)
-        return False
+        return CodeCheck.WRONG
+    if locked.totp_last_step is not None and step <= locked.totp_last_step:
+        db.rollback()
+        _log.warning("admin code refused for user id=%s: authenticator code reused", locked.user_id)
+        return CodeCheck.REUSED
     locked.totp_last_step = step
     db.commit()
-    return True
+    return CodeCheck.ACCEPTED
+
+
+def use_authenticator_code(db: Session, account: AdminAccount, code: str, *, now: float | None = None) -> bool:
+    """check_authenticator_code, for a caller that treats a reused code as a wrong one."""
+    return check_authenticator_code(db, account, code, now=now) is CodeCheck.ACCEPTED
 
 
 def check_password(db: Session, username: str, password: str) -> SignIn | None:

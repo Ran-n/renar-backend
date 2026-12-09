@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/08 19:08:46.687677
++ Revised: 	2026/12/09 09:03:37.597237
 -->
 
 # Anti-abuse system
@@ -162,7 +162,14 @@ A failed admin sign-in (`POST <ADMIN_PATH>/login`: wrong username or
 password; `POST <ADMIN_PATH>/login/code`: wrong authenticator or recovery
 code; or a wrong code on `POST <ADMIN_PATH>/enrol` while an
 account sets up its authenticator) records a strike too, through the same escalation,
-and its temp ban applies from the very next request. An IP in Exempt IPs
+and its temp ban applies from the very next request. A code asked of an
+admin who is already signed in (Pair a phone, New recovery codes) is
+different: the session already proves the password and a code, so a wrong
+one is never a strike. It spends the account's code budget instead (the
+code step's, `TOO_MANY_CODES` and 429 past it), and a code whose time step
+was already used says so ("That code was just used"). On 2026-12-09 the
+code still on screen after signing in, typed into Pair a phone, banned the
+admin's address for an hour. An IP in Exempt IPs
 never gets one, so keep the operator's own IP there, but only a fixed IP of
 the operator's own: a VPN or Cloudflare WARP exit address is shared with
 strangers, who would then be exempt too (an operator IP added in December
