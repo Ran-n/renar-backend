@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/09 09:03:48.243260
++ Revised: 	2026/12/09 09:37:20.567642
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.28.1] - 2026-12-09
 
 ### Fixed
 - A show you are caught up on leaves Home's in-progress list even when you never marked its earlier seasons, instead of offering to mark the next episode, which hasn't aired; only aired episodes after the last one you watched keep it there

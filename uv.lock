@@ -2058,7 +2058,7 @@ wheels = [
 
 [[package]]
 name = "renar-backend"
-version = "0.28.0"
+version = "0.28.1"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
