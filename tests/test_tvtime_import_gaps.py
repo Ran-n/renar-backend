@@ -2352,6 +2352,27 @@ def test_import_show_skipped_when_upsert_returns_none_no_error(client, alice, mo
     assert summary["errors"] == 0
 
 
+def test_the_import_takes_the_list_row_lock_before_it_reads_the_items(client, alice, monkeypatch):
+    """Regression: the import read a list's items and added to them without the row
+    lock the app's add takes, so two writers could both pass the cap. It now takes
+    the same lock first, for each list it writes."""
+    user, _headers = alice
+    _patch_tmdb(monkeypatch)
+    monkeypatch.setattr(imports_mod, "_find_tv_by_tvdb", {"200": {"id": 501, "name": "First"}}.get)
+    locked: list[str] = []
+    real_lock = imports_mod.lock_list_for_add
+
+    def recording_lock(db, lst):
+        locked.append(lst.name)
+        real_lock(db, lst)
+
+    monkeypatch.setattr(imports_mod, "lock_list_for_add", recording_lock)
+    objects = _objects_str({"type": "series", "id": "200", "uuid": "s1"})
+    summary = _run(user["id"], _build_zip(lists=[_make_list_row(name="Locked", objects=objects)]))
+    assert summary.get("error") is None
+    assert locked == ["Locked"]
+
+
 def test_import_stops_adding_to_a_list_at_the_list_cap(client, alice, monkeypatch):
     """Regression: the import wrote list items past the cap the app's own add
     obeys (MAX_ITEMS_PER_LIST), leaving a list that can't be reordered. Past

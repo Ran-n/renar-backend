@@ -86,7 +86,7 @@ class ListDetailOut(BaseModel):
 class PublicUserOut(BaseModel):
     """Public profile shape returned by /users/search, /users/{user_id},
     /users/{user_id}/following, and /users/{user_id}/followers.
-    Mirrors _public_users_batch() in routers/social.py field-for-field."""
+    Mirrors public_users_batch() in routers/social.py field-for-field."""
 
     id: int
     username: str

@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from ..catalog.titles import TitleSpec, find_or_create_title, find_title
 from ..database import get_db, is_unique_violation
+from ..list_locks import lock_list_for_add
 from ..models import List, ListItem, User
 from ..schemas import ListCreate, ListDetailOut, ListItemCreate, ListItemOut, ListItemReorder, ListOut, ListUpdate
 from ..schemas.lists import MAX_ITEMS_PER_LIST
@@ -81,13 +82,6 @@ def _get_owned_list_with_items(db: Session, list_id: int, me: User) -> List:
     return _owned_list_or_404(db, list_id, me, query=query)
 
 
-def _lock_list_for_add(db: Session, lst: List) -> None:
-    """Serialises adds to one list, so the size cap holds under concurrency: the
-    row lock lasts to the commit, and the items are read again under it."""
-    db.execute(select(List.id).where(List.id == lst.id).with_for_update()).one()
-    db.refresh(lst, attribute_names=["items"])
-
-
 @router.get("", response_model=list[ListOut])
 def list_lists(db: Session = Depends(get_db), me: User = Depends(get_current_user)):
     # Counted in SQL: the overview needs how many items, never the items.
@@ -135,7 +129,7 @@ def add_list_item(
     me: User = Depends(get_current_user),
 ):
     lst = _get_owned_list_with_items(db, list_id, me)
-    _lock_list_for_add(db, lst)
+    lock_list_for_add(db, lst)
     _require_target(data.tmdb_id, data.title)
     if data.tmdb_id is not None and not data.title:
         # a Title row may not exist yet, and one cannot be created nameless

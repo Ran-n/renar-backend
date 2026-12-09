@@ -32,6 +32,7 @@ A production deploy whose rollback is refused by an upgrade with no way back giv
 - A profile's follower and following counts leave out banned accounts, and a banned account's rank no longer counts toward the total
 - A banned account is hidden from search, the activity feed, follower and following lists, title-page comments and reviews, and its profile and library answer 410 "This account is suspended" with nothing else about it; unbanning brings all of it back
 - Signing up, renaming or changing an e-mail address answers "already taken" only for a real duplicate name or address; any other database refusal is logged and reported as an error instead of being passed off as a taken name
+- A TV Time import takes the same list lock as the app's add, so two writers can't both pass a list's cap
 - Banned accounts are left out of lists through one subquery, so the cost of a list page doesn't grow with the number of bans
 - A banned account is left out of your blocked-users list while it is banned, and comes back when it is unbanned
 - Changing an e-mail address, an admin's account edit and adding a list item answer 409 only for a real duplicate; any other database error is logged and raised

@@ -71,6 +71,7 @@ from ..catalog.titles import (
 from ..catalog.watch_dates import refresh_last_watched
 from ..catalog.watch_next import restamp_last_watched
 from ..database import SessionLocal
+from ..list_locks import lock_list_for_add
 from ..models import (
     Comment,
     DateOrigin,
@@ -1500,7 +1501,9 @@ class _Import:
         db, summary = self.db, self.summary
         # Reconcile by (user_id, name): re-import merges items into the
         # existing list rather than creating a second one with the same name.
-        lst, existing_items = self._get_or_create_list(_list_name(row))
+        lst, _existing = self._get_or_create_list(_list_name(row))
+        lock_list_for_add(db, lst)  # the same lock the app's add takes: the cap check below sees every committed add
+        existing_items = lst.items
         existing_title_ids: set[int] = {item.title_id for item in existing_items}
         next_pos = max((item.position for item in existing_items), default=-1) + 1
         for obj in _parse_list_objects((row.get("objects") or "").strip()):
