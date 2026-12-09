@@ -13,7 +13,7 @@ symmetric rule lives in one place.
 
 import logging
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,12 +43,27 @@ def blocked_pair_ids(db: Session, me_id: int) -> set[int]:
     return {blocked if blocker == me_id else blocker for blocker, blocked in rows}
 
 
-def hidden_user_ids(db: Session, me_id: int) -> set[int]:
-    """The users whose content is left out of lists and pages for `me_id`: every
-    block either way, plus every banned account (for everyone). The banned set is
-    small, so it is read whole; unbanning an account shows it again."""
-    banned = set(db.scalars(select(User.id).where(User.banned.is_(True))))
-    return blocked_pair_ids(db, me_id) | banned
+def hidden_filter(db: Session, me_id: int, column):
+    """A SQL condition keeping the rows whose `column` user is neither blocked with
+    `me_id` (either way) nor banned. The banned part is a subquery, so its cost
+    doesn't grow with the number of bans; unbanning an account shows it again."""
+    banned = select(User.id).where(User.banned.is_(True))
+    return and_(column.not_in(list(blocked_pair_ids(db, me_id))), column.not_in(banned))
+
+
+def hidden_among(db: Session, me_id: int, user_ids) -> set[int]:
+    """The ids in `user_ids` hidden from `me_id` (blocked either way, or banned):
+    one query for the banned ones among them."""
+    ids = set(user_ids)
+    if not ids:
+        return set()
+    banned = set(db.scalars(select(User.id).where(User.id.in_(ids), User.banned.is_(True))))
+    return (blocked_pair_ids(db, me_id) & ids) | banned
+
+
+def is_hidden(db: Session, me_id: int, user_id: int) -> bool:
+    """Whether one user is hidden from `me_id` (see hidden_among)."""
+    return user_id in hidden_among(db, me_id, [user_id])
 
 
 def block_user(db: Session, blocker_id: int, blocked_id: int) -> bool:

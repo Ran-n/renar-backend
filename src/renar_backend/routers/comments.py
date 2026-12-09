@@ -21,7 +21,7 @@ from ..database import get_db
 from ..events import publish as publish_event
 from ..models import Comment, CommentLike, CommentReport, EpisodeWatch, LibraryEntry, MediaType, Title, User
 from ..schemas import CommentCreate, CommentOut, ReportCreate
-from ..social.blocks import hidden_user_ids
+from ..social.blocks import hidden_among, hidden_filter, is_hidden
 from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_scope
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
@@ -157,17 +157,17 @@ class ThreadQuery:
     offset: Annotated[int, Query(ge=0)] = 0
 
 
-def _root_page(db: Session, title_id: int, q: ThreadQuery, *, blocked: set[int]) -> list[int]:
-    """The ids of one page of top-level comments, in ``q.sort`` order. Blocked
-    authors are filtered in SQL so the page limit counts visible comments only."""
+def _root_page(db: Session, title_id: int, q: ThreadQuery, *, hidden) -> list[int]:
+    """The ids of one page of top-level comments, in ``q.sort`` order. Hidden
+    authors (see hidden_filter) are filtered in SQL so the page limit counts
+    visible comments only."""
     roots = db.query(Comment.id).filter(
         Comment.title_id == title_id,
         Comment.season == q.season,
         Comment.episode == q.episode,
         Comment.parent_id.is_(None),  # replies come nested under their parent
+        hidden,
     )
-    if blocked:
-        roots = roots.filter(Comment.user_id.notin_(blocked))
     # id breaks ties between comments stamped in the same instant, so the
     # two directions are exact mirrors of each other
     ordered = roots.order_by(*_ROOT_ORDER[q.sort]).offset(q.offset).limit(THREAD_PAGE_SIZE)
@@ -188,13 +188,13 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     target = find_title(db, TitleSpec(q.media_type, tmdb_id=q.tmdb_id, title=q.title))
     if target is None:  # nobody has tracked or commented on this title yet
         return []
-    blocked = hidden_user_ids(db, me.id)
-    root_ids = _root_page(db, target.id, q, blocked=blocked)
+    root_ids = _root_page(db, target.id, q, hidden=hidden_filter(db, me.id, Comment.user_id))
     if not root_ids:
         return []
     by_id, children_by_parent = load_thread(db, root_ids)
-    if blocked:
-        children_by_parent = _without_authors(children_by_parent, blocked)
+    hidden_authors = hidden_among(db, me.id, {c.user_id for c in by_id.values()})
+    if hidden_authors:
+        children_by_parent = _without_authors(children_by_parent, hidden_authors)
     all_comments = list(by_id.values())
     scope = _ThreadScope(target.id, q.season, q.episode)
     watch_info = _build_watch_info(db, {c.user_id for c in all_comments}, scope)
@@ -224,7 +224,7 @@ def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: T
     parent = db.get(Comment, data.parent_id)
     # A blocked pair can't reply to each other; same answer as a comment
     # that doesn't exist, so a block can't be detected by probing.
-    if parent is None or parent.user_id in hidden_user_ids(db, me.id):
+    if parent is None or is_hidden(db, me.id, parent.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found")
     root_title_id, root_season, root_episode = resolve_root_scope(db, parent)
     if root_title_id != target.id or root_season != data.season or root_episode != data.episode:
@@ -293,7 +293,7 @@ def _set_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None
     must exist, and tell the caller's other sessions when it changed. A
     comment hidden by a block answers like a missing one."""
     comment = db.get(Comment, comment_id)
-    if comment is None or comment.user_id in hidden_user_ids(db, me.id):
+    if comment is None or is_hidden(db, me.id, comment.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
         publish_event(me.id, "comment_changed")
@@ -349,7 +349,7 @@ def report_comment(
 ):
     comment = db.get(Comment, comment_id)
     # A comment hidden by a block answers like a missing one, as for reactions.
-    if comment is None or comment.user_id in hidden_user_ids(db, me.id):
+    if comment is None or is_hidden(db, me.id, comment.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if comment.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own comment")

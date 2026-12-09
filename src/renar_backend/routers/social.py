@@ -21,7 +21,7 @@ from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
 from ..database import get_db, is_unique_violation
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
 from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
-from ..social.blocks import blocked_pair_ids, hidden_user_ids, lock_pair
+from ..social.blocks import blocked_pair_ids, hidden_filter, lock_pair
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
@@ -193,9 +193,7 @@ def search_users(
     me: User = Depends(get_current_user),
 ):
     query = db.query(User).filter(User.username.ilike(f"%{escape_like(q)}%", escape="\\"), User.id != me.id)
-    blocked = hidden_user_ids(db, me.id)
-    if blocked:
-        query = query.filter(User.id.notin_(blocked))
+    query = query.filter(hidden_filter(db, me.id, User.id))
     users = query.limit(20).all()
     return public_users_batch(users, me, db)
 
@@ -303,9 +301,7 @@ def _follow_list(db: Session, me: User, user_id: int, *, query: _FollowQuery) ->
     limit = _DEFAULT_LIST_LIMIT if query.limit is None else query.limit
     shown_column = getattr(Follow, query.side.shown)
     statement = db.query(Follow).filter(getattr(Follow, query.side.owned) == user_id)
-    blocked = hidden_user_ids(db, me.id)
-    if blocked:
-        statement = statement.filter(shown_column.notin_(blocked))
+    statement = statement.filter(hidden_filter(db, me.id, shown_column))
     follows = statement.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(query.offset).limit(limit).all()
     shown_ids = [getattr(follow, query.side.shown) for follow in follows]
     users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_(shown_ids))}
@@ -378,9 +374,7 @@ def activity_feed(
         .options(*WITH_TITLE_GENRES)
         .filter(LibraryEntry.user_id.in_(followed))
     )
-    blocked = hidden_user_ids(db, me.id)
-    if blocked:
-        query = query.filter(LibraryEntry.user_id.notin_(blocked))
+    query = query.filter(hidden_filter(db, me.id, LibraryEntry.user_id))
     entries = (
         query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
         .offset(offset)
