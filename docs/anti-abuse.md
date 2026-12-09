@@ -110,6 +110,12 @@ owner out from elsewhere. The wait holds no database connection, and at most
 that cap gets the same `401` at once, without the delay. The two guesses that run only after the password was
 proven (the admin code step, and `/auth/change_password`) keep the account-wide
 refusal, since a stranger can't reach them.
+
+The 4-wait cap matters only for distributed guessing. One address is admitted
+at most `LOGIN_BACKOFF_THRESHOLD` (5) password attempts per name per window,
+counted atomically before each check, and the account-wide ceiling (30) needs
+at least six addresses, so one source never reaches the delay with concurrent
+wrong passwords.
 `/auth/change_password` counts its own wrong guesses separately, so failed
 sign-ins by strangers can't keep the owner from changing the password. Two
 independent trackers:

@@ -77,10 +77,13 @@ def clear_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: 
 
 
 def reaction_counts(reactions: list, user_id: int) -> dict:
-    """The four reaction fields every reactable API object carries."""
+    """The four reaction fields every reactable API object carries. A banned
+    account's reaction is left out of the counts (its row needs `user` loaded);
+    unbanning counts it again."""
+    counted = [r for r in reactions if not r.user.banned]
     return {
-        "likes": sum(1 for r in reactions if r.value > 0),
-        "dislikes": sum(1 for r in reactions if r.value < 0),
-        "liked_by_me": any(r.user_id == user_id and r.value > 0 for r in reactions),
-        "disliked_by_me": any(r.user_id == user_id and r.value < 0 for r in reactions),
+        "likes": sum(1 for r in counted if r.value > 0),
+        "dislikes": sum(1 for r in counted if r.value < 0),
+        "liked_by_me": any(r.user_id == user_id and r.value > 0 for r in counted),
+        "disliked_by_me": any(r.user_id == user_id and r.value < 0 for r in counted),
     }

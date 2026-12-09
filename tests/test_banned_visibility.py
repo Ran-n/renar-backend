@@ -229,3 +229,39 @@ def test_the_admin_listing_still_shows_a_banned_account(client, admin_enabled, b
     r = client.get("/admin/users", headers=admin_enabled)
     assert r.status_code == 200
     assert "bob" in r.text
+
+
+def test_a_banned_account_can_export_its_own_data_and_nothing_else(client, alice):
+    """GDPR access and portability: a banned account keeps its own export (request,
+    status, download) with the token it already holds; every other route still
+    answers 403 with the ban."""
+    alice_user, headers = alice
+    _set_banned(alice_user["id"], True)
+    assert client.post("/export/data", headers=headers).status_code == 202
+    assert client.get("/export/data/status", headers=headers).status_code == 200
+    assert client.get("/export/data/download", headers=headers).status_code != 403
+    r = client.get("/media", headers=headers)
+    assert r.status_code == 403
+    assert r.json()["detail"] == "This account has been banned"
+
+
+def test_a_banned_reactors_likes_and_dislikes_leave_the_counts_until_unbanned(client, alice, bob):
+    """A banned account's like or dislike on a comment or review isn't counted; the
+    reactor's own view and the author's view both drop it, and unbanning counts it again."""
+    alice_user, alice_headers = alice
+    bob_user, bob_headers = bob
+    comment = _comment(client, alice_headers, "A classic.")
+    review = _review(client, alice_user, alice_headers)
+    assert client.post(f"/comments/{comment['id']}/like", headers=bob_headers).status_code == 204
+    assert client.post(f"/media/reviews/{review['id']}/dislike", headers=bob_headers).status_code == 204
+
+    def counts() -> tuple:
+        thread = client.get("/comments", params=FILM, headers=alice_headers).json()
+        reviews = client.get("/media/reviews", params={**FILM, "title": "Heat"}, headers=alice_headers).json()
+        return (thread[0]["likes"], reviews[0]["dislikes"])
+
+    assert counts() == (1, 1)
+    _set_banned(bob_user["id"], True)
+    assert counts() == (0, 0)
+    _set_banned(bob_user["id"], False)
+    assert counts() == (1, 1)

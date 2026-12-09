@@ -22,7 +22,7 @@ from ..database import SessionLocal, get_db
 from ..models import ExportJob, User, utcnow
 from ..schemas import ExportRequestedOut, ExportStatusOut
 from ..users import export_queue
-from ..users.auth import get_current_user
+from ..users.auth import get_current_user_even_banned
 from ..users.export import export_expiry_days, export_is_ready, export_path
 
 router = APIRouter(prefix="/export", tags=["export"])
@@ -46,7 +46,7 @@ def _format_retry_at(retry_at: datetime) -> str:
 
 
 @router.post("/data", status_code=status.HTTP_202_ACCEPTED, response_model=ExportRequestedOut)
-def request_export(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def request_export(user: User = Depends(get_current_user_even_banned), db: Session = Depends(get_db)):
     live = export_queue.status(user.id)
     if live and live["state"] in ("queued", "processing"):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export is already in progress")
@@ -80,7 +80,7 @@ def request_export(user: User = Depends(get_current_user), db: Session = Depends
 
 
 @router.get("/data/status", response_model=ExportStatusOut, response_model_exclude_none=True)
-def export_status(user: User = Depends(get_current_user)):
+def export_status(user: User = Depends(get_current_user_even_banned)):
     live = export_queue.status(user.id)
     if live is not None and live["state"] in ("queued", "processing"):
         return live
@@ -113,7 +113,7 @@ def export_status(user: User = Depends(get_current_user)):
 
 
 @router.get("/data/download")
-def download_export(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+def download_export(user: User = Depends(get_current_user_even_banned), db: Session = Depends(get_db)):
     job = db.get(ExportJob, user.id)
     if not export_is_ready(job, user):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No export ready for this account")

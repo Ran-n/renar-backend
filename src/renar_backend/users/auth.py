@@ -114,6 +114,17 @@ def user_id_from_token(token: str) -> int | None:
 
 
 def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    return _authenticated(token, db, allow_banned=False)
+
+
+def get_current_user_even_banned(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> User:
+    """The caller's own user for the data-export routes only: a banned account keeps
+    its right of access and portability (GDPR), so its valid token still works there.
+    Every other route uses get_current_user, which refuses a banned account."""
+    return _authenticated(token, db, allow_banned=True)
+
+
+def _authenticated(token: str, db: Session, *, allow_banned: bool) -> User:
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Invalid or expired token",
@@ -133,7 +144,7 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
         issued_at is None or datetime.fromtimestamp(issued_at, UTC) < user.password_changed_at
     ):
         raise credentials_error
-    if user.banned:
+    if user.banned and not allow_banned:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been banned")
     _touch_activity(user, db)
     return user

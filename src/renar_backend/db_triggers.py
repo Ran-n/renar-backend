@@ -538,8 +538,62 @@ EXECUTE FUNCTION trg_users_counted();
 # which always has a row to update since a media_items row can't exist
 # without its title already existing.
 RATING_AGGREGATES_TRIGGER_SQL = """
+-- A banned owner's ratings count nowhere: they are left out of every total here,
+-- and a ban or an unban moves the user's contributions out or back in the same
+-- transaction (trg_users_ratings_banned). A row whose owner is missing (its
+-- media item is already gone) is skipped the same way.
+CREATE OR REPLACE FUNCTION _rating_owner_counts(p_user_id integer) RETURNS boolean AS $$
+    SELECT EXISTS (SELECT 1 FROM users WHERE id = p_user_id AND NOT banned);
+$$ LANGUAGE sql STABLE;
+
+CREATE OR REPLACE FUNCTION _apply_user_ratings(p_user_id integer, p_sign integer) RETURNS void AS $$
+BEGIN
+    UPDATE titles t
+    SET rating_sum = t.rating_sum + p_sign * a.s,
+        rating_count = t.rating_count + p_sign * a.c
+    FROM (
+        SELECT mi.title_id, SUM(mi.rating) AS s, COUNT(*) AS c
+        FROM media_items mi
+        WHERE mi.user_id = p_user_id AND mi.rating IS NOT NULL
+        GROUP BY mi.title_id
+    ) a
+    WHERE t.id = a.title_id;
+
+    INSERT INTO episode_rating_aggregates (title_id, season, episode, rating_sum, rating_count)
+    SELECT mi.title_id, ew.season, ew.episode, p_sign * SUM(ew.rating), p_sign * COUNT(*)
+    FROM episode_watches ew
+    JOIN media_items mi ON mi.id = ew.media_item_id
+    WHERE mi.user_id = p_user_id AND ew.rating IS NOT NULL
+    GROUP BY mi.title_id, ew.season, ew.episode
+    ON CONFLICT (title_id, season, episode) DO UPDATE
+    SET rating_sum = episode_rating_aggregates.rating_sum + EXCLUDED.rating_sum,
+        rating_count = episode_rating_aggregates.rating_count + EXCLUDED.rating_count;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE FUNCTION trg_users_ratings_banned() RETURNS trigger AS $$
+BEGIN
+    IF NEW.banned THEN
+        PERFORM _apply_user_ratings(NEW.id, -1);
+    ELSE
+        PERFORM _apply_user_ratings(NEW.id, 1);
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS users_ratings_banned_update ON users;
+CREATE TRIGGER users_ratings_banned_update
+AFTER UPDATE ON users
+FOR EACH ROW
+WHEN (OLD.banned IS DISTINCT FROM NEW.banned)
+EXECUTE FUNCTION trg_users_ratings_banned();
+
 CREATE OR REPLACE FUNCTION trg_media_items_rating() RETURNS trigger AS $$
 BEGIN
+    IF NOT _rating_owner_counts(CASE WHEN TG_OP = 'DELETE' THEN OLD.user_id ELSE NEW.user_id END) THEN
+        RETURN COALESCE(NEW, OLD);
+    END IF;
     IF TG_OP = 'DELETE' THEN
         IF OLD.rating IS NOT NULL THEN
             UPDATE titles SET rating_sum = rating_sum - OLD.rating, rating_count = rating_count - 1
@@ -599,6 +653,7 @@ EXECUTE FUNCTION trg_media_items_rating();
 CREATE OR REPLACE FUNCTION trg_episode_watches_rating() RETURNS trigger AS $$
 DECLARE
     v_title_id integer;
+    v_owner integer;
     v_season integer;
     v_episode integer;
     delta_sum integer;
@@ -608,7 +663,7 @@ BEGIN
         IF OLD.rating IS NULL THEN
             RETURN OLD;
         END IF;
-        SELECT title_id INTO v_title_id FROM media_items WHERE id = OLD.media_item_id;
+        SELECT title_id, user_id INTO v_title_id, v_owner FROM media_items WHERE id = OLD.media_item_id;
         v_season := OLD.season;
         v_episode := OLD.episode;
         delta_sum := -OLD.rating;
@@ -617,18 +672,22 @@ BEGIN
         IF NEW.rating IS NULL THEN
             RETURN NEW;
         END IF;
-        SELECT title_id INTO v_title_id FROM media_items WHERE id = NEW.media_item_id;
+        SELECT title_id, user_id INTO v_title_id, v_owner FROM media_items WHERE id = NEW.media_item_id;
         v_season := NEW.season;
         v_episode := NEW.episode;
         delta_sum := NEW.rating;
         delta_count := 1;
     ELSE -- UPDATE, rating changed (guarded by the trigger's own WHEN clause)
-        SELECT title_id INTO v_title_id FROM media_items WHERE id = NEW.media_item_id;
+        SELECT title_id, user_id INTO v_title_id, v_owner FROM media_items WHERE id = NEW.media_item_id;
         v_season := NEW.season;
         v_episode := NEW.episode;
         delta_sum := COALESCE(NEW.rating, 0) - COALESCE(OLD.rating, 0);
         delta_count := (CASE WHEN NEW.rating IS NOT NULL THEN 1 ELSE 0 END)
                       - (CASE WHEN OLD.rating IS NOT NULL THEN 1 ELSE 0 END);
+    END IF;
+
+    IF v_title_id IS NULL OR NOT _rating_owner_counts(v_owner) THEN
+        RETURN COALESCE(NEW, OLD);
     END IF;
 
     INSERT INTO episode_rating_aggregates (title_id, season, episode, rating_sum, rating_count)
@@ -645,6 +704,13 @@ DROP TRIGGER IF EXISTS episode_watches_rating_iud ON episode_watches;
 CREATE TRIGGER episode_watches_rating_iud
 AFTER INSERT OR DELETE ON episode_watches
 FOR EACH ROW EXECUTE FUNCTION trg_episode_watches_rating();
+
+DROP TRIGGER IF EXISTS episode_watches_rating_update ON episode_watches;
+CREATE TRIGGER episode_watches_rating_update
+AFTER UPDATE ON episode_watches
+FOR EACH ROW
+WHEN (OLD.rating IS DISTINCT FROM NEW.rating)
+EXECUTE FUNCTION trg_episode_watches_rating();
 
 DROP TRIGGER IF EXISTS episode_watches_rating_update ON episode_watches;
 CREATE TRIGGER episode_watches_rating_update

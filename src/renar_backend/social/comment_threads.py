@@ -16,7 +16,7 @@ from collections import defaultdict
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
-from ..models import Comment
+from ..models import Comment, CommentLike
 
 
 def ancestor_depth(db: Session, comment: Comment) -> int:
@@ -112,7 +112,11 @@ def load_thread(db: Session, root_ids: list[int]) -> tuple[dict[int, Comment], d
     all_ids = db.execute(select(ids_cte.c.id)).scalars().all()
     comments = (
         db.query(Comment)
-        .options(selectinload(Comment.author), selectinload(Comment.likes), selectinload(Comment.reports))
+        .options(
+            selectinload(Comment.author),
+            selectinload(Comment.likes).selectinload(CommentLike.user),
+            selectinload(Comment.reports),
+        )
         .filter(Comment.id.in_(all_ids))
         .order_by(Comment.created_at)
         .all()

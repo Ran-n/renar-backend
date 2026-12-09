@@ -1657,6 +1657,8 @@ class ReviewLike(Base):
     value: Mapped[int] = mapped_column(Integer, default=1)
 
     review: Mapped[Review] = relationship(back_populates="likes")
+    # the reacting account: a banned one's reaction is left out of the counts
+    user: Mapped[User] = relationship()
 
 
 class ReviewReport(Base):
@@ -1819,6 +1821,8 @@ class CommentLike(Base):
     value: Mapped[int] = mapped_column(Integer, default=1)
 
     comment: Mapped[Comment] = relationship(back_populates="likes")
+    # the reacting account: a banned one's reaction is left out of the counts
+    user: Mapped[User] = relationship()
 
 
 class CommentReport(Base):

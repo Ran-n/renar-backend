@@ -136,8 +136,10 @@ def purge_expired_exports(db: Session) -> int:
     """Delete the file and ExportJob row for every ready export past its
     account's expiry window (shorter for premium — see
     EXPORT_EXPIRY_DAYS_PREMIUM), so a forgotten download doesn't sit on disk
-    indefinitely — nothing else ever calls delete_export (see that
-    function's own history: it existed but was unreachable before this).
+    indefinitely. delete_export is also called by accounts.delete_account (after
+    its commit) and by export_queue.py, for a zip whose job row is already gone
+    (the build finished after a purge, or the build failed after its row was
+    removed).
     Returns the number of exports purged. Periodic-task entry point is
     social/notifier.py's export cleanup loop; see task_runs.py for the
     admin-configurable schedule/toggle.

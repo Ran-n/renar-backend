@@ -1152,7 +1152,11 @@ request's session is rolled back before the wait, so the pool is never pinned
 by it. Waits are capped at `_MAX_PENALTY_WAITS` (4) per process; past that a
 wrong password is answered at once with the same `401`, unslowed, so a large
 distributed attack can skip the delay. Distributed guessing is slowed, not
-stopped. The two guesses that run only after the password was proven (the admin
+stopped. One source can't reach the delay at all, however many concurrent
+wrong passwords it sends: its per-(name, IP) reservation admits at most
+`login_backoff_threshold` (5) attempts per window, counted atomically before
+each check, and the account-wide ceiling is 30, so a single IP never gets there.
+The 4-wait cap therefore bounds only distributed guessing (6+ addresses). The two guesses that run only after the password was proven (the admin
 code step, `/auth/change_password`) still refuse at the account-wide budget,
 since a stranger can't reach them and that is what keeps an owner from being
 locked out of changing the password.
@@ -3984,6 +3988,30 @@ surface reads the current `banned` flag (`social/blocks.py`,
 
 Why: a `404` makes a suspended account look deleted and leaves users asking
 why it vanished; the notice says what happened without telling anyone why.
+
+### A banned account's ratings and reactions count nowhere, and it keeps its own export (decided 2026-12-09)
+
+The user decided on 2026-12-09 that a banned account's ratings and reactions are
+left out of every total, and that the account keeps its right to export its own
+data. The rules:
+
+- Ratings. `titles.rating_sum`/`rating_count` and `episode_rating_aggregates`
+  count only ratings whose owner isn't banned. The rating triggers skip a banned
+  owner's rows, and the `users` trigger `users_ratings_banned_update` moves a
+  user's contributions out on a ban and back in on an unban, in the same
+  transaction (`_apply_user_ratings`). A row whose owner is gone is skipped the
+  same way, so a deletion never takes a contribution off twice. Migration
+  `ebf19d9add86` recounts once; its downgrade restores the every-owner triggers.
+- Reactions (likes and dislikes on comments and reviews) are counted in Python,
+  so a banned reactor's reaction is simply left out (`reaction_counts`). Nothing
+  is stored, so an unban counts it again.
+- Export. The three export routes (request, status, download) accept the token of
+  a banned account (`get_current_user_even_banned`), so the account can take its
+  own data (GDPR access and portability). Every other route still answers 403 with
+  "This account has been banned".
+
+Why: a stored total that a ban had to rewrite would drift; moving the contribution
+inside the same transaction keeps the total exact at all times.
 
 ### Paired-phone sessions can reset passwords, edit accounts and grant premium (decided 2026-12-08)
 
