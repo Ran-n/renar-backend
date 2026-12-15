@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/15 15:54:30.610624
++ Revised: 	2026/12/15 18:58:47.358944
 -->
 
 # Design decisions
@@ -4880,8 +4880,11 @@ does for comments.
 so for an account that turned an authenticator on (possible inside the
 confirmation grace period) the password alone could point the account at
 another address. It now takes an optional `code` and asks for it when the
-account has an authenticator (401 "Wrong authenticator code", counted against
-the account's code budget), the way the web account-deletion form does. The
+account has an authenticator, the way the web account-deletion form does. A
+request without a code gets 401 `code_required` and counts nothing: the app
+can't know beforehand that the account has an authenticator, so its first,
+code-less try must not spend a guess. A wrong code gets 401 "Wrong
+authenticator code" and is counted against the account's code budget. The
 signed-in `-session` route needs no code: its token was only issued after one.
 
 ### An upstream answer of the wrong shape: skip the field when storing, 502 when serving (2026-12-15 sweep)

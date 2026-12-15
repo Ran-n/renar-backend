@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/15 18:33:34.726648
++ Revised: 	2026/12/15 18:58:47.326300
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Fixed
+- `POST /auth/change-unconfirmed-email` without a code, for an account with an authenticator, answers 401 `code_required` and costs the account no guess (the app can't know beforehand that a code is needed); a wrong code is still counted
 
 ## [0.29.0] - 2026-12-15
 

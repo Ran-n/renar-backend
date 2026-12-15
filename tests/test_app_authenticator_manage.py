@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 04:03:59.313118
-Revised: 2026/12/15 10:12:14.411591
+Revised: 2026/12/15 18:58:47.422651
 
 Managing the app's authenticator while signed in (routers/auth_authenticator.py):
 its status, set-up, new recovery codes and turning it off, and the routes that
@@ -26,7 +26,7 @@ from renar_backend.database import SessionLocal
 from renar_backend.models import User
 from renar_backend.routers.auth_authenticator import ALREADY_ON, NONE_ON, ROLE_KEEPS_IT, START_AGAIN
 from renar_backend.users import admin_accounts, admin_crypto, recovery_codes
-from renar_backend.users.sign_in import WRONG_CODE
+from renar_backend.users.sign_in import CODE_REQUIRED, WRONG_CODE
 
 pytestmark = pytest.mark.regression
 
@@ -178,13 +178,27 @@ def test_fixing_an_unconfirmed_address_needs_the_code_when_an_authenticator_is_o
     set_columns(user_id(), email_confirmed=False)
     before = _email()
 
-    for refused in (_change_unconfirmed(client), _change_unconfirmed(client, "000000")):
-        assert (refused.status_code, refused.json()["detail"]) == (401, WRONG_CODE)
+    missing, wrong = _change_unconfirmed(client), _change_unconfirmed(client, "000000")
+    assert (missing.status_code, missing.json()["detail"]) == (401, CODE_REQUIRED)
+    assert (wrong.status_code, wrong.json()["detail"]) == (401, WRONG_CODE)
     assert _email() == before
 
     r = _change_unconfirmed(client, armed[0].at(clock.now))
     assert (r.status_code, r.json()["email"]) == (200, "new-alice@example.com")
     assert _email() == "new-alice@example.com"
+
+
+def test_asking_for_the_code_costs_the_account_no_guess(client, armed, monkeypatch):
+    # the app can't know beforehand that the account has an authenticator, so its
+    # first, code-less try must not spend the account's code budget
+    from renar_backend.users import sign_in
+
+    guesses = []
+    monkeypatch.setattr(sign_in, "check_guess_allowed", lambda *a: guesses.append(a))
+    set_columns(user_id(), email_confirmed=False)
+
+    assert _change_unconfirmed(client).json()["detail"] == CODE_REQUIRED
+    assert guesses == []
 
 
 # ---------------------------------------------------------------- admin-reset-totp

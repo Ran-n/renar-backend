@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/15 10:12:14.379920
+Revised: 2026/12/15 18:58:47.392349
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -444,8 +444,12 @@ def change_unconfirmed_email(
     user = authenticate(data.username, data.password, ip, db=db)
     # The password alone mustn't rewrite the address of an account with an
     # authenticator: its code is asked too, as the web deletion form does.
+    # No code at all is asked for, not counted: the app can't know beforehand
+    # that the account has one, so its first try mustn't cost a guess.
     if authenticator.is_enabled(db, user.id):
-        sign_in.require_code(db, user, sign_in.CodeAttempt(data.code or "", ip, refused_status=401))
+        if not data.code:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=sign_in.CODE_REQUIRED)
+        sign_in.require_code(db, user, sign_in.CodeAttempt(data.code, ip, refused_status=401))
     return _change_unconfirmed_email(user, data.email, db, background_tasks=background_tasks)
 
 
