@@ -2,12 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.374454
-Revised: 2026/12/07 15:39:15.706852
+Revised: 2026/12/10 19:52:09.490745
 
 Small leftover edge paths: admin session/login guards, the per-request
 episode cache, next-episode lookup when the stored position is stale, the
-unmatched-title retry losing its tmdb_id claim, reviewing a known title by
-tmdb_id alone, and import status for a job that already finished.
+unmatched-title retry losing its catalog claim, reviewing a known title by
+title_id alone, and import status for a job that already finished.
 """
 
 from datetime import timedelta
@@ -151,18 +151,18 @@ def test_retry_unmatched_titles_uses_injected_matchers_and_skips_a_lost_claim(db
 
 
 # ---------------------------------------------------------------------------
-# reviews by tmdb_id alone
+# reviews by title_id alone
 # ---------------------------------------------------------------------------
 
 
-def test_review_by_tmdb_id_alone_targets_the_known_title(client, alice):
+def test_review_by_title_id_alone_targets_the_known_title(client, alice):
     user, headers = alice
     commit_elsewhere(ReviewWhitelist(user_id=user["id"]))
     (title_id,) = commit_elsewhere(Title(media_type=MediaType.film, tmdb_id=949, title="Heat"))
 
     r = client.post(
         "/media/reviews",
-        params={"media_type": "film", "tmdb_id": 949},
+        params={"media_type": "film", "title_id": title_id},
         json={"text": "Still holds up.", "rating": 90},
         headers=headers,
     )

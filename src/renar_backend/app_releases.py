@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:14.056305
-Revised: 2026/12/07 15:39:08.853621
+Revised: 2026/12/14 18:40:21.862057
 
 Android APK hosting for in-app updates.
 
@@ -212,5 +212,9 @@ def delete(db: Session, release_id: int) -> bool:
         path.unlink()
     except FileNotFoundError:
         _log.warning("app release %s %s had no file at %s", release.platform, release.version, path)
+    except OSError as exc:  # the row is gone either way: the file is left for the operator
+        _log.error(
+            "app release %s %s: its file %s could not be removed: %s", release.platform, release.version, path, exc
+        )
     _log.info("deleted app release %s %s", release.platform, release.version)
     return True

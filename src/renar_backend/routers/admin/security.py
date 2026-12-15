@@ -2,11 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.211065
-Revised: 2026/12/09 08:57:01.111475
+Revised: 2026/12/10 03:52:25.439989
 
 The signed-in admin's own Security page: how many recovery codes are left,
 and "New recovery codes", which asks for a current authenticator code and
-replaces them all (users/admin_recovery.py). The same codes page closes the
+replaces them all (users/recovery_codes.py). The same codes page closes the
 authenticator set-up (enrol.py), shown once with "I saved them".
 """
 
@@ -17,7 +17,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ...users import admin_recovery
+from ...users import recovery_codes
 from ...users.admin_session import AdminUser
 from ...users.auth import require_admin as _require_admin
 from ._guard import require_strong
@@ -105,7 +105,7 @@ def codes_page(codes: list[str], next_path: str = _P) -> str:
 
 
 def _recovery_card(db: Session, admin: AdminUser, error: str | None, *, used: bool) -> str:
-    left, total = admin_recovery.codes_left(db, admin.user_id), admin_recovery.CODES_PER_ACCOUNT
+    left, total = recovery_codes.codes_left(db, admin.user_id), recovery_codes.CODES_PER_ACCOUNT
     used_note = notice(f"You signed in with a recovery code. {left} left.") if used else ""
     low = left <= 3
     warning = notice("You are running low: make new codes now.") if low and not used else ""
@@ -154,5 +154,5 @@ def new_recovery_codes(
     if refusal is not None:
         return HTMLResponse(_security_page(db, admin, error=refusal.message), status_code=refusal.status_code)
     return HTMLResponse(
-        codes_page(admin_recovery.replace_codes(db, admin.user_id)), headers={"Cache-Control": "no-store"}
+        codes_page(recovery_codes.replace_codes(db, admin.user_id)), headers={"Cache-Control": "no-store"}
     )

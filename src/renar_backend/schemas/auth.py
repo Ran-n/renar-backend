@@ -2,19 +2,21 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.243507
-Revised: 2026/12/08 16:31:10.679331
+Revised: 2026/12/15 10:12:14.345506
 
 Auth, account and profile schemas: sign-up, email confirmation, tokens, profile and premium styling.
 """
 
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from ..image_urls import artwork_path_of
 from ..models import COUNTDOWN_TIERS, WatchStatus
 from ..users.premium import EPISODE_LABEL_STYLES, PROGRESS_STYLES, THEME_NAMES
-from .common import _HEX_COLOR_RE, CROP_EDGE_SLACK, SafeStr, TrimmedStr, Username, _password_fits_bcrypt
+from .authenticator import AUTHENTICATOR_CODE_MAX
+from .common import _HEX_COLOR_RE, CROP_EDGE_SLACK, TrimmedStr, Username, _password_fits_bcrypt
 
 # ---------- auth ----------
 
@@ -27,6 +29,17 @@ class AccountDetails(BaseModel):
     password: str = Field(min_length=8, max_length=128)
 
     _password_len = field_validator("password")(_password_fits_bcrypt)
+
+
+class UsernameAvailability(BaseModel):
+    """GET /auth/username-available: whether the signup would take this name now.
+    ``reason`` says why not: "taken" (another account, any spelling, or a
+    released name still cooling down: the two answer alike) or "invalid" (the
+    form refuses it, with its own ``message``)."""
+
+    available: bool
+    reason: Literal["taken", "invalid"] | None = None
+    message: str | None = None
 
 
 class UserCreate(AccountDetails):
@@ -113,6 +126,8 @@ class ChangeUnconfirmedEmailRequest(BaseModel):
     username: str
     password: str
     email: EmailStr
+    # A current authenticator code: needed when the account has an authenticator.
+    code: str | None = Field(default=None, max_length=AUTHENTICATOR_CODE_MAX)
 
 
 class ChangeUnconfirmedEmailSessionRequest(BaseModel):
@@ -207,6 +222,8 @@ class UserOut(BaseModel):
     status_colors: dict[str, str] | None = None
     episode_label_style: str = "cross"
     has_seen_welcome: bool = False
+    # Whether signing in asks for an authenticator code (users/authenticator.py).
+    authenticator_enabled: bool = False
 
     @model_validator(mode="after")
     def _pending_change_awaits_a_code(self) -> UserOut:
@@ -223,6 +240,8 @@ class Token(BaseModel):
 class PasswordChange(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)
+    # A current authenticator code: needed when the account has an authenticator.
+    code: str | None = Field(default=None, max_length=AUTHENTICATOR_CODE_MAX)
 
     _password_len = field_validator("new_password")(_password_fits_bcrypt)
 
@@ -292,40 +311,33 @@ class CropBox(BaseModel):
 
 
 class CustomPosterSet(BaseModel):
-    """Exactly one source: an uploaded image, or one of TMDB's alternate
-    posters (downloaded server-side into the image store)."""
+    """Exactly one source: an uploaded image, or one of the catalog's alternate
+    pictures named by its ``artwork_id`` (GET /catalog/{id}/artwork), which the
+    server downloads into the image store."""
 
     # min_length=1 on both: the model validator below decides "which source"
     # with `is None`, but routers/media.py's _resolve_raw_image branches on
     # plain truthiness. An empty string satisfied the validator (not None =
     # "a source was given") yet was falsy at the branch, so `{"image_b64": ""}`
-    # fell through to the TMDB path and called fetch_poster_bytes(None) —
-    # an unhandled httpx TypeError (500). Rejecting empty strings here is what
-    # keeps the two agreeing on what counts as a source. Fuzz-discovered.
+    # fell through to the catalog path and downloaded nothing: an unhandled
+    # error (500). Rejecting empty strings here is what keeps the two agreeing
+    # on what counts as a source. Fuzz-discovered.
     image_b64: str | None = Field(default=None, min_length=1, max_length=8_000_000)
-    tmdb_url: str | None = Field(default=None, min_length=1, max_length=500)
+    artwork_id: str | None = Field(default=None, min_length=1, max_length=300)
 
     @model_validator(mode="after")
     def _exactly_one_source(self) -> CustomPosterSet:
-        if (self.image_b64 is None) == (self.tmdb_url is None):
-            raise ValueError("Provide exactly one of image_b64 or tmdb_url")
-        if self.tmdb_url is not None:
-            if not self.tmdb_url.startswith("https://image.tmdb.org/t/p/"):
-                raise ValueError("tmdb_url must be a TMDB image URL")
-            # httpx refuses any non-printable ASCII character in a URL by
-            # raising httpx.InvalidURL — which does NOT subclass
-            # httpx.HTTPError, so routers/tmdb.py's fetch_poster_bytes never
-            # caught it and a URL like ".../t/p/a\x00b" (prefix-valid, so it
-            # passed the check above) surfaced as an unhandled 500. Mirrors
-            # httpx's own rule so the rejection happens before the network
-            # call. Fuzz-discovered.
-            if any(ch.isascii() and not ch.isprintable() for ch in self.tmdb_url):
-                raise ValueError("tmdb_url must not contain control characters")
+        if (self.image_b64 is None) == (self.artwork_id is None):
+            raise ValueError("Provide exactly one of image_b64 or artwork_id")
+        if self.artwork_id is not None and artwork_path_of(self.artwork_id) is None:
+            raise ValueError("artwork_id must name a picture from the catalog")
         return self
 
 
 class ProfileUpdate(BaseModel):
-    username: SafeStr | None = Field(default=None, min_length=3, max_length=50)
+    # Trimmed; the new name's other checks are in routers/auth.py's _rename,
+    # since the app sends the unchanged (possibly older-rules) name too.
+    username: TrimmedStr | None = Field(default=None, min_length=3, max_length=50)
     email: EmailStr | None = None
     language: str | None = Field(default=None, min_length=2, max_length=10, pattern=r"^[a-z]{2,10}$")
     avatar_b64: str | None = Field(default=None, max_length=8_000_000)  # raw upload, re-encoded server-side

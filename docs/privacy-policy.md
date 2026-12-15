@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/01 10:28:48.737170
++ Revised: 	2026/12/15 08:07:25.070062
 -->
 
 # Privacy Policy — Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 23 November 2026_
+_Last updated: 13 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -44,6 +44,13 @@ profile avatar and background image you upload. Every uploaded image is
 re-encoded on our server, which removes embedded metadata such as camera
 details or location.
 
+**Authenticator.** If you turn on an authenticator (required for accounts
+with a moderator or admin role), we keep its secret encrypted
+(AES-256-GCM, with a key kept outside the database), the time step of the
+last code you used (so the same code can't be used twice), and your ten
+recovery codes only as hashes, each marked once it's used. Turning the
+authenticator off, or deleting your account, removes them.
+
 **Library data.** The titles you track, their watch status and when each status changed, your ratings
 (including per-season and per-episode ratings), notes, an optional link
 you attach to an entry, favorites, per-episode progress, and your watch
@@ -51,6 +58,12 @@ and rewatch history with dates and the clock offset (from UTC) your device had w
 episode image (a premium feature), that image is stored too. Also your
 lists, and the in-app notifications we create about new episodes and
 releases of titles you track.
+
+For books: the pages you've read, your own copy's page count if you set
+it, which edition you have (if you pick one, type or scan its ISBN, or we
+guess one) and your re-reads. An edition's details (ISBN, publisher, year,
+language, page count) come from Open Library and are shared by everyone
+who has that edition.
 
 **Imports.** If you import a TV Time export or a Renar export, we read the
 file to create your library entries, lists and comments, and don't keep
@@ -104,6 +117,11 @@ contacts or advertising ID. We don't sell your data to anyone.
 your login token and some settings on your device so you stay signed in;
 this is strictly necessary for the service you asked for. Cloudflare may
 set strictly necessary security cookies.
+
+**Camera.** On Android, the app can use your camera to scan a book's
+barcode, only when you ask it to. The barcode is read on your phone: no
+picture is stored or sent anywhere, only the ISBN it reads, which is then
+looked up like a typed one.
 
 ## Why we process this data, and on what legal basis
 
@@ -161,18 +179,31 @@ us to share it. We don't sell your data or share it with anyone else.
 
 ## Third-party services we use to fetch content metadata
 
-To show posters, titles, episode lists, and other metadata for the movies
-and shows you track, our server queries:
+To show posters, titles, episode lists, and other metadata for the movies,
+shows and books you track, our server queries:
 
 - **The Movie Database (TMDB)**
 - **TheTVDB** — used only as a fallback to resolve titles TMDB can't
   match, mostly during TV Time imports
+- **Open Library** (run by the Internet Archive) — for books: the text you
+  type in a book search, the ISBN you type or scan, and the ids of the
+  books, editions and covers you open
+- **Wikidata** (run by the Wikimedia Foundation) — to know which films and
+  series are based on which books: only the ids of those titles
 
 These lookups are by title/ID, not by your personal account information:
 we don't send your email, username, or password to these services, and
 images are fetched by our server, so your device doesn't contact them.
 Their own privacy policies govern how they handle the requests we send
 them.
+
+**Update checks from your device.** The desktop app (Windows, Linux and
+macOS) checks for a newer version of itself by asking GitHub
+(api.github.com) and GitLab (gitlab.com) directly, not our server, and
+downloads an update from there. Those requests carry your IP address and
+the app's version (as `User-Agent: Renar/<version>`), never your account
+details. The Android app asks our server instead. GitHub's and GitLab's
+own privacy policies govern those requests.
 
 ## How long we keep it
 
@@ -202,7 +233,8 @@ them.
   disappears from them within 14 days.
 - **Released usernames:** when an account is deleted, we keep only its
   former username and the date for the username cooldown (30 days unless
-  we change it), so nobody else can register it straight away. Nothing else about the account is kept.
+  we change it), so nobody else can register it straight away. Nothing else about the account is kept,
+  apart from moderation decisions about it, for the time given above.
 
 ## Your rights
 

@@ -2,23 +2,26 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.866780
-Revised: 2026/12/07 15:57:13.208611
+Revised: 2026/12/14 18:46:30.358133
 
 Records moderation decisions and sends their e-mails.
 
-Every moderation action in the admin panel calls ``record_and_notify``: it
-writes one ModerationDecision row, then (as a background task, so a slow
-mail server never blocks the admin page) e-mails the statement of reasons
-to the affected user and the outcome to everyone who reported the content.
-The send result is stored on the row and shown on the admin Decisions page;
-a failure is logged by users/mailer.py, never dropped. A row still `pending`
-with no send running in this process (``sending``) lost its e-mail to a
-restart or a crash, and the Decisions page offers to send it again.
+Every moderation action runs in ``moderation_transaction``: it records one
+ModerationDecision per measure (``Ledger.record``), applies the measure, and
+commits once, so the decisions, the measure and its removals exist together
+or not at all. Only after that commit are the e-mails scheduled as background
+tasks (so a slow mail server never blocks the admin page): the statement of
+reasons to the affected user, and the outcome to each reporter, one row per
+reporter (ModerationDecisionReporter) with its own status. A failed send is
+logged by users/mailer.py and its status kept, never dropped; the Decisions
+page offers to send what's still due again (resend.py).
 """
 
 import logging
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -30,6 +33,7 @@ from ..models import (
     MailStatus,
     ModerationAction,
     ModerationDecision,
+    ModerationDecisionReporter,
     ModerationReason,
     ReviewReport,
     User,
@@ -65,13 +69,14 @@ LASTING_ACTIONS = frozenset({ModerationAction.account_suspended, ModerationActio
 class Recipient:
     """Where one e-mail goes, read before the account can disappear."""
 
+    user_id: int
     address: str
     language: str
     username: str
 
     @classmethod
     def of(cls, user: User) -> Recipient:
-        return cls(address=user.email, language=user.language, username=user.username)
+        return cls(user_id=user.id, address=user.email, language=user.language, username=user.username)
 
 
 @dataclass(frozen=True)
@@ -91,6 +96,15 @@ class Measure:
     old_username: str = ""
 
 
+@dataclass(frozen=True)
+class _Scheduled:
+    """A recorded decision whose e-mails go out once its transaction commits."""
+
+    decision_id: int
+    user: Recipient | None
+    new_username: str
+
+
 def sending(decision_id: int) -> bool:
     """Whether this process is about to send (or sending) the decision's e-mails."""
     claimed = _claims.get(decision_id)
@@ -106,25 +120,44 @@ def claim_send(decision_id: int) -> bool:
         return True
 
 
+def release_claim(decision_id: int) -> None:
+    with _claims_lock:
+        _claims.pop(decision_id, None)
+
+
+def lock_row(db: Session, model, key: int):
+    """The row, locked until the transaction ends and read again (never a stale
+    copy the caller holds); None when it's gone. A report that inserts a row
+    referencing it waits for the lock, then finds it gone."""
+    return db.query(model).populate_existing().with_for_update().filter(model.id == key).one_or_none()
+
+
 def _excerpt(content: str | None) -> str | None:
     if not content:
         return None
     return content if len(content) <= EXCERPT_CHARS else content[: EXCERPT_CHARS - 1] + "…"
 
 
-def record_and_notify(db: Session, measure: Measure, background_tasks) -> ModerationDecision:
-    """Write the decision row (committed, so it exists even if the e-mail
-    fails) and schedule its e-mails. Call it before deleting the content or
-    the account, while the user row still exists."""
+def _reporter_rows(measure: Measure) -> list[ModerationDecisionReporter]:
+    """One row per reporter told the outcome, pending until its e-mail is sent."""
+    if not has_reporter_statement(measure.action):
+        return []
+    return [
+        ModerationDecisionReporter(reporter_id=r.user_id, email_status=MailStatus.pending) for r in measure.reporters
+    ]
+
+
+def _new_decision(measure: Measure) -> ModerationDecision:
     now = utcnow()
     dismissal = measure.action in DISMISSAL_ACTIONS
-    decision = ModerationDecision(
+    return ModerationDecision(
         action=measure.action,
         reason=measure.reason,
         note=(measure.details or "").strip() or None,
         moderator=measure.moderator,
         user_id=measure.user.id,
         username=measure.old_username or measure.user.username,
+        new_username=measure.new_username or None,
         target_id=measure.target_id,
         content_excerpt=_excerpt(measure.content),
         from_report=bool(measure.reporters),
@@ -132,48 +165,108 @@ def record_and_notify(db: Session, measure: Measure, background_tasks) -> Modera
         measure_ended_at=None if measure.action in LASTING_ACTIONS else now,
         email_status=MailStatus.not_needed if dismissal else MailStatus.pending,
         reporters_notified=0,
+        reporters=_reporter_rows(measure),
     )
-    db.add(decision)
-    db.flush()  # assigns the id: the claim must exist before the row is visible
-    claim_send(decision.id)
-    db.commit()
-    _log.info(
-        "moderation decision id=%s action=%s reason=%s user_id=%s by admin=%s reporters=%d",
-        decision.id,
-        decision.action,
-        decision.reason,
-        decision.user_id,
-        measure.moderator,
-        len(measure.reporters),
-    )
-    user = None if dismissal else Recipient.of(measure.user)
-    background_tasks.add_task(send_statements, decision.id, user, measure.reporters, new_username=measure.new_username)
-    return decision
 
 
-def send_statements(
-    decision_id: int, user: Recipient | None, reporters: tuple[Recipient, ...], *, new_username: str = ""
-) -> None:
-    """Send the decision's e-mails and store the results on its row, the
-    user's one as soon as it's known. The claim ends either way, so a send
-    that crashed can be started again."""
+class Ledger:
+    """The decisions one moderation transaction records. ``record`` writes and
+    flushes each row (so its id exists); nothing is sent until the transaction
+    has committed (see ``moderation_transaction``)."""
+
+    def __init__(self, db: Session) -> None:
+        self._db = db
+        self._scheduled: list[_Scheduled] = []
+
+    def record(self, measure: Measure) -> ModerationDecision:
+        """Add the decision for ``measure``. Call it before deleting the content
+        or the account, while the user row still exists: the e-mail's
+        addressee is read now."""
+        decision = _new_decision(measure)
+        self._db.add(decision)
+        self._db.flush()
+        user = None if measure.action in DISMISSAL_ACTIONS else Recipient.of(measure.user)
+        self._scheduled.append(_Scheduled(decision.id, user, measure.new_username))
+        return decision
+
+    def schedule(self, background_tasks) -> None:
+        """Queue the e-mails of the committed decisions. Called only after the commit."""
+        for item in self._scheduled:
+            if not claim_send(item.decision_id):
+                _log.error("moderation decision id=%s was already being sent: not queued again", item.decision_id)
+                continue
+            _log.info("moderation decision id=%s recorded", item.decision_id)
+            background_tasks.add_task(send_statements, item.decision_id, item.user, new_username=item.new_username)
+
+
+@contextmanager
+def moderation_transaction(db: Session, background_tasks) -> Iterator[Ledger]:
+    """Everything one moderation action changes commits together: its decisions
+    and the measure. The e-mails are scheduled only after that single commit;
+    an error anywhere rolls the whole action back and sends nothing."""
+    ledger = Ledger(db)
+    try:
+        yield ledger
+        db.commit()
+    except BaseException:
+        db.rollback()
+        raise
+    ledger.schedule(background_tasks)
+
+
+def record_and_notify(db: Session, measure: Measure, background_tasks) -> ModerationDecision:
+    """One measure in its own transaction: record its decision, commit, then
+    schedule its e-mails. Multi-step actions use ``moderation_transaction``."""
+    with moderation_transaction(db, background_tasks) as ledger:
+        return ledger.record(measure)
+
+
+def send_statements(decision_id: int, user: Recipient | None, *, new_username: str = "") -> None:
+    """Send the decision's e-mails that are still due and store each result on
+    its row: the user's statement (unless already sent), then one per reporter
+    not yet sent. The claim ends either way, so a send that crashed can be
+    started again."""
     try:
         with SessionLocal() as db:
             decision = db.get(ModerationDecision, decision_id)
-            if user is not None:
+            if decision is None:
+                _log.warning("moderation decision id=%s is gone: nothing to send", decision_id)
+                return
+            if user is not None and decision.email_status is not MailStatus.sent:
                 mail = user_statement(decision, user.language, new_username)
                 decision.email_status = mailer.deliver(user.address, mail.subject, html=mail.html, text=mail.text)
                 db.commit()
-            if reporters and has_reporter_statement(decision.action):
-                decision.reporters_notified = sum(_notify_reporter(decision, r) for r in reporters)
-                db.commit()
+            _send_reporters(db, decision)
     finally:
-        _claims.pop(decision_id, None)
+        release_claim(decision_id)
 
 
-def _notify_reporter(decision: ModerationDecision, reporter: Recipient) -> bool:
+def _send_reporters(db: Session, decision: ModerationDecision) -> None:
+    """Send each reporter's outcome that isn't sent yet, each committed on its own
+    so a crash keeps the ones already sent. A failure on one reporter is logged
+    and the rest still get theirs; the failed one stays due for a resend."""
+    decision_id = decision.id
+    for row in [r for r in decision.reporters if r.email_status is not MailStatus.sent]:
+        try:
+            _send_reporter(db, decision, row)
+        except Exception:
+            db.rollback()
+            _log.exception("moderation decision id=%s: telling one reporter failed; the others go on", decision_id)
+
+
+def _send_reporter(db: Session, decision: ModerationDecision, row: ModerationDecisionReporter) -> None:
+    reporter = row.reporter
+    if reporter is None:
+        _log.info("moderation decision id=%s: a reporter's account is gone; nothing to tell", decision.id)
+        return
+    row.email_status = _notify_reporter(decision, reporter)
+    decision.reporters_notified = sum(1 for r in decision.reporters if r.email_status is MailStatus.sent)
+    db.commit()
+
+
+def _notify_reporter(decision: ModerationDecision, reporter: User) -> MailStatus:
     mail = reporter_statement(decision, reporter.language, reporter.username)
-    return mailer.deliver(reporter.address, mail.subject, html=mail.html, text=mail.text) is MailStatus.sent
+    return mailer.deliver(reporter.email, mail.subject, html=mail.html, text=mail.text)
 
 
 def end_measure(db: Session, user_id: int, action: ModerationAction) -> int:

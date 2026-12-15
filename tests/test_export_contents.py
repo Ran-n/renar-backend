@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.904543
-Revised: 2026/12/07 15:39:16.019242
+Revised: 2026/12/13 21:50:49.719491
 
 What a personal-data export holds (every category the account's owner made),
 and that nothing the export worker meets can end it or strand a file.
@@ -13,28 +13,34 @@ import json
 
 import py7zr
 import pytest
+from _catalog_helpers import catalog_title_id, seed_title
 from _query_count import recorded_queries
-from _race_helpers import integrity_error
+from _race_helpers import fail_commit_adding, integrity_error, unique_violation
+from sqlalchemy.exc import IntegrityError
 from test_auth import _png_b64_auth
 from test_export import _set_premium, _wait_for_ready
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import (
+    Author,
     Comment,
     EpisodeCustomStill,
     ExportJob,
     Image,
     LibraryEntry,
     LoginEvent,
+    MediaType,
     Notification,
     Review,
     ReviewLike,
     ReviewReport,
+    Title,
+    TitleAuthor,
     User,
     UserReport,
     WatchEvent,
 )
-from renar_backend.users import accounts, export, export_data, export_queue
+from renar_backend.users import accounts, export, export_data, export_queue, usage_counts
 
 
 def _read(archive_bytes: bytes) -> dict[str, bytes]:
@@ -103,6 +109,7 @@ def _add_rows(item_id: int, user_id: int, other_id: int) -> int:
 
 
 def test_export_covers_everything_the_owner_made(busy):
+    usage_counts.flush()  # request counts reach the tables in batches (users/usage_counts.py)
     files = _build(busy)
     names = ("profile", "library", "comments", "social", "lists", "reviews", "activity")
     assert {f"{name}.json" for name in names} <= set(files)
@@ -201,7 +208,7 @@ def test_two_first_requests_at_once_conflict_instead_of_failing(client, alice, m
 
     def _lose_the_race(self):
         if any(isinstance(row, ExportJob) for row in self.new):
-            raise integrity_error()
+            raise unique_violation("export_jobs_pkey")
         original(self)
 
     monkeypatch.setattr(Session, "commit", _lose_the_race)
@@ -211,7 +218,7 @@ def test_two_first_requests_at_once_conflict_instead_of_failing(client, alice, m
 
 def _thread(client, headers, text: str, *, depth: int, **scope) -> None:
     """A root comment on Dark and ``depth`` nested replies under it."""
-    body = {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": text, **scope}
+    body = {"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "text": text, **scope}
     parent = client.post("/comments", json=body, headers=headers).json()["id"]
     for level in range(depth):
         reply = {**body, "text": f"{text} reply {level}", "parent_id": parent}
@@ -237,3 +244,60 @@ def test_exported_replies_carry_their_root_s_scope_in_a_fixed_number_of_queries(
     replies = [r for r in rows if r["is_reply"]]
     assert len(replies) == 7
     assert {(r["title"], r["season"], r["episode"]) for r in replies} == {("Dark", None, None), ("Dark", 1, 2)}
+
+
+def _book_title(title: str, work_id: str) -> int:
+    """A catalog book (its Open Library work id) with the given author, the way a details answer stores one."""
+    with SessionLocal() as db:
+        title_id = seed_title(db, MediaType.book, openlibrary_work_id=work_id, title=title)
+        db.get(Title, title_id).page_count = 474
+        author = Author(openlibrary_author_id="OL21594A", name="Jane Austen")
+        db.add(author)
+        db.flush()
+        db.add(TitleAuthor(title_id=title_id, author_id=author.id, position=0))
+        db.commit()
+    return title_id
+
+
+def test_export_carries_a_books_identity_authors_and_pages(client, alice):
+    user, headers = alice
+    body = {
+        "media_type": "book",
+        "title_id": _book_title("Emma", "OL66562W"),
+        "page_count": 474,
+        "pages_read": 40,
+        "edition_pages": 480,
+    }
+    assert client.post("/media", json=body, headers=headers).status_code == 201
+    (book,) = json.loads(_build(user["id"])["library.json"])
+    assert {k: book[k] for k in ("source", "ref", "page_count", "pages_read", "edition_pages")} == {
+        "source": "books",
+        "ref": "OL66562W",
+        "page_count": 474,
+        "pages_read": 40,
+        "edition_pages": 480,
+    }
+    assert book["authors"] == [{"source": "authors", "ref": "OL21594A", "name": "Jane Austen"}]
+
+
+def test_export_names_a_books_edition(client, alice, fake_openlibrary):
+    user, headers = alice
+    edition = {
+        "key": "/books/OL1M",
+        "works": [{"key": "/works/OL66554W"}],
+        "isbn_13": ["9780141439518"],
+        "number_of_pages": 480,
+    }
+    fake_openlibrary.json["/isbn/9780141439518.json"] = edition
+    fake_openlibrary.record_work()
+    body = {"media_type": "book", "title_id": _book_title("Pride", "OL66554W"), "isbn": "9780141439518"}
+    assert client.post("/media", json=body, headers=headers).status_code == 201
+    (book,) = json.loads(_build(user["id"])["library.json"])
+    assert book["edition"] == {"source": "editions", "ref": "OL1M", "isbn_13": "9780141439518"}
+    assert book["edition_source"] == "isbn"
+
+
+def test_a_failed_queue_that_is_not_a_duplicate_is_raised(client, alice):
+    _, headers = alice
+    with fail_commit_adding(ExportJob, integrity_error()), pytest.raises(IntegrityError):
+        client.post("/export/data", headers=headers)

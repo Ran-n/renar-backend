@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/18 22:40:40.143841
-Revised: 2026/11/25 09:46:48.923385
+Revised: 2026/12/10 20:06:42.937788
 
 resync_tmdb_metadata is the only background job that revisits a tracked
 title regardless of watch status — check_new_episodes/check_upcoming_films
@@ -10,6 +10,7 @@ both permanently stop polling once a show is dropped/ended or a film is
 released, so a title's poster/backdrop could otherwise go stale forever.
 """
 
+from _catalog_helpers import catalog_title_id
 from fastapi import HTTPException
 
 from renar_backend.database import SessionLocal
@@ -32,9 +33,22 @@ def _fake_fetch(poster_path: str):
     return fetch
 
 
+def _stored_poster(title_id: int) -> str:
+    """The catalog poster the resync stored on the title (the API answers with a picture route)."""
+    with SessionLocal() as db:
+        return db.get(Title, title_id).poster_url
+
+
 def test_resync_refreshes_poster_for_completed_show(client, alice):
     _, headers = alice
-    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="completed")
+    _add(
+        client,
+        headers,
+        media_type="tv_show",
+        title="Dark",
+        title_id=catalog_title_id("tv_show", 70523, "Dark"),
+        status="completed",
+    )
 
     db = SessionLocal()
     try:
@@ -46,12 +60,20 @@ def test_resync_refreshes_poster_for_completed_show(client, alice):
         db.close()
 
     out = client.get("/media", headers=headers).json()
-    assert out[0]["poster_url"].endswith("/new-poster.jpg")
+    assert _stored_poster(out[0]["title_id"]).endswith("/new-poster.jpg")
+    assert out[0]["poster_url"] == f"/images/titles/{out[0]['title_id']}/poster?size=w342"
 
 
 def test_resync_refreshes_poster_for_dropped_film(client, alice):
     _, headers = alice
-    _add(client, headers, media_type="film", title="Old Movie", tmdb_id=998, status="dropped")
+    _add(
+        client,
+        headers,
+        media_type="film",
+        title="Old Movie",
+        title_id=catalog_title_id("film", 998, "Old Movie"),
+        status="dropped",
+    )
 
     db = SessionLocal()
     try:
@@ -63,12 +85,20 @@ def test_resync_refreshes_poster_for_dropped_film(client, alice):
         db.close()
 
     out = client.get("/media", headers=headers).json()
-    assert out[0]["poster_url"].endswith("/updated-poster.jpg")
+    assert _stored_poster(out[0]["title_id"]).endswith("/updated-poster.jpg")
+    assert out[0]["poster_url"] == f"/images/titles/{out[0]['title_id']}/poster?size=w342"
 
 
 def test_resync_survives_fetch_failure(client, alice):
     _, headers = alice
-    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
+    _add(
+        client,
+        headers,
+        media_type="tv_show",
+        title="Dark",
+        title_id=catalog_title_id("tv_show", 70523, "Dark"),
+        status="watching",
+    )
 
     def broken_fetch(tmdb_id: int) -> dict:
         raise RuntimeError("TMDB down")
@@ -83,7 +113,14 @@ def test_resync_survives_fetch_failure(client, alice):
 
 def test_resync_delinks_dead_tmdb_id_on_404(client, alice):
     _, headers = alice
-    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
+    _add(
+        client,
+        headers,
+        media_type="tv_show",
+        title="Dark",
+        title_id=catalog_title_id("tv_show", 70523, "Dark"),
+        status="watching",
+    )
 
     def not_found_fetch(tmdb_id: int) -> dict:
         raise HTTPException(status_code=404, detail="Not found on TMDB")
@@ -116,7 +153,14 @@ def test_resync_skips_untracked_title(client, alice):
 def test_resync_sleeps_between_titles_when_pace_nonzero(client, alice, monkeypatch):
     """pace_seconds > 0 must call time.sleep once per refreshed title."""
     _, headers = alice
-    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523, status="watching")
+    _add(
+        client,
+        headers,
+        media_type="tv_show",
+        title="Dark",
+        title_id=catalog_title_id("tv_show", 70523, "Dark"),
+        status="watching",
+    )
 
     import time as _time
 
@@ -139,8 +183,8 @@ def test_resync_sleeps_between_titles_when_pace_nonzero(client, alice, monkeypat
 
 def test_resync_goes_on_after_a_failing_title(client, alice, monkeypatch):
     _, headers = alice
-    _add(client, headers, media_type="tv_show", title="Dark", tmdb_id=70523)
-    _add(client, headers, media_type="film", title="Heat", tmdb_id=949)
+    _add(client, headers, media_type="tv_show", title="Dark", title_id=catalog_title_id("tv_show", 70523, "Dark"))
+    _add(client, headers, media_type="film", title="Heat", title_id=catalog_title_id("film", 949, "Heat"))
     real, seen = notifier.store_details, []
 
     def first_fails(db, title, data):

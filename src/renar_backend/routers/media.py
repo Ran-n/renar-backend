@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/08 18:27:58.889177
+Revised: 2026/12/15 15:21:36.827065
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -12,20 +12,19 @@ from dataclasses import dataclass, replace
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Path, Query, Response, status
-from sqlalchemy import func, inspect, or_
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from ..catalog.progress import completed_seasons, resolve_status, season_is_complete
 from ..catalog.status_history import history_newest_first
+from ..catalog.title_ids import resolve_title, surviving_title_ids
 from ..catalog.titles import (
     WITH_TITLE_GENRES,
-    TitleFill,
     TitleSpec,
-    backfill_title_tmdb_id,
     escape_like,
+    fill_from_spec,
     find_or_create_title,
-    find_title,
 )
 from ..catalog.watch_dates import (
     ITEM_SCOPE,
@@ -36,15 +35,19 @@ from ..catalog.watch_dates import (
     cache_rating,
     check_moment,
     check_rewatch_date,
+    episode_watch,
     latest_event,
+    latest_rewatch,
     mirror_cache_rating,
     newest_film_event,
+    newest_watch_at,
     refresh_last_watched,
+    reset_last_watched,
     set_event_date,
     set_first_watch,
     sync_rating_cache,
 )
-from ..catalog.watch_next import newest_new_episode_aired, rank_watch_next, watch_next_filter, watch_next_order
+from ..catalog.watch_next import watch_next_page
 from ..catalog.watch_places import (
     Placement,
     WatchPlaceError,
@@ -53,8 +56,9 @@ from ..catalog.watch_places import (
     set_film_place,
     with_inherited_place,
 )
-from ..database import get_db
+from ..database import constraint_failure, get_db, is_unique_violation
 from ..events import publish as publish_event
+from ..image_urls import artwork_id_of_source, artwork_path_of
 from ..media.image_service import gc_image, image_row_for
 from ..media.image_utils import decode_b64_image, normalize_jpeg
 from ..models import (
@@ -102,20 +106,30 @@ from ..schemas import (
     WatchPlaceEdit,
     WatchPlaceSet,
 )
+from ..schemas.media import APP_LANGUAGE
 from ..tmdb import watch_providers
 from ..tmdb.tmdb_episodes import ensure_seasons_synced, sync_show_episodes
-from ..tmdb.tmdb_http import TMDB_KIND
+from ..tmdb.tmdb_http import IMAGE_BASE
 from ..tmdb.tmdb_store import (
-    TmdbFetch,
-    cached_tmdb,
     localized_titles,
     refresh_title_details,
     warm_title_translations,
 )
 from ..users.auth import get_current_user, require_premium
+from ._book_editions import edition_on_create, edition_on_update, named_edition_for_create
+from ._book_entries import book_title
 from ._client_clock import client_utc_offset
-from .title_query import TitleQuery
-from .tmdb import _map_details, fetch_poster_bytes
+from ._media_fields import (
+    WHOLE_ITEM_TYPES,
+    derive_book_status,
+    fill_finished_pages,
+    moves_last_watched,
+    refuse_wrong_type_fields,
+)
+from ._paging import DEFAULT_LIST_LIMIT
+from ._picture_sources import download_artwork
+from ._row_refresh import refresh_or_404
+from .title_query import TitleQuery, check_media_type, find_named_title, locked_title_for_reference
 
 router = APIRouter(prefix="/media", tags=["media"])
 _log = logging.getLogger(__name__)
@@ -125,12 +139,8 @@ _log = logging.getLogger(__name__)
 # language for the first time; the rest warm up over subsequent requests.
 _MAX_WARMUP_PER_REQUEST = 15
 
-# default page size when the caller omits `limit` — previously an omitted
-# limit meant "return the entire library", which scaled linearly with
-# library size on every call. Matches the frontend's own page size
-# (library_view.py's _PAGE_SIZE), so callers that already paginate see no
-# behavior change.
-_DEFAULT_LIST_LIMIT = 60
+# DEFAULT_LIST_LIMIT (routers/_paging.py) is the page when `limit` is omitted: an omitted limit
+# used to mean "return the entire library".
 # Most entries a single GET /media returns, by plan. The page size is a
 # premium setting the app enforces, but a script with a free account could
 # otherwise make this 1 GB server build 2000 full entries per request. 240 is
@@ -175,7 +185,7 @@ class _MediaListQuery:
     media_type: MediaType | None = None
     status_filter: WatchStatus | None = None
     search: str | None = None
-    lang: str | None = None
+    lang: Annotated[str | None, Query(pattern=APP_LANGUAGE)] = None
     favorites_only: bool = False
     order_by: str | None = None
     limit: Annotated[int | None, Query(ge=1, le=2000)] = None
@@ -217,7 +227,7 @@ def _filtered_media_query(db: Session, user_id: int, params: _MediaListQuery):
 
 def _page_size(params: _MediaListQuery, user: User) -> int:
     """The entries this page may hold: what was asked for, capped by the plan."""
-    asked = _DEFAULT_LIST_LIMIT if params.limit is None else params.limit
+    asked = DEFAULT_LIST_LIMIT if params.limit is None else params.limit
     return min(asked, _PREMIUM_PAGE_CAP if user.is_premium else _FREE_PAGE_CAP)
 
 
@@ -228,9 +238,7 @@ def _ordered_page(query, params: _MediaListQuery, limit: int) -> list[LibraryEnt
     # all" order everyone expects. Which entries Home shows and in what
     # order lives in catalog/watch_next.py.
     if params.order_by == "last_watched":
-        query = query.filter(watch_next_filter()).add_columns(newest_new_episode_aired())
-        # ranked over the whole list, then paged, so pages never overlap
-        return rank_watch_next(query.order_by(*watch_next_order()).all())[params.offset : params.offset + limit]
+        return watch_next_page(query, params.offset, limit)
     # id breaks ties between entries touched in the same instant (an
     # import), so pages never overlap or skip one
     query = query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
@@ -247,8 +255,8 @@ def _localize_entries(db: Session, background_tasks: BackgroundTasks, entries: l
         found = translations.get(entry.title_id)
         if found:
             entry._display_title = found
-        else:  # one entry per title per user (uq_user_title): no duplicates
-            missing_ids.append(entry.title_id)
+        elif entry.title_ref.tmdb_id is not None:  # only TMDB has translations: not books or typed-in titles
+            missing_ids.append(entry.title_id)  # one entry per title per user (uq_user_title): no duplicates
     if missing_ids:
         background_tasks.add_task(warm_title_translations, missing_ids[:_MAX_WARMUP_PER_REQUEST], lang)
 
@@ -272,51 +280,71 @@ def list_media(
 @router.get("/keys", response_model=list[MediaKeyOut])
 def list_media_keys(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     """Lightweight identifiers for every entry in the user's library — just
-    enough (media_type, tmdb_id, url, title) to build the "already in my
+    enough (media_type, title_id, url, title) to build the "already in my
     library" membership check Explore needs. Deliberately unbounded (no
     `limit`/`offset`, unlike list_media): that check needs the whole library
     in one shot, but skips the WITH_TITLE_GENRES joins and full LibraryEntryOut
     shape list_media carries per row, so it stays cheap even for a large
     library."""
     rows = (
-        db.query(Title.media_type, Title.tmdb_id, Title.title, LibraryEntry.url)
+        db.query(Title.id, Title.media_type, Title.title, LibraryEntry.url)
         .join(LibraryEntry, LibraryEntry.title_id == Title.id)
         .filter(LibraryEntry.user_id == user.id)
         .all()
     )
     return [
-        {"media_type": media_type.value, "tmdb_id": tmdb_id, "title": title, "url": url}
-        for media_type, tmdb_id, title, url in rows
+        {"title_id": title_id, "media_type": kind.value, "title": title, "url": url}
+        for title_id, kind, title, url in rows
     ]
 
 
-@router.get("/by_tmdb", response_model=LibraryEntryOut)
-def get_media_by_tmdb(
-    media_type: MediaType,
-    tmdb_id: int,
+@router.get("/by-title/{title_id}", response_model=LibraryEntryOut)
+def get_media_by_title(
+    title_id: int = Path(ge=1, le=PG_INT32_MAX),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Single-item lookup by (media_type, tmdb_id) in the caller's own
-    library — for callers (e.g. the title detail page) that only need one
-    entry and shouldn't have to page through list_media to find it."""
-    title_row = find_title(db, TitleSpec(media_type, tmdb_id=tmdb_id))
-    item = (
-        db.query(LibraryEntry).filter(LibraryEntry.user_id == user.id, LibraryEntry.title_id == title_row.id).first()
-        if title_row is not None
-        else None
-    )
+    """The caller's entry for one title (a title id from the catalog), for a
+    title's detail page: one entry, without paging through list_media. 404 when
+    the caller has none."""
+    title_row = resolve_title(db, title_id)
+    item = db.query(LibraryEntry).filter(LibraryEntry.user_id == user.id, LibraryEntry.title_id == title_row.id).first()
     if item is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     return item
 
 
-def _title_for_new_entry(db: Session, data: LibraryEntryCreate) -> Title:
+def _existing_title(db: Session, data: LibraryEntryCreate) -> Title | None:
+    """The catalog title a POST names by its id, checked against its kind. Locked
+    for the add (locked_title_for_reference), so the title cleanup keeps it."""
+    if data.title_id is None:
+        return None
+    title_row = locked_title_for_reference(db, data.title_id)
+    check_media_type(title_row, data.media_type)
+    return title_row
+
+
+def _title_for_new_entry(db: Session, data: LibraryEntryCreate, named: Title | None) -> Title:
+    if data.media_type == MediaType.book:
+        return book_title(db, data, named)  # filled from Open Library
+    if named is not None:
+        # an add onto a catalog stub takes the caller's runtime, count, poster, year and genres (item 84)
+        spec = TitleSpec(
+            data.media_type,
+            title=data.title,
+            year=data.year,
+            poster_url=data.poster_url,
+            runtime_minutes=data.runtime_minutes,
+            total_episodes=data.total_episodes,
+            genres=data.genres,
+        )
+        fill_from_spec(db, named, spec)
+        refresh_title_details(db, named)  # the catalog's details, best-effort
+        return named
     title = find_or_create_title(
         db,
         TitleSpec(
             data.media_type,
-            tmdb_id=data.tmdb_id,
             title=data.title,
             year=data.year,
             poster_url=data.poster_url,
@@ -352,16 +380,25 @@ def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCre
         current_season=data.current_season,
         current_episode=data.current_episode,
         episodes_watched=data.episodes_watched,
+        pages_read=data.pages_read,
+        edition_pages=data.edition_pages,
         is_favorite=data.is_favorite,
         # same rule as update_media: adding straight into "watching" (or
         # "completed", the no-episodes film case) is itself a watch signal
         last_watched_at=utcnow() if data.status in (WatchStatus.watching, WatchStatus.completed) else None,
     )
     db.add(item)
+    item.title_ref = title
+    fill_finished_pages(item)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if not is_unique_violation(exc, "uq_user_title"):
+            _log.error(
+                "adding a library entry failed on a constraint that is not a duplicate: %s", constraint_failure(exc)
+            )
+            raise
         # Two simultaneous adds for the same title raced past the duplicate
         # SELECT check above — surface the same 409 as the pre-commit path.
         raise HTTPException(
@@ -378,15 +415,21 @@ def _record_initial_watch(db: Session, item: LibraryEntry, data: LibraryEntryCre
     happened right now. Items created as want_to_watch don't get one yet
     (they'll get one when the user later transitions the status or rates via
     _write_rating's fallback — see docs/design-decisions.md)."""
-    needs_commit = False
-    if data.status in (WatchStatus.watching, WatchStatus.completed):
+    # The same rules as PATCH's _sync_watch_events, so adding a title and
+    # then setting its status give the same rows: only a film or book gets a
+    # whole-item watch event, and a show added as completed has its aired
+    # episodes marked watched (unless the request gave its own count).
+    if item.media_type in WHOLE_ITEM_TYPES and data.status in (WatchStatus.watching, WatchStatus.completed):
         db.add(_watch_event(item, ITEM_SCOPE, moment, is_initial=True))
-        needs_commit = True
+    if (
+        item.media_type == MediaType.tv_show
+        and data.status == WatchStatus.completed
+        and "episodes_watched" not in data.model_fields_set
+    ):
+        _mark_all_aired_watched(item, db, replace(moment, origin=DateOrigin.bulk))
     if data.rating is not None:
         _write_rating(db, item, ITEM_SCOPE, rating=data.rating)
-        needs_commit = True
-    if needs_commit:
-        db.commit()
+    db.commit()
 
 
 @router.post("", response_model=LibraryEntryOut, status_code=status.HTTP_201_CREATED)
@@ -396,8 +439,17 @@ def create_media(
     user: User = Depends(get_current_user),
     utc_offset: int | None = Depends(client_utc_offset),
 ):
-    title = _title_for_new_entry(db, data)
+    refuse_wrong_type_fields(data.media_type, data.model_fields_set)
+    implied = {"pages_read": data.pages_read} | ({"status": data.status} if "status" in data.model_fields_set else {})
+    derive_book_status(data.media_type, data.status, implied)
+    data = data.model_copy(update={"status": implied.get("status", data.status)})
+    named_title = _existing_title(db, data)
+    is_book = data.media_type == MediaType.book
+    work_id = named_title.openlibrary_work_id if named_title is not None and is_book else None
+    named = named_edition_for_create(db, data, work_id)
+    title = _title_for_new_entry(db, data, named_title)
     item = _add_entry(db, user.id, title, data=data)
+    edition_on_create(db, item, named, language=data.language or user.language)
     _record_initial_watch(db, item, data, moment=WatchMoment(utcnow(), utc_offset))
     publish_event(user.id, "library_changed")
     return item
@@ -413,12 +465,7 @@ def title_ratings(
     Title.rating_sum/rating_count — a running total a database trigger keeps
     in sync on every media_items rating write (see db_triggers.py), not a
     live aggregate over every LibraryEntry row recomputed on every call."""
-    if where.tmdb_id is None and not where.title:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Provide tmdb_id or title",
-        )
-    title_row = find_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id, title=where.title))
+    title_row = find_named_title(db, where)
     if title_row is None or title_row.rating_count == 0:
         return {"average": None, "count": 0}
     return {"average": round(title_row.rating_sum / title_row.rating_count), "count": title_row.rating_count}
@@ -430,33 +477,33 @@ def title_ratings_batch(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Renar average+count for many tmdb_ids at once — explore grids need one
+    """Renar average+count for many titles at once — explore grids need one
     rating per card without firing a request per card, and a request-per-card
     approach doesn't scale to a page of 20-40 results. Same trigger-maintained
     columns as `title_ratings`, just selected for a whole batch of titles at
-    once instead of one."""
+    once instead of one. Keyed by the title id asked for (a merged title's old
+    id answers under the id it was asked by)."""
+    asked = surviving_title_ids(db, data.title_ids)
     rows = (
-        db.query(Title.tmdb_id, Title.rating_sum, Title.rating_count)
-        .filter(
-            Title.media_type == data.media_type,
-            Title.tmdb_id.in_(data.tmdb_ids),
-            Title.rating_count > 0,
-        )
+        db.query(Title.id, Title.rating_sum, Title.rating_count)
+        .filter(Title.id.in_(set(asked.values())), Title.rating_count > 0)
         .all()
     )
+    by_id = {title_id: (rating_sum, rating_count) for title_id, rating_sum, rating_count in rows}
     return {
-        str(tmdb_id): {"average": round(rating_sum / rating_count), "count": rating_count}
-        for tmdb_id, rating_sum, rating_count in rows
+        str(asked_id): {"average": round(by_id[survivor][0] / by_id[survivor][1]), "count": by_id[survivor][1]}
+        for asked_id, survivor in asked.items()
+        if survivor in by_id
     }
 
 
 @dataclass(frozen=True)
 class _EpisodeQuery:
-    """The query string naming one episode of a TV show by its TMDB id."""
+    """The query string naming one episode of a series by its title id."""
 
-    tmdb_id: Annotated[int, Query(ge=1)]
-    season: Annotated[int, Query(ge=0)]
-    episode: Annotated[int, Query(ge=1)]
+    title_id: Annotated[int, Query(ge=1, le=PG_INT32_MAX)]
+    season: Annotated[int, Query(ge=0, le=PG_INT32_MAX)]
+    episode: Annotated[int, Query(ge=0, le=PG_INT32_MAX)]  # a pilot may be 0, as the writes allow
 
 
 @router.get("/episode-ratings", response_model=TitleRatingOut)
@@ -470,13 +517,12 @@ def episode_ratings(
     `title_ratings`. Reads EpisodeRatingAggregate, a trigger-maintained
     running total (see db_triggers.py) keyed by (title_id, season, episode),
     instead of live-joining/aggregating every EpisodeWatch row for it."""
-    title_id = db.query(Title.id).filter(Title.media_type == MediaType.tv_show, Title.tmdb_id == where.tmdb_id).scalar()
-    if title_id is None:
-        return {"average": None, "count": 0}
+    title_row = resolve_title(db, where.title_id)
+    check_media_type(title_row, MediaType.tv_show)
     agg = (
         db.query(EpisodeRatingAggregate)
         .filter(
-            EpisodeRatingAggregate.title_id == title_id,
+            EpisodeRatingAggregate.title_id == title_row.id,
             EpisodeRatingAggregate.season == where.season,
             EpisodeRatingAggregate.episode == where.episode,
         )
@@ -489,7 +535,7 @@ def episode_ratings(
 
 @router.get("/episode-ratings/show", response_model=list[EpisodeRatingOut])
 def show_episode_ratings(
-    tmdb_id: int = Query(ge=1),
+    title_id: int = Query(ge=1, le=PG_INT32_MAX),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -497,13 +543,13 @@ def show_episode_ratings(
     season then episode: the whole-show form of `episode_ratings`, for a
     caller that shows a grade per episode (the episode-grade share card)
     and must not fire one request per episode. Episodes nobody has rated
-    are simply absent; an unknown show is an empty list."""
-    title_id = db.query(Title.id).filter(Title.media_type == MediaType.tv_show, Title.tmdb_id == tmdb_id).scalar()
-    if title_id is None:
-        return []
+    are simply absent. An unknown title_id answers 404 "Not found" (as
+    `resolve_title` does everywhere); a title that is not a show is 422 "That title is of another media type"."""
+    title_row = resolve_title(db, title_id)
+    check_media_type(title_row, MediaType.tv_show)
     rows = (
         db.query(EpisodeRatingAggregate)
-        .filter(EpisodeRatingAggregate.title_id == title_id, EpisodeRatingAggregate.rating_count > 0)
+        .filter(EpisodeRatingAggregate.title_id == title_row.id, EpisodeRatingAggregate.rating_count > 0)
         .order_by(EpisodeRatingAggregate.season, EpisodeRatingAggregate.episode)
         .all()
     )
@@ -611,70 +657,76 @@ def _relink_to_existing(item: LibraryEntry, existing: Title, db: Session) -> Non
                 "match — remove one of the two duplicate entries instead of relinking."
             ),
         )
-    item.title_id = existing.id
-    db.flush()
+    item.title_ref = existing  # the relationship too, not only the id: later steps read item.title_ref
+    try:
+        db.flush()
+    except IntegrityError as exc:
+        db.rollback()
+        if not is_unique_violation(exc, "uq_user_title"):
+            _log.error(
+                "relinking a library entry failed on a constraint that is not a duplicate: %s", constraint_failure(exc)
+            )
+            raise
+        # a concurrent add or relink of the same title won the race past the check above
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="You already have this title tracked in your library under that catalog match",
+        ) from None
 
 
-def _relink_tmdb(item: LibraryEntry, tmdb_id: int, db: Session) -> None:
-    """Point an unmatched entry (Title.tmdb_id is None) at a TMDB match the
-    user picked via the "Link to catalog" search on the title page — the
+def _relink_catalog(item: LibraryEntry, title_id: int, db: Session) -> None:
+    """Point an unmatched entry (its title has no catalog id) at the catalog
+    title the user picked via the "Link to catalog" search on the title page — the
     manual fix for entries that came out of an import with no match (see
     TODO.md's "Transient TMDB failures permanently degrade an
     entry"). Only usable while the entry is still unmatched; already-linked
     entries can't be re-pointed through here.
     """
     title_row = item.title_ref
-    if title_row.tmdb_id is not None:
+    if title_row.tmdb_id is not None or title_row.openlibrary_work_id is not None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Entry is already linked to a catalog title",
         )
-    existing = find_title(db, TitleSpec(item.media_type, tmdb_id=tmdb_id))
-    if existing is not None:
-        _relink_to_existing(item, existing, db)
-        return
-    kind = TMDB_KIND[item.media_type.value]
-    data = cached_tmdb(db, item.media_type, tmdb_id, fetch=TmdbFetch("details", f"/{kind}/{tmdb_id}"))
-    details = _map_details(item.media_type.value, tmdb_id, data)
-    backfill_title_tmdb_id(
-        db,
-        title_row,
-        tmdb_id,
-        fill=TitleFill(
-            title=details.get("title"),
-            poster_url=details.get("poster_url"),
-            runtime_minutes=details.get("runtime_minutes"),
-            total_episodes=details.get("total_episodes"),
-        ),
-    )
-    if inspect(title_row).deleted:
-        # tmdb_id was already claimed by another Title: merge_titles (inside
-        # backfill_title_tmdb_id) folded title_row into it and repointed
-        # `item` onto the surviving row along the way — already resolved.
-        return
-    if title_row.tmdb_id != tmdb_id:
-        # lost a race to another request claiming the same tmdb_id first
+    picked = locked_title_for_reference(db, title_id)  # locked: the title cleanup can't delete it before the relink
+    if picked.media_type != item.media_type or not _is_catalog_match(picked):
         raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="That title was just linked by another request — refresh and try again",
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="That title is not a catalog match for this entry",
         )
+    # The picked title already holds the match (its TMDB id, or a book's Open
+    # Library work), so the entry moves onto it: no TMDB call, nothing to backfill.
+    _relink_to_existing(item, picked, db)
+    refresh_title_details(db, picked)  # the picked title's details, best-effort, as an add does
+
+
+def _relink(db: Session, item: LibraryEntry, changed: dict, *, language: str | None) -> None:
+    """Relink first, so an edition named in the same PATCH is checked against
+    the book it now belongs to; a relinked book that names none gets a guess,
+    as a book added by its catalog title does."""
+    _relink_catalog(item, changed.pop("title_id"), db)
+    if item.media_type == MediaType.book and "edition_id" not in changed and "isbn" not in changed:
+        edition_on_create(db, item, None, language=language)
+
+
+def _is_catalog_match(title_row: Title) -> bool:
+    """Whether a catalog title carries its match: a film's or show's TMDB id, a book's Open Library work id."""
+    if title_row.media_type == MediaType.book:
+        return title_row.openlibrary_work_id is not None
+    return title_row.tmdb_id is not None
 
 
 def _apply_fields(item: LibraryEntry, changed: dict, db: Session) -> None:
-    """Write the changed fields onto the entry. A film can't take the TV-only
-    progress fields; a progress change without an explicit season/episode
-    re-derives them."""
-    if item.media_type == MediaType.film:
-        tv_only = {"episodes_watched", "current_season", "current_episode"} & changed.keys()
-        if tv_only:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"{', '.join(sorted(tv_only))} not applicable to a film",
-            )
+    """Write the changed fields onto the entry (update_media has refused any
+    of another media type first). A progress change without an explicit
+    season/episode re-derives them; a book set to finished has read its
+    known length."""
     for field, value in changed.items():
         setattr(item, field, value)
     if "episodes_watched" in changed and "current_season" not in changed and "current_episode" not in changed:
         _derive_season_episode(item, db)
+    if item.status == WatchStatus.completed:  # after the change: a later edition_pages or edition change counts too
+        fill_finished_pages(item)
 
 
 @dataclass(frozen=True)
@@ -706,7 +758,7 @@ def _sync_watch_events(db: Session, item: LibraryEntry, change: _StatusChange) -
     # attach a rating to. Guard: only when no film-scope WatchEvent exists yet
     # (idempotent: a repeated status set doesn't double-count watches).
     if (
-        item.media_type == MediaType.film
+        item.media_type in WHOLE_ITEM_TYPES
         and change.old_status == WatchStatus.watching
         and changed.get("status") == WatchStatus.completed
     ):
@@ -716,7 +768,7 @@ def _sync_watch_events(db: Session, item: LibraryEntry, change: _StatusChange) -
             initial.watched_at = moment.watched_at
             initial.utc_offset_minutes = moment.utc_offset_minutes
     if (
-        item.media_type == MediaType.film
+        item.media_type in WHOLE_ITEM_TYPES
         and changed.get("status") in (WatchStatus.watching, WatchStatus.completed)
         and not db.query(WatchEvent)
         .filter(WatchEvent.media_item_id == item.id, WatchEvent.season.is_(None), WatchEvent.episode.is_(None))
@@ -737,6 +789,7 @@ def _sync_watch_events(db: Session, item: LibraryEntry, change: _StatusChange) -
             WatchEvent.season.is_(None),
             WatchEvent.episode.is_(None),
         ).delete()
+        reset_last_watched(db, item)  # the removed watches may have been the stamp's date
         item.rating = None
 
 
@@ -749,12 +802,17 @@ def update_media(
     utc_offset: int | None = Depends(client_utc_offset),
 ):
     item = _get_owned_item(item_id, user, db)
-    old_status = item.status
     changed = data.model_dump(exclude_unset=True)
-    if "tmdb_id" in changed:
-        tmdb_id = changed.pop("tmdb_id")
-        if tmdb_id is not None:
-            _relink_tmdb(item, tmdb_id, db)
+    refuse_wrong_type_fields(item.media_type, set(changed), entry_id=item.id)
+    if "title_id" in changed:  # never null: LibraryEntryUpdate refuses that (422)
+        _relink(db, item, changed, language=user.language)  # a book's guessed edition commits
+    # Locked after the relink, which can commit: the reads below and the watch events written from them
+    # see the entry as it is now, and a delete meanwhile is a 404.
+    _lock_entry(item, db)
+    old_status = item.status
+    derive_book_status(item.media_type, old_status, changed)
+    moved_on = moves_last_watched(item, changed, old_status)  # before the fields change: compares old values
+    edition_on_update(db, item, changed)
     # Pop rating BEFORE the setattr loop so it goes through _write_rating
     # (the single write path that keeps WatchEvent.rating in sync with the
     # LibraryEntry.rating cache column — see docs/design-decisions.md).
@@ -775,18 +833,17 @@ def update_media(
     # bottom of the list until they separately go mark an episode watched.
     # status -> completed also counts — a film has no episode rows at all,
     # so "mark this watched" for one IS this status change and nothing else.
-    if {"episodes_watched", "current_season", "current_episode"} & changed.keys() or changed.get("status") in (
-        WatchStatus.watching,
-        WatchStatus.completed,
-    ):
+    if moved_on:
         item.last_watched_at = utcnow()
     # Apply rating change through the write-through helper AFTER any
     # WatchEvent-creation above so the helper can find the new event as the
     # "latest" for this scope.
     if rating_change is not _MISSING:
+        # Again: marking a show completed syncs its episodes, which commits and so ends the lock above.
+        _lock_entry(item, db)
         _write_rating(db, item, ITEM_SCOPE, rating=rating_change)
     db.commit()
-    db.refresh(item)
+    refresh_or_404(db, item)
     publish_event(user.id, "library_changed")
     return item
 
@@ -823,9 +880,16 @@ POSTER_MAX = (800, 1200)  # w500-class 2:3 poster, generous headroom
 BACKDROP_MAX = (1280, 720)  # w780-class 16:9 backdrop, generous headroom
 
 
-def _resolve_raw_image(data: CustomPosterSet) -> bytes:
-    """Return raw image bytes from either a base64 upload or a TMDB URL."""
-    return decode_b64_image(data.image_b64) if data.image_b64 else fetch_poster_bytes(data.tmdb_url)
+def _resolve_raw_image(data: CustomPosterSet, size: str) -> bytes:
+    """Return raw image bytes from either a base64 upload or a catalog picture
+    (its artwork id, at the size this kind of picture is kept at)."""
+    return decode_b64_image(data.image_b64) if data.image_b64 else download_artwork(data.artwork_id, size)
+
+
+def _artwork_source(data: CustomPosterSet, size: str) -> str | None:
+    """The catalog URL a picked artwork came from, kept with the image so the picker can show it."""
+    path = artwork_path_of(data.artwork_id) if data.artwork_id else None
+    return f"{IMAGE_BASE}/{size}{path}" if path else None
 
 
 def _swap_image(item: LibraryEntry, attr: str, new_image_id: int, *, db: Session) -> None:
@@ -843,15 +907,15 @@ def set_custom_poster(
     db: Session = Depends(get_db),
     user: User = Depends(require_premium),
 ):
-    """Premium: override this entry's poster with an upload or a TMDB
-    alternate (downloaded server-side). Only touches the user's own entry —
+    """Premium: override this entry's poster with an upload or a picture from
+    the catalog (downloaded server-side). Only touches the user's own entry —
     the shared Title poster is never modified."""
     item = _get_owned_item(item_id, user, db)
-    raw = _resolve_raw_image(data)
-    new_id = image_row_for(normalize_jpeg(raw, POSTER_MAX), db, source_url=data.tmdb_url).id
+    raw = _resolve_raw_image(data, "w500")
+    new_id = image_row_for(normalize_jpeg(raw, POSTER_MAX), db, source_url=_artwork_source(data, "w500")).id
     _swap_image(item, "custom_poster_image_id", new_id, db=db)
     db.commit()
-    db.refresh(item)
+    refresh_or_404(db, item)
     return item
 
 
@@ -868,7 +932,7 @@ def clear_custom_poster(
     item.custom_poster_image_id = None
     gc_image(old_image_id, db)
     db.commit()
-    db.refresh(item)
+    refresh_or_404(db, item)
     return item
 
 
@@ -879,15 +943,15 @@ def set_custom_backdrop(
     db: Session = Depends(get_db),
     user: User = Depends(require_premium),
 ):
-    """Premium: override this entry's backdrop with an upload or a TMDB
-    alternate (downloaded server-side). Only touches the user's own entry —
+    """Premium: override this entry's backdrop with an upload or a picture from
+    the catalog (downloaded server-side). Only touches the user's own entry —
     the shared Title backdrop is never modified."""
     item = _get_owned_item(item_id, user, db)
-    raw = _resolve_raw_image(data)
-    new_id = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=data.tmdb_url).id
+    raw = _resolve_raw_image(data, "w780")
+    new_id = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=_artwork_source(data, "w780")).id
     _swap_image(item, "custom_backdrop_image_id", new_id, db=db)
     db.commit()
-    db.refresh(item)
+    refresh_or_404(db, item)
     return item
 
 
@@ -904,7 +968,7 @@ def clear_custom_backdrop(
     item.custom_backdrop_image_id = None
     gc_image(old_image_id, db)
     db.commit()
-    db.refresh(item)
+    refresh_or_404(db, item)
     return item
 
 
@@ -939,17 +1003,17 @@ def set_custom_episode_still(
     db: Session = Depends(get_db),
     user: User = Depends(require_premium),
 ):
-    """Premium: override this episode's still with an upload or a TMDB
-    alternate, same rules/shape as the item-level poster/backdrop overrides.
+    """Premium: override this episode's still with an upload or a picture from
+    the catalog, same rules/shape as the item-level poster/backdrop overrides.
     Kept on its own table rather than EpisodeWatch — a still may be set on an
     episode the user hasn't watched yet, and a watch row's mere existence
     already means "watched" elsewhere in this file."""
     item = _get_owned_item(path.item_id, user, db)
     _require_show(item)
-    raw = _resolve_raw_image(data)
+    raw = _resolve_raw_image(data, "original")
     _lock_entry(item, db)
     still = _get_custom_still(item, path.season, path.episode, db=db)
-    img = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=data.tmdb_url)
+    img = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=_artwork_source(data, "original"))
     old_image_id = still.still_image_id if still else None
     if still is None:
         still = EpisodeCustomStill(
@@ -961,7 +1025,7 @@ def set_custom_episode_still(
     if old_image_id != img.id:
         gc_image(old_image_id, db)
     db.commit()
-    return {"still_url": f"/images/{img.hash}", "still_source_url": img.source_url}
+    return {"still_url": f"/images/{img.hash}", "still_artwork_id": artwork_id_of_source(img.source_url)}
 
 
 @router.delete("/{item_id}/episodes/{season}/{episode}/still", response_model=EpisodeStillOut)
@@ -979,7 +1043,7 @@ def clear_custom_episode_still(
         db.delete(still)
         gc_image(old_image_id, db)
     db.commit()
-    return {"still_url": None, "still_source_url": None}
+    return {"still_url": None, "still_artwork_id": None}
 
 
 # ---------- per-episode tracking ----------
@@ -989,13 +1053,19 @@ def _sync_progress(item: LibraryEntry, db: Session) -> None:
     """Recompute counters/status from the episode_watches rows (status rules:
     catalog/progress.py's resolve_status) and commit. Only for a write that
     changed those rows: an entry without any has progress the user typed in,
-    which this would reset to 0. Changed rows must be flushed first."""
+    which this would reset to 0. The position follows the last row left, and is cleared when none is.
+    Changed rows must be flushed first."""
     watches = db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item.id).all()
     item.episodes_watched = len(watches)
     if watches:
         last = max(watches, key=lambda w: (w.season, w.episode))
         item.current_season, item.current_episode = last.season, last.episode
-        refresh_last_watched(db, item)
+    else:  # the last episode row went with this write: its position goes too
+        item.current_season = item.current_episode = None
+    # The stamp follows the rows the write left: unmarking the last episode
+    # (with no whole-item watch either) clears it, rather than keeping a removed watch's date.
+    db.flush()
+    item.last_watched_at = newest_watch_at(db, item.id)
     resolve_status(item, db)
     db.commit()
 
@@ -1010,8 +1080,8 @@ def _ratings_summary(item: LibraryEntry, db: Session) -> dict:
     episode_avg = round(sum(ep_ratings) / len(ep_ratings)) if ep_ratings else None
     all_episodes_rated = bool(item.total_episodes) and len(ep_ratings) >= item.total_episodes
     combined = round((item.rating + episode_avg) / 2) if item.rating and episode_avg and all_episodes_rated else None
-    # is_initial=True events are first-watch events, not rewatches; NULL (old
-    # rows) and False count as rewatches for backward compat.
+    # is_initial=True events are first-watch events, not rewatches; NULL (the
+    # marker every new rewatch event is written with) and False count as rewatches.
     rewatch_count = (
         db.query(WatchEvent)
         .filter(
@@ -1040,8 +1110,7 @@ def _ratings_summary(item: LibraryEntry, db: Session) -> dict:
 
 def _rewatch_counts(db: Session, media_item_id: int) -> dict[tuple[int, int], int]:
     """Rewatches per (season, episode). is_initial=True events are first-watch
-    events; only non-initial events count as rewatches (NULL for old rows =
-    rewatch, for backward compat)."""
+    events; every other event (NULL, the rewatch marker, or False) is a rewatch."""
     return {
         (s, e): c
         for s, e, c in db.query(WatchEvent.season, WatchEvent.episode, func.count(WatchEvent.id))
@@ -1067,7 +1136,7 @@ def _custom_stills_out(db: Session, item: LibraryEntry) -> list[dict]:
             "season": s.season,
             "episode": s.episode,
             "still_url": f"/images/{s.still_image.hash}",
-            "still_source_url": s.still_image.source_url,
+            "still_artwork_id": artwork_id_of_source(s.still_image.source_url),
         }
         for s in db.query(EpisodeCustomStill)
         .options(joinedload(EpisodeCustomStill.still_image))
@@ -1082,6 +1151,8 @@ def list_episodes(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
+    """The episodes of one show and the caller's watches of them. Unpaged on
+    purpose: the rows are bounded by the one show's episode count, not by the library."""
     item = _get_owned_item(item_id, user, db)
     watches = (
         db.query(EpisodeWatch)
@@ -1130,6 +1201,9 @@ def rewatch(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="season and episode must be given together",
         )
+    # Locked before the reads below: a concurrent unmark can't leave a rewatch on an unwatched episode,
+    # and an entry deleted meanwhile answers 404 (the same lock as undo_rewatch).
+    _lock_entry(item, db)
     # A rewatch is by definition a *repeat* watch — it must never be the
     # mechanism that first marks something watched, or "rewatch" logs a
     # watch-through that never happened (rewatching an episode you've never
@@ -1174,8 +1248,10 @@ def undo_rewatch(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Remove the single most recent watch event for this item/episode — the
-    inverse of POST .../rewatch, one event at a time. Lets the frontend step
+    """Remove the single most recent rewatch of this item/episode — the
+    inverse of POST .../rewatch, one event at a time. The first watch is never
+    removed here (404 when there is no rewatch); a listed event by id goes
+    through DELETE .../rewatch-events/{event_id}. Lets the frontend step
     an already-rewatched episode down by one instead of jumping straight to
     fully unwatched when the user "unmarks" it. The underlying watched
     status (EpisodeWatch row) is left in place. The cache rating column
@@ -1190,17 +1266,19 @@ def undo_rewatch(
             detail="season and episode must be given together",
         )
     scope = Scope(data.season, data.episode)
-    if latest_event(db, item.id, scope) is None:
+    _lock_entry(item, db)  # two undos take turns: the second reads the rewatch the first left
+    rewatch = latest_rewatch(db, item.id, scope)
+    if rewatch is None:  # only the first watch is left (or nothing): a first watch is not undone here
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No rewatch to undo")
     # Capture old cache rating before the delete so we can detect a real change.
     old_cache_rating = cache_rating(db, item, scope)
-    db.delete(latest_event(db, item.id, scope))
+    db.delete(rewatch)
     db.flush()  # make the delete visible so the next query excludes the deleted event
     # Fall back to the now-latest remaining WatchEvent's rating — may be a
     # previous watch-through's rating, or None if no events remain or the
     # previous event was unrated.
     sync_rating_cache(db, item, data.season, episode=data.episode)
-    refresh_last_watched(db, item)
+    reset_last_watched(db, item)
     new_rating = cache_rating(db, item, scope)
     rating_cleared = old_cache_rating != new_rating
     db.commit()
@@ -1272,6 +1350,7 @@ def delete_rewatch_event(
     """Remove one specific rewatch event by id, not just the most recent —
     lets the user drop a particular entry out of their rewatch history."""
     item = _get_owned_item(item_id, user, db)
+    _lock_entry(item, db)  # the same entry lock as the other watch writes: the event read below is then current
     event = db.query(WatchEvent).filter(WatchEvent.id == event_id, WatchEvent.media_item_id == item.id).first()
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rewatch event not found")
@@ -1289,7 +1368,7 @@ def delete_rewatch_event(
         # The deleted event WAS what the cache reflected — fall back to
         # whatever remains latest now, same rule as undo_rewatch.
         sync_rating_cache(db, item, event.season, episode=event.episode)
-    refresh_last_watched(db, item)
+    reset_last_watched(db, item)
     db.commit()
     publish_event(user.id, "library_changed")
     return _ratings_summary(item, db)
@@ -1377,9 +1456,20 @@ def set_rewatch_event_date(
 
 def _store_picked_service(db: Session, data: WatchPlaceSet) -> None:
     """A service picked from GET /streaming/providers is stored the first time a watch names
-    it, so check_service finds it; an id TMDB doesn't list stays unknown (422 there)."""
+    it, so check_service finds it; an id TMDB doesn't list stays unknown (422 there). Called
+    only after the request's own refusals and 404s, so a refused request asks TMDB nothing."""
     if data.place == WatchPlace.streaming and data.provider_id is not None:
         watch_providers.ensure_listed_provider(db, data.provider_id)
+
+
+def _refuse_unmade_watch(db: Session, item: LibraryEntry, data: WatchPlaceEdit) -> None:
+    """404 when the watch a place names was never made (a film's watch, or an episode's)."""
+    if data.season is None:
+        made = newest_film_event(db, item.id) is not None
+    else:
+        made = episode_watch(db, item.id, Scope(data.season, data.episode)) is not None
+    if not made:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
 
 @router.put("/{item_id}/watch-place", response_model=RatingsSummaryOut)
@@ -1392,7 +1482,6 @@ def set_watch_place(
     """Where an episode's first watch (or a film's newest watch) happened. Without season and
     episode it is a film; a show needs both (422). A watch not made is a 404."""
     item = _get_owned_item(item_id, user, db)
-    _store_picked_service(db, data)
     if (data.season is None) != (data.episode is None):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="season and episode must be given together"
@@ -1402,18 +1491,27 @@ def set_watch_place(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A show needs a season and an episode"
         )
     _lock_entry(item, db)
+    _refuse_unmade_watch(db, item, data)
+    _store_picked_service(db, data)
     try:
         if data.season is None:
             set_film_place(db, item, where=Placement(data.place, data.provider_id))
         else:
             set_episode_place(db, item, Scope(data.season, data.episode), where=Placement(data.place, data.provider_id))
-    except WatchNotFound as exc:
+    except WatchNotFound as exc:  # removed since the check above by a write that took no entry lock
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     db.commit()
     publish_event(user.id, "library_changed")
     return _ratings_summary(item, db)
+
+
+def _refuse_unmade_event(db: Session, item: LibraryEntry, event_id: int) -> None:
+    """404 when the watch-through is not one of this entry's."""
+    found = db.query(WatchEvent.id).filter(WatchEvent.id == event_id, WatchEvent.media_item_id == item.id).first()
+    if found is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
 
 @router.put("/{item_id}/rewatch-events/{event_id}/place", response_model=RatingsSummaryOut)
@@ -1427,11 +1525,12 @@ def set_rewatch_event_place(
     """Where one watch-through happened. `place: null` clears it. Another user's or a
     missing event is a 404."""
     item = _get_owned_item(item_id, user, db)
-    _store_picked_service(db, data)
     _lock_entry(item, db)
+    _refuse_unmade_event(db, item, event_id)
+    _store_picked_service(db, data)
     try:
         set_event_place(db, item, event_id, where=Placement(data.place, data.provider_id))
-    except WatchNotFound as exc:
+    except WatchNotFound as exc:  # removed since the check above by a write that took no entry lock
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
@@ -1456,6 +1555,7 @@ def update_rewatch_event_rating(
     (historical) event's rating does NOT touch the cache column or the
     aggregate — only the latest watch-through's rating drives the headline."""
     item = _get_owned_item(path.item_id, user, db)
+    _lock_entry(item, db)  # an undo at the same time can't leave the cache on a removed event
     event = db.query(WatchEvent).filter(WatchEvent.id == path.event_id, WatchEvent.media_item_id == item.id).first()
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rewatch event not found")
@@ -1479,8 +1579,8 @@ def _assert_not_future_episode(item: LibraryEntry, season: int, episode_number: 
 
     Only fires when the episode exists in our catalog AND has a known air_date
     that hasn't arrived yet.  Missing catalog row or NULL air_date → allowed
-    (treat as possibly aired or untracked). Unset on the unwatch path — only
-    called when marking an episode as watched.
+    (treat as possibly aired or untracked). Called only when an episode is
+    marked watched, never on the unwatch path.
     """
     ep = (
         db.query(Episode)
@@ -1623,18 +1723,22 @@ def _mark_episode(db: Session, item: LibraryEntry, scope: Scope, *, moment: Watc
 
 @dataclass(frozen=True)
 class _SeasonState:
-    """Whether a season was fully watched before an episode write started."""
+    """The season an episode write is on, and whether it was fully watched
+    before the write started."""
 
+    season: int
     was_complete: bool
 
 
-def _finish_episode_write(db: Session, item: LibraryEntry, season: int, *, before: _SeasonState) -> dict:
+def _finish_episode_write(db: Session, item: LibraryEntry, before: _SeasonState, *, rows_changed: bool) -> dict:
     """Flush, resync the entry's progress, commit, tell the user's other
-    sessions, and build the reply."""
+    sessions, and build the reply. An unmark that removed no row leaves the
+    progress alone: with no rows at all it is typed in, and a resync would reset it."""
     db.flush()
-    _sync_progress(item, db)
+    if rows_changed:
+        _sync_progress(item, db)
     publish_event(item.user_id, "library_changed")
-    season_completed = not before.was_complete and season_is_complete(db, item, season)
+    season_completed = not before.was_complete and season_is_complete(db, item, before.season)
     return _ratings_summary(item, db) | {"season_completed": season_completed}
 
 
@@ -1652,7 +1756,7 @@ def set_episode(
         _require_show(item)
     ensure_seasons_synced(db, item.title_ref, {season})
     _lock_entry(item, db)
-    before = _SeasonState(season_is_complete(db, item, season))
+    before = _SeasonState(season, season_is_complete(db, item, season))
     watch = (
         db.query(EpisodeWatch)
         .filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season == season, EpisodeWatch.episode == episode)
@@ -1669,7 +1773,8 @@ def set_episode(
         _write_rating(db, item, Scope(season, episode), rating=data.rating)
     elif watch is not None:
         _unmark_episodes(db, item, season, watches=[watch])
-    return _finish_episode_write(db, item, season, before=before)
+    changed = data.watched or watch is not None
+    return _finish_episode_write(db, item, before, rows_changed=changed)
 
 
 @router.post("/{item_id}/episodes/bulk", response_model=RatingsSummaryOut)
@@ -1691,7 +1796,7 @@ def bulk_episodes(
     episodes = list(dict.fromkeys(data.episodes))
     ensure_seasons_synced(db, item.title_ref, {data.season})
     _lock_entry(item, db)
-    before = _SeasonState(season_is_complete(db, item, data.season))
+    before = _SeasonState(data.season, season_is_complete(db, item, data.season))
     rows = db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item.id, EpisodeWatch.season == data.season)
     existing = {w.episode: w for w in rows}
     if data.watched:
@@ -1701,6 +1806,9 @@ def bulk_episodes(
         for ep in episodes:
             if ep not in existing:
                 _mark_episode(db, item, Scope(data.season, ep), moment=moment)
+        changed = True
     else:
-        _unmark_episodes(db, item, data.season, watches=[existing[ep] for ep in episodes if ep in existing])
-    return _finish_episode_write(db, item, data.season, before=before)
+        removed = [existing[ep] for ep in episodes if ep in existing]
+        _unmark_episodes(db, item, data.season, watches=removed)
+        changed = bool(removed)
+    return _finish_episode_write(db, item, before, rows_changed=changed)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 16:08:00.290291
-Revised: 2026/12/07 16:47:22.354620
+Revised: 2026/12/09 18:01:19.402650
 
 The migrations that enforce the audit's schema fixes, run against legacy data.
 
@@ -65,10 +65,18 @@ def _schema_at(revision: str) -> Iterator[tuple[str, Engine]]:
 
 
 def _user(conn, name: str) -> int:
+    # From migration 872c8f8d95b8 on, every account carries its username key.
+    keyed = conn.execute(
+        text(
+            "SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() "
+            "AND table_name = 'users' AND column_name = 'username_key'"
+        )
+    ).first()
+    columns, values = ("username_key, ", ":name, ") if keyed else ("", "")
     return conn.execute(
         text(
-            "INSERT INTO users (username, email, password_hash, created_at) "
-            "VALUES (:name, :mail, 'x', now()) RETURNING id"
+            f"INSERT INTO users (username, {columns}email, password_hash, created_at) "
+            f"VALUES (:name, {values}:mail, 'x', now()) RETURNING id"
         ),
         {"name": name, "mail": f"{name}@example.test"},
     ).scalar_one()

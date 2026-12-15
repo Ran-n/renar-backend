@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:10.942088
+Revised: 2026/12/14 03:43:41.211992
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
@@ -21,10 +21,10 @@ from fastapi import APIRouter, Depends, Form, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from ... import site_settings as _site_settings_mod
+from ... import site_settings_edit
 from ...config import settings
 from ...database import get_db
-from ...models import SiteSettings, User
+from ...models import SiteSettings
 from ...site_settings import get_site_settings
 from ...users.auth import require_admin as _require_admin
 from ._about import ABOUT_CSS, about_card
@@ -38,15 +38,8 @@ from ._html import (
     _logout_button,
     toggle_switch,
 )
-from ._settings_form import (
-    BOUNDS,
-    SENDER_ADDRESS_MAX,
-    SENDER_NAME_MAX,
-    SiteSettingsForm,
-    apply_changes,
-    checked_ips,
-    tags,
-)
+from ._refusal import http_refusals
+from ._settings_form import BOUNDS, SENDER_ADDRESS_MAX, SENDER_NAME_MAX, SiteSettingsForm, log_changes
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -378,13 +371,14 @@ def _turnstile_hostnames(ss: SiteSettings) -> str:
         </p>"""
 
 
-def _registration_brevo_warning() -> str:
+def _brevo_key_warning() -> str:
+    """The one warning, shown where e-mail settings are, while no Brevo key is set."""
     if settings.brevo_api_key:
         return ""
     return (
         '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env &mdash; '
-        "confirmation codes are logged to the server console instead of actually emailed. "
-        "Set it and restart, then configure sender name/address below.</p>"
+        "no e-mail is sent (confirmation codes included; the log only says so, never the code). "
+        "Set it in .env and restart to send real e-mails.</p>"
     )
 
 
@@ -399,7 +393,7 @@ def _registration_section(ss: SiteSettings) -> str:
         </p>
         {_turnstile_warning()}
         {_turnstile_hostnames(ss)}
-        {_registration_brevo_warning()}
+        {_brevo_key_warning()}
       </div>"""
 
 
@@ -412,6 +406,7 @@ def _rate_limit_section(ss: SiteSettings) -> str:
           {_number_field(ss, "flood_ban_per_minute", "Flood ban threshold / IP / min")}
           {_number_field(ss, "auth_rate_limit_per_minute", "Auth req / IP / min (login + register)")}
           {_number_field(ss, "register_per_hour_per_ip", "New accounts / IP / hour")}
+          {_number_field(ss, "username_check_per_minute", "Username checks / IP / min (signup, as typed)")}
         </div>
       </div>"""
 
@@ -492,16 +487,6 @@ def _tmdb_section(ss: SiteSettings) -> str:
 
 
 def _email_section(ss: SiteSettings) -> str:
-    brevo_warning = (
-        ""
-        if settings.brevo_api_key
-        else (
-            '<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server\'s .env '
-            "&mdash; confirmation codes are logged to the server console instead of actually emailed. "
-            "Set it in .env and restart to send real emails; the fields above take effect immediately "
-            "once it is.</p>"
-        )
-    )
     return f"""
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x2709;</span>Email</div>
@@ -525,7 +510,7 @@ def _email_section(ss: SiteSettings) -> str:
           Cleanup: how long an unconfirmed account is kept before being deleted entirely. Cleanup
           should stay longer than the grace period, or accounts get deleted before ever being blocked.
         </p>
-        {brevo_warning}
+        {_brevo_key_warning()}
         <p class="settings-hint">
           Sender address must be on a domain verified with Brevo, or delivery will fail.
         </p>
@@ -617,35 +602,15 @@ def admin_settings(
     return _render_site_settings(get_site_settings(db), _SAVED_FLASH if saved else "")
 
 
-def _confirm_all_accounts(db: Session, admin_user: str) -> None:
-    """Turning e-mail confirmation off means the concept stops mattering
-    entirely, not that whoever hadn't confirmed yet stays silently excluded
-    from /stats/ranking or blocked at login forever (see the field's docstring
-    in models.py). Fires the trigger per row (a bulk UPDATE is still row-level
-    at the Postgres level), so app_counters.total_users comes out correct
-    without a separate resync step."""
-    confirmed = (
-        db.query(User)
-        .filter(User.email_confirmed.is_(False))
-        .update({User.email_confirmed: True, User.email_confirmation_bypassed: True}, synchronize_session=False)
-    )
-    if confirmed:
-        _log.info("admin=%s disabled email confirmation: bulk-confirmed %d accounts", admin_user, confirmed)
-
-
 @router.post("/settings", include_in_schema=False)
 def save_settings(
     form: Annotated[SiteSettingsForm, Form()],
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    ss = get_site_settings(db)
-    values = form.model_dump()
-    values["turnstile_dev_hostnames"] = tags(form.turnstile_dev_hostnames)
-    values["exempt_ips"] = checked_ips(tags(form.exempt_ips), ss.exempt_ips)
-    if ss.email_confirmation_enabled and not form.email_confirmation_enabled:
-        _confirm_all_accounts(db, admin_user)
-    apply_changes(ss, values, admin_user)
-    db.commit()
-    _site_settings_mod.invalidate()
+    with http_refusals():
+        saved = site_settings_edit.save(db, form)
+    if saved.confirmed:
+        _log.info("admin=%s disabled email confirmation: bulk-confirmed %d accounts", admin_user, saved.confirmed)
+    log_changes(saved, admin_user)
     return RedirectResponse(f"{_P}/settings?saved=1", status_code=303)

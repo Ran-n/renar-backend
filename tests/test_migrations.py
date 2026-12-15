@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:00:47.855143
-Revised: 2026/12/08 21:06:05.944660
+Revised: 2026/12/14 03:00:18.293703
 
 Alembic history guard: the migrations must build, on an empty database,
 the same schema the models describe.
@@ -47,6 +47,7 @@ from alembic.script import ScriptDirectory
 from conftest import _PG_BASE_URL, _SCHEMA
 from sqlalchemy import Engine, create_engine, text
 
+from renar_backend import _test_leftovers
 from renar_backend.database import Base
 
 pytestmark = pytest.mark.regression
@@ -79,25 +80,26 @@ def migrated_schema() -> Iterator[str]:
     """A throwaway schema built only by ``alembic upgrade head``, in a child
     process (alembic/env.py reads DATABASE_URL at import time)."""
     schema = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(_PG_BASE_URL)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    try:
-        result = subprocess.run(  # fixed argv, no shell
-            [sys.executable, "-m", "alembic", "upgrade", "head"],
-            cwd=ROOT,
-            env={**os.environ, "DATABASE_URL": schema_url(schema)},
-            capture_output=True,
-            text=True,
-            timeout=600,
-            check=False,
-        )
-        assert result.returncode == 0, f"alembic upgrade head failed on an empty schema:\n{result.stderr[-4000:]}"
-        yield schema
-    finally:
+    with _test_leftovers.owned(_PG_BASE_URL, schema):  # owned before it exists: a sweep can't take it
+        admin = create_engine(_PG_BASE_URL)
         with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        try:
+            result = subprocess.run(  # fixed argv, no shell
+                [sys.executable, "-m", "alembic", "upgrade", "head"],
+                cwd=ROOT,
+                env={**os.environ, "DATABASE_URL": schema_url(schema)},
+                capture_output=True,
+                text=True,
+                timeout=600,
+                check=False,
+            )
+            assert result.returncode == 0, f"alembic upgrade head failed on an empty schema:\n{result.stderr[-4000:]}"
+            yield schema
+        finally:
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            admin.dispose()
 
 
 @pytest.fixture
@@ -212,3 +214,23 @@ def test_app_import_scan_sees_both_import_forms(tmp_path: Path):
         encoding="utf-8",
     )
     assert _app_imports(sample) == ["renar_backend.db_triggers", "renar_backend.models"]
+
+
+def test_parent_removed_and_the_reporter_mail_table_can_be_downgraded(migrated_engine: Engine):
+    """The downgrade drops the per-reporter mail table and rebuilds the reason
+    type: only the decisions that use the new reason go. Rolled back at the end."""
+    path = next(_VERSIONS.glob("3c6a0e8f41b9_*.py"))
+    spec = importlib.util.spec_from_file_location("reporter_mail_migration", path)
+    migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(migration)
+    with migrated_engine.connect() as conn:
+        conn.execute(_ADD_DECISION, {"action": "comment_removed"})
+        conn.execute(text("UPDATE moderation_decisions SET reason = 'parent_removed'"))
+        conn.execute(_ADD_DECISION, {"action": "comment_removed"})
+        migration.op = SimpleNamespace(execute=lambda sql: conn.execute(text(sql)))
+        migration.downgrade()
+        kept = conn.execute(text("SELECT count(*) FROM moderation_decisions")).scalar_one()
+        tables = conn.execute(text("SELECT to_regclass('moderation_decision_reporters')::text")).scalar_one()
+        reasons = conn.execute(text("SELECT unnest(enum_range(NULL::moderationreason))::text")).scalars().all()
+    assert (kept, tables) == (1, None)
+    assert reasons == list(migration._OLD_REASONS)

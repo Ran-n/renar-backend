@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/07 15:39:17.735883
+Revised: 2026/12/15 12:12:39.860784
 
 Import a Renar export (.7z) back into an account: the round trip half of
 GDPR Art. 20 that users/export.py builds, exercised end-to-end through the
@@ -17,16 +17,18 @@ import threading
 import time
 
 import py7zr
+from _catalog_helpers import catalog_title_id
 from conftest import login, register
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry
-from renar_backend.users import renar_import
+from renar_backend.users import export_format, renar_import_library
 
 
 def _empty_7z() -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr("{}", "profile.json")
     return buf.getvalue()
 
@@ -34,6 +36,7 @@ def _empty_7z() -> bytes:
 def _library_7z(rows: list[dict]) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr("{}", "profile.json")
         zf.writestr(json.dumps(rows), "library.json")
     return buf.getvalue()
@@ -113,8 +116,7 @@ def _seed_alice_library(client, alice_headers, bob_id: int) -> None:
         "/media",
         json={
             "media_type": "tv_show",
-            "title": "Dark",
-            "tmdb_id": 555,
+            "title_id": catalog_title_id("tv_show", 555, "Dark"),
             "status": "watching",
             "rating": 8,
             "is_favorite": True,
@@ -125,7 +127,7 @@ def _seed_alice_library(client, alice_headers, bob_id: int) -> None:
     client.put(f"/media/{item['id']}/episodes/1/1", json={"watched": True}, headers=alice_headers).raise_for_status()
     client.post(
         "/comments",
-        json={"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "nice show"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "text": "nice show"},
         headers=alice_headers,
     ).raise_for_status()
     client.patch("/auth/profile", json={"language": "es"}, headers=alice_headers).raise_for_status()
@@ -143,6 +145,22 @@ def _import_into(client, archive: bytes, headers) -> dict:
     return status_body["summary"]
 
 
+def test_the_status_says_finished_only_once_a_new_upload_would_be_taken(client, alice):
+    """Regression: the status said finished before the worker freed the user's claim, so
+    an upload sent at once was answered 409 "An import is already running"."""
+    from renar_backend.routers import imports
+
+    user, headers = alice
+    _import_into(client, _library_7z([]), headers)
+    with imports._claims_lock:
+        imports._claimed_users.add(user["id"])  # as the worker holds it between the run's end and its release
+    try:
+        assert client.get("/import/status", headers=headers).json()["finished"] is False
+    finally:
+        imports._release_user(user["id"])
+    assert client.get("/import/status", headers=headers).json()["finished"] is True
+
+
 def test_round_trip_restores_library_comments_follows_and_profile(client, alice, bob):
     _, alice_headers = alice
     bob_user, _ = bob
@@ -154,7 +172,10 @@ def test_round_trip_restores_library_comments_follows_and_profile(client, alice,
 
     counts = ("library_entries", "episodes", "comments", "follows")
     assert tuple(summary[key] for key in counts) == (1, 1, 1, 1)
-    entry = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 555}, headers=charlie).json()
+    entry = client.get(
+        f"/media/by-title/{catalog_title_id('tv_show', 555)}",
+        headers=charlie,
+    ).json()
     assert (entry["rating"], entry["is_favorite"], entry["notes"], entry["status"]) == (
         8,
         True,
@@ -170,7 +191,12 @@ def test_round_trip_restores_library_comments_follows_and_profile(client, alice,
 def test_reimport_does_not_duplicate(client, alice):
     client.post(
         "/media",
-        json={"media_type": "film", "title": "Heat", "tmdb_id": 777, "status": "completed", "rating": 9},
+        json={
+            "media_type": "film",
+            "title_id": catalog_title_id("film", 777, "Heat"),
+            "status": "completed",
+            "rating": 9,
+        },
         headers=alice[1],
     ).raise_for_status()
     archive = _download_export(client, alice[1])
@@ -186,7 +212,7 @@ def test_reimport_does_not_duplicate(client, alice):
         assert status_body["error"] is None
 
     entries = client.get("/media", headers=alice[1]).json()
-    assert len([e for e in entries if e["tmdb_id"] == 777]) == 1
+    assert len([e for e in entries if e["title_id"] == catalog_title_id("film", 777)]) == 1
 
 
 def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch):
@@ -199,12 +225,10 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
     write lands first."""
     import threading
 
-    from renar_backend.users import renar_import
-
     user, headers = alice
     entry = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "status": "watching"},
         headers=headers,
     ).json()
     assert entry["rating"] is None
@@ -212,18 +236,16 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
 
     started = threading.Event()
     proceed = threading.Event()
-    original = renar_import._reconcile_library_entry
+    original = renar_import_library._reconcile_library_entry
 
     def gated(entry_obj, incoming):
         started.set()
         proceed.wait(timeout=5)
         return original(entry_obj, incoming)
 
-    monkeypatch.setattr(renar_import, "_reconcile_library_entry", gated)
+    monkeypatch.setattr(renar_import_library, "_reconcile_library_entry", gated)
 
-    archive = _library_7z([
-        {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "status": "watching", "rating": 90}
-    ])
+    archive = _library_7z([{"source": "series", "ref": "555", "title": "Dark", "status": "watching", "rating": 90}])
     _post_import(client, headers, archive)
     assert started.wait(timeout=60), "import never reached the reconcile gate"
 
@@ -242,31 +264,29 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
     site must block and merge too, not just the first one."""
     import threading
 
-    from renar_backend.users import renar_import
-
     _, headers = alice
     entry = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "status": "watching"},
         headers=headers,
     ).json()
     assert entry["notes"] is None
 
     started = threading.Event()
     proceed = threading.Event()
-    original = renar_import._sync_progress
+    original = renar_import_library._sync_progress
 
     def gated(item, db):
         started.set()
         proceed.wait(timeout=5)
         return original(item, db)
 
-    monkeypatch.setattr(renar_import, "_sync_progress", gated)
+    monkeypatch.setattr(renar_import_library, "_sync_progress", gated)
 
     archive = _library_7z([
         {
-            "media_type": "tv_show",
-            "tmdb_id": 555,
+            "source": "series",
+            "ref": "555",
             "title": "Dark",
             "status": "watching",
             "episode_watches": [{"season": 1, "episode": 1}],
@@ -287,12 +307,12 @@ def _track_dark_and_severance(client, headers) -> tuple[dict, dict]:
     """Two watching shows, so one reconcile run has two rows to commit one at a time."""
     first = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "status": "watching"},
         headers=headers,
     ).json()
     second = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Severance", "tmdb_id": 666, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 666, "Severance"), "status": "watching"},
         headers=headers,
     ).json()
     return first, second
@@ -324,11 +344,11 @@ def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
     the commit genuinely happens per row and not only once at the end."""
     _, headers = alice
     first, second = _track_dark_and_severance(client, headers)
-    gate = _HoldTheSecondRow(renar_import._reconcile_library_entry)
-    monkeypatch.setattr(renar_import, "_reconcile_library_entry", gate)
+    gate = _HoldTheSecondRow(renar_import_library._reconcile_library_entry)
+    monkeypatch.setattr(renar_import_library, "_reconcile_library_entry", gate)
     archive = _library_7z([
-        {"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "status": "watching", "rating": 90},
-        {"media_type": "tv_show", "tmdb_id": 666, "title": "Severance", "status": "watching", "rating": 70},
+        {"source": "series", "ref": "555", "title": "Dark", "status": "watching", "rating": 90},
+        {"source": "series", "ref": "666", "title": "Severance", "status": "watching", "rating": 70},
     ])
 
     _post_import(client, headers, archive)
@@ -427,6 +447,7 @@ def _register_and_login(client, username: str) -> dict:
 def _full_7z(*, profile=None, library=None, comments=None, social=None) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr(json.dumps(profile or {}), "profile.json")
         if library is not None:
             zf.writestr(json.dumps(library), "library.json")
@@ -443,19 +464,19 @@ def _full_7z(*, profile=None, library=None, comments=None, social=None) -> bytes
 
 
 def test_parse_iso_handles_none_empty_and_invalid():
-    from renar_backend.users.renar_import import _parse_iso
+    from renar_backend.users.import_readers import parse_iso
 
-    assert _parse_iso(None) is None
-    assert _parse_iso("") is None
-    assert _parse_iso("not-a-date") is None
-    dt = _parse_iso("2025-01-15T10:00:00+00:00")
+    assert parse_iso(None) is None
+    assert parse_iso("") is None
+    assert parse_iso("not-a-date") is None
+    dt = parse_iso("2025-01-15T10:00:00+00:00")
     assert dt is not None
 
 
 def test_reconcile_library_entry_fills_rating_and_notes():
     from unittest.mock import MagicMock
 
-    from renar_backend.users.renar_import import _reconcile_library_entry
+    from renar_backend.users.renar_import_library import _reconcile_library_entry
 
     entry = MagicMock()
     entry.is_favorite = False
@@ -513,8 +534,8 @@ def test_mark_job_db_exception_does_not_raise(monkeypatch):
 def test_import_skips_invalid_media_type_and_status(client, alice):
     _, headers = alice
     rows = [
-        {"media_type": "alien_type", "title": "Bad", "tmdb_id": 1, "status": "watching"},
-        {"media_type": "tv_show", "title": "Also Bad", "tmdb_id": 2, "status": "INVALID_STATUS"},
+        {"source": "alien_type", "title": "Bad", "ref": "1", "status": "watching"},
+        {"source": "series", "title": "Also Bad", "ref": "2", "status": "INVALID_STATUS"},
     ]
     r = client.post(
         "/import", files={"file": ("x.7z", _library_7z(rows), "application/x-7z-compressed")}, headers=headers
@@ -528,7 +549,7 @@ def test_import_skips_invalid_media_type_and_status(client, alice):
 def test_import_progress_counter_fires_at_50_rows(client, alice):
     """_import_library calls _set(done=n) every 50 rows (line 274)."""
     _, headers = alice
-    rows = [{"media_type": "film", "title": f"Film{i}", "status": "completed"} for i in range(55)]
+    rows = [{"source": "films", "title": f"Film{i}", "status": "completed"} for i in range(55)]
     r = client.post(
         "/import", files={"file": ("x.7z", _library_7z(rows), "application/x-7z-compressed")}, headers=headers
     )
@@ -549,7 +570,7 @@ def test_import_library_no_tmdb_id_in_existing_map(client, alice):
         headers=headers,
     ).raise_for_status()
     # Re-import that same title — reconcile path, not new-entry path
-    rows = [{"media_type": "film", "title": "NoTmdbFilm", "status": "completed", "rating": 75}]
+    rows = [{"source": "films", "title": "NoTmdbFilm", "status": "completed", "rating": 75}]
     r = client.post(
         "/import", files={"file": ("x.7z", _library_7z(rows), "application/x-7z-compressed")}, headers=headers
     )
@@ -566,9 +587,9 @@ def test_import_deduplicates_episode_watches_and_skips_none_key(client, alice):
     _, headers = alice
     rows = [
         {
-            "media_type": "tv_show",
+            "source": "series",
             "title": "Probe",
-            "tmdb_id": 9_000_900,
+            "ref": "9000900",
             "status": "watching",
             "episode_watches": [
                 {"season": 1, "episode": 1},
@@ -592,7 +613,11 @@ def test_import_autocompletes_when_all_episodes_watched(client, alice):
     _, headers = alice
     entry = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Miniseries", "tmdb_id": 9_000_800, "status": "watching"},
+        json={
+            "media_type": "tv_show",
+            "title_id": catalog_title_id("tv_show", 9_000_800, "Miniseries"),
+            "status": "watching",
+        },
         headers=headers,
     ).json()
 
@@ -609,9 +634,9 @@ def test_import_autocompletes_when_all_episodes_watched(client, alice):
 
     rows = [
         {
-            "media_type": "tv_show",
+            "source": "series",
             "title": "Miniseries",
-            "tmdb_id": 9_000_800,
+            "ref": "9000800",
             "status": "watching",
             "episode_watches": [{"season": 1, "episode": 1}],
         }
@@ -634,9 +659,9 @@ def test_import_autocompletes_when_all_episodes_watched(client, alice):
 def test_import_comments_skips_incomplete_rows(client, alice):
     _, headers = alice
     comments = [
-        {"id": 1, "media_type": None, "title": "X", "text": "hi", "parent_id": None},
-        {"id": 2, "media_type": "tv_show", "title": None, "text": "hi", "parent_id": None},
-        {"id": 3, "media_type": "tv_show", "title": "X", "text": None, "parent_id": None},
+        {"id": 1, "source": None, "title": "X", "text": "hi", "parent_id": None},
+        {"id": 2, "source": "series", "title": None, "text": "hi", "parent_id": None},
+        {"id": 3, "source": "series", "title": "X", "text": None, "parent_id": None},
     ]
     r = client.post(
         "/import", files={"file": ("x.7z", _full_7z(comments=comments), "application/x-7z-compressed")}, headers=headers
@@ -652,18 +677,16 @@ def test_import_comments_deduplicates_existing_root(client, alice):
     _, headers = alice
     client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "status": "watching"},
         headers=headers,
     ).raise_for_status()
     client.post(
         "/comments",
-        json={"media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "nice show"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "text": "nice show"},
         headers=headers,
     ).raise_for_status()
 
-    comments = [
-        {"id": 10, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "nice show", "parent_id": None}
-    ]
+    comments = [{"id": 10, "source": "series", "ref": "555", "title": "Dark", "text": "nice show", "parent_id": None}]
     r = client.post(
         "/import", files={"file": ("x.7z", _full_7z(comments=comments), "application/x-7z-compressed")}, headers=headers
     )
@@ -677,9 +700,9 @@ def test_import_comments_deduplicates_existing_root(client, alice):
 def test_import_comments_with_replies_and_orphan(client, alice):
     _, headers = alice
     comments = [
-        {"id": 1, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "root", "parent_id": None},
-        {"id": 2, "media_type": None, "title": None, "text": "reply to root", "parent_id": 1},
-        {"id": 3, "media_type": None, "title": None, "text": "orphan", "parent_id": 99_999},
+        {"id": 1, "source": "series", "ref": "555", "title": "Dark", "text": "root", "parent_id": None},
+        {"id": 2, "source": None, "title": None, "text": "reply to root", "parent_id": 1},
+        {"id": 3, "source": None, "title": None, "text": "orphan", "parent_id": 99_999},
     ]
     r = client.post(
         "/import", files={"file": ("x.7z", _full_7z(comments=comments), "application/x-7z-compressed")}, headers=headers
@@ -697,7 +720,7 @@ def test_imported_replies_stop_where_a_posted_thread_would(client, alice):
     from renar_backend.constants import MAX_REPLY_DEPTH
 
     _, headers = alice
-    root = {"id": 0, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "root", "parent_id": None}
+    root = {"id": 0, "source": "series", "ref": "555", "title": "Dark", "text": "root", "parent_id": None}
     chain = [{"id": i, "text": f"level {i}", "parent_id": i - 1} for i in range(1, MAX_REPLY_DEPTH + 3)]
     rows = [root, *reversed(chain), {"id": 99, "text": "", "parent_id": 0}]
     r = client.post(
@@ -715,7 +738,7 @@ def test_import_comments_progress_counter_at_100_roots(client, alice):
     """_import_comments calls _set(done=done) every 100 root comments (line 371)."""
     _, headers = alice
     comments = [
-        {"id": i, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": f"comment {i}", "parent_id": None}
+        {"id": i, "source": "series", "ref": "555", "title": "Dark", "text": f"comment {i}", "parent_id": None}
         for i in range(105)
     ]
     r = client.post(
@@ -793,10 +816,10 @@ def test_run_exception_is_captured_in_status(client, alice, monkeypatch):
     def _boom(*args, **kwargs):
         raise RuntimeError("Injected failure for coverage")
 
-    monkeypatch.setattr(renar_import, "_import_library", _boom)
+    monkeypatch.setattr(renar_import, "import_library", _boom)
 
     _, headers = alice
-    rows = [{"media_type": "tv_show", "title": "X", "tmdb_id": 1, "status": "watching"}]
+    rows = [{"source": "series", "title": "X", "ref": "1", "status": "watching"}]
     r = client.post(
         "/import", files={"file": ("x.7z", _library_7z(rows), "application/x-7z-compressed")}, headers=headers
     )
@@ -881,9 +904,9 @@ def test_import_stamps_last_watched_from_the_imported_history(client, alice):
     user, headers = alice
     rows = [
         {
-            "media_type": "tv_show",
+            "source": "series",
             "title": "Probe",
-            "tmdb_id": 9_000_901,
+            "ref": "9000901",
             "status": "watching",
             "episode_watches": [
                 {"season": 1, "episode": 1, "watched_at": "2024-03-01T20:00:00+00:00"},
@@ -913,10 +936,10 @@ def test_replies_under_a_skipped_comment_are_skipped_for_that_reason(client, ali
 
     _, headers = alice
     comments = [
-        {"id": 1, "media_type": "tv_show", "tmdb_id": 555, "title": "Dark", "text": "", "parent_id": None},
-        {"id": 2, "media_type": None, "title": None, "text": "reply to a skipped root", "parent_id": 1},
-        {"id": 3, "media_type": None, "title": None, "text": "reply to that reply", "parent_id": 2},
-        {"id": 4, "media_type": None, "title": None, "text": "orphan", "parent_id": 99_999},
+        {"id": 1, "source": "series", "ref": "555", "title": "Dark", "text": "", "parent_id": None},
+        {"id": 2, "source": None, "title": None, "text": "reply to a skipped root", "parent_id": 1},
+        {"id": 3, "source": None, "title": None, "text": "reply to that reply", "parent_id": 2},
+        {"id": 4, "source": None, "title": None, "text": "orphan", "parent_id": 99_999},
     ]
     with caplog.at_level(logging.WARNING):
         r = client.post(

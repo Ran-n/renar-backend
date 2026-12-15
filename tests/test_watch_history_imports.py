@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.805025
-Revised: 2026/12/01 11:22:08.401587
+Revised: 2026/12/10 19:52:09.121948
 
 Watch history through both importers (items 58, 59 and 61): a TV Time run invents no status
 date and keeps every film's file date, including for films already in the library; a Renar
@@ -13,6 +13,7 @@ comes from a version without those keys (0.24.0).
 from datetime import UTC, datetime
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from _gdpr_zip import build_gdpr_zip
 from test_imports import _patch_tmdb, _run
 from test_renar_import import _wait_for_ready
@@ -51,7 +52,9 @@ def _last_watched(item_id: int) -> datetime | None:
 
 def _completed_heat_without_a_date(client, headers) -> int:
     film = client.post(
-        "/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777, "status": "completed"}, headers=headers
+        "/media",
+        json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat"), "status": "completed"},
+        headers=headers,
     ).json()
     with SessionLocal() as db:
         db.query(WatchEvent).filter(WatchEvent.media_item_id == film["id"]).delete()
@@ -85,7 +88,7 @@ def test_a_new_tv_time_film_gets_the_file_date_as_its_first_watch(client, alice,
     user, headers = alice
     _patch_tmdb(monkeypatch, movie_match=HEAT)
     assert _run(user["id"], build_gdpr_zip(movie_events=[_heat_watch()])).get("error") is None
-    item = client.get("/media/by_tmdb", params={"media_type": "film", "tmdb_id": 777}, headers=headers).json()
+    item = client.get(f"/media/by-title/{catalog_title_id('film', 777)}", headers=headers).json()
     assert _film_events(item["id"]) == [(FILE_DAY, DateOrigin.imported)]
     assert _last_watched(item["id"]) == FILE_DAY
     diary = client.get("/diary", params={"type": "film"}, headers=headers).json()
@@ -104,7 +107,9 @@ def test_a_film_already_in_the_library_without_a_date_takes_the_file_date(client
 def test_a_film_already_in_the_library_with_a_date_keeps_its_own(client, alice, monkeypatch):
     user, headers = alice
     film = client.post(
-        "/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777, "status": "completed"}, headers=headers
+        "/media",
+        json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat"), "status": "completed"},
+        headers=headers,
     ).json()
     r = client.patch(f"/media/{film['id']}/watch-date", json={"watched_at": OWN_DAY.isoformat()}, headers=headers)
     assert r.status_code == 200, r.text
@@ -119,7 +124,7 @@ def test_a_watched_and_rewatched_film_is_dated_by_its_first_watch(client, alice,
     _patch_tmdb(monkeypatch, movie_match=HEAT)
     rewatch = {**_heat_watch("2018-01-01 10:00:00"), "type": "rewatch"}
     assert _run(user["id"], build_gdpr_zip(movie_events=[_heat_watch(), rewatch])).get("error") is None
-    item = client.get("/media/by_tmdb", params={"media_type": "film", "tmdb_id": 777}, headers=headers).json()
+    item = client.get(f"/media/by-title/{catalog_title_id('film', 777)}", headers=headers).json()
     events = _film_events(item["id"])
     assert events[0] == (FILE_DAY, DateOrigin.imported)
     assert {origin for _, origin in events} == {DateOrigin.imported}
@@ -134,7 +139,7 @@ def _renar_import(client, headers, rows: list[dict]) -> None:
 
 
 def _episode_rows(client, headers, tmdb_id: int) -> list[tuple]:
-    item = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": tmdb_id}, headers=headers).json()
+    item = client.get(f"/media/by-title/{catalog_title_id('tv_show', tmdb_id)}", headers=headers).json()
     with SessionLocal() as db:
         rows = db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item["id"]).order_by(EpisodeWatch.episode)
         return [(w.episode, w.utc_offset_minutes, w.date_origin) for w in rows]
@@ -142,9 +147,9 @@ def _episode_rows(client, headers, tmdb_id: int) -> list[tuple]:
 
 def _show_row(tmdb_id: int, watches: list[dict], **extra) -> dict:
     return {
-        "media_type": "tv_show",
+        "source": "series",
         "title": f"Show {tmdb_id}",
-        "tmdb_id": tmdb_id,
+        "ref": str(tmdb_id),
         "status": "watching",
         "episode_watches": watches,
         **extra,
@@ -173,7 +178,10 @@ def test_a_file_from_0_24_0_without_the_new_keys_still_imports(client, alice):
     old_row = _show_row(971, [{"season": 1, "episode": 1, "rating": 70, "watched_at": "2024-05-05T10:00:00+00:00"}])
     _renar_import(client, headers, [old_row])
     assert _episode_rows(client, headers, 971) == [(1, None, None)]
-    item = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 971}, headers=headers).json()
+    item = client.get(
+        f"/media/by-title/{catalog_title_id('tv_show', 971)}",
+        headers=headers,
+    ).json()
     history = client.get(f"/media/{item['id']}/status-history", headers=headers).json()
     assert [(row["status"], row["changed_at"]) for row in history] == [("watching", None)]
 
@@ -194,7 +202,10 @@ def test_unreadable_watch_event_rows_are_skipped_and_the_good_ones_kept(client, 
         ],
     )
     _renar_import(client, headers, [row])
-    item = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 972}, headers=headers).json()
+    item = client.get(
+        f"/media/by-title/{catalog_title_id('tv_show', 972)}",
+        headers=headers,
+    ).json()
     events = client.get(
         f"/media/{item['id']}/rewatch-events", params={"season": 1, "episode": 1}, headers=headers
     ).json()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.709970
-Revised: 2026/12/01 10:28:33.834481
+Revised: 2026/12/15 10:08:44.964149
 
 Uploaded imports are hostile input: archives that unpack to far more than
 they weigh, damaged ones, cells asking for billions of rows, and values the
@@ -33,18 +33,20 @@ import pytest
 from py7zr import archiveinfo
 from test_imports import _build_zip, _episode_keys, _patch_tmdb, _watch_event_count
 
-from renar_backend.constants import COMMENT_TEXT_MAX
+from renar_backend.constants import COMMENT_TEXT_MAX, LIBRARY_NOTES_MAX
 from renar_backend.database import SessionLocal
 from renar_backend.models import Comment, LibraryEntry, MediaType, Title, User, WatchStatus
 from renar_backend.users import (
     archive_reader,
     archive_worker,
+    export_format,
     import_limits,
     renar_import,
+    renar_import_library,
     tvtime_export,
     tvtime_import,
 )
-from renar_backend.users.import_limits import comment_text, episode_cell, episode_number, load_json
+from renar_backend.users.import_limits import comment_text, episode_cell, episode_number, load_json, notes_text
 
 
 def _work(data: bytes, *command: str) -> tuple[int, bytes]:
@@ -56,7 +58,7 @@ def _work(data: bytes, *command: str) -> tuple[int, bytes]:
 def _export(**files) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as archive:
-        for name, content in {"profile": {}, **files}.items():
+        for name, content in {"manifest": export_format.manifest(), "profile": {}, **files}.items():
             archive.writestr(json.dumps(content), f"{name}.json")
     return buf.getvalue()
 
@@ -165,8 +167,9 @@ def test_7z_listing_too_many_files_is_not_opened(caplog):
     """841 bytes could list a million empty files: 300 MB in memory."""
     limit = import_limits.MAX_ARCHIVE_ENTRIES
     assert renar_import.detect(_7z_listing(limit)) is True
-    with caplog.at_level("DEBUG"):  # the worker's own reason is logged at DEBUG only
-        assert renar_import.detect(_7z_listing(limit + 1)) is False
+    # the worker's own reason is logged at DEBUG only
+    with caplog.at_level("DEBUG"), pytest.raises(import_limits.ImportRefusedError):
+        renar_import.detect(_7z_listing(limit + 1))
     assert "numfiles value 50001 exceeds limit 50000" in caplog.text
 
 
@@ -207,7 +210,8 @@ def test_a_worker_ended_by_its_limits_refuses_the_upload(client, alice, monkeypa
     user, _ = alice
     ended = subprocess.CompletedProcess([], code, stdout=b"", stderr=b"")
     monkeypatch.setattr(archive_reader, "_run", lambda argv, data: ended)
-    assert renar_import.detect(_export()) is False
+    with pytest.raises(import_limits.ImportTooLargeError):
+        renar_import.detect(_export())
     assert _import(user["id"])["error"] == "This file is too large to import."
 
 
@@ -239,7 +243,8 @@ def test_a_worker_that_takes_too_long_is_ended(client, alice, monkeypatch, worke
     monkeypatch.setitem(archive_reader.LIMITS, "seconds", 1)
     worker_code("import time; time.sleep(60)")
     started = time.monotonic()
-    assert renar_import.detect(_export()) is False
+    with pytest.raises(import_limits.ImportTooLargeError):
+        renar_import.detect(_export())
     assert _import(user["id"])["error"] == "This file is too large to import."
     assert time.monotonic() - started < 30
     assert archive_reader._workers._running == set()
@@ -354,7 +359,8 @@ def test_the_worker_refuses_a_repeated_name():
 
 def test_a_damaged_7z_is_unreadable(client, alice):
     damaged = _export()[:40]
-    assert renar_import.detect(damaged) is False
+    with pytest.raises(import_limits.UnreadableImportError):
+        renar_import.detect(damaged)
     with pytest.raises(import_limits.UnreadableImportError):
         archive_reader.read(damaged, renar_import._MEMBERS)
     user, _ = alice
@@ -373,7 +379,8 @@ def test_zip_listing_too_many_files_is_not_opened(client, alice, monkeypatch):
     content = _build_zip()
     assert tvtime_import.detect(content) is True
     monkeypatch.setattr(import_limits, "MAX_ARCHIVE_ENTRIES", 2)
-    assert tvtime_import.detect(content) is False
+    with pytest.raises(import_limits.ImportTooLargeError):  # its own refusal, not "unrecognised"
+        tvtime_import.detect(content)
     assert _run(user["id"], content)["error"] == "This file is too large to import."
 
 
@@ -385,7 +392,8 @@ def test_zip_whose_sizes_zipfile_ignores_is_refused(client, alice, method):
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w", method) as zf:
         zf.writestr("gdpr-data/user_tv_show_data.csv", "a,b\n" * 1000)
-    assert tvtime_import.detect(content.getvalue()) is False
+    with pytest.raises(import_limits.UnreadableImportError):  # its own refusal, not "unrecognised"
+        tvtime_import.detect(content.getvalue())
     assert _run(user["id"], content.getvalue())["error"] == "This file is damaged and can't be read."
 
 
@@ -431,12 +439,9 @@ def test_a_file_larger_than_it_says_is_never_unpacked_whole(client, alice):
 @pytest.mark.regression
 def test_a_csv_cell_too_long_is_refused(client, alice, monkeypatch):
     user, _ = alice
-    limit = csv.field_size_limit(1_000)
-    try:
-        assert _run(user["id"], _zip("x" * 1_001))["error"] == "This file is damaged and can't be read."
-    finally:
-        csv.field_size_limit(limit)
-    assert limit == import_limits.MAX_CELL_CHARS
+    monkeypatch.setattr(tvtime_export, "MAX_CELL_CHARS", 1_000)
+    assert _run(user["id"], _zip("x" * 1_001))["error"] == "This file is damaged and can't be read."
+    assert csv.field_size_limit() == 131_072  # the process-wide csv limit is left as it was
 
 
 def test_only_the_known_columns_are_kept():
@@ -512,8 +517,17 @@ def test_comment_text_is_what_the_api_would_accept():
     assert len(comment_text("x" * 5_000)) == COMMENT_TEXT_MAX
 
 
+def test_notes_text_is_what_the_api_would_accept():
+    assert notes_text(5) == ""
+    assert notes_text(" a\x00b ") == "ab"
+    assert len(notes_text("x" * (LIBRARY_NOTES_MAX + 1))) == LIBRARY_NOTES_MAX
+
+
 def test_profile_values_the_api_would_refuse_are_skipped(client, alice):
+    from test_export import _set_premium
+
     user, headers = alice
+    _set_premium(user["id"])  # the colors are premium: only their values are under test here
     result = _import(
         user["id"],
         profile={
@@ -534,7 +548,7 @@ def test_profile_values_the_api_would_refuse_are_skipped(client, alice):
 
 def test_imported_comment_is_capped_like_a_posted_one(client, alice):
     user, _ = alice
-    root = {"id": 1, "parent_id": None, "media_type": "film", "title": "Heat", "tmdb_id": None}
+    root = {"id": 1, "parent_id": None, "source": "films", "title": "Heat", "ref": None}
     reply = {"id": 2, "parent_id": 1, "text": "y" * 5_000}
     assert _import(user["id"], comments=[{**root, "text": "x" * 5_000}, reply])["error"] is None
     with SessionLocal() as db:
@@ -552,7 +566,7 @@ def test_comment_posted_twice_does_not_break_the_import(client, alice):
                 headers=headers,
             ).raise_for_status()
     comments = [
-        {"id": 1, "parent_id": None, "media_type": "film", "title": "Heat", "tmdb_id": None, "text": "wow"},
+        {"id": 1, "parent_id": None, "source": "films", "title": "Heat", "ref": None, "text": "wow"},
         {"id": 2, "parent_id": 1, "text": "yes"},
     ]
     result = _import(user["id"], comments=comments)
@@ -565,7 +579,7 @@ def test_rating_the_database_refuses_is_dropped_and_logged(client, alice, caplog
     rows = [
         {
             **_film("Heat", 949, value),
-            "media_type": "tv_show",
+            "source": "series",
             "episode_watches": [{"season": 1, "episode": 1, "rating": value}],
         }
     ]
@@ -577,24 +591,24 @@ def test_rating_the_database_refuses_is_dropped_and_logged(client, alice, caplog
 @pytest.mark.parametrize(
     "row",
     [
-        {"title": 5, "tmdb_id": 949},
-        {"title": "He\x00at", "tmdb_id": 2**40, "year": "x", "notes": ["no"]},
+        {"title": 5, "ref": "949"},
+        {"title": "He\x00at", "ref": str(2**40), "year": "x", "notes": ["no"]},
         {"title": "x" * 5_000, "episode_watches": "no", "season_ratings": {"season": 1}},
         {"title": "Heat", "episode_watches": [5, {"season": 1, "episode": 1, "watched_at": 7}], "notes": "a\x00b"},
     ],
 )
 def test_values_of_the_wrong_kind_do_not_end_the_import(client, alice, row):
     user, _ = alice
-    result = _import(user["id"], library=[{"media_type": "film", "status": "completed", **row}])
+    result = _import(user["id"], library=[{"source": "films", "status": "completed", **row}])
     assert (result["error"], result["summary"]["library_entries"]) == (None, 1)
 
 
 def test_unusable_comments_are_skipped_and_logged(client, alice, caplog):
     user, _ = alice
-    root = {"id": 1, "parent_id": None, "media_type": "tv_show", "title": "Dark", "text": "x"}
+    root = {"id": 1, "parent_id": None, "source": "series", "title": "Dark", "text": "x"}
     comments = [
         "junk",
-        {**root, "media_type": "opera"},
+        {**root, "source": "opera"},
         {**root, "season": 2**40, "episode": 1},
         root,
         {"id": 2, "parent_id": 1, "text": "  "},
@@ -603,7 +617,12 @@ def test_unusable_comments_are_skipped_and_logged(client, alice, caplog):
     result = _import(user["id"], comments=comments)
     assert (result["error"], result["summary"]["comments"]) == (None, 1)
     assert result["summary"]["comments_skipped"] == 5
-    for kind in ("3 comments without", "1 replies without text", "1 replies to a comment outside"):
+    for kind in (
+        "2 comments without",
+        "1 comments with an id that isn't a number or text",
+        "1 replies without text",
+        "1 replies to a comment outside",
+    ):
         assert kind in caplog.text
 
 
@@ -648,12 +667,12 @@ def test_a_special_does_not_complete_a_show(client, alice, monkeypatch):
     assert (item["status"], item["episodes_watched"]) == ("watching", 2)
 
     watches = [{"season": 0, "episode": 2}]
-    _import(user["id"], library=[{**_film("Dark", 555), "media_type": "tv_show", "episode_watches": watches}])
+    _import(user["id"], library=[{**_film("Dark", 555), "source": "series", "episode_watches": watches}])
     item = client.get("/media", headers=headers).json()[0]
     assert (item["status"], item["episodes_watched"]) == ("watching", 3)
 
     watches = [{"season": 1, "episode": 2}]
-    _import(user["id"], library=[{**_film("Dark", 555), "media_type": "tv_show", "episode_watches": watches}])
+    _import(user["id"], library=[{**_film("Dark", 555), "source": "series", "episode_watches": watches}])
     assert client.get("/media", headers=headers).json()[0]["status"] == "completed"
 
 
@@ -667,7 +686,8 @@ def _entries(user_id: int) -> list[tuple[int | None, int | None]]:
 
 
 def _film(title: str, tmdb_id: int | None, rating: int | None = None) -> dict:
-    return {"media_type": "film", "status": "completed", "title": title, "tmdb_id": tmdb_id, "rating": rating}
+    ref = None if tmdb_id is None else str(tmdb_id)
+    return {"source": "films", "status": "completed", "title": title, "ref": ref, "rating": rating}
 
 
 def test_same_named_titles_with_different_ids_stay_apart(client, alice):
@@ -685,7 +705,7 @@ def test_name_still_finds_an_unmatched_entry_and_one_for_an_unmatched_row(client
     assert {rating for _, rating in _entries(user["id"])} == {70, 80}
 
 
-@pytest.mark.parametrize("row", ["not a row", {"title": "Heat"}, {"media_type": "film", "status": "nope"}])
+@pytest.mark.parametrize("row", ["not a row", {"title": "Heat"}, {"source": "films", "status": "nope"}])
 def test_malformed_library_row_is_skipped(client, alice, row):
     user, _ = alice
     result = _import(user["id"], library=[row, _film("Heat", 949)])
@@ -782,11 +802,11 @@ def test_library_index_prefers_the_id_over_the_name():
         (1, Title(media_type=MediaType.film, title="Dune", title_key=None, tmdb_id=438631)),
         (2, Title(media_type=MediaType.film, title="Dune", title_key=None, tmdb_id=841)),
     ]
-    index = renar_import._LibraryIndex(db, 1)
+    index = renar_import_library._LibraryIndex(db, 1)
     assert index.find(MediaType.film, 438631, "Dune") == 1
     assert index.find(MediaType.film, 7, "Dune") is None
     assert index.find(MediaType.film, None, " dune ") == 2
-    assert renar_import._row_kind({"media_type": "film", "status": "completed"})[1] is WatchStatus.completed
+    assert renar_import_library._row_kind({"source": "films", "status": "completed"})[1] is WatchStatus.completed
 
 
 def test_a_worker_failure_keeps_the_names_inside_the_archive_out_of_info_logs(monkeypatch, caplog):

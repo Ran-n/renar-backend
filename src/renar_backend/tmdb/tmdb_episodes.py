@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 23:11:08.595505
-Revised: 2026/12/08 18:27:59.354044
+Revised: 2026/12/15 10:36:49.585201
 
 Episode catalog sync from TMDB season payloads: which seasons a show
 needs fetched (announced vs stored), the episodes table write path, and
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from ..catalog.runtime import positive_minutes
 from ..models import Episode, Title, TmdbCache, utc_today
+from ..upstream_fields import count_of, dict_of, dicts_of, text_of
 from .tmdb_store import NO_SEASON, CacheSlot, TmdbFetch, _cache_row, _parse_date, cached_tmdb
 
 _log = logging.getLogger(__name__)
@@ -31,25 +32,29 @@ _log = logging.getLogger(__name__)
 RUNTIME_RETRY_DAYS = 30
 
 
+def _episode_rows(season_number: int, data: dict) -> list[dict]:
+    """The episodes of a season payload that have a whole episode number; a malformed
+    field of one episode is left empty, and an entry without a number is skipped."""
+    rows = []
+    for e in dicts_of(data.get("episodes")):
+        number = count_of(e.get("episode_number"))
+        if number is None:
+            continue
+        rows.append({
+            "season": season_number,
+            "episode_number": number,
+            "name": text_of(e.get("name"), 300),
+            "air_date": _parse_date(e.get("air_date")),
+            "runtime_minutes": positive_minutes(e.get("runtime")),
+        })
+    return rows
+
+
 def sync_episodes(db: Session, title: Title, season_number: int, *, data: dict) -> None:
     """Upsert Episode rows from a raw TMDB season payload (mirrors
     sync_title_details). A concurrent sync of the same show may insert some of
     them first; upsert_episodes leaves those as they are."""
-    upsert_episodes(
-        db,
-        title.id,
-        [
-            {
-                "season": season_number,
-                "episode_number": e["episode_number"],
-                "name": (e.get("name") or "").strip()[:300] or None,
-                "air_date": _parse_date(e.get("air_date")),
-                "runtime_minutes": positive_minutes(e.get("runtime")),
-            }
-            for e in data.get("episodes", [])
-            if e.get("episode_number") is not None
-        ],
-    )
+    upsert_episodes(db, title.id, _episode_rows(season_number, data))
 
 
 def upsert_episodes(db: Session, title_id: int, rows: list[dict]) -> int:
@@ -187,8 +192,8 @@ def _announced_episodes(db: Session, title: Title) -> tuple[dict[int, int], date
         return {}, None
     announced: dict[int, int] = {}
     for key in ("last_episode_to_air", "next_episode_to_air"):
-        episode = row.payload.get(key) or {}
-        season_number, episode_number = episode.get("season_number"), episode.get("episode_number")
+        episode = dict_of(row.payload.get(key))
+        season_number, episode_number = count_of(episode.get("season_number")), count_of(episode.get("episode_number"))
         if season_number and episode_number:
             announced[season_number] = max(episode_number, announced.get(season_number, 0))
     return announced, row.fetched_at

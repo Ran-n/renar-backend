@@ -2,58 +2,67 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.125706
-Revised: 2026/12/01 10:28:32.798971
+Revised: 2026/12/14 19:58:18.218712
 
 Comments on titles: create, list, like/unlike, delete, replies, reports.
 """
 
 # File-size reason: one test module per area; splitting it by behaviour is tracked as B39.
 
+from datetime import UTC, datetime
+
+import pytest
+from _catalog_helpers import catalog_title_id
 from _events_helpers import InlineLoop
+from _race_helpers import fail_commit_adding, unique_violation
+from sqlalchemy import event
+from sqlalchemy.exc import IntegrityError
+
+from renar_backend.database import SessionLocal, engine
+from renar_backend.models import Comment, LibraryEntry
+from renar_backend.routers import comments as comments_router
 
 
 def _post_comment(client, headers, **overrides) -> dict:
-    payload = {"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "A classic."}
+    payload = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "A classic."}
     payload.update(overrides)
     r = client.post("/comments", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
 
 
-def test_create_and_list_by_tmdb_id(client, alice):
+def test_create_and_list_by_title_id(client, alice):
     _, headers = alice
     comment = _post_comment(client, headers)
     assert comment["username"] == "alice"
     assert comment["mine"] is True
     assert comment["likes"] == 0
 
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=headers
+    ).json()
     assert [c["id"] for c in listed] == [comment["id"]]
 
 
-def test_create_by_tmdb_id_without_title_needs_known_title(client, alice):
+def test_create_by_unissued_title_id_is_not_found(client, alice):
     _, headers = alice
-    # unknown tmdb_id with no title text: a Title row cannot be created nameless
-    r = client.post("/comments", json={"media_type": "film", "tmdb_id": 949, "text": "hi"}, headers=headers)
-    assert r.status_code == 422
-    # once the Title exists (here via a titled comment), tmdb_id alone is enough
-    _post_comment(client, headers)
-    r = client.post("/comments", json={"media_type": "film", "tmdb_id": 949, "text": "hi"}, headers=headers)
-    assert r.status_code == 201, r.text
+    r = client.post("/comments", json={"media_type": "film", "title_id": 999999, "text": "hi"}, headers=headers)
+    assert r.status_code == 404
 
 
-def test_comments_by_tmdb_id_and_title_share_a_thread(client, alice):
+def test_comments_by_title_id_and_title_share_a_thread(client, alice):
     _, headers = alice
-    _post_comment(client, headers, media_type="film", tmdb_id=949, title="Heat")
-    # the library flow creates the Title; a comment listed by its text finds
-    # nothing (text-identity only applies to titles without a tmdb_id)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=headers).json()
+    _post_comment(client, headers, media_type="film", title_id=catalog_title_id("film", 949, "Heat"), title="Heat")
+    # a comment listed by its text finds nothing: text identity only applies to titles without a catalog id
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=headers
+    ).json()
     assert len(listed) == 1
 
 
 def test_create_by_title_fallback(client, alice):
     _, headers = alice
-    _post_comment(client, headers, tmdb_id=None, title="Obscure Film")
+    _post_comment(client, headers, title_id=None, title="Obscure Film")
     listed = client.get("/comments", params={"media_type": "film", "title": "Obscure Film"}, headers=headers).json()
     assert len(listed) == 1
 
@@ -66,7 +75,9 @@ def test_create_without_target_rejected(client, alice):
 
 def test_create_empty_text_rejected(client, alice):
     _, headers = alice
-    r = client.post("/comments", json={"media_type": "film", "tmdb_id": 949, "text": ""}, headers=headers)
+    r = client.post(
+        "/comments", json={"media_type": "film", "title_id": catalog_title_id("film", 949), "text": ""}, headers=headers
+    )
     assert r.status_code == 422
 
 
@@ -78,12 +89,22 @@ def test_list_without_target_rejected(client, alice):
 
 def test_episode_comments_are_scoped(client, alice):
     _, headers = alice
-    _post_comment(client, headers, media_type="tv_show", season=1, episode=2, text="wow")
-    show_level = client.get("/comments", params={"media_type": "tv_show", "tmdb_id": 949}, headers=headers).json()
+    _post_comment(
+        client,
+        headers,
+        media_type="tv_show",
+        title_id=catalog_title_id("tv_show", 949, "Heat"),
+        season=1,
+        episode=2,
+        text="wow",
+    )
+    show_level = client.get(
+        "/comments", params={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 949)}, headers=headers
+    ).json()
     assert show_level == []  # episode comment must not appear at show level
     episode_level = client.get(
         "/comments",
-        params={"media_type": "tv_show", "tmdb_id": 949, "season": 1, "episode": 2},
+        params={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 949), "season": 1, "episode": 2},
         headers=headers,
     ).json()
     assert len(episode_level) == 1
@@ -93,7 +114,9 @@ def test_comments_are_global_across_users(client, alice, bob):
     _, alice_headers = alice
     _, bob_headers = bob
     comment = _post_comment(client, alice_headers)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert [c["id"] for c in listed] == [comment["id"]]
     assert listed[0]["mine"] is False
 
@@ -106,12 +129,16 @@ def test_like_unlike_roundtrip(client, alice, bob):
     assert client.post(f"/comments/{comment['id']}/like", headers=bob_headers).status_code == 204
     # a second like is a no-op, not a second row
     client.post(f"/comments/{comment['id']}/like", headers=bob_headers)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["likes"] == 1
     assert listed[0]["liked_by_me"] is True
 
     assert client.delete(f"/comments/{comment['id']}/like", headers=bob_headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["likes"] == 0
 
 
@@ -128,12 +155,16 @@ def test_dislike_unlike_roundtrip(client, alice, bob):
     assert client.post(f"/comments/{comment['id']}/dislike", headers=bob_headers).status_code == 204
     # a second dislike is a no-op, not a second row
     client.post(f"/comments/{comment['id']}/dislike", headers=bob_headers)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["dislikes"] == 1
     assert listed[0]["disliked_by_me"] is True
 
     assert client.delete(f"/comments/{comment['id']}/dislike", headers=bob_headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["dislikes"] == 0
 
 
@@ -145,7 +176,9 @@ def test_like_and_dislike_are_mutually_exclusive(client, alice, bob):
     client.post(f"/comments/{comment['id']}/like", headers=bob_headers)
     # disliking flips the same reaction row rather than stacking a second one
     client.post(f"/comments/{comment['id']}/dislike", headers=bob_headers)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["likes"] == 0
     assert listed[0]["liked_by_me"] is False
     assert listed[0]["dislikes"] == 1
@@ -153,7 +186,9 @@ def test_like_and_dislike_are_mutually_exclusive(client, alice, bob):
 
     # DELETE .../like must not retract the dislike that's actually in place
     client.delete(f"/comments/{comment['id']}/like", headers=bob_headers)
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["dislikes"] == 1
 
 
@@ -166,7 +201,9 @@ def test_delete_own_comment(client, alice):
     _, headers = alice
     comment = _post_comment(client, headers)
     assert client.delete(f"/comments/{comment['id']}", headers=headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=headers
+    ).json()
     assert listed == []
 
 
@@ -216,7 +253,9 @@ def test_reply_nests_under_parent(client, alice, bob):
     # a reply to the reply ("and so on"): depth is not capped
     nested = _post_comment(client, alice_headers, parent_id=reply["id"], text="Glad you do.")
 
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=alice_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=alice_headers
+    ).json()
     assert [c["id"] for c in listed] == [parent["id"]]  # replies are not top-level rows
     assert [r["id"] for r in listed[0]["replies"]] == [reply["id"]]
     assert [r["id"] for r in listed[0]["replies"][0]["replies"]] == [nested["id"]]
@@ -224,15 +263,22 @@ def test_reply_nests_under_parent(client, alice, bob):
 
 def test_reply_to_missing_parent_not_found(client, alice):
     _, headers = alice
-    payload = {"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "hi", "parent_id": 9999}
+    payload = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "hi", "parent_id": 9999}
     assert client.post("/comments", json=payload, headers=headers).status_code == 404
 
 
 def test_reply_to_parent_in_another_thread_rejected(client, alice):
     _, headers = alice
-    parent = _post_comment(client, headers, media_type="tv_show", season=1, episode=2)
+    parent = _post_comment(
+        client, headers, media_type="tv_show", title_id=catalog_title_id("tv_show", 949, "Heat"), season=1, episode=2
+    )
     # same title but show-level scope: not the parent's thread
-    payload = {"media_type": "tv_show", "tmdb_id": 949, "title": "Heat", "text": "hi", "parent_id": parent["id"]}
+    payload = {
+        "media_type": "tv_show",
+        "title_id": catalog_title_id("tv_show", 949, "Heat"),
+        "text": "hi",
+        "parent_id": parent["id"],
+    }
     assert client.post("/comments", json=payload, headers=headers).status_code == 422
 
 
@@ -244,7 +290,9 @@ def test_delete_comment_removes_reply_subtree(client, alice, bob):
     _post_comment(client, alice_headers, parent_id=reply["id"], text="nested reply")
 
     assert client.delete(f"/comments/{parent['id']}", headers=alice_headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=alice_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=alice_headers
+    ).json()
     assert listed == []
     # the cascade really deleted the reply rows (a like on one would 404)
     assert client.post(f"/comments/{reply['id']}/like", headers=bob_headers).status_code == 404
@@ -262,9 +310,13 @@ def test_report_roundtrip(client, alice, bob):
     # a second report by the same user is a no-op, not a second row
     assert client.post(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 204
 
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["reported_by_me"] is True
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=alice_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=alice_headers
+    ).json()
     assert listed[0]["reported_by_me"] is False
 
 
@@ -275,12 +327,16 @@ def test_unreport_roundtrip(client, alice, bob):
 
     assert client.post(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 204
     assert client.delete(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["reported_by_me"] is False
 
     # reporting again after retraction works
     assert client.post(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 204
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["reported_by_me"] is True
 
 
@@ -307,9 +363,13 @@ def test_unreport_only_removes_own_report(client, make_user, alice, bob):
     assert client.post(f"/comments/{comment['id']}/report", headers=carol_headers).status_code == 204
     assert client.delete(f"/comments/{comment['id']}/report", headers=bob_headers).status_code == 204
 
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=carol_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=carol_headers
+    ).json()
     assert listed[0]["reported_by_me"] is True
-    listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=bob_headers).json()
+    listed = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=bob_headers
+    ).json()
     assert listed[0]["reported_by_me"] is False
 
 
@@ -341,12 +401,18 @@ def test_report_missing_comment_not_found(client, alice):
 
 
 def test_list_comments_unknown_title_returns_empty(client, alice):
-    """GET /comments for an unseen title returns [] without error —
-    covers comments.py list_comments line 128 (target is None)."""
+    """GET /comments for a text-named title nobody has made returns [] without error —
+    covers comments.py list_comments (target is None)."""
     _, headers = alice
-    r = client.get("/comments", params={"media_type": "film", "tmdb_id": 88888, "title": "NoSuchFilm"}, headers=headers)
+    r = client.get("/comments", params={"media_type": "film", "title": "NoSuchFilm"}, headers=headers)
     assert r.status_code == 200
     assert r.json() == []
+
+
+def test_list_comments_unissued_title_id_is_not_found(client, alice):
+    _, headers = alice
+    r = client.get("/comments", params={"media_type": "film", "title_id": 999999}, headers=headers)
+    assert r.status_code == 404
 
 
 def test_reply_nesting_limit_rejected(client, alice, bob):
@@ -362,7 +428,12 @@ def test_reply_nesting_limit_rejected(client, alice, bob):
     # current is now at depth 7; trying to reply would make depth 8 >= MAX_REPLY_DEPTH
     r = client.post(
         "/comments",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "too deep", "parent_id": current["id"]},
+        json={
+            "media_type": "film",
+            "title_id": catalog_title_id("film", 949, "Heat"),
+            "text": "too deep",
+            "parent_id": current["id"],
+        },
         headers=alice_headers,
     )
     assert r.status_code == 422
@@ -370,9 +441,8 @@ def test_reply_nesting_limit_rejected(client, alice, bob):
 
 
 def test_like_concurrent_integrity_error_is_noop(client, alice, bob, monkeypatch):
-    """An IntegrityError in _set_reaction (concurrent like) is silently swallowed —
-    covers comments.py lines 239-241."""
-    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+    """A concurrent like that lost its insert to uq_comment_like is answered 204: the reaction exists."""
+    from _race_helpers import unique_violation
     from sqlalchemy.orm import Session
 
     _, alice_headers = alice
@@ -389,7 +459,7 @@ def test_like_concurrent_integrity_error_is_noop(client, alice, bob, monkeypatch
         if new_likes and call_count[0] == 0:
             call_count[0] += 1
             self.rollback()
-            raise SAIntegrityError("INSERT INTO comment_likes", {}, Exception("unique violation"))
+            raise unique_violation("uq_comment_like")
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
@@ -399,9 +469,9 @@ def test_like_concurrent_integrity_error_is_noop(client, alice, bob, monkeypatch
 
 
 def test_report_concurrent_integrity_error_is_noop(client, alice, bob, monkeypatch):
-    """An IntegrityError in report_comment (concurrent report) is silently swallowed —
-    covers comments.py lines 313-315."""
-    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+    """A duplicate on uq_comment_report in report_comment (the same user's
+    concurrent report stored first) counts as done."""
+    from _race_helpers import unique_violation
     from sqlalchemy.orm import Session
 
     _, alice_headers = alice
@@ -418,7 +488,7 @@ def test_report_concurrent_integrity_error_is_noop(client, alice, bob, monkeypat
         if new_reports and call_count[0] == 0:
             call_count[0] += 1
             self.rollback()
-            raise SAIntegrityError("INSERT INTO comment_reports", {}, Exception("unique violation"))
+            raise unique_violation("uq_comment_report")
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
@@ -437,7 +507,15 @@ def test_build_watch_info_episode_branch_with_library_entry(client, alice):
     user, headers = alice
 
     # Post an episode-scoped comment first (creates the Title row)
-    _post_comment(client, headers, media_type="tv_show", season=1, episode=3, text="great ep")
+    _post_comment(
+        client,
+        headers,
+        media_type="tv_show",
+        title_id=catalog_title_id("tv_show", 949, "Heat"),
+        season=1,
+        episode=3,
+        text="great ep",
+    )
 
     # Create LibraryEntry + EpisodeWatch directly so we can control the data
     with SessionLocal() as db:
@@ -457,7 +535,7 @@ def test_build_watch_info_episode_branch_with_library_entry(client, alice):
     # List episode-scoped comments — _build_watch_info is called with episode=3
     r = client.get(
         "/comments",
-        params={"media_type": "tv_show", "tmdb_id": 949, "season": 1, "episode": 3},
+        params={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 949), "season": 1, "episode": 3},
         headers=headers,
     )
     assert r.status_code == 200
@@ -486,7 +564,9 @@ def test_delete_reported_comment_removes_reports(client, alice, bob):
 
 
 def _list_ids(client, headers, **params) -> list[int]:
-    r = client.get("/comments", params={"media_type": "film", "tmdb_id": 949, **params}, headers=headers)
+    r = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949), **params}, headers=headers
+    )
     assert r.status_code == 200, r.text
     return [c["id"] for c in r.json()]
 
@@ -514,20 +594,28 @@ def test_list_sort_keeps_replies_oldest_first(client, alice, bob):
     root = _post_comment(client, a)
     replies = [_post_comment(client, b, parent_id=root["id"], text=f"r{i}")["id"] for i in range(3)]
     for sort in ("asc", "desc"):
-        listed = client.get("/comments", params={"media_type": "film", "tmdb_id": 949, "sort": sort}, headers=a).json()
+        listed = client.get(
+            "/comments",
+            params={"media_type": "film", "title_id": catalog_title_id("film", 949), "sort": sort},
+            headers=a,
+        ).json()
         assert [r["id"] for r in listed[0]["replies"]] == replies
 
 
 def test_list_sort_invalid_rejected(client, alice):
     """An unknown `sort` value is a 422, not a silent fallback to the default."""
     _, headers = alice
-    r = client.get("/comments", params={"media_type": "film", "tmdb_id": 949, "sort": "random"}, headers=headers)
+    r = client.get(
+        "/comments",
+        params={"media_type": "film", "title_id": catalog_title_id("film", 949), "sort": "random"},
+        headers=headers,
+    )
     assert r.status_code == 422
 
 
 def test_blank_comment_rejected_and_padding_trimmed(client, alice):
     _, headers = alice
-    body = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
+    body = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
     assert client.post("/comments", json=body | {"text": " \n "}, headers=headers).status_code == 422
     r = client.post("/comments", json=body | {"text": "  Classic \n"}, headers=headers)
     assert (r.status_code, r.json()["text"]) == (201, "Classic")
@@ -539,7 +627,7 @@ def test_older_root_comments_are_reachable_page_by_page(client, alice, monkeypat
     monkeypatch.setattr(comments_router, "THREAD_PAGE_SIZE", 2)
     _, headers = alice
     texts = [_post_comment(client, headers, text=f"c{i}")["text"] for i in range(5)]
-    params = {"media_type": "film", "tmdb_id": 949}
+    params = {"media_type": "film", "title_id": catalog_title_id("film", 949)}
     seen = []
     for offset in (0, 2, 4):
         page = client.get("/comments", params={**params, "offset": offset}, headers=headers).json()
@@ -547,3 +635,91 @@ def test_older_root_comments_are_reachable_page_by_page(client, alice, monkeypat
     assert seen == texts[::-1]
     assert client.get("/comments", params={**params, "offset": 6}, headers=headers).json() == []
     assert client.get("/comments", params={**params, "offset": -1}, headers=headers).status_code == 422
+
+
+def test_reply_whose_parent_is_deleted_before_the_commit_is_404(client, alice, monkeypatch):
+    """The parent goes after the reply's check and before its commit: the foreign key refusal is the
+    answer "Parent comment not found" (404), not a 500."""
+    _, headers = alice
+    parent = _post_comment(client, headers)
+    check_parent = comments_router._check_reply_parent
+
+    def _check_then_delete_parent(db, me, data, *, target):
+        check_parent(db, me, data, target=target)
+        db.delete(db.get(Comment, data.parent_id))
+        db.commit()  # committed, as another request's delete would be: the rollback can't bring it back
+
+    monkeypatch.setattr(comments_router, "_check_reply_parent", _check_then_delete_parent)
+    payload = {
+        "media_type": "film",
+        "title_id": catalog_title_id("film", 949, "Heat"),
+        "text": "a reply too late",
+        "parent_id": parent["id"],
+    }
+    r = client.post("/comments", json=payload, headers=headers)
+    assert r.status_code == 404, r.text
+    assert r.json()["detail"] == "Parent comment not found"
+
+
+def test_a_commit_failure_that_is_not_a_missing_parent_is_logged_and_raised(client, alice, caplog):
+    _, headers = alice
+    payload = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "hi"}
+    with fail_commit_adding(Comment, unique_violation("uq_some_other_constraint")), pytest.raises(IntegrityError):
+        client.post("/comments", json=payload, headers=headers)
+    assert "creating a comment failed on a constraint" in caplog.text
+    assert "uq_some_other_constraint" in caplog.text
+
+
+def _set_stamp(user_id: int, title_id: int, when) -> None:
+    with SessionLocal() as db:
+        db.query(LibraryEntry).filter_by(user_id=user_id, title_id=title_id).one().last_watched_at = when
+        db.commit()
+
+
+def _title_level_seen(client, headers) -> bool:
+    r = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}, headers=headers
+    )
+    assert r.status_code == 200, r.text
+    return r.json()[0]["seen_by_author"]
+
+
+def test_a_title_thread_shows_seen_from_the_public_status_not_the_owner_only_stamp(client, alice):
+    """last_watched_at is owner-only, so a stale stamp on a want-to-watch film must not make the
+    commenter look like they've watched it: seen follows the status every viewer can read."""
+    user, headers = alice
+    film_id = catalog_title_id("film", 949, "Heat")
+    _post_comment(client, headers)
+    client.post("/media", json={"media_type": "film", "title_id": film_id}, headers=headers)
+    _set_stamp(user["id"], film_id, datetime.now(UTC))
+    assert _title_level_seen(client, headers) is False
+    client.patch(f"/media/{_entry_id(user['id'], film_id)}", json={"status": "watching"}, headers=headers)
+    assert _title_level_seen(client, headers) is True
+
+
+def _entry_id(user_id: int, title_id: int) -> int:
+    with SessionLocal() as db:
+        return db.query(LibraryEntry).filter_by(user_id=user_id, title_id=title_id).one().id
+
+
+def test_the_reply_parent_is_locked_until_the_commit(client, alice):
+    """The parent is read FOR KEY SHARE, so a delete of it waits for this reply's commit."""
+    _, headers = alice
+    parent = _post_comment(client, headers)
+    statements: list[str] = []
+
+    def _record(conn, cursor, statement, *args):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", _record)
+    try:
+        payload = {
+            "media_type": "film",
+            "title_id": catalog_title_id("film", 949, "Heat"),
+            "text": "a locked reply",
+            "parent_id": parent["id"],
+        }
+        assert client.post("/comments", json=payload, headers=headers).status_code == 201
+    finally:
+        event.remove(engine, "before_cursor_execute", _record)
+    assert any("FOR KEY SHARE" in s and "FROM comments" in s for s in statements)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.786086
-Revised: 2026/12/01 10:28:35.627351
+Revised: 2026/12/14 18:43:18.003232
 
 self_update.py's failure handling, piece by piece on throwaway trees: file
 moves and restores that fail half way, a release adding a file the old one
@@ -65,13 +65,15 @@ def test_remove_ignores_a_path_that_is_already_gone(tmp_path):
 def test_git_stage_with_nothing_to_check_out(tmp_path):
     calls = []
 
+    answers = {"rev-parse": "a" * 40 + "\n", "status": "", "ls-tree": "\n"}  # ls-tree lists none of the staged paths
+
     def _run(cmd, step):
-        calls.append(cmd)
-        return "\n"  # ls-tree listed none of the staged paths
+        calls.append(cmd[1])
+        return answers[cmd[1]]
 
     GitSource(tmp_path, _run, GitRefs("git", "a" * 40, "b" * 40)).stage()
 
-    assert len(calls) == 1 and calls[0][1] == "ls-tree"
+    assert calls == ["rev-parse", "status", "ls-tree"]
 
 
 # ---------------------------------------------------------------------------
@@ -421,6 +423,37 @@ def test_unreadable_worker_marker_counts_as_no_new_worker(updater, content):
     (updater.logs / self_update.WORKER_MARKER).write_text(content, encoding="utf-8")
 
     assert updater._worker_started_at() is None
+
+
+def test_a_corrupt_worker_marker_is_logged_as_a_warning(updater, caplog):
+    """Regression: a corrupt marker was ignored with no word in the log."""
+    (updater.logs / self_update.WORKER_MARKER).write_text("not json", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger=self_update.__name__):
+        assert updater._worker_started_at() is None
+
+    assert f"unreadable {self_update.WORKER_MARKER}" in caplog.text
+
+
+def test_a_missing_worker_marker_is_normal_and_not_logged(updater, caplog):
+    with caplog.at_level(logging.WARNING, logger=self_update.__name__):
+        assert updater._worker_started_at() is None
+
+    assert not caplog.records
+
+
+def test_a_migrated_schema_with_no_known_revision_is_logged_and_not_downgraded(updater, monkeypatch, caplog):
+    """Regression: the downgrade was skipped with no word in the log."""
+    calls = []
+    monkeypatch.setattr(updater, "run", lambda *args, **kwargs: calls.append(args))
+    updater.migrated = True
+    updater.from_revision = None
+
+    with caplog.at_level(logging.WARNING, logger=self_update.__name__):
+        assert updater.rollback_downgrade() is None
+
+    assert calls == []
+    assert "previous revision is unknown" in caplog.text
 
 
 # ---------------------------------------------------------------------------

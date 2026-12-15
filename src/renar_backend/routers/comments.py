@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/09 00:20:14.305246
+Revised: 2026/12/15 01:11:11.843787
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -13,21 +13,34 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..catalog.titles import TitleSpec, find_or_create_title, find_title
 from ..constants import MAX_REPLY_DEPTH
-from ..database import get_db
+from ..database import constraint_failure, get_db, is_foreign_key_violation
 from ..events import publish as publish_event
-from ..models import Comment, CommentLike, CommentReport, EpisodeWatch, LibraryEntry, MediaType, Title, User
-from ..schemas import CommentCreate, CommentOut, ReportCreate
+from ..models import (
+    Comment,
+    CommentLike,
+    CommentReport,
+    EpisodeWatch,
+    LibraryEntry,
+    MediaType,
+    Title,
+    User,
+    WatchStatus,
+)
+from ..schemas import PG_INT32_MAX, CommentCreate, CommentOut, ReportCreate
+from ..schemas.common import MAX_EPISODE_NUMBER, MAX_SEASON_NUMBER
 from ..social.blocks import hidden_among, hidden_filter, is_hidden
 from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_scope
+from ..social.errors import TargetGone
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from .reviews import reviewer_ids
+from .title_query import find_named_title, find_or_create_named_title
 
 router = APIRouter(prefix="/comments", tags=["comments"])
 _log = logging.getLogger(__name__)
@@ -56,7 +69,11 @@ def _build_watch_info(db: Session, user_ids: set[int], scope: _ThreadScope) -> d
     1-100 grade (EpisodeWatch.rating for an episode-scoped thread,
     LibraryEntry.rating for a title-level one) — never another user's rating
     merged in, and never TMDB's. A commenter with no library entry for this
-    title at all is simply absent, so callers default to (False, None)."""
+    title at all is simply absent, so callers default to (False, None).
+    `seen` is "the commenter has watched it", read the way anyone can read it:
+    for an episode thread, that episode's watch row; for a title-level thread,
+    the entry's public status (watching or completed, as GET /users/{id}/media
+    shows it to every viewer). last_watched_at is owner-only, so it is not used."""
     entries = (
         db.query(LibraryEntry).filter(LibraryEntry.user_id.in_(user_ids), LibraryEntry.title_id == scope.title_id).all()
     )
@@ -81,7 +98,8 @@ def _build_watch_info(db: Session, user_ids: set[int], scope: _ThreadScope) -> d
             )
             for e in entries
         }
-    return {e.user_id: (e.last_watched_at is not None, e.rating) for e in entries}
+    started = (WatchStatus.watching, WatchStatus.completed)
+    return {e.user_id: (e.status in started, e.rating) for e in entries}
 
 
 @dataclass(frozen=True)
@@ -135,26 +153,33 @@ _ROOT_ORDER = {
 }
 
 
-def _require_target(tmdb_id: int | None, title: str | None) -> None:
-    if tmdb_id is None and not title:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Provide tmdb_id or title",
-        )
-
-
 @dataclass(frozen=True)
 class ThreadQuery:
     """The query string of GET /comments: which thread, and which page of it.
-    A dataclass so the endpoint takes one parameter object, not nine."""
+    A dataclass so the endpoint takes one parameter object, not seven."""
 
-    media_type: MediaType
-    tmdb_id: Annotated[int | None, Query(ge=1)] = None
+    title_id: Annotated[int | None, Query(ge=1, le=PG_INT32_MAX)] = None  # a catalog title, by its Renar id
+    media_type: MediaType | None = None  # with title: a title the catalog doesn't know
     title: Annotated[str | None, Query(max_length=300)] = None
-    season: Annotated[int | None, Query(ge=0)] = None
-    episode: Annotated[int | None, Query(ge=0)] = None
+    season: Annotated[int | None, Query(ge=0, le=MAX_SEASON_NUMBER)] = None
+    episode: Annotated[int | None, Query(ge=0, le=MAX_EPISODE_NUMBER)] = None
     sort: Literal["asc", "desc"] = "desc"
     offset: Annotated[int, Query(ge=0)] = 0
+
+
+def _check_thread_scope(q: ThreadQuery, media_type: MediaType | None) -> None:
+    """Refuse a thread that names no thread, as POST /comments does: season and
+    episode come together, and only a show has them (a film or book has none)."""
+    if (q.season is None) != (q.episode is None):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="season and episode must be given together",
+        )
+    if media_type not in (None, MediaType.tv_show) and q.season is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="a film or book thread has no season or episode",
+        )
 
 
 def _root_page(db: Session, title_id: int, q: ThreadQuery, *, hidden) -> list[int]:
@@ -184,10 +209,11 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     read oldest first under their parent, whatever `sort` says: a
     conversation only makes sense in the order it was written.
     """
-    _require_target(q.tmdb_id, q.title)
-    target = find_title(db, TitleSpec(q.media_type, tmdb_id=q.tmdb_id, title=q.title))
+    _check_thread_scope(q, q.media_type)
+    target = find_named_title(db, q)
     if target is None:  # nobody has tracked or commented on this title yet
         return []
+    _check_thread_scope(q, target.media_type)
     root_ids = _root_page(db, target.id, q, hidden=hidden_filter(db, me.id, Comment.user_id))
     if not root_ids:
         return []
@@ -200,28 +226,15 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     watch_info = _build_watch_info(db, {c.user_id for c in all_comments}, scope)
     rev_ids = reviewer_ids(db, {c.user_id for c in all_comments})
     view = _ThreadView(me, children_by_parent, watch_info, rev_ids)
-    return [_comment_out(by_id[cid], view) for cid in root_ids]
-
-
-def _comment_target(db: Session, data: CommentCreate) -> Title:
-    """The title a new comment hangs off. A title named only by its tmdb_id
-    must already exist; one given with its name is found or created."""
-    if data.tmdb_id is not None and not data.title:
-        # a Title row may not exist yet, and one cannot be created nameless
-        target = find_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id))
-        if target is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Provide title for a tmdb_id not seen before",
-            )
-        return target
-    return find_or_create_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id, title=data.title))
+    # a root deleted between the page read and the thread load is left out, not a KeyError
+    return [_comment_out(by_id[cid], view) for cid in root_ids if cid in by_id]
 
 
 def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: Title) -> None:
     """Refuse a reply whose parent is missing, blocked, outside this thread,
     or already at the nesting limit."""
-    parent = db.get(Comment, data.parent_id)
+    # Locked (FOR KEY SHARE) until the commit: a delete of the parent waits for this reply.
+    parent = db.query(Comment).filter(Comment.id == data.parent_id).with_for_update(read=True, key_share=True).first()
     # A blocked pair can't reply to each other; same answer as a comment
     # that doesn't exist, so a block can't be detected by probing.
     if parent is None or is_hidden(db, me.id, parent.user_id):
@@ -239,14 +252,32 @@ def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: T
         )
 
 
+def _parent_exists(db: Session, parent_id: int) -> bool:
+    return db.query(Comment.id).filter(Comment.id == parent_id).first() is not None
+
+
+def _commit_comment(db: Session, parent_id: int | None) -> None:
+    """Commit a new comment. When the reply's parent was deleted after the check (the lock in
+    _check_reply_parent makes that rare; this is the backstop), the answer is 404. Any other
+    constraint failure is logged by name and re-raised."""
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if parent_id is not None and is_foreign_key_violation(exc) and not _parent_exists(db, parent_id):
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found") from None
+        _log.error("creating a comment failed on a constraint: %s", constraint_failure(exc))
+        raise
+
+
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=CommentOut)
 def create_comment(
     data: CommentCreate,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _require_target(data.tmdb_id, data.title)
-    target = _comment_target(db, data)
+    # a title named only by its id must already exist; one given with its name is found or created
+    target = find_or_create_named_title(db, data)
     if data.parent_id is not None:
         _check_reply_parent(db, me, data, target=target)
     comment = Comment(
@@ -261,7 +292,7 @@ def create_comment(
         text=data.text,
     )
     db.add(comment)
-    db.commit()
+    _commit_comment(db, data.parent_id)
     db.refresh(comment)
     publish_event(me.id, "comment_changed")
     # `data.season`/`data.episode` are the thread's real scope even for a
@@ -295,12 +326,18 @@ def _set_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None
     comment = db.get(Comment, comment_id)
     if comment is None or is_hidden(db, me.id, comment.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    if set_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
+    target = ReactionTarget(CommentLike, CommentLike.comment_id, comment_id, "uq_comment_like")
+    try:
+        changed = set_reaction(db, target, me.id, value=value)
+    except TargetGone:  # the comment was deleted between the check above and the write
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
+    if changed:
         publish_event(me.id, "comment_changed")
 
 
 def _clear_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None:
-    if clear_reaction(db, ReactionTarget(CommentLike, CommentLike.comment_id, comment_id), me.id, value=value):
+    target = ReactionTarget(CommentLike, CommentLike.comment_id, comment_id, "uq_comment_like")
+    if clear_reaction(db, target, me.id, value=value):
         publish_event(me.id, "comment_changed")
 
 
@@ -353,12 +390,13 @@ def report_comment(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if comment.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own comment")
-    add_report(
-        db,
-        ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id),
-        me.id,
-        reason=data.reason if data else "",
+    target = ReportTarget(
+        CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id, "uq_comment_report"
     )
+    try:
+        add_report(db, target, me.id, reason=data.reason if data else "")
+    except TargetGone:  # the comment was deleted between the check above and the write
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
 
 
 @router.delete("/{comment_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -367,4 +405,8 @@ def unreport_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id), me.id)
+    remove_report(
+        db,
+        ReportTarget(CommentReport, CommentReport.comment_id, comment_id, CommentReport.user_id, "uq_comment_report"),
+        me.id,
+    )

@@ -2,12 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:55.818208
-Revised: 2026/12/07 15:39:10.806310
+Revised: 2026/12/10 02:51:24.350183
 
 Admin moderation of user reports: reported reviews (with delete) and
 reported users (with a link to the user's admin page, where ban and edit
 live). Either kind's reports can be dismissed. Comment reports are shown on
-the Comment Manager (moderation.py).
+the Comment Manager (moderation.py). The decisions themselves are in
+moderation/content_measures.py, shared with the server's commands.
 """
 
 import html
@@ -20,11 +21,12 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from ...database import get_db
-from ...models import ModerationAction, Review, ReviewReport, User, UserReport
-from ...moderation.decisions import Measure, profile_reporters, record_and_notify, review_reporters
+from ...models import Review, ReviewReport, User, UserReport
+from ...moderation import content_measures
 from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, _usage_page, confirm_attr
-from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields, parse_reason
+from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields
+from ._refusal import http_refusals
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -182,19 +184,6 @@ def _review_or_404(db: Session, review_id: int) -> Review:
     return review
 
 
-def _review_measure(db: Session, review: Review, action: ModerationAction, *, decision: DecisionForm) -> Measure:
-    return Measure(
-        action=action,
-        reason=parse_reason(action, decision.reason),
-        moderator=decision.admin_user,
-        user=review.author,
-        details=decision.details,
-        target_id=review.id,
-        content=review.text,
-        reporters=review_reporters(db, review.id),
-    )
-
-
 @router.post("/reported-reviews/{review_id}/delete", include_in_schema=False)
 def delete_reported_review(
     review_id: int,
@@ -203,11 +192,9 @@ def delete_reported_review(
     db: Session = Depends(get_db),
 ):
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_removed, decision=decision)
-    record_and_notify(db, measure, background_tasks)
-    db.delete(review)  # ORM delete cascades the review's reactions and reports
-    db.commit()
-    _log.info("admin=%s deleted review id=%s author id=%s", decision.admin_user, review_id, measure.user.id)
+    with http_refusals():
+        author_id = content_measures.delete_review(db, review, decision.ruling, background_tasks=background_tasks)
+    _log.info("admin=%s deleted review id=%s author id=%s", decision.admin_user, review_id, author_id)
     return RedirectResponse(f"{_P}/reported-reviews", status_code=303)
 
 
@@ -221,13 +208,9 @@ def dismiss_review_reports(
     """Keep the review, clear its reports, and tell each reporter no rule
     was broken (DSA art. 16(5))."""
     review = _review_or_404(db, review_id)
-    measure = _review_measure(db, review, ModerationAction.review_report_dismissed, decision=decision)
-    if not measure.reporters:
-        raise HTTPException(status_code=404, detail="This review has no reports")
-    record_and_notify(db, measure, background_tasks)
-    db.query(ReviewReport).filter(ReviewReport.review_id == review.id).delete(synchronize_session=False)
-    db.commit()
-    _log.info("admin=%s dismissed %d report(s) on review id=%s", decision.admin_user, len(measure.reporters), review_id)
+    with http_refusals():
+        told = content_measures.dismiss_review_reports(db, review, decision.ruling, background_tasks=background_tasks)
+    _log.info("admin=%s dismissed %d report(s) on review id=%s", decision.admin_user, told, review_id)
     return RedirectResponse(f"{_P}/reported-reviews", status_code=303)
 
 
@@ -259,21 +242,7 @@ def dismiss_profile_reports(
 ):
     """Clear the profile's reports and tell each reporter no rule was broken
     (DSA art. 16(5))."""
-    user = db.get(User, user_id)
-    reporters = profile_reporters(db, user_id)
-    if user is None or not reporters:
-        raise HTTPException(status_code=404, detail="This user has no reports")
-    action = ModerationAction.profile_report_dismissed
-    measure = Measure(
-        action=action,
-        reason=parse_reason(action, decision.reason),
-        moderator=decision.admin_user,
-        user=user,
-        details=decision.details,
-        reporters=reporters,
-    )
-    record_and_notify(db, measure, background_tasks)
-    db.query(UserReport).filter(UserReport.reported_user_id == user_id).delete(synchronize_session=False)
-    db.commit()
-    _log.info("admin=%s dismissed %d report(s) on user id=%s", decision.admin_user, len(reporters), user_id)
+    with http_refusals():
+        told = content_measures.dismiss_profile_reports(db, user_id, decision.ruling, background_tasks=background_tasks)
+    _log.info("admin=%s dismissed %d report(s) on user id=%s", decision.admin_user, told, user_id)
     return RedirectResponse(f"{_P}/reported-users", status_code=303)

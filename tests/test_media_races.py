@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/12/08 22:21:53.885332
+Revised: 2026/12/14 03:00:19.079910
 
 Image store and APK store fallbacks: concurrent inserts of the same image
 row or external-image mapping, an upload racing the collection of the same
@@ -16,8 +16,9 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
-from sqlalchemy import delete, update
+from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.pool import StaticPool
 
 from renar_backend import app_releases
 from renar_backend.database import SessionLocal, engine
@@ -281,3 +282,27 @@ def test_store_upload_removes_the_file_when_the_commit_fails(db, monkeypatch):
 
     assert db.query(AppRelease).count() == 0
     assert set(app_releases.releases_root().glob("*")) == before
+
+
+def test_a_collection_that_times_out_on_its_lock_leaves_the_pooled_connection_as_it_was(db, monkeypatch):
+    """Regression: SET lock_timeout ran outside the try, so a timed-out lock skipped
+    the RESET and the pooled connection kept its 5 s limit for its next user."""
+    image = image_row_for(b"\xff\xd8 lock times out", db)
+    db.commit()  # an orphan: nothing references it, so the collection goes for its lock
+    pooled = create_engine(engine.url, poolclass=StaticPool)  # one connection, so the check reads the one used
+    monkeypatch.setattr(image_service, "engine", pooled)
+    holder = engine.connect()  # another session holds the image's lock for the whole attempt
+    holder.execute(select(func.pg_advisory_lock(image_service._lock_key(image.hash))))
+    holder.commit()
+    with pooled.connect() as conn:
+        default = conn.execute(text("SHOW lock_timeout")).scalar()
+    try:
+        with pytest.raises(OperationalError):
+            image_service._collect(image.id)
+    finally:
+        holder.execute(select(func.pg_advisory_unlock(image_service._lock_key(image.hash))))
+        holder.commit()
+        holder.close()
+    with pooled.connect() as conn:
+        assert conn.execute(text("SHOW lock_timeout")).scalar() == default
+    pooled.dispose()

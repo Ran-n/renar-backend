@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.529415
-Revised: 2026/12/08 18:28:16.806245
+Revised: 2026/12/15 10:04:37.664883
 
 Notification center + the new-episode checker (with an injected TMDB fetch).
 """
 
 from datetime import timedelta
 
+from _catalog_helpers import catalog_title_id
 from _events_helpers import InlineLoop
 from fastapi import HTTPException
 
@@ -119,7 +120,7 @@ def test_missing_notification_not_found(client, alice):
 def _tracked_show(client, headers) -> dict:
     r = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 70523, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark"), "status": "watching"},
         headers=headers,
     )
     assert r.status_code == 201, r.text
@@ -275,11 +276,23 @@ def test_checker_reactivates_completed_show_on_new_episode(client, alice):
         db.close()
 
 
+def test_a_show_marked_completed_again_after_its_notification_stays_completed(client, alice):
+    user, headers = alice
+    show = _tracked_show(client, headers)
+    aired = (utc_today() - timedelta(days=1)).isoformat()
+    with SessionLocal() as db:
+        assert check_new_episodes(db, fetch=_fake_fetch(aired)) == 1
+        db.get(LibraryEntry, show["id"]).status = WatchStatus.completed  # the user parks it again
+        db.commit()
+        assert check_new_episodes(db, fetch=_fake_fetch(aired)) == 0
+        assert db.get(LibraryEntry, show["id"]).status == WatchStatus.completed
+
+
 # ---------- one title's trouble stays its own ----------
 
 
 def _second_show(client, headers) -> None:
-    body = {"media_type": "tv_show", "title": "Fargo", "tmdb_id": 60622, "status": "watching"}
+    body = {"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 60622, "Fargo"), "status": "watching"}
     assert client.post("/media", json=body, headers=headers).status_code == 201
 
 
@@ -361,7 +374,11 @@ def test_checker_does_not_store_details_under_a_relinked_title(client, alice):
 def test_film_check_goes_on_after_a_failing_title(client, alice, monkeypatch):
     _, headers = alice
     for tmdb_id in (1, 2):
-        body = {"media_type": "film", "title": f"Film {tmdb_id}", "tmdb_id": tmdb_id, "status": "want_to_watch"}
+        body = {
+            "media_type": "film",
+            "title_id": catalog_title_id("film", tmdb_id, f"Film {tmdb_id}"),
+            "status": "want_to_watch",
+        }
         assert client.post("/media", json=body, headers=headers).status_code == 201
     seen = []
 

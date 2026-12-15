@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/08 21:19:23.900009
+Revised: 2026/12/15 01:11:57.262968
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -42,6 +42,7 @@ _BASE_SETTINGS_PAYLOAD = {
     "flood_ban_per_minute": "2000",
     "auth_rate_limit_per_minute": "30",
     "register_per_hour_per_ip": "20",
+    "username_check_per_minute": "60",
     "login_backoff_threshold": "5",
     "login_backoff_account_threshold": "30",
     "login_backoff_minutes": "15",
@@ -572,6 +573,26 @@ def test_email_change_two_step_flow(client, monkeypatch):
     assert (final.email, final.pending_email, final.email_confirmed) == ("alice-new@example.com", None, True)
 
 
+def test_a_completed_email_change_clears_the_bypassed_flag(client, monkeypatch):
+    """Regression: an account confirmed while confirmation was off kept the
+    "bypassed" mark after proving a new address with real codes."""
+    codes_issued = iter(["111111", "222222", "333333"])
+    monkeypatch.setattr(ec, "generate_code", lambda: next(codes_issued))
+    user = _raw_register(client)
+    _confirm_code(client, "111111")
+    with SessionLocal() as db:
+        db.get(User, user["id"]).email_confirmation_bypassed = True
+        db.commit()
+    token = client.post("/auth/login", data={"username": "alice", "password": PASSWORD}).json()["access_token"]
+    r = client.patch(
+        "/auth/profile", json={"email": "alice-new@example.com"}, headers={"Authorization": f"Bearer {token}"}
+    )
+    assert r.status_code == 200
+    assert _confirm_code(client, "222222").json()["status"] == "change_pending_new_email"
+    assert _confirm_code(client, "333333").json()["status"] == "confirmed"
+    assert _get_user(user["id"]).email_confirmation_bypassed is False
+
+
 # ---------- ranking exclusion (the actual exploit fix) ----------
 
 
@@ -813,7 +834,7 @@ def test_send_confirmation_email_without_brevo_key_logs_and_returns(monkeypatch)
     monkeypatch.setattr(settings, "brevo_api_key", "")
     # Just call it — should not raise and should not call http_client.post
     called = []
-    monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: called.append(True) or None)
+    monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: called.append(True) or None)
     ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
     assert called == []  # network was never called
 
@@ -837,7 +858,7 @@ def test_send_confirmation_email_http_status_error_logged(monkeypatch):
         def json(self):
             return {}
 
-    monkeypatch.setattr(ec._http_client, "post", lambda *a, **kw: _BadResponse())
+    monkeypatch.setattr(mailer.http_client, "post", lambda *a, **kw: _BadResponse())
     # Must not raise:
     ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
 
@@ -854,7 +875,7 @@ def test_send_confirmation_email_http_error_logged(monkeypatch):
     def _raise(*a, **kw):
         raise httpx.ConnectError("timeout")
 
-    monkeypatch.setattr(ec._http_client, "post", _raise)
+    monkeypatch.setattr(mailer.http_client, "post", _raise)
     # Must not raise:
     ec.send_confirmation_email("user@example.com", "123456", "register", user_id=7)
 

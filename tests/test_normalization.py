@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/01 10:28:34.821774
+Revised: 2026/12/14 23:42:18.144116
 
 Schema normalization guard: fails CI the moment a denormalization sneaks
 back into the models.
@@ -60,6 +60,8 @@ ALLOWED_AGGREGATES: dict[str, str] = {
     ),
     "titles.total_episodes": "fact about the show from TMDB, not a count of our rows",
     "titles.total_seasons": "fact about the show from TMDB, not a count of our rows",
+    "titles.page_count": "fact about the book from Open Library (item 72), not a count of our rows",
+    "editions.page_count": "fact about one printing from Open Library (item 76), not a count of our rows",
     "images.size_bytes": "fact about the stored file, not a count of rows",
     "app_releases.size_bytes": "fact about the uploaded APK file, not a count of rows",
     "users.total_watch_minutes": (
@@ -99,6 +101,11 @@ ALLOWED_FKLESS_ID_COLUMNS: dict[str, str] = {
     "companies.tmdb_id": "TMDB's production company id, the identity of the company row (item 64)",
     "networks.tmdb_id": "TMDB's network id, the identity of the network row (item 64)",
     "people.tmdb_id": "TMDB's person id, the identity of the person row (item 65)",
+    "titles.openlibrary_work_id": "a book's identity in Open Library's keyspace (item 72), not a row of ours",
+    "authors.openlibrary_author_id": "Open Library's author id, the identity of the author row (item 72)",
+    "editions.openlibrary_edition_id": "Open Library's edition id, the identity of the edition row (item 76)",
+    "editions.cover_id": "Open Library's cover id for the edition (item 76), in its keyspace, not a row of ours",
+    "title_redirects.old_id": "a title merged away (item 84): that row is deleted, so nothing is left to point at",
     "moderation_decisions.target_id": (
         "the removed comment or review (which one the action says); the row is deleted by the "
         "measure itself, so no FK can hold — see docs/design-decisions.md"
@@ -110,6 +117,19 @@ ALLOWED_FKLESS_ID_COLUMNS: dict[str, str] = {
 # but a different fact by design. Keyed by (qualified_column, ref_table).
 # Adding an entry is a design decision and belongs in docs/design-decisions.md.
 ALLOWED_COPIED_COLUMNS: dict[tuple[str, str], str] = {
+    ("editions.page_count", "titles"): (
+        "one printing's own page count (item 76), which differs between editions; titles.page_count "
+        "is Open Library's median over the work, a different fact"
+    ),
+    ("media_items.title_id", "editions"): (
+        "the entry's title exists without an edition (edition_id is nullable, and SET NULL when the "
+        "edition goes), so it can't be derived through it; an edition of another title is refused "
+        "(422) wherever one is set, see docs/design-decisions.md"
+    ),
+    ("moderation_decision_reporters.email_status", "moderation_decisions"): (
+        "whether the mail telling one reporter the outcome went out; moderation_decisions.email_status "
+        "is the statement of reasons mailed to the author: one mail per reporter, a different fact"
+    ),
     ("moderation_decisions.username", "users"): (
         "the username at the time of the decision, kept after it changes or the account is "
         "deleted (user_id goes NULL) so a contested decision can be traced — a snapshot, "

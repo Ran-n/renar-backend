@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 08:50:40.818436
-Revised: 2026/12/09 09:52:23.851125
+Revised: 2026/12/14 03:43:41.146825
 
 Confirming an action with an authenticator code while already signed in
 (Pair a phone, new recovery codes).
@@ -22,8 +22,7 @@ from dataclasses import dataclass
 from fastapi import Request
 from sqlalchemy.orm import Session
 
-from ...models import AdminAccount
-from ...users import admin_login, security
+from ...users import authenticator, security
 from ...users.admin_session import AdminUser
 from .login import WRONG_CODE
 from .login_code import JUST_USED, TOO_MANY_CODES
@@ -42,16 +41,17 @@ class Refusal:
 def confirm_with_code(request: Request, db: Session, admin: AdminUser, *, code: str) -> Refusal | None:
     """None when ``code`` confirms the action; otherwise the refusal to show."""
     ip = security.client_ip(request)
-    subject = security.admin_code_subject(admin.user_id)
-    if not security.reserve_guess(subject, ip):
+    subject = security.authenticator_code_subject(admin.user_id)
+    guess = security.reserve_guess(subject, ip)
+    if guess is None:
         _log.warning("admin %s: confirming code under backoff ip=%s", admin.username, ip)
         return Refusal(TOO_MANY_CODES, 429)
-    result = admin_login.check_authenticator_code(db, db.get(AdminAccount, admin.user_id), code)
-    if result is admin_login.CodeCheck.ACCEPTED:
+    result = authenticator.check_code(db, admin.user_id, code)
+    if result is authenticator.CodeCheck.ACCEPTED:
         security.note_login_success(subject, ip)
         return None
     _log.warning("admin %s: confirming code refused (%s) ip=%s", admin.username, result.value, ip)
-    if result is admin_login.CodeCheck.REUSED:
-        security.refund_guess(subject, ip)
+    if result is authenticator.CodeCheck.REUSED:
+        security.refund_guess(guess)
         return Refusal(JUST_USED, 401)
     return Refusal(WRONG_CODE, 401)

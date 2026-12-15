@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.968898
-Revised: 2026/12/07 15:39:15.332754
+Revised: 2026/12/14 23:42:04.427467
 
 Admin roles, sessions and CLI, the TMDB stores and the TV Time importer: the rarer branches.
 
@@ -23,7 +23,6 @@ from renar_backend import admin_cli
 from renar_backend.catalog.titles import normalize_title_key
 from renar_backend.database import SessionLocal
 from renar_backend.models import (
-    AdminAccount,
     AdminRole,
     DateOrigin,
     Episode,
@@ -31,13 +30,14 @@ from renar_backend.models import (
     MediaType,
     Title,
     User,
+    WatchEvent,
     WatchStatus,
 )
 from renar_backend.routers.admin import _roles
 from renar_backend.tmdb import tmdb_episodes
 from renar_backend.tmdb.title_facts import sync_title_facts
 from renar_backend.tmdb.title_people import sync_title_people
-from renar_backend.users import admin_login, admin_session
+from renar_backend.users import admin_session, authenticator
 
 # ---------------------------------------------------------------------------
 # admin roles, sessions, sign-in and CLI
@@ -63,8 +63,7 @@ def test_a_session_for_a_banned_account_is_refused(ada):
 
 def test_an_authenticator_code_for_an_account_not_enrolled_is_refused(ada):
     with SessionLocal() as db:
-        account = db.get(AdminAccount, ada["id"])
-        assert admin_login.use_authenticator_code(db, account, "123456") is False
+        assert authenticator.check_code(db, ada["id"], "123456") is authenticator.CodeCheck.WRONG
 
 
 def test_the_reset_totp_script_exits_with_its_status(monkeypatch):
@@ -144,7 +143,8 @@ def test_stamping_a_film_entry_that_is_gone_does_nothing():
     tvtime._stamp_film_watch(2_147_483_647, datetime(2020, 1, 1, tzinfo=UTC), DateOrigin.imported)
 
 
-def test_a_failed_film_stamp_rolls_back_and_is_raised(client, alice, monkeypatch, caplog):
+def test_a_failed_film_stamp_rolls_back_and_is_raised(client, alice, monkeypatch):
+    """The caller (_date_film) logs it and counts the film as a row error."""
     _, headers = alice
     film = client.post("/media", json={"media_type": "film", "title": "Stamped"}, headers=headers).json()
 
@@ -154,4 +154,5 @@ def test_a_failed_film_stamp_rolls_back_and_is_raised(client, alice, monkeypatch
     monkeypatch.setattr(tvtime, "refresh_last_watched", _broken)
     with pytest.raises(RuntimeError, match="database went away"):
         tvtime._stamp_film_watch(film["id"], datetime(2020, 1, 1, tzinfo=UTC), DateOrigin.imported)
-    assert "Could not date the watch of film" in caplog.text
+    with SessionLocal() as db:
+        assert db.query(WatchEvent).filter_by(media_item_id=film["id"]).count() == 0

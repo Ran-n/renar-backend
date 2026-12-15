@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/12/08 22:21:53.233376
+Revised: 2026/12/13 21:45:37.012333
 """
 
 from pathlib import Path
@@ -16,8 +16,6 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # working no matter which directory the server was launched from; a
 # non-editable install should set both explicitly (absolute) anyway.
 _ROOT = Path(__file__).resolve().parents[2]
-
-# What every hash made by `uv run admin-password` starts with.
 
 
 class Settings(BaseSettings):
@@ -37,6 +35,11 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="dev-only-secret-change-me-in-production-0000", repr=False)
     database_url: str = Field(repr=False)  # holds the password
     access_token_expire_minutes: int = 60 * 24 * 7  # one week
+    # Postgres time limits on the request handlers' transactions (database.py):
+    # a statement running longer is cancelled, a transaction left idle longer is ended.
+    # At least a second each: 0 would turn the limit off, a negative value fail every request.
+    db_statement_timeout_s: int = Field(default=30, ge=1)
+    db_idle_transaction_timeout_s: int = Field(default=600, ge=1)
     cors_origins: list[str] = ["http://localhost:8550", "http://127.0.0.1:8550"]
     tmdb_api_key: str = Field(default="", repr=False)
     # optional: TV Time import matching. Used first to retry a TMDB search
@@ -116,11 +119,19 @@ class Settings(BaseSettings):
     # check/report banned_ips over /svc/bans (see routers/svc.py). Empty
     # means the endpoints stay 404 to everyone, same as an unset admin panel.
     internal_service_secret: str = Field(default="", repr=False)
-    # The admin panel's Server Update reads the latest release here (GitHub's
-    # or Forgejo/Codeberg's "latest release" JSON) and installs its
-    # renar_backend-<version>.tar.gz asset, checked against the .tar.gz.b3
-    # BLAKE3 sum next to it. Point it at a fork's releases to follow that.
-    update_release_url: str = "https://api.github.com/repos/Ran-n/renar-backend/releases/latest"
+    # The admin panel's Server Update reads the latest release from every one of
+    # these forges (release_feeds.py): GitHub's "latest release" JSON (Forgejo and
+    # Codeberg share its shape) and GitLab's "latest release permalink". The forges
+    # must agree on the newest tag; one that can't be reached is left out. The update
+    # installs that release's signed renar_backend-<version>.tar.gz (tarball mode) or
+    # moves a git checkout to its tag once the tag matches that tarball (git mode).
+    # Replaced by UPDATE_FEEDS (2026-12): still accepted so a .env that sets it keeps
+    # starting, but ignored; the update check logs a WARNING while it is set.
+    update_release_url: str = ""
+    update_feeds: list[str] = [
+        "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+        "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest",
+    ]
 
     # anti-abuse (see security.py); the API is exposed to the open internet.
     # Limits are per IP, and one IP can be a whole office or CGNAT pool of
@@ -150,6 +161,7 @@ class Settings(BaseSettings):
     flood_ban_per_minute: int = 2000  # unambiguous flood: temp ban
     auth_rate_limit_per_minute: int = 30  # login/register requests per IP (throttle)
     register_per_hour_per_ip: int = 20  # new accounts per IP per hour (throttle)
+    username_check_per_minute: int = 60  # signup's live username checks per IP (throttle)
     login_backoff_threshold: int = 5  # failed logins per (account, ip) before backoff
     login_backoff_account_threshold: int = 30  # failed logins per account across all IPs
     login_backoff_minutes: int = 15
@@ -159,6 +171,13 @@ class Settings(BaseSettings):
     strike_ban_threshold: int = 5  # persisted offenses (see Strike) before an IP is permabanned
     # honeypot hits (/.env, /wp-login.php, ...) are PERMANENT bans stored in
     # the banned_ips table; lift them from the admin panel
+
+    @field_validator("update_feeds")
+    @classmethod
+    def _at_least_one_feed(cls, feeds: list[str]) -> list[str]:
+        if not feeds:
+            raise ValueError("UPDATE_FEEDS is empty: name at least one forge's latest-release URL")
+        return feeds
 
     @field_validator("log_level", mode="before")
     @classmethod

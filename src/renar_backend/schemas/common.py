@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.572553
-Revised: 2026/11/30 00:50:16.132249
+Revised: 2026/12/14 18:48:50.254201
 
 Shared schema types and validators: free-text and username types, bounds constants and the bcrypt password cap.
 """
@@ -13,6 +13,7 @@ from typing import Annotated
 from pydantic import AfterValidator, StringConstraints
 
 from ..constants import USERNAME_NO_AT
+from ..users.username_key import username_problem
 
 _HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -34,10 +35,14 @@ PG_INT32_MAX = 2147483647
 # one column, not a product: episodes x runtime can reach 10**10, so every
 # SQL product of these columns is computed in BIGINT (routers/social.py).
 MAX_SEASON_NUMBER = 1_000
+# The lowest season number: 0 is TMDB's "Specials", which a catalog route still names.
+SEASON_MIN = 0
 MAX_EPISODE_NUMBER = 10_000
 MAX_EPISODES_WATCHED = 100_000
 MAX_TOTAL_EPISODES = 100_000
 MAX_RUNTIME_MINUTES = 100_000  # about 69 days: no single title runs that long
+MAX_PAGES_READ = 100_000  # books (item 72): the longest printed works run to a few thousand pages
+MAX_PAGE_COUNT = 100_000  # a book's or an edition's page count, same bound
 # Float slack for CropBox's x + w <= 1 check: a picker's own arithmetic can
 # land a hair past 1 on an edge it meant to touch.
 CROP_EDGE_SLACK = 1e-9
@@ -72,7 +77,37 @@ TrimmedStr = Annotated[str, StringConstraints(strip_whitespace=True), AfterValid
 
 # Where a shared Title's poster may live. It is shown to every user of that
 # title, so a client can't point it at a server of its own.
-_POSTER_HOSTS = ("https://image.tmdb.org/t/p/", "https://artworks.thetvdb.com/")
+_POSTER_HOSTS = (
+    "https://image.tmdb.org/t/p/",
+    "https://artworks.thetvdb.com/",
+    "https://covers.openlibrary.org/b/id/",
+)
+# An Open Library cover as a shared Title stores it: a relative value that names
+# the cover id and a size letter (S, M, L). It is a storage format, never a
+# route: the public image URLs are built by the functions below (item 85).
+STORED_COVER = re.compile(r"/books/cover/([1-9]\d{0,9})\?size=([SML])", re.ASCII)
+# The public cover URL a search answer carries (image_urls.cover_image_url). A title saved from an answer holds
+# that form too, so a stored value of either form is a cover.
+PUBLIC_COVER = re.compile(r"/images/covers/([1-9]\d{0,9})\?size=w\d{2,3}", re.ASCII)
+# A TheTVDB poster is stored as its whole URL, and that URL is its key in the image store
+# (ExternalImage.key, String(255)): a longer one could never be kept, so it is refused.
+POSTER_URL_MAX = 255
+
+
+def stored_cover_url(cover_id: object, size: str = "M") -> str | None:
+    """The stored value for an Open Library cover; None for no cover (Open
+    Library uses -1 and 0 for "none")."""
+    if isinstance(cover_id, bool) or not isinstance(cover_id, int) or not 0 < cover_id <= PG_INT32_MAX:
+        return None
+    return f"/books/cover/{cover_id}?size={size}"
+
+
+def is_shared_poster(value: str) -> bool:
+    """Whether ``value`` may be a shared Title's poster: a known image host, or
+    an Open Library cover in the stored format."""
+    if value.startswith(_POSTER_HOSTS):
+        return True
+    return STORED_COVER.fullmatch(value) is not None or PUBLIC_COVER.fullmatch(value) is not None
 
 
 def _not_an_email(value: str) -> str:
@@ -85,4 +120,13 @@ def _not_an_email(value: str) -> str:
     return value
 
 
-Username = Annotated[SafeStr, AfterValidator(_not_an_email)]
+def _plain_name(value: str) -> str:
+    # Invisible characters and mixed alphabets make look-alike names
+    # (users/username_key.py); an older name keeps working, as with "@".
+    if problem := username_problem(value):
+        raise ValueError(problem)
+    return value
+
+
+# Trimmed before the length limits, so " bob " is stored as "bob".
+Username = Annotated[TrimmedStr, AfterValidator(_not_an_email), AfterValidator(_plain_name)]

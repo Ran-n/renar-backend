@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:49.693546
-Revised: 2026/12/07 15:39:09.476630
+Revised: 2026/12/14 03:43:41.471154
 
 Telling accounts that the legal texts changed: an in-app notification and
 an e-mail, in each account's language, to every account created before
@@ -176,25 +176,43 @@ def _email_all(db: Session, outcome: Outcome) -> None:
         _email_one(db, notice, user, outcome=outcome)
 
 
-def send_all(db: Session, today: date | None = None) -> Outcome:
-    """Tell every account that wasn't told yet, then send the e-mails that
-    are due. One run at a time in this process; returns what it did."""
-    outcome = Outcome()
+def _run(db: Session, today: date, outcome: Outcome) -> None:
+    """One run, or a note in ``outcome`` that another is already running. A
+    crash is noted in ``outcome`` and raised again."""
     if not _running.acquire(blocking=False):
         outcome.errors.append("a send is already running")
-        return outcome
+        return
     try:
-        _record_all(db, today or datetime.now(UTC).date(), outcome)
+        _record_all(db, today, outcome)
         _email_all(db, outcome)
+    except Exception as exc:
+        outcome.errors.append(f"the run failed ({type(exc).__name__}); see the server log")
+        _log.error("legal notices: the run failed (%s)", type(exc).__name__)
+        raise
     finally:
         _running.release()
+
+
+def send_all(db: Session, today: date | None = None) -> Outcome:
+    """Tell every account that wasn't told yet, then send the e-mails that
+    are due. One run at a time in this process; returns what it did. Whatever
+    the run ends with (done, busy, crashed) becomes ``last_outcome``."""
+    outcome = Outcome()
+    try:
+        _run(db, today or datetime.now(UTC).date(), outcome)
+    finally:
+        _finish(outcome)
+    return outcome
+
+
+def _finish(outcome: Outcome) -> None:
     global last_outcome
     last_outcome = outcome
     _log.warning(
-        "legal notices: %d accounts told (%d in the app), %d e-mails sent, %d failed",
+        "legal notices: %d accounts told (%d in the app), %d e-mails sent, %d failed%s",
         outcome.recorded,
         outcome.notified,
         outcome.emailed,
         outcome.email_failed,
+        f"; {'; '.join(outcome.errors)}" if outcome.errors else "",
     )
-    return outcome

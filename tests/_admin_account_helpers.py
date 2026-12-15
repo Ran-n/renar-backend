@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.269217
-Revised: 2026/12/07 15:39:13.852150
+Revised: 2026/12/10 03:56:46.495205
 
 Shared helpers for the tests that sign in to the admin panel with a renar
 account: a controllable clock, the sign-in and enrolment round trips, and
@@ -19,7 +19,7 @@ from conftest import PASSWORD, register
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import AdminRole, Strike
-from renar_backend.users import admin_accounts, admin_login, admin_session
+from renar_backend.users import admin_accounts, admin_session, authenticator
 
 _CODE_RE = re.compile(r"<span>([a-z2-9]{4}-[a-z2-9]{4}-[a-z2-9]{4})</span>")
 _SECRET_RE = re.compile(r'<div class="secret">([A-Z2-7]+)</div>')
@@ -44,7 +44,7 @@ def clock(monkeypatch, tmp_path):
     c = Clock()
     fake = types.SimpleNamespace(time=c.time)
     monkeypatch.setattr(admin_session, "time", fake)
-    monkeypatch.setattr(admin_login, "time", fake)
+    monkeypatch.setattr(authenticator, "time", fake)
     monkeypatch.setattr(admin_accounts.settings, "admin_key_file", str(tmp_path / "admin.key"))
     return c
 

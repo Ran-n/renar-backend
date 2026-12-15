@@ -2,11 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/01 10:28:36.875984
+Revised: 2026/12/15 08:07:31.884704
 
 Unit tests for the tvdb/ package's fetch/shape helpers, independent of the
 TV Time import flow that consumes them (see test_tvdb_fallback.py for that).
 """
+
+import pytest
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, MediaType, Title
@@ -78,6 +80,49 @@ def test_series_summary_maps_fields():
         "runtime_minutes": 70,
         "year": 2003,
     }
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        "https://example.com/poster.jpg",  # another host: never served from the image store
+        "https://artworks.thetvdb.com/" + "a" * 300,  # past the stored key's length
+        12345,  # not a URL at all
+    ],
+)
+def test_a_poster_tvdb_could_never_serve_is_not_stored(image):
+    """Regression: TheTVDB's image went onto the shared title unchecked."""
+    assert series_summary("200", {**EXTENDED, "image": image})["poster_url"] is None
+
+
+def test_a_record_of_the_wrong_shape_maps_to_nothing_instead_of_failing():
+    """Regression: a status given as text, a numeric name or text aliases raised AttributeError."""
+    odd = {"name": 7, "aliases": "x", "status": "Ended", "overview": ["o"], "averageRuntime": "70", "image": None}
+    assert series_names(odd) == []
+    summary = series_summary("5", odd)
+    assert summary["name"] is None and summary["show_status"] is None and summary["overview"] is None
+    assert summary["runtime_minutes"] is None
+
+
+@pytest.mark.parametrize("year", ["99999999999", 99999, "2101", True, "\u00b2", "0000"])
+def test_a_year_past_any_real_one_is_left_out(year):
+    """Regression: an int4-overflowing year reached the title's column."""
+    assert series_summary("200", {**EXTENDED, "year": year})["year"] is None
+
+
+def test_episodes_of_the_wrong_shape_are_skipped(monkeypatch):
+    episodes = [
+        "not a record",
+        {"seasonNumber": "1", "number": 1},
+        {"seasonNumber": 1, "number": 2**31},
+        {"seasonNumber": True, "number": 1},
+        {"seasonNumber": 1, "number": 3, "name": 5, "aired": 20200101},
+    ]
+    monkeypatch.setattr(tvdb_store, "tvdb_get", lambda path, params=None: {"episodes": episodes})
+    assert fetch_series_episodes("200") == [
+        {"season": 1, "episode_number": 3, "name": None, "air_date": 20200101, "runtime": None}
+    ]
+    assert tvdb_store._air_date(20200101) is None  # not text: no date rather than a TypeError
 
 
 def test_series_summary_handles_missing_fields():
@@ -170,7 +215,7 @@ def test_sync_tvdb_episodes_stores_positive_runtimes_and_keeps_a_known_one():
         db.close()
 
 
-def test_sync_tvdb_episodes_ignores_unparseable_air_date():
+def test_sync_tvdb_episodes_ignores_unparseable_air_date(caplog):
     db = SessionLocal()
     try:
         title = Title(media_type=MediaType.tv_show, title="Whatever", tvdb_id=201)
@@ -182,5 +227,6 @@ def test_sync_tvdb_episodes_ignores_unparseable_air_date():
 
         row = db.query(Episode).filter_by(title_id=title.id).one()
         assert row.air_date is None
+        assert "malformed TVDB air date 'not-a-date'" in caplog.text
     finally:
         db.close()

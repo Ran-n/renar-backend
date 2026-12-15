@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/08 23:31:10.036443
++ Revised: 	2026/12/15 15:46:15.317845
 -->
 
 # Environment variables
@@ -18,6 +18,8 @@ into that file, so `.env` only needs to override what you care about;
 | `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a random value of at least 32 characters in every environment: the server refuses to start with the built-in default, the `.env.example` placeholder or anything shorter, since tokens signed with a known key can be forged (it listens on every interface, dev included). `deploy-prod` checks prod's key the same way before it deploys, reading only its length and kind, never the key. |
 | `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
+| `DB_STATEMENT_TIMEOUT_S` | `30` (at least 1) | Longest a request handler's database statement may run; Postgres cancels it after that and the request answers 503 "The server is busy, please try again" (logged at ERROR). Background jobs (imports, exports, the account purge and the other periodic tasks) have no limit. |
+| `DB_IDLE_TRANSACTION_TIMEOUT_S` | `600` (10 minutes; at least 1) | Longest a request handler's transaction may sit idle (open, no statement running); Postgres then ends it, so a transaction a bug left open can't hold a connection and its locks. Higher than the slowest chain of TMDB calls a request makes between two statements. |
 | `CORS_ORIGINS` | `["http://localhost:8550", "http://127.0.0.1:8550"]` | Browser origins allowed to call the API (JSON list). Add your deployed frontend's URL here; the mobile/desktop app isn't a browser so it isn't affected by CORS. |
 | `LOG_LEVEL` | `INFO` | Lowest level that reaches the console and the log files: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (any case; anything else stops the server). `DEBUG` is verbose only: confirmation codes are never logged, even while `BREVO_API_KEY` is empty. **Stays in `.env`**. |
 
@@ -25,8 +27,12 @@ into that file, so `.env` only needs to override what you care about;
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TMDB_API_KEY` | empty | Key/token for [TheMovieDB](https://www.themoviedb.org/settings/api) — powers search, trending, posters and episode data for films/TV. Free to obtain; v3 key or v4 read token both work. Without it, `/tmdb/*` endpoints don't work. |
+| `TMDB_API_KEY` | empty | Key/token for [TheMovieDB](https://www.themoviedb.org/settings/api) — powers search, trending, posters and episode data for films/TV. Free to obtain; v3 key or v4 read token both work. Without it, `/catalog/*` answers nothing for films and series (books need no key). |
 | `TVDB_API_KEY` | empty | Optional. Used as a fallback lookup when matching shows during a TV Time import. |
+
+[Open Library](https://openlibrary.org/developers/api), the source of books (`/catalog/*` for books), needs no key and has no
+variable: the server identifies itself with `User-Agent: Renar/<version> (+https://renar.breren.com)`, as Open
+Library asks API clients to.
 
 Background-task poll intervals (episode check, episode history sync, film
 release check, TMDB metadata resync, strike cleanup) are no longer env vars —
@@ -45,7 +51,7 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 |---|---|---|
 | `PROD_TURNSTILE_SITE_KEY` / `PROD_TURNSTILE_SECRET_KEY` | empty | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) keys, checked on `/auth/register`. Leaving both empty with the switch below on refuses registrations with 503 (the check is never skipped silently), except a request to this machine from this machine (`Host` localhost, 127.0.0.1 or ::1 and a loopback socket peer), which skips the check with a warning so a local dev setup registers without keys; switch Turnstile off to run without keys anywhere else. The on/off switch itself is `SiteSettings.turnstile_enabled` (admin panel, seeded from `TURNSTILE_ENABLED`, default `true`) — disabling it falls back to IP rate-limiting only, no keys needed. **Stays in `.env`** (real secrets). |
 | `DEV_TURNSTILE_SITE_KEY` / `DEV_TURNSTILE_SECRET_KEY` | empty | Second Turnstile widget, used instead of the `PROD_TURNSTILE_*` pair for any request whose `Host` header matches the admin panel's "Turnstile dev hostnames" field (`SiteSettings.turnstile_dev_hostnames`, Registration section — **seeded** from `TURNSTILE_DEV_HOSTNAMES` here, live value owned by the admin panel from first read onward, same as `exempt_ips`). Decided purely from the incoming request (`Settings.turnstile_site_key_for`/`turnstile_secret_key_for` in `config.py`) — no client-sent flag, nothing to remember to flip; a request to any other hostname always gets the prod pair. **Stays in `.env`**. |
-| `TURNSTILE_DEV_HOSTNAMES` | `[]` | **Seed default only.** Live value in `site_settings.turnstile_dev_hostnames`, editable from `{ADMIN_PATH}/settings` (a tag-input, like Exempt IPs) — JSON list here, comma-separated there. Hostnames must exactly match the request's `Host` header, no scheme/port — e.g. `["api.dev.renar.app"]`. |
+| `TURNSTILE_DEV_HOSTNAMES` | `[]` | **Seed default only.** Live value in `site_settings.turnstile_dev_hostnames`, editable from `{ADMIN_PATH}/settings` (a tag-input, like Exempt IPs) — JSON list here, comma-separated there. Hostnames must exactly match the request's `Host` header, no scheme/port — e.g. `["api.dev.renar.app"]`; the admin panel refuses anything that isn't a bare host name (422). |
 
 ## Email
 
@@ -73,13 +79,14 @@ onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
 |---|---|---|
 | `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` / `ADMIN_TOTP_SECRET` | — | **Removed.** The retired shared admin login. Only renar accounts granted a role (`uv run admin-grant <username> admin`) sign in, each with its own authenticator. Any of these lines stops the server at start-up: with no admin account yet, the message says to grant one first; then delete the lines. The commands still load with them, so the grant can be done before. |
 | `ADMIN_API_TOKEN` | empty | Bearer token for the admin routes a script calls (the APK upload and delete renar-frontend's `uv run build apk --split --publish` uses), since a script can't type an authenticator code. Empty means no token is accepted. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. **Stays in `.env`**. |
-| `ADMIN_KEY_FILE` | `admin.key` | The 32-byte key that encrypts each admin account's authenticator secret (AES-256-GCM, `users/admin_crypto.py`), kept outside the database so a dump alone can't make codes. Relative paths are next to `.env`. Created on first use with mode 0600; if encrypted secrets exist and the file is missing, the server refuses with an error naming it instead of making a new key. Back it up apart from the database. Older releases reject unknown `.env` keys, so set it only after updating. **Stays in `.env`**. |
+| `ADMIN_KEY_FILE` | `admin.key` | The 32-byte key that encrypts every account's authenticator secret (AES-256-GCM, `users/admin_crypto.py`), kept outside the database so a dump alone can't make codes. Relative paths are next to `.env`. Created on first use with mode 0600; if encrypted secrets exist and the file is missing, the server refuses with an error naming it instead of making a new key. Back it up apart from the database. Older releases reject unknown `.env` keys, so set it only after updating. **Stays in `.env`**. |
 | `ADMIN_PATH` | `/admin` | URL the admin panel is served at. Renaming it to something unguessable (e.g. `/nimda`, `/panel-x7k2`) is the main defense for this endpoint — see below, the *default* `/admin` path then automatically becomes a honeypot that permabans anyone who requests it. |
 | `CF_ACCESS_TEAM_DOMAIN` | empty | Cloudflare Zero Trust team domain, e.g. `renar.cloudflareaccess.com` (Zero Trust → Settings → Custom Pages shows it). With `CF_ACCESS_AUD`, turns on the check that every request under `ADMIN_PATH` carries Cloudflare Access's signed header; without a valid one the answer is a 404. Empty on dev. Set both or neither: one alone stops the server at boot. |
 | `CF_ACCESS_AUD` | empty | The Access application's Audience (AUD) tag: Zero Trust → Access → Applications → the application → Overview. Empty on dev. |
 | `CF_ACCESS_PHONE_CLIENT_ID` / `CF_ACCESS_PHONE_CLIENT_SECRET` | empty | The Cloudflare Access service token the paired phones use (`renar-admin-phone`, Access → Service credentials), put in the pairing QR code so the admin app gets through Access; the phone's own key is still needed to sign in. Empty on dev. Set both or neither: one alone stops the server at boot. Older releases reject unknown `.env` keys, so set them only after updating. **Stays in `.env`**. |
-| `UPDATE_RELEASE_URL` | `https://api.github.com/repos/Ran-n/renar-backend/releases/latest` | "Latest release" JSON the admin panel's Server Update page reads when the server isn't a git checkout (a checkout follows `origin/master` instead) (GitHub's, or Forgejo/Codeberg's `/api/v1/repos/<owner>/<repo>/releases/latest`, same shape). The update installs that release's `renar_backend-<version>.tar.gz` asset after checking its `.tar.gz.b3` BLAKE3 sum. Point it at a fork's releases to follow that fork. |
-| `INTERNAL_SERVICE_SECRET` | empty | Shared secret for `/svc/bans` (see [anti-abuse.md](anti-abuse.md#sharing-bans-with-the-frontend)), which lets the renar-frontend web server's own anti-abuse guard read and add to this server's `banned_ips` table. Empty means the endpoints stay 404 to everyone, same posture as an unset admin panel. Must match `RENAR_INTERNAL_SECRET` in the frontend's `.env`. |
+| `UPDATE_FEEDS` | GitHub's and GitLab's latest-release URLs for renar-backend | JSON list of "latest release" URLs the admin panel's Server Update page reads, in both update modes: GitHub's `/repos/<owner>/<repo>/releases/latest` (Forgejo/Codeberg's `/api/v1/repos/<owner>/<repo>/releases/latest` has the same shape) and GitLab's `/api/v4/projects/<owner>%2F<repo>/releases/permalink/latest`. Every feed is asked; one that fails is left out with a WARNING, and when two name different newest tags nothing is offered. The first answering feed's release is used. An empty list stops the server at start-up. Point it at a fork's releases to follow that fork. |
+| `UPDATE_RELEASE_URL` | *(empty)* | Replaced by `UPDATE_FEEDS`. Still accepted so an old `.env` starts, but ignored: the update check logs a WARNING while it is set. Remove it. |
+| `INTERNAL_SERVICE_SECRET` | empty | Shared secret for `/svc/bans` (see [anti-abuse.md](anti-abuse.md#sharing-bans-with-the-frontend)), which lets the renar-frontend web server's own anti-abuse guard read and add to this server's `banned_ips` table. Empty means the endpoints stay 404 to everyone, same posture as an unset admin panel. Put the same value in the frontend's `.env` as `RENAR_INTERNAL_SECRET` (the name the frontend reads). |
 
 ## Anti-abuse
 
@@ -96,12 +103,13 @@ that point on the database owns them.  Quick reference:
 | `ABUSE_GUARD_ENABLED` | `true` | Master switch for all rate limiting/banning. Tests turn it off since test traffic all comes from one IP. **Stays in `.env`** (infrastructure flag, not runtime-tunable). |
 | `ENABLE_DOCS` | `false` | Serves `/docs` and `/openapi.json` when `true`. Leave off in any internet-facing deployment — it hands a full API map to scanners. **Stays in `.env`**. |
 | `REGISTRATION_OPEN` | `true` | **Seed default only.** The live value is in `site_settings.registration_open`, editable from `{ADMIN_PATH}/settings`. |
-| `TRUST_PROXY_HEADERS` | `false` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings`. Set `true` **only** when running behind a reverse proxy/CDN (nginx, Caddy, Cloudflare) — it makes the app trust `X-Forwarded-For` for the real client IP. Leave `false` otherwise; that header is client-controlled and trusting it without a proxy lets anyone spoof their IP to dodge rate limits — the same caution applies whether it's set here or flipped in the panel. Even when `true`, the header counts only from a trusted peer (Cloudflare's ranges or loopback, `users/proxy_networks.py`). |
+| `TRUST_PROXY_HEADERS` | `false` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings`. Set `true` **only** when running behind a reverse proxy/CDN (nginx, Caddy, Cloudflare) — it makes the app trust `X-Forwarded-For` for the real client IP and `X-Forwarded-Proto` for the scheme the browser used (the admin panel's origin check and its cookies' `Secure` flag). Leave `false` otherwise; that header is client-controlled and trusting it without a proxy lets anyone spoof their IP to dodge rate limits — the same caution applies whether it's set here or flipped in the panel. Even when `true`, the header counts only from a trusted peer (Cloudflare's ranges or loopback, `users/proxy_networks.py`). |
 | `EXEMPT_IPS` | `["127.0.0.1", "::1"]` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings` as a comma-separated list. IPs that skip rate limiting/banning entirely — for monitoring or local tooling only, never a shared/public IP. |
 | `RATE_LIMIT_PER_MINUTE` | `600` | **Seed default only.** Live value in `site_settings`. |
 | `FLOOD_BAN_PER_MINUTE` | `2000` | **Seed default only.** Live value in `site_settings`. |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `30` | **Seed default only.** Live value in `site_settings`. |
 | `REGISTER_PER_HOUR_PER_IP` | `20` | **Seed default only.** Live value in `site_settings`. |
+| `USERNAME_CHECK_PER_MINUTE` | `60` | Live username checks per IP per minute (`GET /auth/username-available`). **Seed default only.** Live value in `site_settings`. |
 | `LOGIN_BACKOFF_THRESHOLD` | `5` | **Seed default only.** Live value in `site_settings`. |
 | `LOGIN_BACKOFF_ACCOUNT_THRESHOLD` | `30` | **Seed default only.** Live value in `site_settings`. |
 | `LOGIN_BACKOFF_MINUTES` | `15` | **Seed default only.** Live value in `site_settings`. |
@@ -110,6 +118,37 @@ that point on the database owns them.  Quick reference:
 | `BAN_MINUTES` | `60` | **Seed default only.** Live value in `site_settings`. |
 | `STRIKE_BAN_THRESHOLD` | `5` | **Seed default only.** Live value in `site_settings`. |
 | `TMDB_DB_CACHE_HOURS` | `24` | **Seed default only.** Live value in `site_settings.tmdb_db_cache_hours`, editable from `{ADMIN_PATH}/settings`. How long a persisted TMDB payload (details/season/credits of a tracked title, stored in the `tmdb_cache` table) is served without re-contacting TMDB. Older copies refresh on access and are served stale only while TMDB is unreachable. |
+
+## Read from the process environment
+
+Read by the server process from its own environment (the shell or the systemd unit), not from `.env`.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `NO_COLOR` | unset | Set to anything, the console log has no colors even on a terminal (the [no-color.org](https://no-color.org) convention). |
+| `UV` | unset | Path of the `uv` program the one-click update runs; unset, the `uv` on `PATH`. |
+
+## Operator tools
+
+Read from the shell that runs the command, never from `.env`, and the server itself never reads them.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RENAR_PROD_HOST` | `renar-prod` | SSH host `deploy-prod` deploys to. `--host` overrides it for one run. The default is a `~/.ssh/config` alias, so no address lives in the repo. |
+| `RENAR_BACKUP_HOST` | `renar-prod` | SSH host `backup-pull` copies from. `--host` overrides it for one run. |
+
+## Test-only
+
+Read by the test suite and the integration test server (`_test_server.py`). Never set these in production.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `RENAR_TEST_DATABASE_URL` | `postgresql+psycopg://reska:reska@127.0.0.1:5432/reska` | The Postgres the tests use (`tests/conftest.py` and `_test_server.py`). Each run makes its own schema there and drops it afterwards. Set it to point the suite at another database. |
+| `ITEST_FAKE_TMDB` | unset | `1` gives the integration test server a fake TMDB key and the fake catalog (`_test_tmdb.py`), so no TMDB call is made. Unset, the server has no TMDB key. |
+| `ITEST_ADMIN_API_TOKEN` | unset | A throwaway bearer token the test server sets as `ADMIN_API_TOKEN`, for the tests of the app-release upload. Never a real token. |
+| `UPDATE_SNAPSHOTS` | unset | `1` rewrites the API shape snapshots in `tests/snapshots/` instead of comparing with them (`tests/test_snapshot.py`); review the diff. |
+| `UPDATE_GOLDEN` | unset | `1` rewrites the library golden file instead of comparing with it (`tests/test_library_golden.py`); review the diff. |
+| `FAKE_UV_RECORD`, `FAKE_UV_FAIL` | unset | Set by the self-update tests for their fake `uv`: where it records its calls, and which call fails. |
 
 ## Notes
 

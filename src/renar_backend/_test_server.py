@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 14:33:20.294880
-Revised: 2026/12/02 14:55:44.045413
+Revised: 2026/12/14 03:00:17.695409
 
 Opt-in server for integration tests that need the real app reachable over
 real HTTP, not the in-process ASGI transport TestClient uses: this repo's
@@ -11,8 +11,9 @@ see routers/events.py's SSE stream, which tests/test_events.py explicitly
 can't open end-to-end through TestClient) and renar-frontend's cross-repo
 tests/integration/. Boots the real app against an isolated Postgres schema
 on a caller-chosen port, with turnstile/abuse-guard/admin disabled — same
-env overrides as tests/conftest.py — plus a test-only endpoint to flag a
-user's email confirmed without wiring up real email delivery.
+env overrides as tests/conftest.py — plus test-only endpoints for state no
+real API can reach in a test (a confirmed email without real delivery,
+premium, an authenticator with codes the test can make, a role).
 
 Never imported by the production app or by this repo's own *unit* test
 suite (tests/*.py, which stays on TestClient); invoked only as
@@ -34,11 +35,12 @@ import signal
 import sys
 import tempfile
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
-_PG_BASE_URL = "postgresql+psycopg://reska:reska@127.0.0.1:5432/reska"
+_PG_BASE_URL = os.environ.get("RENAR_TEST_DATABASE_URL", "postgresql+psycopg://reska:reska@127.0.0.1:5432/reska")
 
 
 def _exit_cleanly(signum: int, frame: object) -> None:
@@ -56,6 +58,8 @@ def _exit_cleanly(signum: int, frame: object) -> None:
 # The signing key of a throwaway test server: not a real secret. Its name avoids
 # "secret"/"key" so bandit's B105 doesn't flag it (see _SWITCHED_OFF).
 _ITEST_SIGNING_VALUE = "integration-test-secret-key-0123456789abcdef"
+# The key a fake-TMDB test server carries: not a real key, and the fake never sends it anywhere.
+_FAKE_TMDB_KEY = "itest-fake-tmdb-key-0123456789"
 
 # Emptied for the test run. Turnstile, Brevo (every registration mails a code;
 # the .env key would send it) and Cloudflare Access are switched off. The
@@ -84,12 +88,10 @@ def _set_env(schema: str, tmp_dir: Path) -> None:
     os.environ["DATABASE_URL"] = f"{_PG_BASE_URL}?options=-csearch_path%3D{schema}"
     os.environ["MEDIA_DIR"] = str(tmp_dir / "media")
     os.environ["SECRET_KEY"] = _ITEST_SIGNING_VALUE
-    # setdefault, not a hard overwrite: most callers get no TMDB access (no
-    # real network call from a test run), but a caller that explicitly put a
-    # real key in this subprocess's env (see renar-frontend's
-    # live_backend_with_tmdb fixture, for the one E2E test that drives
-    # Explore's actual search-and-add UI) gets to keep it.
-    os.environ.setdefault("TMDB_API_KEY", "")
+    # Never a real key: a test run makes no TMDB call. The fake catalog (ITEST_FAKE_TMDB=1) answers from
+    # _test_tmdb, which needs a key to be set; every other server runs with TMDB switched off, whatever the
+    # caller's shell or .env holds.
+    os.environ["TMDB_API_KEY"] = _FAKE_TMDB_KEY if os.environ.get("ITEST_FAKE_TMDB") == "1" else ""
     os.environ.setdefault("TVDB_API_KEY", "")
     for name in _SWITCHED_OFF:
         os.environ[name] = ""
@@ -100,6 +102,8 @@ def _set_env(schema: str, tmp_dir: Path) -> None:
     # from a developer's shell or .env.
     os.environ["ADMIN_API_TOKEN"] = os.environ.get("ITEST_ADMIN_API_TOKEN", "")
     os.environ["ADMIN_PATH"] = "/admin"
+    # Authenticator secrets get sealed with a throwaway key, never the real one.
+    os.environ["ADMIN_KEY_FILE"] = str(tmp_dir / "admin.key")
     # Single-IP traffic from the frontend test process would otherwise trip
     # the guard partway through a run, same reasoning as tests/conftest.py.
     os.environ["ABUSE_GUARD_ENABLED"] = "false"
@@ -132,15 +136,23 @@ def _register_schema_route(app: FastAPI, schema: str) -> None:
         return {"dropped": schema}
 
 
+def _user_named(db, username: str):
+    """The account a test names, found by the key sign-in uses (users/username_key.py)."""
+    from renar_backend.models import User
+    from renar_backend.users.username_key import username_key
+
+    return db.query(User).filter(User.username_key == username_key(username)).first()
+
+
 def _register_user_routes(app: FastAPI) -> None:
     from renar_backend.database import SessionLocal
-    from renar_backend.models import User, utcnow
+    from renar_backend.models import utcnow
 
     @app.post("/_itest/confirm_email/{username}", include_in_schema=False)
     def _confirm_email(username: str) -> dict:
         db = SessionLocal()
         try:
-            user = db.query(User).filter(User.username == username).first()
+            user = _user_named(db, username)
             if user is None:
                 return {"ok": False}
             user.email_confirmed = True
@@ -157,7 +169,7 @@ def _register_user_routes(app: FastAPI) -> None:
         # renar-backend's own tests/test_stats.py::_set_premium.
         db = SessionLocal()
         try:
-            user = db.query(User).filter(User.username == username).first()
+            user = _user_named(db, username)
             if user is None:
                 return {"ok": False}
             user.premium_until = utcnow() + datetime.timedelta(days=days)
@@ -167,9 +179,42 @@ def _register_user_routes(app: FastAPI) -> None:
             db.close()
 
 
+@dataclass
+class _NextEpisode:
+    """The next-episode data to set; ``tmdb_id`` links a title to TMDB (only a
+    TMDB-linked title is listed by /upcoming), for a show the test named by text."""
+
+    days_until: int
+    season: int = 1
+    episode: int = 1
+    tmdb_id: int | None = None
+
+
+def _write_next_episode(item_id: int, q: _NextEpisode) -> bool:
+    """Set the entry's title's next episode; False when the entry doesn't exist."""
+    from renar_backend.database import SessionLocal
+    from renar_backend.models import LibraryEntry, utc_today
+
+    db = SessionLocal()
+    try:
+        entry = db.get(LibraryEntry, item_id)
+        if entry is None:
+            return False
+        title = entry.title_ref
+        title.next_episode_air_date = utc_today() + datetime.timedelta(days=q.days_until)  # /upcoming counts UTC days
+        title.next_episode_season = q.season
+        title.next_episode_number = q.episode
+        if q.tmdb_id is not None:
+            title.tmdb_id = q.tmdb_id
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
 def _register_library_routes(app: FastAPI) -> None:
     from renar_backend.database import SessionLocal
-    from renar_backend.models import LibraryEntry, Notification, User
+    from renar_backend.models import Notification
 
     @app.post("/_itest/seed_notification/{username}", include_in_schema=False)
     def _seed_notification(
@@ -182,7 +227,7 @@ def _register_library_routes(app: FastAPI) -> None:
         # _confirm_email takes for email confirmation.
         db = SessionLocal()
         try:
-            user = db.query(User).filter(User.username == username).first()
+            user = _user_named(db, username)
             if user is None:
                 return {"ok": False}
             n = Notification(user_id=user.id, kind="new_episode", title=title, body=body, season=1, episode=1)
@@ -193,30 +238,19 @@ def _register_library_routes(app: FastAPI) -> None:
             db.close()
 
     @app.post("/_itest/set_next_episode/{item_id}", include_in_schema=False)
-    def _set_next_episode(item_id: int, days_until: int, season: int = 1, episode: int = 1) -> dict:
+    def _set_next_episode(item_id: int, q: _NextEpisode = Depends()) -> dict:
         # /upcoming reads next-episode/release-date data straight off Title
         # (normally synced by a background poller from TMDB) instead of
         # hitting TMDB on the request path — see renar-backend's own
         # tests/test_upcoming.py::_set_title_for_entry, which this mirrors.
         # Writing it directly here is the same TMDB-free shortcut, for E2E
         # tests driving the real UI instead of the backend test client.
-        db = SessionLocal()
-        try:
-            entry = db.get(LibraryEntry, item_id)
-            if entry is None:
-                return {"ok": False}
-            entry.title_ref.next_episode_air_date = datetime.date.today() + datetime.timedelta(days=days_until)
-            entry.title_ref.next_episode_season = season
-            entry.title_ref.next_episode_number = episode
-            db.commit()
-            return {"ok": True}
-        finally:
-            db.close()
+        return {"ok": _write_next_episode(item_id, q)}
 
 
 def _register_review_routes(app: FastAPI) -> None:
     from renar_backend.database import SessionLocal
-    from renar_backend.models import ReviewWhitelist, User
+    from renar_backend.models import ReviewWhitelist
 
     @app.post("/_itest/whitelist_reviewer/{username}", include_in_schema=False)
     def _whitelist_reviewer(username: str) -> dict:
@@ -225,7 +259,7 @@ def _register_review_routes(app: FastAPI) -> None:
         # the same shortcut _set_premium takes for the payment processor.
         db = SessionLocal()
         try:
-            user = db.query(User).filter(User.username == username).first()
+            user = _user_named(db, username)
             if user is None:
                 return {"ok": False}
             if db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user.id).first() is None:
@@ -234,6 +268,102 @@ def _register_review_routes(app: FastAPI) -> None:
             return {"ok": True}
         finally:
             db.close()
+
+
+def _active_secret(db, user_id: int) -> str | None:
+    """The secret codes are made from: the turned-on one, else one being set up (the
+    app's set-up screen shows it only as a QR code, which a test can't read)."""
+    from renar_backend.models import UserAuthenticator
+    from renar_backend.users import admin_crypto, authenticator
+    from renar_backend.users.admin_accounts import secret_key
+
+    row = db.get(UserAuthenticator, user_id)
+    if row is None or row.secret_enc is None:
+        return None if row is None else authenticator.pending_secret(db, user_id)
+    return admin_crypto.decrypt(secret_key(db), user_id, row.secret_enc)
+
+
+def _seed_authenticator(db, user_id: int) -> dict:
+    """Turn an authenticator on through the real set-up, confirmed with the
+    previous step's code, so the current one still signs in."""
+    import time
+
+    from renar_backend.users import authenticator
+
+    authenticator.clear(db, user_id)
+    secret = authenticator.begin(db, user_id)
+    earlier = time.time() - 30
+    codes = authenticator.finish(db, user_id, authenticator.current_code(secret, earlier), now=earlier)
+    return {"ok": True, "secret": secret, "recovery_codes": codes}
+
+
+def _register_authenticator_routes(app: FastAPI) -> None:
+    from renar_backend.database import SessionLocal
+    from renar_backend.models import AdminRole, UserAuthenticator
+    from renar_backend.users import admin_accounts, authenticator
+
+    @app.post("/_itest/seed_authenticator/{username}", include_in_schema=False)
+    def _seed(username: str) -> dict:
+        # The secret comes back so a test can make codes; a real set-up shows it once too.
+        with SessionLocal() as db:
+            user = _user_named(db, username)
+            return {"ok": False} if user is None else _seed_authenticator(db, user.id)
+
+    @app.get("/_itest/authenticator_code/{username}", include_in_schema=False)
+    def _code(username: str) -> dict:
+        with SessionLocal() as db:
+            user = _user_named(db, username)
+            secret = None if user is None else _active_secret(db, user.id)
+            return {"ok": False} if secret is None else {"ok": True, "code": authenticator.current_code(secret)}
+
+    @app.post("/_itest/reset_authenticator_step/{username}", include_in_schema=False)
+    def _reset_step(username: str) -> dict:
+        # The step lock refuses a second sign-in within the same 30 s; tests sign in faster.
+        with SessionLocal() as db:
+            user = _user_named(db, username)
+            row = None if user is None else db.get(UserAuthenticator, user.id)
+            if row is None:
+                return {"ok": False}
+            row.last_step = None
+            db.commit()
+            return {"ok": True}
+
+    @app.post("/_itest/grant_role/{username}", include_in_schema=False)
+    def _grant_role(username: str, role: AdminRole = AdminRole.admin) -> dict:
+        # The same as `uv run admin-grant`: the app's sign-in then requires an authenticator.
+        with SessionLocal() as db:
+            if _user_named(db, username) is None:
+                return {"ok": False}
+            admin_accounts.grant(db, username, role)
+            return {"ok": True}
+
+
+def _register_test_routes(app: FastAPI, schema: str) -> None:
+    _register_schema_route(app, schema)
+    _register_user_routes(app)
+    _register_library_routes(app)
+    _register_review_routes(app)
+    _register_authenticator_routes(app)
+    if _fake_tmdb():
+        from renar_backend import _test_tmdb
+
+        _test_tmdb.register_routes(app)
+
+
+def _install_fake_upstreams() -> None:
+    """Open Library and Wikidata answer fixed data (_test_upstreams): no network in a test run. TMDB answers
+    fixed screens (_test_tmdb) only when the caller opts in with ITEST_FAKE_TMDB=1."""
+    from renar_backend import _test_upstreams
+
+    _test_upstreams.install()
+    if _fake_tmdb():
+        from renar_backend import _test_tmdb
+
+        _test_tmdb.install()
+
+
+def _fake_tmdb() -> bool:
+    return os.environ.get("ITEST_FAKE_TMDB") == "1"
 
 
 def main() -> None:
@@ -251,16 +381,16 @@ def main() -> None:
     _create_schema(schema)
     atexit.register(_drop_schema, schema)
 
+    # Before the app is imported: its modules bind the HTTP clients by name when they load.
+    _install_fake_upstreams()
+
     from renar_backend.database import Base, engine
     from renar_backend.main import app, asgi_app
 
     Base.metadata.create_all(engine)
     engine.dispose()  # see tests/conftest.py's _fresh_db: stale prepared plans reference pre-create_all OIDs
 
-    _register_schema_route(app, schema)
-    _register_user_routes(app)
-    _register_library_routes(app)
-    _register_review_routes(app)
+    _register_test_routes(app, schema)
 
     import uvicorn
 

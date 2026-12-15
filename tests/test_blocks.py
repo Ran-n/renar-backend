@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/12/09 08:57:00.990601
+Revised: 2026/12/10 19:52:09.204879
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -16,16 +16,19 @@ import threading
 
 import py7zr
 import pytest
+from _catalog_helpers import catalog_title_id
+from _race_helpers import unique_violation
 from conftest import hard_delete
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import Follow, ReviewWhitelist, User, UserBlock
+from renar_backend.models import Follow, MediaType, ReviewWhitelist, User, UserBlock
 from renar_backend.social import blocks
 from renar_backend.users.export import build_export
 
-FILM = {"media_type": "film", "tmdb_id": 949}
+
+def _film() -> dict:
+    return {"media_type": "film", "title_id": catalog_title_id(MediaType.film, 949, "Heat")}
 
 
 @pytest.fixture
@@ -38,7 +41,7 @@ def _block(client, headers, user_id: int) -> None:
 
 
 def _comment(client, headers, text: str = "A classic.", *, parent_id: int | None = None) -> dict:
-    payload = {**FILM, "title": "Heat", "text": text}
+    payload = {**_film(), "text": text}
     if parent_id is not None:
         payload["parent_id"] = parent_id
     r = client.post("/comments", json=payload, headers=headers)
@@ -47,7 +50,7 @@ def _comment(client, headers, text: str = "A classic.", *, parent_id: int | None
 
 
 def _comments(client, headers) -> list[dict]:
-    return client.get("/comments", params=FILM, headers=headers).json()
+    return client.get("/comments", params=_film(), headers=headers).json()
 
 
 def _review(client, user: dict, headers) -> dict:
@@ -56,7 +59,7 @@ def _review(client, user: dict, headers) -> dict:
         db.commit()
     r = client.post(
         "/media/reviews",
-        params={**FILM, "title": "Heat"},
+        params=_film(),
         json={"text": "A genuine masterpiece.", "rating": 95},
         headers=headers,
     )
@@ -181,7 +184,7 @@ def test_concurrent_block_keeps_the_first(alice, bob, monkeypatch, caplog):
     with SessionLocal() as db:
 
         def _lose_the_race():
-            raise IntegrityError("insert", {}, Exception("uq_user_block_pair"))
+            raise unique_violation("uq_user_block_pair")
 
         monkeypatch.setattr(db, "commit", _lose_the_race)
         with caplog.at_level(logging.INFO, logger="renar_backend.social.blocks"):
@@ -274,9 +277,7 @@ def test_reply_to_blocked_users_comment_404s_both_ways(client, alice, bob):
     _block(client, headers, bob_user["id"])
 
     for viewer, parent in ((headers, bob_comment), (bob_headers, alice_comment)):
-        r = client.post(
-            "/comments", json={**FILM, "title": "Heat", "text": "hi", "parent_id": parent["id"]}, headers=viewer
-        )
+        r = client.post("/comments", json={**_film(), "text": "hi", "parent_id": parent["id"]}, headers=viewer)
         assert r.status_code == 404
         assert r.json()["detail"] == "Parent comment not found"  # same as a missing comment
 
@@ -290,7 +291,7 @@ def test_reviews_hidden_both_ways(client, alice, bob, carol):
     _block(client, headers, bob_user["id"])
 
     def authors(viewer: dict) -> list[str]:
-        return sorted(r["username"] for r in client.get("/media/reviews", params=FILM, headers=viewer).json())
+        return sorted(r["username"] for r in client.get("/media/reviews", params=_film(), headers=viewer).json())
 
     assert authors(headers) == ["alice"]
     assert authors(bob_headers) == ["bob"]
@@ -308,7 +309,7 @@ def test_unblock_makes_everything_visible_again(client, alice, bob):
     assert client.get(f"/users/{bob_user['id']}", headers=headers).status_code == 200
     assert client.get(f"/users/{alice_user['id']}", headers=bob_headers).status_code == 200
     assert [c["text"] for c in _comments(client, headers)] == ["bob root"]
-    assert len(client.get("/media/reviews", params=FILM, headers=headers).json()) == 1
+    assert len(client.get("/media/reviews", params=_film(), headers=headers).json()) == 1
     assert client.post(f"/users/{bob_user['id']}/follow", headers=headers).status_code == 204
 
 

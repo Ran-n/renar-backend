@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 03:02:57.798569
-Revised: 2026/12/09 00:20:14.451832
+Revised: 2026/12/15 08:06:49.890088
 
 Account deletion: the one purge path, shared by self-service
 (DELETE /auth/me) and the admin panel's delete-user action.
@@ -48,6 +48,7 @@ from ..models import (
     UserReport,
     utcnow,
 )
+from ..moderation.decisions import LASTING_ACTIONS, end_measure
 from .admin_accounts import refuse_if_last_admin
 from .export import delete_export
 
@@ -182,6 +183,10 @@ def delete_account(user: User, db: Session) -> None:
     # ReleasedUsername's docstring) — checked at registration in
     # routers/auth.py against SiteSettings.username_cooldown_days.
     db.add(ReleasedUsername(username=username, released_at=utcnow()))
+    # A suspension or withdrawn review rights end with the account: that starts the decision's
+    # 6-month retention. Once the row is gone its user_id is NULL and nothing could end it.
+    for action in LASTING_ACTIONS:
+        end_measure(db, user_id, action)
     db.delete(user)  # cascades media_items -> episode_watches + watch_events + notifications
     db.flush()
     for pid in image_ids:

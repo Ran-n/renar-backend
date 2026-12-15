@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.878175
-Revised: 2026/12/07 15:39:09.538746
+Revised: 2026/12/14 04:36:22.487918
 
 Cached external images (TMDB posters/stills, Open Library covers).
 
@@ -19,6 +19,7 @@ from pathlib import Path
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import database
 from ..models import ExternalImage
 from .image_service import image_row_for
 from .storage import image_path
@@ -47,7 +48,10 @@ def store_external_image(db: Session, source: str, key: str, *, data: bytes) -> 
         try:
             with db.begin_nested():
                 db.add(ExternalImage(source=source, key=key, image_id=image.id))
-        except IntegrityError:
+        except IntegrityError as exc:
+            if not database.is_unique_violation(exc, "uq_external_image"):
+                _log.error("could not remember external image %s/%s: %s", source, key, database.constraint_failure(exc))
+                raise
             _log.debug("external image %s/%s already cached by a concurrent request", source, key)
     db.commit()
     return image_path(image.hash)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.622173
-Revised: 2026/12/07 15:39:15.895049
+Revised: 2026/12/15 02:32:11.888233
 
 Episode runtimes (item 62): what a TMDB season payload stores, what an empty
 answer keeps, and when an aired season without runtimes is asked again.
@@ -39,7 +39,19 @@ def _season_payload(*episodes: tuple[int, int | None]) -> dict:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, None), (0, None), (-5, None), (True, None), ("45", None), (44.6, 45), (45, 45), (0.4, None)],
+    [
+        (None, None),
+        (0, None),
+        (-5, None),
+        (True, None),
+        ("45", None),
+        (44.6, 45),
+        (45, 45),
+        (0.4, None),
+        (2**31, None),  # past the column: a provider's error, not a runtime
+        (float("nan"), None),
+        (float("inf"), None),
+    ],
 )
 def test_positive_minutes(value, expected):
     assert positive_minutes(value) == expected

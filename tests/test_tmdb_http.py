@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01
-Revised: 2026/12/01 10:28:36.310224
+Revised: 2026/12/10 22:01:37.237017
 
 In-memory cache hit/miss, JWT Bearer auth, non-numeric Retry-After fallback,
 and all-network-error exhaustion in tmdb_http.tmdb_get / _retry_delay.
@@ -190,7 +190,7 @@ def test_all_attempts_network_error_raises_502(monkeypatch):
         tmdb_http.tmdb_get_uncached("/movie/1")
 
     assert exc.value.status_code == 502
-    assert "Could not reach TMDB" in exc.value.detail
+    assert exc.value.detail == "The film catalog is unavailable"
     # All attempts must have been tried.
     assert calls["n"] == upstream_retry.MAX_ATTEMPTS
 

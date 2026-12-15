@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/01 10:28:25.500087
+Revised: 2026/12/13 22:17:16.129532
 
 Admin periodic-tasks page: cards grouped by media type (TV Shows, Films,
 Security), one card per background task, each with its own enable toggle,
@@ -11,11 +11,10 @@ run estimate). Every task is independently controllable — see task_runs.py.
 """
 
 import html
-import itertools
 import logging
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import APIRouter, Depends, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ... import task_runs
@@ -32,12 +31,13 @@ from ._html import (
     _logout_button,
     toggle_switch,
 )
+from ._refusal import http_refusals
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
 
-_MIN_INTERVAL = 1
-_MAX_INTERVAL = 10080  # one week
+_MIN_INTERVAL = task_runs.INTERVAL_MIN
+_MAX_INTERVAL = task_runs.INTERVAL_MAX
 
 _TASKS_CSS = """
     .task-section { margin-bottom: 1.75rem; }
@@ -95,7 +95,7 @@ def _task_status(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> tuple
         return "Disabled", "var(--off)", "&mdash;", ""
     if run is None or run.last_finished_at is None:
         return "Never run", "var(--off)", "&mdash;", ""
-    status = _STATUS_LABEL.get(run.last_status, (run.last_status or "").title())
+    status = _STATUS_LABEL.get(run.last_status, html.escape((run.last_status or "").title()))
     dot = _STATUS_DOT.get(run.last_status, "var(--off)")
     detail = html.escape(run.last_detail or "")
     if run.last_status == "ok":
@@ -141,8 +141,13 @@ def _task_card(spec: task_runs.TaskSpec, run: PeriodicTaskRun | None) -> str:
 
 
 def _render_periodic_tasks(runs: dict) -> str:
+    # One section per group, in the order a group first appears: TASKS is not
+    # sorted by group, and groupby would repeat a section for each run of it.
+    groups: dict[str, list] = {}
+    for spec in task_runs.TASKS:
+        groups.setdefault(spec.group, []).append(spec)
     sections = ""
-    for group_name, specs in itertools.groupby(task_runs.TASKS, key=lambda s: s.group):
+    for group_name, specs in groups.items():
         cards = "".join(_task_card(spec, runs.get(spec.key)) for spec in specs)
         sections += (
             f'<div class="task-section"><div class="task-section-title">{html.escape(group_name)}</div>'
@@ -186,22 +191,14 @@ def admin_periodic_tasks(_: str = Depends(_require_admin)):
     return _render_periodic_tasks(task_runs.list_runs())
 
 
-def _require_known_task(task_key: str) -> None:
-    if task_key not in {spec.key for spec in task_runs.TASKS}:
-        raise HTTPException(status_code=422, detail="Unknown periodic task")
-
-
 @router.post("/periodic-tasks/toggle", include_in_schema=False)
 def toggle_periodic_task(
     task_key: str = Form(...),
     value: str = Form(...),
     admin_user: str = Depends(_require_admin),
 ):
-    _require_known_task(task_key)
-    if value == "1":
-        task_runs.enable_task(task_key)
-    else:
-        task_runs.disable_task(task_key)
+    with http_refusals():
+        task_runs.switch(task_key, enabled=value == "1")
     _log.info("admin=%s set periodic task %s enabled=%s", admin_user, task_key, value == "1")
     return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)
 
@@ -212,7 +209,7 @@ def set_periodic_task_interval(
     minutes: int = Form(..., ge=_MIN_INTERVAL, le=_MAX_INTERVAL),
     admin_user: str = Depends(_require_admin),
 ):
-    _require_known_task(task_key)
-    task_runs.set_interval_minutes(task_key, minutes)
+    with http_refusals():
+        task_runs.change_interval(task_key, minutes)
     _log.info("admin=%s set periodic task %s interval=%d min", admin_user, task_key, minutes)
     return RedirectResponse(f"{_P}/periodic-tasks", status_code=303)

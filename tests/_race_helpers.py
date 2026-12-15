@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.062622
-Revised: 2026/12/08 21:37:19.574416
+Revised: 2026/12/14 04:46:11.826786
 
 Staging for "another worker inserted it first" branches. They can't be hit
 by timing in a single-threaded test, so the competing row is committed from
@@ -13,6 +13,7 @@ still run against real Postgres.
 """
 
 from contextlib import contextmanager
+from types import SimpleNamespace
 
 from sqlalchemy import event, false
 from sqlalchemy.exc import IntegrityError
@@ -59,6 +60,29 @@ def hide_selects(session, entity, *, times: int | None, unless=None):
 
 def integrity_error() -> IntegrityError:
     return IntegrityError("INSERT ...", {}, Exception("duplicate key value violates unique constraint"))
+
+
+class _UniqueViolation(Exception):
+    sqlstate = "23505"
+
+    def __init__(self, constraint: str) -> None:
+        super().__init__(f'duplicate key value violates unique constraint "{constraint}"')
+        self.diag = SimpleNamespace(constraint_name=constraint)
+
+
+def unique_violation(constraint: str) -> IntegrityError:
+    """What Postgres raises for a duplicate on ``constraint`` (database.is_unique_violation reads it)."""
+    return IntegrityError("INSERT ...", {}, _UniqueViolation(constraint))
+
+
+class _ForeignKeyViolation(_UniqueViolation):
+    sqlstate = "23503"
+
+
+def foreign_key_violation(constraint: str) -> IntegrityError:
+    """What Postgres raises when a row names a referenced row that was deleted
+    (database.is_foreign_key_violation reads it)."""
+    return IntegrityError("INSERT ...", {}, _ForeignKeyViolation(constraint))
 
 
 @contextmanager

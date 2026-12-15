@@ -15,7 +15,7 @@ from datetime import timedelta
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
 
-from renar_backend.database import SessionLocal
+from renar_backend.database import RequestSessionLocal, SessionLocal
 from renar_backend.models import (
     Comment,
     EndpointStat,
@@ -198,7 +198,7 @@ def test_repeated_failed_sign_in_becomes_a_permanent_ban(client, monkeypatch):
 def test_whitelist_review_tolerates_a_double_submit(client, admin_enabled, alice):
     user, _ = alice
     commit_elsewhere(ReviewWhitelist(user_id=user["id"]))  # the first submit's insert
-    remove = hide_selects(SessionLocal, ReviewWhitelist, times=1)  # the second submit checked before it landed
+    remove = hide_selects(RequestSessionLocal, ReviewWhitelist, times=1)  # the second submit checked before it landed
     try:
         r = client.post(f"/admin/users/{user['id']}/whitelist-review", headers=admin_enabled, follow_redirects=False)
     finally:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 18:02:03.561304
-Revised: 2026/12/08 18:02:03.561304
+Revised: 2026/12/14 04:36:22.527997
 
 Lower-case and trim every stored e-mail address, then let the database refuse
 any other form. Sign-in and sign-up have compared normalized addresses
@@ -56,5 +56,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    # Reversible only in the schema. The lower-casing stays: it can't be undone (the
+    # original capitals are gone). Dropping the CHECKs is what lets an older release
+    # write an address again, so a rollback across this revision (self_update's
+    # rollback_downgrade, deploy_prod's downgrade) must not raise.
     for name, _ in _CHECKS:
         op.drop_constraint(name, "users", type_="check")

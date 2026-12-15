@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/09 00:35:30.710660
+Revised: 2026/12/09 18:01:19.344573
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -22,7 +22,7 @@ from PIL import Image as PILImage
 from sqlalchemy import event, false
 from sqlalchemy.exc import IntegrityError
 
-from renar_backend.database import SessionLocal
+from renar_backend.database import RequestSessionLocal, SessionLocal
 from renar_backend.models import (
     Comment,
     CommentReport,
@@ -1205,15 +1205,15 @@ def test_username_taken_between_check_and_write_is_409(client, alice, bob, monke
     calls = []
 
     def _blank_username_check(state):
-        if state.is_select and "users.username =" in str(state.statement):
+        if state.is_select and "users.username_key =" in str(state.statement):
             calls.append(1)
             state.statement = state.statement.where(false())
 
-    event.listen(SessionLocal, "do_orm_execute", _blank_username_check)
+    event.listen(RequestSessionLocal, "do_orm_execute", _blank_username_check)
     try:
         r = client.patch("/auth/profile", json={"username": "bob"}, headers=headers)
     finally:
-        event.remove(SessionLocal, "do_orm_execute", _blank_username_check)
+        event.remove(RequestSessionLocal, "do_orm_execute", _blank_username_check)
     assert calls
     assert (r.status_code, r.json()["detail"]) == (409, "Username already taken")
 

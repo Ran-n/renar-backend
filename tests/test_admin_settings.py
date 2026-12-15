@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.413462
-Revised: 2026/11/25 09:29:37.201828
+Revised: 2026/12/15 15:39:54.215152
 
 The admin Site Settings form: bounds enforced on the server and shown on the
 page, exempt IPs checked without refusing what is already stored, an audit
@@ -50,6 +50,18 @@ def test_sender_address_must_be_an_address(client, admin_enabled, address):
 def test_new_exempt_ips_must_be_addresses(client, admin_enabled):
     r = _save(client, admin_enabled, exempt_ips="127.0.0.1, router.local")
     assert r.status_code == 422 and "router.local" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("host", ["localhost:8000", "dev.renar.app/x", "bad host", "x" * 254])
+def test_turnstile_dev_hostnames_must_be_host_names(client, admin_enabled, host):
+    """Regression: the hostnames were stored with no check; a port or path could never match a Host header."""
+    assert _save(client, admin_enabled, turnstile_dev_hostnames=host).status_code == 422
+    assert _stored().turnstile_dev_hostnames == []
+
+
+def test_turnstile_dev_hostnames_are_stored_as_typed(client, admin_enabled):
+    assert _save(client, admin_enabled, turnstile_dev_hostnames="api.dev.renar.app, localhost").status_code == 303
+    assert _stored().turnstile_dev_hostnames == ["api.dev.renar.app", "localhost"]
 
 
 def test_new_exempt_ips_are_stored_in_the_form_they_are_compared_in(client, admin_enabled):

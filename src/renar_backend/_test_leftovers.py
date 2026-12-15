@@ -2,17 +2,19 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:55:20.566344
-Revised: 2026/12/07 15:39:08.779419
+Revised: 2026/12/14 03:00:17.211949
 
 What killed test runs leave behind: their Postgres schemas (``renar_test_*``
 from tests/conftest.py, ``renar_itest_*`` from _test_server.py) and their
 Temp entries (``renar-tests-*``, ``renar-itest-*``). Never imported by the
-app.
+app. The migration tests' throwaway schemas (``renar_mig_*``) are swept the
+same way.
 
 A run owns its schema through a session-level Postgres advisory lock keyed
 on the schema's name, held on one open connection for as long as the
-process lives; Postgres lets go of it when the process dies, however it
-dies. ``sweep`` drops each matching schema whose lock it can get, so a run
+process lives (``take``), or for one block (``owned``); Postgres lets go of
+it when the process dies, however it dies. A schema must be owned before
+it is created, so a sweep can't see it unowned. ``sweep`` drops each matching schema whose lock it can get, so a run
 in progress in another window is never touched. Only one sweep runs at a
 time (its own lock); a second one just returns. Temp entries go once they
 are over a day old and Windows lets them be removed. A removal that fails
@@ -24,6 +26,8 @@ import re
 import shutil
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from sqlalchemy import create_engine, text
@@ -32,11 +36,11 @@ from sqlalchemy.pool import NullPool
 
 _log = logging.getLogger(__name__)
 
-SCHEMA_RE = re.compile(r"^renar_i?test_([0-9a-f]{8})$")
+SCHEMA_RE = re.compile(r"^renar_(?:i?test|mig)_([0-9a-f]{8})$")
 TEMP_PREFIXES = ("renar-tests-", "renar-itest-")
 TEMP_MAX_AGE_SECONDS = 24 * 60 * 60
 # advisory-lock namespaces: one per kind of test schema, one for the sweep
-_LOCK_CLASS = {"renar_test": 0x52454E41, "renar_itest": 0x52454E49}
+_LOCK_CLASS = {"renar_test": 0x52454E41, "renar_itest": 0x52454E49, "renar_mig": 0x52454E4D}
 _SWEEP_CLASS = 0x52454E53
 _DROP_WAIT_MS = 2000
 
@@ -57,12 +61,29 @@ def _connect(url: str) -> Connection:
     return create_engine(url, poolclass=NullPool).connect()
 
 
+def _lock(conn: Connection, schema: str) -> None:
+    conn.execute(text("SELECT pg_advisory_lock(:a, :b)"), dict(zip("ab", lock_key(schema), strict=True)))
+    conn.commit()
+
+
 def take(url: str, schema: str) -> None:
     """Hold ``schema``'s lock until this process ends."""
     conn = _connect(url)
-    conn.execute(text("SELECT pg_advisory_lock(:a, :b)"), dict(zip("ab", lock_key(schema), strict=True)))
-    conn.commit()
+    _lock(conn, schema)
     _held.append(conn)
+
+
+@contextmanager
+def owned(url: str, schema: str) -> Iterator[None]:
+    """Hold ``schema``'s lock for the block only: for a schema a test makes and
+    drops itself. Closing the connection releases the lock."""
+    engine = create_engine(url, poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            _lock(conn, schema)
+            yield
+    finally:
+        engine.dispose()
 
 
 def _drop_if_free(conn: Connection, schema: str) -> bool:

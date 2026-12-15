@@ -2,15 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:44:26.185013
-Revised: 2026/12/07 15:39:14.034294
+Revised: 2026/12/14 04:46:11.786810
 
 Shared fixtures for the item-63 correction scenario tests.
 """
 
 import uuid
 
+from _watch_minutes import total_watch_minutes_by_user
+
 from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, User, WatchStatus
-from renar_backend.routers.stats import _total_watch_minutes_by_user
 
 
 def make_user(db) -> User:
@@ -57,5 +58,5 @@ def assert_agrees(db, user: User) -> None:
     # a request reads fresh rows: drop cached title_ref links that a relink or merge just changed
     db.expire_all()
     stored = db.query(User.total_watch_minutes).filter(User.id == user.id).scalar()
-    expected = _total_watch_minutes_by_user(db, user.id).get(user.id, 0)
+    expected = total_watch_minutes_by_user(db, user.id).get(user.id, 0)
     assert stored == expected, f"trigger total {stored} != recomputed {expected}"

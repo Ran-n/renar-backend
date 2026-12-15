@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/09 00:06:38.368338
+Revised: 2026/12/15 18:39:38.885434
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -173,6 +173,20 @@ def test_honeypot_instant_permanent_ban():
     with SessionLocal() as db:
         ban = db.query(BannedIP).filter(BannedIP.ip == "testclient").one()
         assert "/.env" in ban.reason
+
+
+def test_a_honeypot_ban_the_database_refuses_still_answers_404_and_bans(monkeypatch, caplog):
+    """Regression: a failed ban write raised into the bait request as a 500,
+    telling the scanner the path was a trap."""
+
+    def _refused(ip, reason):
+        raise RuntimeError("database unreachable")
+
+    monkeypatch.setattr(security, "_persist_permaban", _refused)
+    client = make_client()
+    assert client.get("/.env").status_code == 404
+    assert client.get("/").status_code == 403  # the in-memory ban holds
+    assert "could not persist permaban" in caplog.text
 
 
 def test_honeypot_ban_survives_restart():
@@ -561,6 +575,10 @@ def make_headers_client() -> TestClient:
     def turnstile_widget(session_id: str):
         return {"ok": True}
 
+    @app.get("/auth/account-deletion")
+    def deletion_page():
+        return {"ok": True}
+
     return TestClient(app)
 
 
@@ -570,6 +588,13 @@ def test_admin_referrer_policy_preserves_origin_header():
     send `Origin: null` on the panel's own form buttons and OriginCheck
     rejects them (regression: every admin POST answered 403)."""
     r = make_headers_client().get("/admin/users")
+    assert r.headers["Referrer-Policy"] == "same-origin"
+
+
+def test_account_deletion_page_referrer_policy_preserves_origin_header():
+    """Regression: under `no-referrer` the deletion form's POST carried
+    `Origin: null` (Fetch spec), which OriginCheck refuses with 403."""
+    r = make_headers_client().get("/auth/account-deletion")
     assert r.headers["Referrer-Policy"] == "same-origin"
 
 
@@ -689,6 +714,14 @@ def test_a_client_reaching_the_origin_directly_cant_choose_its_address(proxy_hea
     assert client_ip(_request_from("203.0.113.9", forged)) == "203.0.113.9"
 
 
+def test_a_forwarded_address_is_read_in_its_canonical_form(proxy_headers_trusted):
+    """Regression: bans and exempt addresses are stored canonical, so an address
+    written another way (upper case, zeros) missed them."""
+    from renar_backend.users.security import client_ip
+
+    assert client_ip(_request_from("127.0.0.1", "2001:DB8:0:0::1")) == "2001:db8::1"
+
+
 @pytest.mark.parametrize("proxy", ["127.0.0.1", "::1", "2606:4700::6810:84e5", "::ffff:104.16.1.1"])
 def test_a_local_proxy_or_cloudflare_passes_the_callers_address_on(proxy_headers_trusted, proxy):
     from renar_backend.users.security import client_ip
@@ -708,10 +741,10 @@ def test_a_forwarded_entry_that_is_not_an_address_falls_back_to_the_proxy(proxy_
     assert "is not an IP address" in caplog.text
 
 
-def test_a_valid_ipv6_forwarded_entry_is_returned_as_written(proxy_headers_trusted):
+def test_a_valid_ipv6_forwarded_entry_is_returned_canonical(proxy_headers_trusted):
     from renar_backend.users.security import client_ip
 
-    assert client_ip(_request_from("172.64.0.10", "203.0.113.5, 2001:DB8::1")) == "2001:DB8::1"
+    assert client_ip(_request_from("172.64.0.10", "203.0.113.5, 2001:DB8::1")) == "2001:db8::1"
 
 
 @pytest.fixture
@@ -823,13 +856,24 @@ def test_permaban_db_exception_still_adds_to_memory_but_raises(monkeypatch):
 
 
 def test_permaban_duplicate_handles_integrity_error():
-    """A second permaban call for the same IP hits the unique constraint on
-    banned_ips.ip — the IntegrityError is caught silently (lines 135-136)."""
+    """A second permaban call for the same IP hits the unique index on
+    banned_ips.ip: that duplicate is logged and taken as done."""
     from renar_backend.users import security
 
     security.permaban("10.0.0.200", "first hit")
     security.permaban("10.0.0.200", "second hit")  # must not raise
     assert "10.0.0.200" in security._permabanned
+
+
+def test_permaban_failing_on_anything_but_the_duplicate_raises(monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from renar_backend.users import security
+
+    security.permaban("203.0.113.201", "first hit")
+    monkeypatch.setattr(security, "is_unique_violation", lambda exc, name: False)
+    with pytest.raises(IntegrityError):
+        security.permaban("203.0.113.201", "second hit")
 
 
 def test_strike_and_maybe_ban_db_exception_returns_fallback(monkeypatch):
@@ -1163,6 +1207,15 @@ def test_honeypot_embedded_by_another_site_is_404_without_a_ban():
     assert (r.status_code, r.json()) == (404, {"detail": "Not Found"})
     assert client.get("/").status_code == 200
     assert "testclient" not in security._permabanned
+
+
+def test_another_sites_page_cant_get_its_visitors_banned_by_repeating_a_trap():
+    """An <img> per trap path on another site's page: none of those hits may add up to a ban."""
+    client = make_client()
+    threshold = site_settings.snapshot().probe_ban_threshold
+    for n in range(threshold + 2):
+        client.get(f"/.env?{n}", headers={"Sec-Fetch-Site": "cross-site"})
+    assert client.get("/").status_code == 200
 
 
 @pytest.mark.parametrize("site", ["none", "same-origin", "same-site"])

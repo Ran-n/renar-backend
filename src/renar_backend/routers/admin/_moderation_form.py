@@ -2,26 +2,27 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.963653
-Revised: 2026/12/01 10:28:24.569303
+Revised: 2026/12/15 15:38:09.876267
 
 The reason picker every moderation action in the admin panel carries, and
-the check of what it submits (moderation/reasons.py has the lists).
+the decision it submits (moderation/reasons.py has the lists and the check
+of the reason).
 """
 
 import html
 from dataclasses import dataclass
 
-from fastapi import Depends, Form, HTTPException
+from fastapi import Depends, Form
 
-from ...models import ModerationAction, ModerationReason
-from ...moderation.reasons import BREACH_REASONS, REASON_LABELS, reason_fits
+from ...models import ModerationReason
+from ...moderation.reasons import BREACH_REASONS, NOT_MODERATION, REASON_LABELS, Ruling
 from ...users.auth import require_admin as _require_admin
 
-# Shown as the first option where the action can also be routine admin work
-# (a username fix, an account deleted on request): picking it records no
-# decision and sends no e-mail.
-NOT_MODERATION = ""
+# Shown as the first option where the action can also be routine admin work.
 _NOT_MODERATION_LABEL = "Not a moderation measure"
+# The facts for the user: stored as the decision's note and e-mailed, so bounded on the server too
+# (the input's maxlength is only the browser's side).
+DETAILS_MAX = 1000
 
 
 @dataclass(frozen=True)
@@ -33,10 +34,15 @@ class DecisionForm:
     reason: str
     details: str
 
+    @property
+    def ruling(self) -> Ruling:
+        """The decision as the moderation services take it."""
+        return Ruling(moderator=self.admin_user, reason=self.reason, details=self.details)
+
 
 def decision_form(
     reason: str = Form(default=""),
-    details: str = Form(default=""),
+    details: str = Form(default="", max_length=DETAILS_MAX),
     admin_user: str = Depends(_require_admin),
 ) -> DecisionForm:
     """FastAPI dependency: reads the decision fields of a moderation POST."""
@@ -45,7 +51,7 @@ def decision_form(
 
 def optional_decision_form(
     reason: str = Form(default=NOT_MODERATION),
-    details: str = Form(default=""),
+    details: str = Form(default="", max_length=DETAILS_MAX),
     admin_user: str = Depends(_require_admin),
 ) -> DecisionForm:
     """As decision_form, for an action where "Not a moderation measure" is
@@ -82,20 +88,3 @@ def dismissal_fields() -> str:
         '<input class="action-input" type="text" name="details" maxlength="1000"'
         ' aria-label="Why it breaks no rule" placeholder="Why it breaks no rule (optional)">'
     )
-
-
-def parse_reason(action: ModerationAction, value: str) -> ModerationReason:
-    """The submitted reason, or 422 when it isn't one or doesn't fit the
-    action (a measure needs a breach; a dismissal is always "no breach")."""
-    try:
-        reason = ModerationReason(value)
-    except ValueError:
-        raise HTTPException(status_code=422, detail="Pick a reason for this decision") from None
-    if not reason_fits(action, reason):
-        raise HTTPException(status_code=422, detail="That reason doesn't fit this decision")
-    return reason
-
-
-def optional_reason(action: ModerationAction, value: str) -> ModerationReason | None:
-    """Like parse_reason, but "Not a moderation measure" gives None."""
-    return None if value == NOT_MODERATION else parse_reason(action, value)

@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:56.846333
-Revised: 2026/12/01 10:28:46.777953
+Revised: 2026/12/14 23:29:59.098806
 
-Item 66: importing a file's watch places. A service the server doesn't know is added with the
-file's name when TMDB lists its id; otherwise the watch's place becomes "other", and a place the
+Item 66: importing a file's watch places. A service the server doesn't know is added under TMDB's
+own name when TMDB lists its id (never the file's); otherwise the watch's place becomes "other", and a place the
 server doesn't know is dropped."""
 
 import pytest
@@ -21,7 +21,7 @@ FROM_FILE = 8802
 UNLISTED = 8803
 
 
-def test_an_unknown_service_listed_by_tmdb_is_added_with_the_files_name(client, alice, monkeypatch):
+def test_an_unknown_service_listed_by_tmdb_is_added_with_tmdbs_name_not_the_files(client, alice, monkeypatch):
     list_services(monkeypatch, listed={FROM_FILE})
     _, headers = alice
     import_rows(
@@ -43,7 +43,7 @@ def test_an_unknown_service_listed_by_tmdb_is_added_with_the_files_name(client, 
     db = SessionLocal()
     try:
         row = db.get(StreamingProvider, FROM_FILE)
-        assert row is not None and row.name == "From The File"
+        assert row is not None and row.name == "Listed"  # TMDB's name from its list, not the file's
     finally:
         db.close()
     assert ("streaming", FROM_FILE) in episode_places(user_id(client, headers))

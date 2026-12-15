@@ -2,10 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/07 15:39:09.200238
+Revised: 2026/12/15 01:29:00.021218
 
 Shared Title resolution: every place that addresses a global title by
-(media_type, tmdb_id-or-title text) — library adds, imports, comments,
+(media_type, tmdb_id, else tvdb_id, else a book's openlibrary_work_id, else
+the title text) — library adds, imports, comments,
 cross-user ratings — resolves it through here, so there is exactly one
 implementation of the identity rules described on the Title model.
 """
@@ -13,14 +14,26 @@ implementation of the identity rules described on the Title model.
 import logging
 from dataclasses import dataclass
 
-from sqlalchemy import func as db_func
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..models import Genre, LibraryEntry, MediaType, Title, normalize_title_key
+from ..models import Genre, LibraryEntry, MediaType, Title, TitleAuthor, normalize_title_key
+from .authors import AuthorSpec, set_title_authors
 from .title_merge import merge_titles
 
 _log = logging.getLogger(__name__)
+
+# The longest title_key the column holds; read from the column, so the two cannot drift.
+TITLE_KEY_MAX = Title.__table__.c.title_key.type.length
+
+
+def title_key_of(title: str) -> str:
+    """A title's key as the column holds it: its normalised text, cut to the column.
+    Casefolding can lengthen text ("ß" becomes "ss"), so a long title's key can be longer
+    than the column. Every stored key and every lookup by key goes through here."""
+    return normalize_title_key(title)[:TITLE_KEY_MAX]
+
 
 # Reading a library entry's genres walks title_ref -> genre_rows; queries that
 # return many entries attach this so it's 3 queries total instead of 1 + 2·N.
@@ -29,16 +42,18 @@ _log = logging.getLogger(__name__)
 # per entry that has a custom override set.
 WITH_TITLE_GENRES = (
     selectinload(LibraryEntry.title_ref).selectinload(Title.genre_rows),
+    selectinload(LibraryEntry.title_ref).selectinload(Title.author_links).selectinload(TitleAuthor.author),
     selectinload(LibraryEntry.custom_poster_image),
     selectinload(LibraryEntry.custom_backdrop_image),
+    selectinload(LibraryEntry.edition),
 )
 
 
 @dataclass(frozen=True)
 class TitleSpec:
     """How a caller addresses a shared Title: its media type, its identity
-    (tmdb_id, else tvdb_id, else the title text) and, when it has to be
-    created, the details to store on the new row."""
+    (tmdb_id, else tvdb_id, else a book's openlibrary_work_id, else the title
+    text) and, when it has to be created, the details to store on the new row."""
 
     media_type: MediaType
     tmdb_id: int | None = None
@@ -49,6 +64,13 @@ class TitleSpec:
     runtime_minutes: int | None = None
     total_episodes: int | None = None
     genres: list[str] | None = None
+    openlibrary_work_id: str | None = None
+    page_count: int | None = None
+    authors: tuple[AuthorSpec, ...] = ()
+
+    @property
+    def has_external_id(self) -> bool:
+        return self.tmdb_id is not None or self.tvdb_id is not None or self.openlibrary_work_id is not None
 
 
 @dataclass(frozen=True)
@@ -77,6 +99,7 @@ def _genre_named(db: Session, name: str) -> Genre | None:
             db.add(genre)
     except IntegrityError:
         # another session created it between our SELECT and INSERT
+        _log.info("genre %r was created by another session; using it", name)
         genre = db.query(Genre).filter(Genre.name == name).first()
     return genre
 
@@ -101,7 +124,8 @@ def resolve_genres(db: Session, names: list[str] | None) -> list[Genre]:
 def find_title(db: Session, spec: TitleSpec) -> Title | None:
     """Locate the shared Title row by its identity, in priority order:
     tmdb_id, then tvdb_id (TheTVDB v4 fallback for a show TMDB hasn't
-    matched — see users/tvtime_import.py), then the normalized title text.
+    matched — see users/tvtime_import.py), then a book's Open Library work
+    id, then the normalized title text.
     Returns None when nobody has created that title yet.
     """
     query = db.query(Title).filter(Title.media_type == spec.media_type)
@@ -109,8 +133,10 @@ def find_title(db: Session, spec: TitleSpec) -> Title | None:
         return query.filter(Title.tmdb_id == spec.tmdb_id).first()
     if spec.tvdb_id is not None:
         return query.filter(Title.tvdb_id == spec.tvdb_id).first()
+    if spec.openlibrary_work_id is not None:
+        return query.filter(Title.openlibrary_work_id == spec.openlibrary_work_id).first()
     if spec.title:
-        return query.filter(Title.tmdb_id.is_(None), Title.title_key == normalize_title_key(spec.title)).first()
+        return query.filter(Title.tmdb_id.is_(None), Title.title_key == title_key_of(spec.title)).first()
     return None
 
 
@@ -127,38 +153,6 @@ def escape_like(s: str) -> str:
     return s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-def search_local_titles(db: Session, media_type: MediaType, query: str, *, limit: int = 10) -> list[Title]:
-    """Fallback for /tmdb/search when TMDB is unreachable: substring match
-    against titles Renar already knows about (tmdb_id required — these feed
-    the same add/detail flow as live TMDB results, which key off it)."""
-    return (
-        db.query(Title)
-        .filter(
-            Title.media_type == media_type,
-            Title.tmdb_id.isnot(None),
-            Title.title.ilike(f"%{escape_like(query)}%", escape="\\"),
-        )
-        .order_by(Title.title)
-        .limit(limit)
-        .all()
-    )
-
-
-def popular_local_titles(db: Session, media_type: MediaType, limit: int = 20) -> list[Title]:
-    """Fallback for /tmdb/trending and /tmdb/popular when TMDB is
-    unreachable: titles ranked by how many users have added them, since
-    there's no TMDB popularity score to fall back on locally."""
-    return (
-        db.query(Title)
-        .join(LibraryEntry, LibraryEntry.title_id == Title.id)
-        .filter(Title.media_type == media_type, Title.tmdb_id.isnot(None))
-        .group_by(Title.id)
-        .order_by(db_func.count(LibraryEntry.id).desc())
-        .limit(limit)
-        .all()
-    )
-
-
 def _fill_gaps(title_row: Title, fill: TitleFill) -> None:
     """Apply a TitleFill: the text replaces the stored one, the metadata
     only fills what the row still lacks."""
@@ -170,6 +164,20 @@ def _fill_gaps(title_row: Title, fill: TitleFill) -> None:
         title_row.runtime_minutes = fill.runtime_minutes
     if fill.total_episodes and not title_row.total_episodes:
         title_row.total_episodes = fill.total_episodes
+
+
+def fill_from_spec(db: Session, title_row: Title, spec: TitleSpec) -> None:
+    """A stub (item 84) or a title first named by a comment has only what its
+    first answer gave: an add onto it takes the caller's runtime, episode
+    count, poster, year and genres wherever the row still lacks them."""
+    _fill_gaps(
+        title_row,
+        TitleFill(poster_url=spec.poster_url, runtime_minutes=spec.runtime_minutes, total_episodes=spec.total_episodes),
+    )
+    if title_row.year is None:
+        title_row.year = spec.year
+    if not title_row.genre_rows and spec.genres:
+        title_row.genre_rows = resolve_genres(db, spec.genres)
 
 
 def _settle_collision(db: Session, title_row: Title, claim: TitleSpec) -> None:
@@ -250,35 +258,89 @@ def backfill_title_tvdb_id(db: Session, title_row: Title, tvdb_id: int, *, fill:
         _settle_collision(db, title_row, TitleSpec(title_row.media_type, tvdb_id=tvdb_id))
 
 
+def lock_for_reference(db: Session, title: Title | None) -> Title | None:
+    """``title`` locked (FOR KEY SHARE) until the request's transaction ends, or
+    None when it is None or the title cleanup (catalog/title_gc.py) deleted it
+    first. The cleanup locks a title before it checks for references, so its
+    lock waits for this one, and then the reference the request writes is seen
+    and the title is kept. A title the cleanup locked first is gone here, and
+    the caller treats it as new."""
+    if title is None:
+        return None
+    still_there = db.scalar(select(Title.id).where(Title.id == title.id).with_for_update(key_share=True))
+    return title if still_there is not None else None
+
+
 def find_or_create_title(db: Session, spec: TitleSpec) -> Title:
     """Find the shared Title, creating it (with its genre links) if no one
     has tracked or commented on it yet. Race-safe: a concurrent insert of
     the same identity is resolved by re-querying after the unique-index hit.
+    The title found is locked for the caller's transaction (lock_for_reference).
     """
-    found = find_title(db, spec)
+    found = lock_for_reference(db, find_title(db, spec))
     if found:
+        if spec.media_type != MediaType.book:  # a book is filled from Open Library only (book_titles.py)
+            fill_from_spec(db, found, spec)
         return found
+    try:
+        return _insert_title(db, spec)
+    except IntegrityError:
+        # another import/request created the same global Title in the meantime
+        existing = lock_for_reference(db, find_title(db, spec))
+        if existing is None and spec.tmdb_id is not None:
+            existing = _adopt_tvdb_only_title(db, spec)
+        if existing is not None:
+            _log.info("title %r was created by another request meanwhile; using it", spec.title)
+            return existing
+        # gone again by the time it was found (the title cleanup), as the found branch treats it: insert once more
+        _log.warning("title %r collided on insert and was gone when found again; inserting it once more", spec.title)
+        return _insert_title(db, spec)
+
+
+def _adopt_tvdb_only_title(db: Session, spec: TitleSpec) -> Title | None:
+    """The Title that holds ``spec``'s tvdb_id with no tmdb_id yet (an earlier TVDB-fallback
+    import made it), given ``spec``'s tmdb_id, so a TMDB-matched row lands on it instead of
+    failing on uq_title_tvdb. A Title that already has a different tmdb_id is no match: the
+    collision stands and the caller sees it."""
+    if spec.tvdb_id is None:
+        return None
+    held = lock_for_reference(
+        db,
+        db.query(Title)
+        .filter(Title.media_type == spec.media_type, Title.tvdb_id == spec.tvdb_id, Title.tmdb_id.is_(None))
+        .first(),
+    )
+    if held is None:
+        return None
+    fill = TitleFill(
+        title=spec.title,
+        poster_url=spec.poster_url,
+        runtime_minutes=spec.runtime_minutes,
+        total_episodes=spec.total_episodes,
+    )
+    backfill_title_tmdb_id(db, held, spec.tmdb_id, fill=fill)
+    # the row may have been merged into the Title that already holds the tmdb_id: that one is the match
+    return lock_for_reference(db, find_title(db, spec))
+
+
+def _insert_title(db: Session, spec: TitleSpec) -> Title:
+    """The new shared Title for ``spec``, with its genres and authors. A collision undoes only
+    the savepoint, so the caller's own pending work (flushed on entry) survives, as in resolve_genres."""
     new_title = Title(
         media_type=spec.media_type,
         tmdb_id=spec.tmdb_id,
         tvdb_id=spec.tvdb_id,
-        title_key=None if (spec.tmdb_id is not None or spec.tvdb_id is not None) else normalize_title_key(spec.title),
+        openlibrary_work_id=spec.openlibrary_work_id,
+        title_key=None if spec.has_external_id else title_key_of(spec.title),
         title=spec.title,
         year=spec.year,
         poster_url=spec.poster_url,
         runtime_minutes=spec.runtime_minutes,
         total_episodes=spec.total_episodes,
+        page_count=spec.page_count,
         genre_rows=resolve_genres(db, spec.genres),
     )
-    try:
-        # Only the savepoint is rolled back on a collision: the caller's own
-        # pending work (flushed on entry) survives, as in resolve_genres.
-        with db.begin_nested():
-            db.add(new_title)
-    except IntegrityError:
-        # another import/request created the same global Title in the meantime
-        existing = find_title(db, spec)
-        if existing is None:  # the savepoint is undone; nothing to return, the caller must retry
-            raise
-        return existing
+    with db.begin_nested():
+        db.add(new_title)
+        set_title_authors(db, new_title, list(spec.authors))
     return new_title

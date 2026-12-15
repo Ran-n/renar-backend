@@ -274,8 +274,10 @@ def test_username_reset_as_a_measure_names_the_new_username(client, admin_enable
 def test_withdrawn_review_rights_end_when_restored(client, admin_enabled, alice, sent):
     alice_user, _ = alice
     uid = alice_user["id"]
+    assert _post(client, admin_enabled, f"/users/{uid}/whitelist-review").status_code == 303
     assert _post(client, admin_enabled, f"/users/{uid}/unwhitelist-review").status_code == 303
     assert _decisions() == []
+    assert _post(client, admin_enabled, f"/users/{uid}/whitelist-review").status_code == 303
     assert _post(client, admin_enabled, f"/users/{uid}/unwhitelist-review", reason="spam").status_code == 303
     [d] = _decisions()
     assert d.action is ModerationAction.review_rights_withdrawn and d.measure_ended_at is None
@@ -358,10 +360,11 @@ def test_a_crash_while_telling_reporters_keeps_the_users_result(client, admin_en
         raise RuntimeError("no wording")
 
     monkeypatch.setattr(decisions, "reporter_statement", _crash)
-    with pytest.raises(RuntimeError, match="no wording"):
-        _post(client, admin_enabled, f"/comments/{comment['id']}/delete", reason="spam")
+    # the reporter's outcome fails: it is logged (not raised) and stays due for a resend
+    assert _post(client, admin_enabled, f"/comments/{comment['id']}/delete", reason="spam").status_code == 303
     [d] = _decisions()
     assert d.email_status is MailStatus.sent
+    assert d.reporters_notified == 0
     assert not decisions.sending(d.id)
 
 

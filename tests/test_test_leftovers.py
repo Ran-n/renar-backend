@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:55:43.738485
-Revised: 2026/12/01 10:28:46.103944
+Revised: 2026/12/14 03:00:18.401288
 
 The sweep of what killed test runs left (renar_backend/_test_leftovers.py),
 on the real database: a schema nobody owns goes, one a live run owns stays,
@@ -81,6 +81,21 @@ def test_a_schema_nobody_owns_goes(made):
     assert {schema, itest} <= set(dropped) and not _exists(schema) and not _exists(itest)
 
 
+def test_a_migration_schema_nobody_owns_goes(made):
+    made.append(schema := _create(_name("renar_mig")))
+    assert schema in leftovers.sweep_schemas(_PG_BASE_URL)
+    assert not _exists(schema)
+
+
+def test_a_migration_schema_held_by_owned_stays_until_the_block_ends(made):
+    made.append(schema := _create(_name("renar_mig")))
+    with leftovers.owned(_PG_BASE_URL, schema):
+        assert schema not in leftovers.sweep_schemas(_PG_BASE_URL)
+        assert _exists(schema)
+    assert schema in leftovers.sweep_schemas(_PG_BASE_URL)
+    assert not _exists(schema)
+
+
 def test_a_schema_a_live_run_owns_stays(made):
     made.append(schema := _create(_name()))
     owner = _owner(schema)
@@ -100,7 +115,9 @@ def test_a_schema_whose_owner_was_killed_goes(made):
     assert not _exists(schema)
 
 
-@pytest.mark.parametrize("name", ["renar_test_xyz", "renar_test_0123456789", "public_test_01234567", "renar_tests"])
+@pytest.mark.parametrize(
+    "name", ["renar_test_xyz", "renar_mig_xyz", "renar_test_0123456789", "public_test_01234567", "renar_tests"]
+)
 def test_other_schemas_stay(made, name):
     made.append(_create(name))
     leftovers.sweep_schemas(_PG_BASE_URL)
@@ -121,8 +138,9 @@ def test_a_second_sweep_steps_aside(made):
 
 
 def test_lock_keys_fit_postgres_and_kinds_differ():
-    keys = {leftovers.lock_key(n) for n in ("renar_test_ffffffff", "renar_itest_ffffffff", "renar_test_00000000")}
-    assert len(keys) == 3 and all(-(2**31) <= v < 2**31 for _, v in keys)
+    names = ("renar_test_ffffffff", "renar_itest_ffffffff", "renar_test_00000000", "renar_mig_ffffffff")
+    keys = {leftovers.lock_key(n) for n in names}
+    assert len(keys) == 4 and all(-(2**31) <= v < 2**31 for _, v in keys)
     with pytest.raises(ValueError):
         leftovers.lock_key("public")
 

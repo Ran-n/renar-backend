@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/12/09 00:38:11.172455
+Revised: 2026/12/15 02:13:26.381460
 
 Targeted gap-fill tests for tvtime_import.py — covering every uncovered
 line/branch range not already exercised by test_imports.py and test_tvdb_fallback.py.
@@ -824,9 +824,9 @@ def test_import_show_with_blank_name_is_skipped(client, alice, monkeypatch):
     )
     summary = _run(user["id"], zip_bytes)
     assert summary.get("error") is None
-    # blank name → _process_show returns None → no entry created
+    # blank name → an unreadable row: no entry created, and counted as skipped
     assert summary["shows"] == 0
-    assert summary["skipped"] == 0
+    assert summary["skipped"] == 1
 
 
 # ---------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 08:13:13.022305
-Revised: 2026/12/09 08:58:52.422343
+Revised: 2026/12/14 18:47:03.099405
 
 Home's "Watch Next" list (`GET /media?status_filter=watching&order_by=last_watched`):
 which in-progress entries it shows, in what order, and keeping the
@@ -24,7 +24,6 @@ which only changes on a write and goes stale as soon as an episode airs
 with the user doing nothing.
 """
 
-from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import Date, and_, cast, exists, func, or_, select, tuple_, update
@@ -94,8 +93,9 @@ def has_known_aired_episode():
 
 
 def watch_next_filter():
-    """Keep films, shows with no episode data yet, and shows with something
-    aired left to watch. Films short-circuit before the correlated EXISTS."""
+    """Keep films and books (a book being read is "up next" like an unfinished
+    show, item 74), shows with no episode data yet, and shows with something
+    aired left to watch. Films and books short-circuit before the correlated EXISTS."""
     return or_(Title.media_type != MediaType.tv_show, ~has_known_aired_episode(), has_unwatched_aired_episode())
 
 
@@ -117,24 +117,9 @@ def newest_new_episode_aired():
 
 def watch_next_order() -> tuple:
     """ORDER BY clauses for the recency part: last watch first, never-watched
-    last, newest entry first on ties. rank_watch_next does the rest."""
+    last, newest entry first on ties. The page's ranking in watch_next_page (this module)
+    puts the first of these first and the new episodes after it."""
     return LibraryEntry.last_watched_at.desc().nullslast(), LibraryEntry.id.desc()
-
-
-def rank_watch_next(rows: Iterable[Sequence]) -> list[LibraryEntry]:
-    """Final order from `(entry, newest_new_episode_aired)` rows already in
-    watch_next_order: the first stays #1, then rows with a new episode by
-    air date (newest first; Python's sort is stable, so equal dates keep
-    recency order), then the rest as they came. In Python, not SQL, because
-    "the first row is exempt" can't be one ORDER BY key; the list is one
-    user's in-progress shows, never large."""
-    rows = list(rows)
-    if not rows:
-        return []
-    (head, _), rest = rows[0], rows[1:]
-    fresh = sorted((r for r in rest if r[1] is not None), key=lambda r: r[1], reverse=True)
-    stale = [r for r in rest if r[1] is None]
-    return [head, *(entry for entry, _ in fresh + stale)]
 
 
 def restamp_last_watched(db: Session, user_id: int) -> int:
@@ -163,3 +148,24 @@ def restamp_last_watched(db: Session, user_id: int) -> int:
         .execution_options(synchronize_session=False)
     )
     return result.rowcount
+
+
+def watch_next_page(query, offset: int, limit: int) -> list[LibraryEntry]:
+    """One page of Home's Watch Next, ranked in SQL over the whole list so pages never
+    overlap: #1 is the last watch, then the new episodes by air date, then the rest by
+    last watch (the order catalog/watch_next.py defines). Only the page's ids and its
+    entries leave the database."""
+    db = query.session
+    newest = newest_new_episode_aired()
+    position = func.row_number().over(order_by=list(watch_next_order())).label("position")
+    ranked = (
+        query.filter(watch_next_filter())
+        .with_entities(LibraryEntry.id.label("id"), newest.label("newest"), position)
+        .order_by(None)
+        .subquery()
+    )
+    order = (ranked.c.position != 1, ranked.c.newest.is_(None), ranked.c.newest.desc().nulls_last(), ranked.c.position)
+    ids = [entry_id for (entry_id,) in db.query(ranked.c.id).order_by(*order).offset(offset).limit(limit)]
+    by_id = {entry.id: entry for entry in query.filter(LibraryEntry.id.in_(ids)).all()}
+    # an id ranked a moment ago may have changed status or been deleted since: it is left off the page
+    return [by_id[entry_id] for entry_id in ids if entry_id in by_id]

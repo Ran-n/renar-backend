@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:26:37.017272
-Revised: 2026/12/08 22:21:53.919360
+Revised: 2026/12/14 03:00:18.719239
 
 Release signatures (release_signature.py) and the ``renar-backend-sign``
 command (release_sign.py): a signature verifies; a changed byte, another key,
@@ -15,6 +15,7 @@ import io
 import os
 import re
 import stat
+import tomllib
 from pathlib import Path
 
 import blake3
@@ -27,6 +28,7 @@ from renar_backend.release_signature import SignatureError
 README = Path(__file__).resolve().parents[1] / "README.md"
 DATA = b"renar_backend release bytes"
 NAME = "renar_backend-1.2.3.tar.gz"
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def _b2(data: bytes) -> bytes:
@@ -120,6 +122,7 @@ def checkout(tmp_path, monkeypatch):
     (tmp_path / NAME).write_bytes(DATA)
     (tmp_path / "secret.key").write_text(TEST_SECRET.hex() + "\n", encoding="ascii")
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(release_sign, "CHECKOUT_PYPROJECT", tmp_path / "pyproject.toml")
     monkeypatch.setattr(release_signature, "RELEASE_KEYS", (TEST_KEY,))
     return tmp_path
 
@@ -188,6 +191,27 @@ def test_keygen_writes_the_secret_owner_only(checkout):
     path = checkout / "keys" / "owner.key"
     release_sign.main(["keygen", str(path)])
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_the_version_comes_from_the_checkout_not_the_working_directory(tmp_path, monkeypatch):
+    """Regression: the version was read from ./pyproject.toml, so `sign` run
+    anywhere but the checkout died with a traceback."""
+    monkeypatch.chdir(tmp_path)  # no pyproject.toml here
+    declared = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+    assert release_sign.checkout_version() == declared
+
+
+def test_a_missing_checkout_is_a_clear_refusal(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(release_sign, "CHECKOUT_PYPROJECT", tmp_path / "nowhere" / "pyproject.toml")
+    with pytest.raises(SystemExit, match="can't be read.*need a renar-backend checkout"):
+        release_sign.main(["verify", NAME])
+
+
+def test_a_checkout_without_a_version_is_a_clear_refusal(tmp_path):
+    path = tmp_path / "pyproject.toml"
+    path.write_text("[tool.x]\nvalue = 1\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="has no project version"):
+        release_sign.checkout_version(path)
 
 
 def test_the_entry_point_exits_with_the_result(checkout, monkeypatch):

@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/13 09:45:00.000000
-Revised: 2026/12/01 10:28:24.094078
+Revised: 2026/12/10 05:42:09.332296
 
-Small in-memory TTL cache for read-only external API responses (TMDB).
+Small in-memory TTL cache for read-only external API responses (TMDB, Open Library).
 Per-process, not persisted — tmdb_store.py is the place for anything that
 needs to survive a restart.
 """
@@ -48,6 +48,11 @@ class TTLCache:
             self._data.move_to_end(key)
             if len(self._data) > self.max_entries:
                 self._evict_when_full()
+
+    def clear(self) -> None:
+        """Forget every entry (the test suite's reset between tests)."""
+        with self._lock:
+            self._data.clear()
 
     def _evict_when_full(self) -> None:
         """Caller holds the lock. Sweep the expired entries, then pop the least

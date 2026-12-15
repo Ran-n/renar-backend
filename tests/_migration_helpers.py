@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 15:33:59.309674
-Revised: 2026/12/07 16:17:47.640196
+Revised: 2026/12/14 03:00:18.156761
 
 What the migration tests share: running Alembic against a schema of its own,
 and ``scratch``, a fixture giving each test an empty schema (dropped after)
@@ -21,6 +21,7 @@ from sqlalchemy import column, create_engine, insert, text
 from sqlalchemy import table as sa_table
 from sqlalchemy.engine import Engine
 
+from renar_backend import _test_leftovers
 from renar_backend.database import Base
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -105,14 +106,15 @@ class ScratchSchema:
 def scratch():
     """A ``ScratchSchema`` of its own, dropped with everything in it after the test."""
     name = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(_PG_BASE_URL)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{name}"'))
-    schema = ScratchSchema(name)
-    try:
-        yield schema
-    finally:
-        schema.engine.dispose()
+    with _test_leftovers.owned(_PG_BASE_URL, name):  # owned before it exists: a sweep can't take it
+        admin = create_engine(_PG_BASE_URL)
         with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{name}" CASCADE'))
-        admin.dispose()
+            conn.execute(text(f'CREATE SCHEMA "{name}"'))
+        schema = ScratchSchema(name)
+        try:
+            yield schema
+        finally:
+            schema.engine.dispose()
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{name}" CASCADE'))
+            admin.dispose()

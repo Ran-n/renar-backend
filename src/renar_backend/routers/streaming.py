@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:20:54.161496
-Revised: 2026/12/01 10:28:41.668105
+Revised: 2026/12/14 18:26:04.925843
 
 Streaming services for the watch place picker (item 66).
 """
@@ -24,8 +24,8 @@ _log = logging.getLogger(__name__)
 
 @router.get("/providers", response_model=list[StreamingProviderOut])
 def list_providers(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """The streaming services TMDB lists, in TMDB's display order. When TMDB is down, the
-    services already stored from earlier watches; with none stored, 502."""
+    """The streaming services the catalog lists, in the catalog's display priority. When the catalog is down, the
+    services already stored from earlier watches, by name; with none stored, 502."""
     try:
         providers = watch_providers.all_providers()
     except HTTPException as exc:

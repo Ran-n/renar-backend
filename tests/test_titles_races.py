@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:25.401369
-Revised: 2026/12/07 16:07:43.770840
+Revised: 2026/12/15 02:17:06.326560
 
 catalog/titles.py's concurrency fallbacks and local-search helpers.
 
@@ -23,18 +23,17 @@ from _race_helpers import commit_elsewhere, hide_selects, integrity_error
 from sqlalchemy.exc import IntegrityError
 
 from renar_backend.catalog import titles
+from renar_backend.catalog.title_search import popular_local_titles, search_local_titles
 from renar_backend.catalog.titles import (
     TitleFill,
     TitleSpec,
     backfill_title_tmdb_id,
     backfill_title_tvdb_id,
     find_or_create_title,
-    popular_local_titles,
     resolve_genres,
-    search_local_titles,
 )
 from renar_backend.database import SessionLocal
-from renar_backend.models import Genre, LibraryEntry, MediaType, Title, User
+from renar_backend.models import Genre, LibraryEntry, MediaType, Title, User, WatchStatus
 
 
 @pytest.fixture
@@ -45,6 +44,15 @@ def db(client):
     finally:
         session.rollback()
         session.close()
+
+
+def _hold_all(db) -> None:
+    """Every title so far is in someone's library: the fallback search lists only those (item 84)."""
+    holder = User(username="holder", email="holder@example.com", password_hash="x")
+    db.add(holder)
+    db.flush()
+    db.add_all([LibraryEntry(user_id=holder.id, title_id=t.id, status=WatchStatus.watching) for t in db.query(Title)])
+    db.flush()
 
 
 # ---------------------------------------------------------------------------
@@ -106,6 +114,7 @@ def test_search_local_titles_matches_substring_case_insensitively(db):
     ])
     db.flush()
 
+    _hold_all(db)
     found = search_local_titles(db, MediaType.film, "matrix")
 
     # films only, tmdb_id required, ordered by title
@@ -119,6 +128,7 @@ def test_search_local_titles_treats_wildcards_literally(db):
     ])
     db.flush()
 
+    _hold_all(db)
     assert [t.title for t in search_local_titles(db, MediaType.film, "100%")] == ["100% Wolf"]
     assert search_local_titles(db, MediaType.film, "_") == []
 
@@ -127,6 +137,7 @@ def test_search_local_titles_honours_limit(db):
     db.add_all([Title(media_type=MediaType.film, tmdb_id=i, title=f"Saw {i}") for i in range(1, 6)])
     db.flush()
 
+    _hold_all(db)
     assert len(search_local_titles(db, MediaType.film, "saw", limit=3)) == 3
 
 

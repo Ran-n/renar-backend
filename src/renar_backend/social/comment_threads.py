@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 20:00:00.000000
-Revised: 2026/12/01 10:28:28.189767
+Revised: 2026/12/14 03:00:19.771604
 
 Thread-root resolution for comments. Only a root comment (parent_id is
 NULL) stores title_id/season/episode; a reply's scope is the thread it
@@ -11,12 +11,19 @@ derived by walking parent_id up to the root instead of being copied onto
 every row (see docs/design-decisions.md, "Comment replies").
 """
 
+import logging
 from collections import defaultdict
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, aliased, selectinload
 
 from ..models import Comment, CommentLike
+
+_log = logging.getLogger(__name__)
+# The replies one page of a thread loads at most (on top of its roots). Each one is an
+# ORM row with its author, likes and reports, so a page is bounded rather than a whole
+# popular thread. A page this big is far past anything a reader scrolls through.
+THREAD_REPLY_CAP = 1000
 
 
 def ancestor_depth(db: Session, comment: Comment) -> int:
@@ -106,10 +113,22 @@ def load_thread(db: Session, root_ids: list[int]) -> tuple[dict[int, Comment], d
     """
     if not root_ids:
         return {}, {}
-    base = select(Comment.id).where(Comment.id.in_(root_ids)).cte(name="thread_ids", recursive=True)
+    base = select(Comment.id, Comment.created_at).where(Comment.id.in_(root_ids)).cte(name="thread_ids", recursive=True)
     child = aliased(Comment)
-    ids_cte = base.union_all(select(child.id).where(child.parent_id == base.c.id))
-    all_ids = db.execute(select(ids_cte.c.id)).scalars().all()
+    ids_cte = base.union_all(select(child.id, child.created_at).where(child.parent_id == base.c.id))
+    # The walk returns ids only, cheap even for a long thread. The roots come first and
+    # the replies oldest first, so a kept reply's parent is always kept too (a reply is
+    # written after its parent); past THREAD_REPLY_CAP the newest replies are left out.
+    limit = len(root_ids) + THREAD_REPLY_CAP
+    ordered = (
+        select(ids_cte.c.id)
+        .order_by(ids_cte.c.id.in_(root_ids).desc(), ids_cte.c.created_at, ids_cte.c.id)
+        .limit(limit + 1)  # one more, to tell a page that reached the cap from one that filled it
+    )
+    all_ids = db.execute(ordered).scalars().all()
+    if len(all_ids) > limit:
+        _log.info("a thread page reached the reply cap of %s: its newest replies are not shown", THREAD_REPLY_CAP)
+        all_ids = all_ids[:limit]
     comments = (
         db.query(Comment)
         .options(

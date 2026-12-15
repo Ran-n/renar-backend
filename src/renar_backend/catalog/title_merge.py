@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.312588
-Revised: 2026/12/07 15:39:09.118377
+Revised: 2026/12/14 04:44:40.720936
 
 Folding a duplicate Title into the one that holds its identity.
 
@@ -16,7 +16,7 @@ comments, reviews or list items.
 
 import logging
 
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
 from ..media.image_service import gc_image
@@ -28,6 +28,7 @@ from ..models import (
     ListItem,
     Review,
     Title,
+    TitleRedirect,
     TmdbCache,
 )
 
@@ -48,6 +49,7 @@ _GAP_FIELDS = (
     "tvdb_id",
     "year",
     "release_date",
+    "page_count",
 )
 
 
@@ -61,13 +63,32 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
     identity, and the loser's is dropped rather than reconciled field by
     field. Watch minutes and community ratings follow the moved entries
     through the database triggers (db_triggers.py). The caller must run this
-    inside an open transaction or savepoint: it's meant for the `except
-    IntegrityError` branch of a failed backfill.
+    inside an open transaction or savepoint: the answer folding
+    (routers/_catalog_answers.py) calls it inside a begin_nested, and the
+    backfills (catalog/titles.py) call it in the branch of an IntegrityError
+    that their own savepoint caught.
     """
     if loser.id == winner.id:
         return
     _merge_library_entries(db, loser, winner)
-    # an episode both titles have keeps the survivor's runtime, unless the survivor has none
+    _merge_episode_runtimes(db, loser, winner)
+    _merge_dependents(db, loser, winner)
+    _merge_metadata(db, loser, winner)
+    db.flush()
+    _record_redirect(db, loser, winner)
+    db.delete(loser)
+    db.flush()
+    _log.info(
+        "merge_titles: merged duplicate title_id=%s (%r) into title_id=%s (%r)",
+        loser.id,
+        loser.title,
+        winner.id,
+        winner.title,
+    )
+
+
+def _merge_episode_runtimes(db: Session, loser: Title, winner: Title) -> None:
+    """An episode both titles have keeps the survivor's runtime, unless the survivor has none."""
     db.execute(
         text(
             "UPDATE episodes AS w SET runtime_minutes = l.runtime_minutes "
@@ -78,6 +99,11 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
         ),
         {"winner": winner.id, "loser": loser.id},
     )
+
+
+def _merge_dependents(db: Session, loser: Title, winner: Title) -> None:
+    """Moves the rows that name the loser: episodes, cached payloads, reviews,
+    list items and comments; the loser's rating aggregates are dropped."""
     _merge_rows(db, Episode, (loser, winner), key=("season", "episode_number"))
     _merge_rows(db, TmdbCache, (loser, winner), key=("kind", "season", "language"))
     _merge_rows(db, Review, (loser, winner), key=("user_id",))
@@ -86,17 +112,14 @@ def merge_titles(db: Session, *, loser: Title, winner: Title) -> None:
     # The triggers moved every rating to the winner's aggregates, so the
     # loser's rows are down to zero.
     db.query(EpisodeRatingAggregate).filter(EpisodeRatingAggregate.title_id == loser.id).delete()
-    _merge_metadata(db, loser, winner)
-    db.flush()
-    db.delete(loser)
-    db.flush()
-    _log.info(
-        "merge_titles: merged duplicate title_id=%s (%r) into title_id=%s (%r)",
-        loser.id,
-        loser.title,
-        winner.id,
-        winner.title,
-    )
+
+
+def _record_redirect(db: Session, loser: Title, winner: Title) -> None:
+    """The loser's id leads to the winner from now on (item 84). Redirects
+    that named the loser are repointed first, so every redirect names a live
+    title: the chain is flat, and the loser's delete cascades nothing."""
+    db.execute(update(TitleRedirect).where(TitleRedirect.new_id == loser.id).values(new_id=winner.id))
+    db.add(TitleRedirect(old_id=loser.id, new_id=winner.id))
 
 
 def _merge_library_entries(db: Session, loser: Title, winner: Title) -> None:
@@ -158,11 +181,36 @@ def _merge_facts(db: Session, loser: Title, winner: Title) -> None:
             {"winner": winner.id, "loser": loser.id},
         )
         db.execute(text(f"DELETE FROM {table} WHERE title_id = :loser"), {"loser": loser.id})
-    # People (item 65): the winner keeps its own cast and crew; it takes the loser's only when it has none.
+    # People (item 65) and a book's authors (item 72): the winner keeps its
+    # own; it takes the loser's only when it has none.
     params = {"winner": winner.id, "loser": loser.id}
-    if not db.execute(text("SELECT EXISTS (SELECT 1 FROM title_people WHERE title_id = :winner)"), params).scalar():
-        db.execute(text("UPDATE title_people SET title_id = :winner WHERE title_id = :loser"), params)
-    db.execute(text("DELETE FROM title_people WHERE title_id = :loser"), params)
+    for table in ("title_people", "title_authors"):
+        if not db.execute(text(f"SELECT EXISTS (SELECT 1 FROM {table} WHERE title_id = :winner)"), params).scalar():
+            db.execute(text(f"UPDATE {table} SET title_id = :winner WHERE title_id = :loser"), params)
+        db.execute(text(f"DELETE FROM {table} WHERE title_id = :loser"), params)
+    # the links moved under the ORM's feet: reload them, never delete them twice
+    db.expire(loser, ["author_links"])
+    db.expire(winner, ["author_links"])
+    _merge_adaptations(db, params)
+    # A book's editions (item 76) are unique on their own Open Library id, so
+    # they all move: the entries' chosen editions stay theirs.
+    db.execute(text("UPDATE editions SET title_id = :winner WHERE title_id = :loser"), params)
+
+
+def _merge_adaptations(db: Session, params: dict) -> None:
+    """Book <-> screen links (item 75) move to the winner on either side,
+    unless the winner already has that pair or the pair would join the winner
+    to itself; what can't move goes with the loser."""
+    for side, other in (("source_title_id", "adaptation_title_id"), ("adaptation_title_id", "source_title_id")):
+        db.execute(
+            text(
+                f"UPDATE title_adaptations AS t SET {side} = :winner "
+                f"WHERE t.{side} = :loser AND t.{other} <> :winner AND NOT EXISTS ("
+                f"SELECT 1 FROM title_adaptations AS u WHERE u.{side} = :winner AND u.{other} = t.{other})"
+            ),
+            params,
+        )
+        db.execute(text(f"DELETE FROM title_adaptations WHERE {side} = :loser"), params)
 
 
 def _merge_metadata(db: Session, loser: Title, winner: Title) -> None:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.543016
-Revised: 2026/12/07 15:39:12.281046
+Revised: 2026/12/15 15:49:28.765674
 
 Write-through persistence for TMDB data (see TmdbCache in models.py).
 
@@ -19,15 +19,18 @@ import logging
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from .. import database
 from .. import site_settings as _site_settings_mod
 from ..catalog.progress import refresh_title_entries
-from ..catalog.titles import TitleSpec, find_title, resolve_genres
+from ..catalog.runtime import positive_minutes
+from ..catalog.titles import TitleSpec, find_title, lock_for_reference, resolve_genres
 from ..models import MediaType, Title, TmdbCache, utcnow
+from ..upstream_fields import SEASONS_MAX, count_of, dict_of, dicts_of, fits, items_of, text_of
 from .title_facts import sync_title_facts
 from .title_people import sync_title_people
 from .tmdb_http import BACKDROP_BASE, POSTER_BASE, TMDB_KIND, tmdb_get, tmdb_get_uncached
@@ -35,6 +38,9 @@ from .tmdb_http import BACKDROP_BASE, POSTER_BASE, TMDB_KIND, tmdb_get, tmdb_get
 _log = logging.getLogger(__name__)
 
 NO_SEASON = -1  # TmdbCache.season for the non-season kinds (details/credits)
+# column sizes of the typed fields a details sync writes; a longer upstream value is not stored
+_ID_MAX = 20  # Title.imdb_id, Title.wikidata_id
+_URL_MAX = 500  # Title.poster_url, Title.backdrop_url
 # One details request brings the details, their external ids and the credits (item 65);
 # the credits are stored as their own cache row, so the request also serves the credits page.
 DETAILS_EXTRAS = "external_ids,credits"
@@ -51,12 +57,12 @@ def _is_fresh(fetched_at: datetime) -> bool:
     return utcnow() - fetched_at < timedelta(hours=hours)
 
 
-def _parse_date(value: str | None) -> date | None:
+def _parse_date(value: object) -> date | None:
     if not value:
         return None
     try:
-        return date.fromisoformat(value)
-    except ValueError:
+        return date.fromisoformat(value)  # a non-text value raises TypeError, handled below
+    except (TypeError, ValueError):
         _log.warning("malformed TMDB date %r", value)
         return None
 
@@ -178,35 +184,37 @@ def _sync_identity(db: Session, title: Title, data: dict) -> None:
     _sync_text(title, data)
     _sync_external_ids(db, title, data)
     _sync_artwork(title, data)
-    genres = [g["name"] for g in data.get("genres", []) if g.get("name")]
+    genres = [name for name in (text_of(g.get("name")) for g in dicts_of(data.get("genres"))) if name]
     if genres:
         title.genre_rows = resolve_genres(db, genres)
 
 
 def _sync_text(title: Title, data: dict) -> None:
-    title.overview = (data.get("overview") or "").strip()[:2000] or None
-    title.tagline = (data.get("tagline") or "").strip()[:500] or None
-    original = (data.get("original_title") or data.get("original_name") or "").strip()[:300]
+    title.overview = text_of(data.get("overview"), 2000)
+    title.tagline = text_of(data.get("tagline"), 500)
+    original = text_of(data.get("original_title"), 300) or text_of(data.get("original_name"), 300)
     if original:
         title.original_title = original
 
 
 def _sync_external_ids(db: Session, title: Title, data: dict) -> None:
-    external_ids = data.get("external_ids") or {}
-    imdb_id = (external_ids.get("imdb_id") or data.get("imdb_id") or "").strip()
+    external_ids = dict_of(data.get("external_ids"))
+    imdb_id = fits(text_of(external_ids.get("imdb_id")) or text_of(data.get("imdb_id")), _ID_MAX)
     if imdb_id:
         title.imdb_id = imdb_id
-    wikidata_id = (external_ids.get("wikidata_id") or "").strip()
+    wikidata_id = fits(text_of(external_ids.get("wikidata_id")), _ID_MAX)
     if wikidata_id:
         title.wikidata_id = wikidata_id
-    _sync_tvdb_id(db, title, external_ids.get("tvdb_id"))
+    _sync_tvdb_id(db, title, count_of(external_ids.get("tvdb_id")))
 
 
 def _sync_artwork(title: Title, data: dict) -> None:
-    if data.get("poster_path"):
-        title.poster_url = f"{POSTER_BASE}{data['poster_path']}"
-    if data.get("backdrop_path"):
-        title.backdrop_url = f"{BACKDROP_BASE}{data['backdrop_path']}"
+    poster_path = text_of(data.get("poster_path"))
+    if poster_path:
+        title.poster_url = fits(f"{POSTER_BASE}{poster_path}", _URL_MAX) or title.poster_url
+    backdrop_path = text_of(data.get("backdrop_path"))
+    if backdrop_path:
+        title.backdrop_url = fits(f"{BACKDROP_BASE}{backdrop_path}", _URL_MAX) or title.backdrop_url
 
 
 def _sync_tvdb_id(db: Session, title: Title, tmdb_tvdb_id: int | None) -> None:
@@ -220,7 +228,12 @@ def _sync_tvdb_id(db: Session, title: Title, tmdb_tvdb_id: int | None) -> None:
         with db.begin_nested():
             title.tvdb_id = tmdb_tvdb_id
             db.flush()
-    except IntegrityError:
+    except IntegrityError as exc:
+        if not database.is_unique_violation(exc, "uq_title_tvdb"):
+            _log.error(
+                "could not sync tvdb_id=%s for %r: %s", tmdb_tvdb_id, title.title, database.constraint_failure(exc)
+            )
+            raise
         _log.info(
             "tvdb_id=%s from TMDB collides with another title; keeping existing tvdb_id=%s for %r",
             tmdb_tvdb_id,
@@ -232,30 +245,30 @@ def _sync_tvdb_id(db: Session, title: Title, tmdb_tvdb_id: int | None) -> None:
 def _sync_film_facts(db: Session, title: Title, data: dict) -> None:
     release_date = data.get("release_date")
     title.year = _parse_year(release_date) or title.year
-    title.runtime_minutes = data.get("runtime") or title.runtime_minutes
+    title.runtime_minutes = positive_minutes(data.get("runtime")) or title.runtime_minutes
     title.release_date = _parse_date(release_date)
 
 
 def _sync_show_facts(db: Session, title: Title, data: dict) -> None:
     title.year = _parse_year(data.get("first_air_date")) or title.year
     _sync_show_runtime(title, data)
-    title.total_episodes = data.get("number_of_episodes") or title.total_episodes
-    title.total_seasons = data.get("number_of_seasons") or title.total_seasons
+    title.total_episodes = count_of(data.get("number_of_episodes")) or title.total_episodes
+    title.total_seasons = count_of(data.get("number_of_seasons"), SEASONS_MAX) or title.total_seasons
     _sync_show_status(db, title, data)
     _sync_next_episode(title, data)
 
 
 def _sync_show_runtime(title: Title, data: dict) -> None:
-    run_times = data.get("episode_run_time") or []
+    run_times = [m for m in (positive_minutes(v) for v in items_of(data.get("episode_run_time"))) if m]
     if run_times:
         title.runtime_minutes = round(sum(run_times) / len(run_times))
-    elif (data.get("last_episode_to_air") or {}).get("runtime"):
-        title.runtime_minutes = data["last_episode_to_air"]["runtime"]
+    elif runtime := positive_minutes(dict_of(data.get("last_episode_to_air")).get("runtime")):
+        title.runtime_minutes = runtime
 
 
 def _sync_show_status(db: Session, title: Title, data: dict) -> None:
     old_show_status = title.show_status
-    title.show_status = (data.get("status") or "").strip()[:30] or None
+    title.show_status = text_of(data.get("status"), 30)
     if title.show_status != old_show_status and title.id is not None:
         # ending (or reviving) changes what "caught up" means for everyone
         # tracking it — see catalog/progress.py
@@ -265,21 +278,25 @@ def _sync_show_status(db: Session, title: Title, data: dict) -> None:
 def _sync_next_episode(title: Title, data: dict) -> None:
     # Cached here so /upcoming can read a tracked show's next-episode info
     # straight off the Title row instead of hitting TMDB per title per request.
-    nxt = data.get("next_episode_to_air") or {}
+    nxt = dict_of(data.get("next_episode_to_air"))
     title.next_episode_air_date = _parse_date(nxt.get("air_date"))
-    title.next_episode_season = nxt.get("season_number")
-    title.next_episode_number = nxt.get("episode_number")
-    title.next_episode_name = (nxt.get("name") or "").strip()[:300] or None
+    title.next_episode_season = count_of(nxt.get("season_number"))
+    title.next_episode_number = count_of(nxt.get("episode_number"))
+    title.next_episode_name = text_of(nxt.get("name"), 300)
 
 
 def sync_title_details(db: Session, title: Title, data: dict) -> None:
     """Copy the app-relevant typed facts from a raw TMDB details payload
     onto the shared Title row (single write path for these columns)."""
+    match title.media_type:
+        case MediaType.film:
+            facts = _sync_film_facts
+        case MediaType.tv_show:
+            facts = _sync_show_facts
+        case _:  # a book's details come from Open Library, never TMDB (item 74)
+            raise ValueError(f"no TMDB details for media type {title.media_type!r}")
     _sync_identity(db, title, data)
-    if title.media_type == MediaType.film:
-        _sync_film_facts(db, title, data)
-    else:
-        _sync_show_facts(db, title, data)
+    facts(db, title, data)
     sync_title_facts(db, title, data)
 
 
@@ -351,8 +368,26 @@ def cached_tmdb(db: Session, media_type: MediaType, tmdb_id: int, *, fetch: Tmdb
             return row.payload
         raise
     if title is not None:
-        _persist_payload(db, title, fetch, data=data)
+        _persist_payload(db, _still_titled(db, title), fetch, data=data)
     return split_credits(data)[0] if fetch.kind == "details" else data
+
+
+def _still_titled(db: Session, title: Title) -> Title:
+    """``title`` locked for the write that follows (catalog/titles.py lock_for_reference),
+    or 404 when the title cleanup deleted it during the TMDB round trip."""
+    locked = lock_for_reference(db, title)
+    if locked is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return locked
+
+
+def stored_copy_is_usable(db: Session, media_type: MediaType, tmdb_id: int, *, fetch: TmdbFetch) -> bool:
+    """Whether ``cached_tmdb`` would answer ``fetch`` from the store, with no call to TMDB."""
+    title = find_title(db, TitleSpec(media_type, tmdb_id=tmdb_id))
+    if title is None:
+        return False
+    row = _cache_row(db, title.id, CacheSlot(fetch.kind, fetch.season, fetch.language))
+    return row is not None and _is_usable(row, fetch.newer_than)
 
 
 def _is_usable(row: TmdbCache, newer_than: datetime | None) -> bool:

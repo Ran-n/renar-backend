@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 17:19:06.174370
-Revised: 2026/12/01 10:28:43.226000
+Revised: 2026/12/14 03:00:18.640589
 
 The About card on the admin Site Settings page: name, version and build,
 author, the publisher Breren with its original logo, the licence with its
@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from renar_backend import update_check
-from renar_backend.main import backend_version
+from renar_backend.backend_version import backend_version
 from renar_backend.routers.admin import _about
 
 _ROOT = Path(__file__).resolve().parent.parent

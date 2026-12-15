@@ -2,11 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/28 15:40:00.000000
-Revised: 2026/12/07 15:39:11.314782
+Revised: 2026/12/15 08:30:40.351433
 
-Server-Sent Events stream: pushes account-level events (currently just
-`settings_changed`) to every open session of the caller's account, so a
-language/theme/etc. change on one device is picked up by others without
+Server-Sent Events stream: pushes account-level events (`settings_changed`,
+`library_changed`, `comment_changed` and `notification_changed`) to every
+open session of the caller's account, so a change on one device (a
+language or theme, a watch, a comment) is picked up by others without
 waiting on their next navigation or app-resume. See events.py for the
 in-process pub/sub this reads from, and docs/design-decisions.md for why
 SSE over plain httpx rather than a WebSocket (the `websockets` package has
@@ -22,7 +23,7 @@ from fastapi import APIRouter, HTTPException, Request, status
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from ..database import SessionLocal
+from ..database import RequestSessionLocal
 from ..events import try_subscribe, unsubscribe
 from ..users.auth import get_current_user
 
@@ -50,7 +51,7 @@ def _user_id(token: str) -> int:
     # Depends(get_current_user) — that would hold a pooled connection open
     # for as long as this SSE connection stays open (could be hours), and
     # this stream doesn't otherwise touch the database.
-    with SessionLocal() as db:
+    with RequestSessionLocal() as db:
         return get_current_user(token=token, db=db).id
 
 
@@ -103,13 +104,15 @@ async def _events(request: Request, queue: asyncio.Queue, token: str, *, release
     recheck_at = loop.time() + _REVALIDATE_SECONDS
     try:
         while not await request.is_disconnected():
+            # Checked every turn, not only on a quiet heartbeat: a stream busy with events
+            # must still close within _REVALIDATE_SECONDS of its session ending.
+            recheck_at = await _recheck_if_due(token, loop, recheck_at)
+            if recheck_at is None:
+                return
             event_type = await _next_event(queue)
             if event_type is not None:
                 yield f"event: {event_type}\ndata: {{}}\n\n"
                 continue
-            recheck_at = await _recheck_if_due(token, loop, recheck_at)
-            if recheck_at is None:
-                return
             # SSE comment line — keeps proxies/idle timeouts from closing the connection
             yield ": heartbeat\n\n"
     finally:

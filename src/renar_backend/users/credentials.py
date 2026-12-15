@@ -2,12 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/09 00:06:38.231421
+Revised: 2026/12/14 18:42:22.039584
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
 endpoints and the web account-deletion form, so they share one brute-force
-budget per account, and behind /auth/change_password, which has its own.
+budget per account, and behind /auth/change_password, which has its own. That
+budget refuses per address; across addresses it only slows a wrong password,
+so an owner can't be locked out (see authenticate).
 """
 
 import logging
@@ -22,8 +24,8 @@ from ..site_settings import get_site_settings
 from .auth import hash_password, verify_password
 from .security import (
     Subject,
-    admin_code_subject,
     admin_password_subject,
+    authenticator_code_subject,
     check_guess_allowed,
     check_password_attempt_allowed,
     note_login_failure,
@@ -31,6 +33,7 @@ from .security import (
     reserve_password_attempt,
     reset_login_backoff,
 )
+from .username_key import username_key
 
 _log = logging.getLogger(__name__)
 
@@ -54,7 +57,7 @@ def find_account(identifier: str, db: Session) -> User | None:
     by_email = db.query(User).filter(User.email == normalize_email(identifier)).first()
     if by_email is not None:
         return by_email
-    return db.query(User).filter(User.username == identifier).first()
+    return db.query(User).filter(User.username_key == username_key(identifier)).first()
 
 
 @lru_cache(maxsize=1)
@@ -96,11 +99,16 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
     cap on waits it is answered at once (see note_login_failure)."""
     check_password_attempt_allowed(identifier, ip)
     user = find_account(identifier, db)
-    if user is not None and not reserve_password_attempt(_login_subject(user), ip):
-        _log.warning("sign-in to user id=%s from %s refused: too many failures", user.id, ip)
-        user = None
+    # One account-wide budget whatever was typed: the account's id, not the
+    # string (a name that matches no account keeps its own).
+    subject: Subject = identifier
+    if user is not None:
+        subject = _login_subject(user)
+        if not reserve_password_attempt(subject, ip):
+            _log.warning("sign-in to user id=%s from %s refused: too many failures", user.id, ip)
+            user = None
     if not _password_fits(user, password):
-        note_login_failure(identifier, db)
+        note_login_failure(subject, db)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)
@@ -124,7 +132,7 @@ def reset_backoff(user: User) -> None:
     """Forget every failure that keeps this account from being signed in to
     (admin action): what its owner types, and the account's own budgets."""
     subjects = (user.username, user.email, _login_subject(user), _password_change_subject(user))
-    for subject in (*subjects, admin_code_subject(user.id), admin_password_subject(user.username)):
+    for subject in (*subjects, authenticator_code_subject(user.id), admin_password_subject(user.username)):
         reset_login_backoff(subject)
 
 
@@ -134,7 +142,7 @@ def username_on_cooldown(username: str, db: Session) -> bool:
     cutoff = utcnow() - timedelta(days=get_site_settings(db).username_cooldown_days)
     return (
         db.query(ReleasedUsername)
-        .filter(ReleasedUsername.username == username, ReleasedUsername.released_at >= cutoff)
+        .filter(ReleasedUsername.username_key == username_key(username), ReleasedUsername.released_at >= cutoff)
         .first()
         is not None
     )

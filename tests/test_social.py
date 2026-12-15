@@ -2,17 +2,19 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/12/08 21:37:19.417057
+Revised: 2026/12/15 10:08:45.038651
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
+
+import logging
 
 import pytest
 from _query_count import recorded_queries
 from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
 from sqlalchemy.exc import IntegrityError
 
-from renar_backend.database import SessionLocal
+from renar_backend.database import RequestSessionLocal, SessionLocal
 from renar_backend.models import Episode, Follow, LibraryEntry
 
 
@@ -22,6 +24,14 @@ def test_search_finds_others_but_not_self(client, alice, bob):
     assert [u["username"] for u in results] == ["bob"]
     results = client.get("/users/search", params={"q": "alice"}, headers=headers).json()
     assert results == []
+
+
+def test_search_lists_the_closest_names_first_in_a_stable_order(client, alice, make_user):
+    _, headers = alice
+    for name in ("robert", "bob", "rob", "bobby"):
+        make_user(name)
+    results = client.get("/users/search", params={"q": "ob"}, headers=headers).json()
+    assert [u["username"] for u in results] == ["bob", "rob", "bobby", "robert"]
 
 
 def test_search_requires_query(client, alice):
@@ -76,19 +86,22 @@ def test_follow_unfollow_roundtrip(client, alice, bob):
     assert profile["followers"] == 0
 
 
-def test_follow_race_with_an_existing_follow_counts_as_done(client, alice, bob):
+def test_follow_race_with_an_existing_follow_counts_as_done(client, alice, bob, caplog):
     """Regression: any IntegrityError on the follow insert used to count as the
     duplicate. Here the check missed a follow another request had just committed:
-    that duplicate is the outcome asked for, so the answer is the same 204."""
+    that duplicate is the outcome asked for, so the answer is the same 204, and the
+    race is logged at info (it was silent)."""
     alice_user, headers = alice
     bob_user, _ = bob
     commit_elsewhere(Follow(follower_id=alice_user["id"], followed_id=bob_user["id"]))
-    stop_hiding = hide_selects(SessionLocal, Follow, times=1)
+    stop_hiding = hide_selects(RequestSessionLocal, Follow, times=1)
+    caplog.set_level(logging.INFO, logger="renar_backend.routers.social")
     try:
         r = client.post(f"/users/{bob_user['id']}/follow", headers=headers)
     finally:
         stop_hiding()
     assert r.status_code == 204
+    assert [rec.levelno for rec in caplog.records if "concurrent follow" in rec.getMessage()] == [logging.INFO]
 
 
 def test_follow_failure_that_is_not_a_duplicate_surfaces(client, alice, bob):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.162516
-Revised: 2026/12/07 15:39:08.991875
+Revised: 2026/12/14 03:00:17.640250
 
 The prod VPS as seen by ``backup-pull``: what it offers (``Remote``) and the
 real thing reached with the system ``ssh``/``scp`` (``SshRemote``). Kept apart
@@ -98,16 +98,35 @@ def _read_text(stream) -> str:
 
 
 def _unpack(proc: subprocess.Popen, paths: list[str], dest: Path) -> str | None:
-    """Send the file list, unpack the tar it answers with; the failure text, or None."""
+    """Send the file list, unpack the tar it answers with; the failure text, or None.
+
+    The list is written on its own thread: tar starts answering before it has
+    read every name, so a list larger than the pipe's buffer, written before the
+    answer is read, would leave both sides waiting on each other."""
+    sent: list[OSError] = []
+    writer = threading.Thread(target=_send_list, args=(proc, paths, sent), daemon=True)
+    writer.start()
     try:
-        proc.stdin.write(b"".join(p.encode() + b"\0" for p in paths))
-        proc.stdin.close()
         with tarfile.open(fileobj=proc.stdout, mode="r|") as archive:
             archive.extractall(dest, filter="data")
     except (tarfile.TarError, OSError) as exc:
         proc.kill()
         return str(exc) or type(exc).__name__
-    return None
+    except BaseException:
+        proc.kill()  # the writer may be blocked on this child's stdin: free it before the join
+        raise
+    finally:
+        writer.join()
+    return f"sending the file list: {sent[0]}" if sent else None
+
+
+def _send_list(proc: subprocess.Popen, paths: list[str], sent: list[OSError]) -> None:
+    """Write the NUL-separated file list to tar's stdin and close it; a failure goes in ``sent``."""
+    try:
+        proc.stdin.write(b"".join(p.encode() + b"\0" for p in paths))
+        proc.stdin.close()
+    except OSError as exc:
+        sent.append(exc)
 
 
 def _start_tar(argv: list[str], what: str) -> subprocess.Popen:

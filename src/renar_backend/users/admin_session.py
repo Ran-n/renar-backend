@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.494179
-Revised: 2026/12/07 15:39:12.671443
+Revised: 2026/12/10 03:53:25.291400
 
 The admin panel's session cookie: who signed in, held statelessly.
 
@@ -15,8 +15,9 @@ recomputed on every request: a revoke, a role change, re-enrolment or a
 password change ends the session at once, without a session table.
 
 An account that hasn't set up its authenticator gets an ``enrol`` session:
-it opens only the enrolment page and carries the new secret, sealed for that
-account (``pending``), until a correct code makes it a full session.
+it opens only the enrolment page until a correct code for the secret being
+set up (kept in ``user_authenticators``, users/authenticator.py) makes it a
+full session.
 
 A paired phone's session also carries its device id (``dev``): removing the
 phone ends it, and such a session isn't ``strong`` (no password + code), so
@@ -36,10 +37,10 @@ from dataclasses import dataclass
 import blake3
 import jwt
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from ..config import settings
-from ..models import AdminAccount, AdminDevice, User
+from ..models import AdminAccount, AdminDevice, User, UserAuthenticator
 
 _log = logging.getLogger(__name__)
 
@@ -64,7 +65,6 @@ class AdminUser:
     username: str
     role: str
     stage: str = STAGE_FULL
-    pending: str | None = None  # an enrol session's sealed new secret
     device_id: int | None = None  # the paired phone that signed in, if one did
     # signed in with password + code (not a phone): needed to pair phones and
     # change recovery codes
@@ -86,8 +86,16 @@ def _fingerprint(*parts: str) -> str:
     return blake3.blake3("\0".join(parts).encode()).hexdigest()[:16]
 
 
+def authenticator_version(db: Session, user_id: int) -> int:
+    """The version of ``user_id``'s authenticator (users/authenticator.py), 0
+    when it never had one. Read fresh each time: a set-up or reset earlier in
+    the same session must already count."""
+    return db.scalar(select(UserAuthenticator.version).where(UserAuthenticator.user_id == user_id)) or 0
+
+
 def account_fingerprint(account: AdminAccount, user: User) -> str:
-    return _fingerprint(account.role, str(account.totp_version), user.password_hash, settings.secret_key)
+    version = authenticator_version(object_session(user), user.id)
+    return _fingerprint(account.role, str(version), user.password_hash, settings.secret_key)
 
 
 def _encode(claims: dict, now: float | None) -> str:
@@ -99,11 +107,10 @@ def _encode(claims: dict, now: float | None) -> str:
 
 @dataclass(frozen=True)
 class SessionKind:
-    """How a session started: ``stage`` (full, code or enrol), the sealed secret an
-    enrol session carries, and the phone that signed in, if one did."""
+    """How a session started: ``stage`` (full, code or enrol) and the phone
+    that signed in, if one did."""
 
     stage: str = STAGE_FULL
-    pending: str | None = None
     device_id: int | None = None
 
 
@@ -113,8 +120,6 @@ def issue_account_session(
     """A session for an account with a role."""
     kind = kind or SessionKind()
     claims = {"sub": f"{_ACCOUNT_PREFIX}{user.id}", "cred": account_fingerprint(account, user), "stage": kind.stage}
-    if kind.pending is not None:
-        claims["pending"] = kind.pending
     if kind.device_id is not None:
         claims["dev"] = kind.device_id
     return _encode(claims, now)
@@ -163,7 +168,6 @@ def _account_user(claims: dict, db: Session) -> AdminUser | None:
         username=user.username,
         role=account.role,
         stage=str(claims.get("stage", STAGE_FULL)),
-        pending=claims.get("pending"),
         device_id=device_id,
         strong=device_id is None,
     )

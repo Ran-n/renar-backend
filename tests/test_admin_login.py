@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.769899
-Revised: 2026/12/08 16:28:41.636989
+Revised: 2026/12/15 02:34:18.608004
 
 Admin panel sign-in: the login page (username + password + authenticator
 code), the session cookie, its expiry and invalidation, logout, the strike
@@ -27,8 +27,8 @@ from conftest import ADMIN_API_TOKEN, ADMIN_CREDS
 from renar_backend import site_settings
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
-from renar_backend.models import AdminAccount, Strike, User
-from renar_backend.users import admin_accounts, admin_crypto, admin_login, admin_session
+from renar_backend.models import AdminAccount, Strike, User, UserAuthenticator
+from renar_backend.users import admin_accounts, admin_crypto, admin_session, authenticator
 from renar_backend.users.auth import create_access_token
 
 pytestmark = pytest.mark.regression
@@ -44,7 +44,8 @@ def admin_enabled(admin_enabled, tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "admin_key_file", str(tmp_path / "admin.key"))
     with SessionLocal() as db:
         account = db.query(AdminAccount).one()
-        account.totp_secret_enc = admin_crypto.encrypt(admin_accounts.secret_key(db), account.user_id, TOTP_SEED)
+        sealed = admin_crypto.encrypt(admin_accounts.secret_key(db), account.user_id, TOTP_SEED)
+        db.add(UserAuthenticator(user_id=account.user_id, secret_enc=sealed))
         db.commit()
     return admin_enabled
 
@@ -62,7 +63,7 @@ def frozen_now(monkeypatch):
     now = (int(time.time()) // 30) * 30 - 15
     clock = types.SimpleNamespace(time=lambda: now)
     monkeypatch.setattr(admin_session, "time", clock)  # the cookie's iat
-    monkeypatch.setattr(admin_login, "time", clock)  # the code's time step
+    monkeypatch.setattr(authenticator, "time", clock)  # the code's time step
     return now
 
 
@@ -259,6 +260,8 @@ def test_older_step_after_newer_rejected(client, admin_enabled, frozen_now):
         "/admin//evil.example",
         "",
         "/adminx",
+        "/admin/%0d%0aSet-Cookie:x=1",  # a CR/LF can't go into the Location header
+        "/admin/\r\nx",
     ],
 )
 def test_unsafe_next_ignored(client, admin_enabled, frozen_now, target):

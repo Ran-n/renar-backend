@@ -2,12 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:30:00.000000
-Revised: 2026/12/01 10:28:30.594470
+Revised: 2026/12/10 00:20:03.671307
 
 Per-endpoint usage tracking.
 
-UsageTrackingMiddleware records one aggregated counter per (HTTP method, route
-template, user) in the endpoint_stats table. It keys on the route *template*
+UsageTrackingMiddleware counts one aggregated counter per (HTTP method, route
+template, user) for the endpoint_stats table, in memory; usage_counts.py writes
+the counters in batches every few seconds. It keys on the route *template*
 (`/media/{item_id}`, never `/media/42`), so the table is bounded by the number
 of endpoints rather than by traffic — an upserted counter, never one row per
 request (mirroring how the abuse guard persists strikes).
@@ -20,18 +21,12 @@ the numbers it shows.
 """
 
 import logging
-from datetime import datetime
-from typing import NamedTuple
 
-import anyio
-from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.orm import Session
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from ..database import SessionLocal
-from ..models import EndpointStat, RequestDay, User, utcnow
+from . import usage_counts
 from .auth import user_id_from_token
 from .security import is_admin_path
 
@@ -48,75 +43,6 @@ def _bearer_user_id(request: Request) -> int | None:
     return None
 
 
-def _record(method: str, path: str, user_id: int | None) -> None:
-    """Atomically bump the (method, path, user) counter, inserting it if new.
-
-    One upsert serves authenticated and anonymous calls alike: the key is
-    UNIQUE NULLS NOT DISTINCT (migration 46cd91af5c18), so an anonymous call
-    (user_id NULL) conflicts with the existing anonymous row exactly as an
-    authenticated one does. Two racing first calls merge into one row instead
-    of inserting two and splitting the count.
-    """
-    with SessionLocal() as db:
-        now = utcnow()
-        if user_id is not None and db.get(User, user_id) is None:
-            # Self-delete race: DELETE /auth/me removes the user before this
-            # post-response hook runs; the trailing request is attributed to no one.
-            user_id = None
-        _upsert_endpoint_stat(db, _Hit(method, path, user_id, now))
-        if user_id is not None:
-            _record_request_day(db, user_id)
-        db.commit()
-
-
-class _Hit(NamedTuple):
-    """One tracked request: the endpoint counter it bumps, and when."""
-
-    method: str
-    path: str
-    user_id: int | None
-    at: datetime
-
-
-def _upsert_endpoint_stat(db: Session, hit: _Hit) -> None:
-    stmt = (
-        pg_insert(EndpointStat)
-        .values(method=hit.method, path=hit.path, user_id=hit.user_id, count=1, last_at=hit.at)
-        .on_conflict_do_update(
-            constraint="uq_endpoint_stat",
-            set_={"count": EndpointStat.count + 1, "last_at": hit.at},
-        )
-    )
-    db.execute(stmt)
-
-
-def _record_request_day(db: Session, user_id: int) -> None:
-    """Bump the (user, today) request counter for the per-day chart.
-
-    Uses a true upsert so concurrent requests from the same user on the same
-    calendar day never race to a UniqueViolation on uq_request_day.  The caller
-    (_record) has already verified the user still exists, so no extra guard here.
-    """
-    today = utcnow().date()
-    stmt = (
-        pg_insert(RequestDay)
-        .values(user_id=user_id, day=today, count=1)
-        .on_conflict_do_update(
-            constraint="uq_request_day",
-            set_={"count": RequestDay.count + 1},
-        )
-    )
-    db.execute(stmt)
-
-
-def _record_safely(method: str, path: str, user_id: int | None) -> None:
-    """Analytics must never break a request: a failure is logged only."""
-    try:
-        _record(method, path, user_id)
-    except Exception:
-        _log.exception("usage tracking failed for %s %s", method, path)
-
-
 def _tracked_template(request: Request) -> str | None:
     template = getattr(request.scope.get("route"), "path", None)
     if not template or template in _UNTRACKED_PATHS or is_admin_path(template):
@@ -128,19 +54,17 @@ def _is_event_stream(start: Message) -> bool:
     return Headers(raw=start["headers"]).get("content-type", "").startswith("text/event-stream")
 
 
-async def _record_request(request: Request) -> None:
+def _record_request(request: Request) -> None:
     template = _tracked_template(request)
     if template is not None:
-        await anyio.to_thread.run_sync(_record_safely, request.method, template, _bearer_user_id(request))
+        usage_counts.count(request.method, template, _bearer_user_id(request))
 
 
 class UsageTrackingMiddleware:
-    """Records once the request is over, in a worker thread. Recording needs
-    a pooled connection: taking one on the event loop would stop every other
-    request while it waits, and taking one while the request still holds its
-    own (until after its response is out) would leave enough concurrent
-    requests each waiting for the others. Plain ASGI for that reason: a
-    BaseHTTPMiddleware background task still runs inside the request."""
+    """Counts the request once it is over, in memory (usage_counts.py writes
+    the counters in batches), so a request never waits on the database for
+    it. Plain ASGI: a BaseHTTPMiddleware background task would still run
+    inside the request."""
 
     def __init__(self, app: ASGIApp):
         self.app = app
@@ -157,9 +81,9 @@ class UsageTrackingMiddleware:
             nonlocal streamed
             if message["type"] == "http.response.start" and _is_event_stream(message):
                 streamed = True
-                await _record_request(Request(scope))
+                _record_request(Request(scope))
             await send(message)
 
         await self.app(scope, receive, send_noting_streams)
         if not streamed:
-            await _record_request(Request(scope))
+            _record_request(Request(scope))

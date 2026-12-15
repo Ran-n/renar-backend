@@ -57,7 +57,7 @@ _SSL_KEYFILE = _CERT_LIVE_DIR / "privkey.pem"
 
 # Frontend polls these on a timer / fetches images in bulk; logging every hit just drowns out real traffic.
 # Only the console is quieted — the file handler below keeps every request, filter-free.
-_QUIET_PATHS = re.compile(r"(/import/\w+/status|/auth/me|/tmdb/image/|/auth/turnstile-token/)\b")
+_QUIET_PATHS = re.compile(r"(/import/\w+/status|/auth/me|/images/|/auth/turnstile-token/)\b")
 
 
 class _QuietPollingFilter(logging.Filter):

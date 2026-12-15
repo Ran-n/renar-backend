@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 13:46:38.336505
-Revised: 2026/12/01 10:28:29.137233
+Revised: 2026/12/14 19:05:57.305825
 
 Uploaded 7z archives, read in a child process (archive_worker.py). py7zr
 trusts what an archive says of itself (a file under 1 KB can take gigabytes or
@@ -60,6 +60,10 @@ class ReaderStoppedError(RuntimeError):
     """The server is shutting down."""
 
 
+class WorkerFailedError(RuntimeError):
+    """The 7z worker exited in a way no answer or refusal describes."""
+
+
 class _Workers:
     """The running workers, for a shutdown not to wait for them."""
 
@@ -74,7 +78,11 @@ class _Workers:
             if self._stopped:
                 raise ReaderStoppedError
             # no shell, and no argument comes from the upload
-            worker = subprocess.Popen(argv, stdin=pipe, stdout=pipe, stderr=pipe)  # nosec B603
+            try:
+                worker = subprocess.Popen(argv, stdin=pipe, stdout=pipe, stderr=pipe)  # nosec B603
+            except OSError as exc:  # the interpreter or the worker file can't be started
+                _log.error("the 7z worker could not start: %s", type(exc).__name__)
+                raise WorkerFailedError("the 7z worker could not start") from exc
             self._running.add(worker)
         return worker
 
@@ -132,7 +140,7 @@ def _work(data: bytes, *command: str) -> subprocess.CompletedProcess:
         raise ImportTooLargeError
     if done.returncode in _REFUSALS:
         raise _REFUSALS[done.returncode]
-    raise RuntimeError(f"the 7z worker failed (exit {done.returncode})")
+    raise WorkerFailedError(f"the 7z worker failed (exit {done.returncode})")
 
 
 def _run(argv: list[str], data: bytes) -> subprocess.CompletedProcess:

@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:08:39.260928
-Revised: 2026/12/09 09:52:23.971691
+Revised: 2026/12/10 03:56:46.522537
 
 Signing in to the admin panel with a renar account that has a role
-(users/admin_login.py, users/admin_enrol.py, routers/admin/login.py and
+(users/admin_login.py, users/authenticator.py, routers/admin/login.py and
 enrol.py): the first sign-in sets up an authenticator, later ones need its
 code, each code works once (also after a restart and when two sign-ins race),
 and a revoke, role change, password change or authenticator reset ends the
@@ -20,8 +20,8 @@ from _admin_account_helpers import enrol, grant, sign_in, strikes
 
 from renar_backend import admin_cli
 from renar_backend.database import SessionLocal
-from renar_backend.models import AdminAccount, AdminRole, User, utcnow
-from renar_backend.users import admin_accounts, admin_login, admin_session
+from renar_backend.models import AdminRole, User, UserAuthenticator, utcnow
+from renar_backend.users import admin_accounts, admin_login, admin_session, authenticator
 from renar_backend.users.auth import create_access_token, hash_password
 
 # ---------------------------------------------------------------- enrolment
@@ -60,7 +60,7 @@ def test_a_wrong_enrolment_code_is_refused_with_a_strike(client, ada):
     assert "Wrong code." in r.text
     assert strikes() == 1
     with SessionLocal() as db:
-        assert db.get(AdminAccount, ada["id"]).totp_secret_enc is None
+        assert not authenticator.is_enabled(db, ada["id"])
 
 
 def test_the_right_enrolment_code_opens_the_panel(client, ada, clock):
@@ -68,13 +68,15 @@ def test_the_right_enrolment_code_opens_the_panel(client, ada, clock):
 
     assert client.get("/admin/users").status_code == 200
     with SessionLocal() as db:
-        sealed = db.get(AdminAccount, ada["id"]).totp_secret_enc
+        sealed = db.get(UserAuthenticator, ada["id"]).secret_enc
     assert sealed is not None and b"JBSW" not in sealed  # stored sealed, never as text
 
 
 def test_a_pending_secret_that_no_longer_opens_starts_over(client, ada, monkeypatch, tmp_path):
     sign_in(client)
     client.get("/admin/enrol")
+    # another key in place of the one that sealed it (a missing one would be the server's error instead)
+    (tmp_path / "another.key").write_bytes(b"k" * 32)
     monkeypatch.setattr(admin_accounts.settings, "admin_key_file", str(tmp_path / "another.key"))
 
     r = client.post("/admin/enrol", data={"code": "000000"}, follow_redirects=False)
@@ -147,7 +149,7 @@ def test_two_sign_ins_with_one_code_at_once_let_one_in(client, ada, clock):
         thread.join(timeout=30)
 
     assert sorted(isinstance(r, admin_login.SignIn) for r in results) == [False, True]
-    assert admin_login.CodeCheck.REUSED in results
+    assert authenticator.CodeCheck.REUSED in results
 
 
 @pytest.mark.parametrize(
@@ -247,7 +249,7 @@ def test_resetting_the_authenticator_ends_the_session_and_asks_to_enrol_again(cl
 def test_resetting_the_authenticator_of_someone_without_a_role_is_refused(client, ada, capsys, make_user):
     make_user("bob")
     assert admin_cli.reset_totp_main(["bob"]) == 1
-    assert "bob has no admin role" in capsys.readouterr().err
+    assert "bob has no authenticator" in capsys.readouterr().err
 
 
 # ---------------------------------------------------------------- tokens are not interchangeable

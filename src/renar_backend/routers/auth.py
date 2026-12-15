@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/09 00:35:30.620237
+Revised: 2026/12/15 10:12:14.379920
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -20,12 +20,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..constants import USERNAME_NO_AT
-from ..database import get_db, is_unique_violation
+from ..constants import USERNAME_NO_AT, USERNAME_TAKEN
+from ..database import constraint_failure, get_db, is_unique_violation
 from ..events import publish as publish_event
 from ..media.image_service import gc_image, image_row_for
 from ..media.image_utils import decode_b64_image, normalize_jpeg
-from ..models import EmailConfirmationCode, InviteCode, LoginEvent, SiteSettings, User, utcnow
+from ..models import EmailConfirmationCode, InviteCode, SiteSettings, User, utcnow
 from ..schemas import (
     ChangeUnconfirmedEmailRequest,
     ChangeUnconfirmedEmailResult,
@@ -41,15 +41,16 @@ from ..schemas import (
     TurnstileSession,
     TurnstileTokenStatus,
     UserCreate,
+    UsernameAvailability,
     UserOut,
 )
 from ..site_settings import get_site_settings
-from ..users import accounts, admin_devices, registration
+from ..users import accounts, admin_devices, authenticator, registration, sign_in
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
 from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
 from ..users.email_confirmation import cancel_email_change, claim_code, claim_send_slot, create_and_send_code
-from ..users.premium import FREE_EPISODE_LABEL_STYLES, FREE_PROGRESS_STYLES, FREE_THEMES, premium_active
+from ..users.premium import PREMIUM_PROFILE_CHOICES, premium_active
 from ..users.proxy_networks import is_loopback
 from ..users.security import client_ip
 from ..users.turnstile import (
@@ -64,6 +65,7 @@ from ..users.turnstile import (
     widget_html,
     widget_session_exists,
 )
+from ..users.username_key import username_key, username_problem
 
 _log = logging.getLogger(__name__)
 
@@ -71,7 +73,7 @@ AVATAR_SIZE = 256
 BACKGROUND_MAX = (1280, 480)  # landscape banner: 8:3 aspect
 
 
-_USERNAME_INDEX = ("ix_users_username",)
+_USERNAME_INDEXES = ("ix_users_username", "ix_users_username_key")
 _EMAIL_INDEX = ("ix_users_email",)
 
 
@@ -86,12 +88,23 @@ def _conflict_as_409(db: Session, detail: str, constraints: tuple[str, ...]) -> 
     except IntegrityError as exc:
         db.rollback()
         if not any(is_unique_violation(exc, name) for name in constraints):
-            _log.error("a database constraint that is not a duplicate failed: %s", exc)
+            _log.error("a database constraint that is not a duplicate failed: %s", constraint_failure(exc))
             raise
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail) from None
 
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.get("/username-available", response_model=UsernameAvailability)
+def username_available(response: Response, username: str = Query(), db: Session = Depends(get_db)):
+    """Unauthenticated: the signup screen asks as the name is typed. The same
+    rule as the register route (users/registration.py), and its own per-IP
+    limit in the guard (users/security.py), apart from the sign-in budget."""
+    response.headers["Cache-Control"] = "no-store"
+    result = registration.username_availability(username, db)
+    _log.debug("username check answered %s", result.reason or "free")  # never the typed name
+    return result
 
 
 @router.get("/registration-status", response_model=RegistrationStatus)
@@ -284,34 +297,17 @@ def register(data: UserCreate, request: Request, background_tasks: BackgroundTas
     return user
 
 
-def _past_confirmation_grace(user: User, db: Session) -> bool:
-    if user.email_confirmed:
-        return False
-    return (utcnow() - user.created_at).days >= get_site_settings(db).email_confirmation_grace_days
-
-
-@router.post("/login", response_model=Token)
+@router.post(
+    "/login",
+    response_model=Token,
+    responses={401: {"description": "code_required, with a challenge"}, 403: {"description": "a refusal"}},
+)
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
-    # form.username accepts either username or email
+    """The password step (form.username is a username or an e-mail address):
+    a token, or a challenge for the step still missing (users/sign_in.py)."""
     user = authenticate(form.username, form.password, client_ip(request), db=db)
-    if _past_confirmation_grace(user, db):
-        # distinct, machine-checkable detail (not a generic message) so the
-        # frontend routes to the confirm-email screen instead of a dead end —
-        # see users/email_confirmation.py's module docstring for why this
-        # exists (closing the ranking-exploit gap a captcha alone doesn't).
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="email_not_confirmed")
-    if user.deletion_requested_at is not None:
-        # "no obligation" default, same spirit as the email-confirmation
-        # bypass: logging back in during the grace period is itself the
-        # signal the user wants to keep the account, no separate confirm
-        # step required — see accounts.cancel_deletion.
-        accounts.cancel_deletion(user, db)
-    now = utcnow()
-    user.last_active_at = now
-    # the single record of this login; counts/last-login are derived from it
-    db.add(LoginEvent(user_id=user.id, created_at=now))
-    db.commit()
-    return Token(access_token=create_access_token(user.id))
+    result = sign_in.after_password(user, db)
+    return Token(access_token=result) if isinstance(result, str) else result
 
 
 def _confirm_registration(user: User, db: Session) -> ConfirmEmailResult:
@@ -334,9 +330,12 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
             user.email = user.pending_email
             user.pending_email = None
             user.email_confirmed = True
+            user.email_confirmation_bypassed = False  # this address was proved, not waved through
     except IntegrityError as exc:
         if not any(is_unique_violation(exc, name) for name in _EMAIL_INDEX):
-            _log.error("the e-mail change failed on a database constraint that is not a duplicate: %s", exc)
+            _log.error(
+                "the e-mail change failed on a database constraint that is not a duplicate: %s", constraint_failure(exc)
+            )
             raise
         db.refresh(user)
         cancel_email_change(db, user)
@@ -441,7 +440,12 @@ def change_unconfirmed_email(
     completed a confirmation (`email_confirmed`) or has a change already in
     flight (`pending_email` set) — both cases must go through the two-step
     flow instead."""
-    user = authenticate(data.username, data.password, client_ip(request), db=db)
+    ip = client_ip(request)
+    user = authenticate(data.username, data.password, ip, db=db)
+    # The password alone mustn't rewrite the address of an account with an
+    # authenticator: its code is asked too, as the web deletion form does.
+    if authenticator.is_enabled(db, user.id):
+        sign_in.require_code(db, user, sign_in.CodeAttempt(data.code or "", ip, refused_status=401))
     return _change_unconfirmed_email(user, data.email, db, background_tasks=background_tasks)
 
 
@@ -523,13 +527,6 @@ def me(current_user: User = Depends(get_current_user), db: Session = Depends(get
     return out
 
 
-# Choices only an active subscription may make: field, its free values, the
-# perk gating the rest, and how the refusal names it.
-_PREMIUM_CHOICES = (
-    ("theme", FREE_THEMES, "themes", "theme"),
-    ("home_progress_style", FREE_PROGRESS_STYLES, "progress_style", "progress style"),
-    ("episode_label_style", FREE_EPISODE_LABEL_STYLES, "episode_label", "episode label style"),
-)
 # Copied as given when present in the request.
 _PREFERENCES = (
     "language",
@@ -558,7 +555,7 @@ _PUSHED_FIELDS = (
 def _require_premium_choices(data: ProfileUpdate, user: User) -> None:
     if data.background_b64 and not premium_active(user, "background"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Premium required for background image")
-    for field, free_values, feature, label in _PREMIUM_CHOICES:
+    for field, free_values, feature, label in PREMIUM_PROFILE_CHOICES:
         value = getattr(data, field)
         if value is not None and value not in free_values and not premium_active(user, feature):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=f"Premium required for this {label}")
@@ -569,11 +566,15 @@ def _rename(user: User, username: str | None, db: Session) -> None:
         return
     if "@" in username:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=USERNAME_NO_AT)
-    taken = db.query(User.id).filter(User.username == username).first() is not None
-    if taken or username_on_cooldown(username, db):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Username already taken")
+    if problem := username_problem(username):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=problem)
+    # Another spelling of one's own name (bob -> Bob) is always free.
+    if username_key(username) != user.username_key and (
+        registration.name_taken(db, username) or username_on_cooldown(username, db)
+    ):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=USERNAME_TAKEN)
     user.username = username
-    with _conflict_as_409(db, "Username already taken", _USERNAME_INDEX):
+    with _conflict_as_409(db, USERNAME_TAKEN, _USERNAME_INDEXES):
         db.flush()
 
 
@@ -657,7 +658,10 @@ def change_password(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    require_current_password(user, data.current_password, client_ip(request))
+    ip = client_ip(request)
+    require_current_password(user, data.current_password, ip)
+    if authenticator.is_enabled(db, user.id):
+        sign_in.require_code(db, user, sign_in.CodeAttempt(data.code or "", ip))
     user.password_hash = hash_password(data.new_password)
     user.password_changed_at = utcnow()
     admin_devices.forget_all(db, user.id)  # an admin's paired phones go with the old password
@@ -728,6 +732,8 @@ _DELETION_FORM = """
       <input id="username" name="username" type="text" autocomplete="username" required>
       <label for="password">Password</label>
       <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <label for="code">Authenticator code (if your account has one)</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32">
       <button type="submit">Request account deletion</button>
     </form>"""
 
@@ -760,23 +766,42 @@ def account_deletion_page():
     return HTMLResponse(_account_deletion_page(), headers=_NO_STORE)
 
 
+@dataclass(frozen=True)
+class _DeletionForm:
+    username: str
+    password: str
+    code: str
+
+
+def _deletion_account(form: _DeletionForm, ip: str, db: Session) -> User:
+    """The account the form's credentials open; for one with an authenticator
+    the code too, asked only once the password is right, so the form tells
+    nobody which accounts have one."""
+    user = authenticate(form.username, form.password, ip, db=db)
+    if authenticator.is_enabled(db, user.id):
+        sign_in.require_code(db, user, sign_in.CodeAttempt(form.code, ip, refused_status=401))
+    return user
+
+
+def _deletion_form(username: str = Form(...), password: str = Form(...), code: str = Form("")) -> _DeletionForm:
+    return _DeletionForm(username, password, code)
+
+
 @router.post("/account-deletion", response_class=HTMLResponse, include_in_schema=False)
 def account_deletion_submit(
-    request: Request,
-    username: str = Form(...),
-    password: str = Form(...),
-    db: Session = Depends(get_db),
+    request: Request, form: _DeletionForm = Depends(_deletion_form), db: Session = Depends(get_db)
 ):
-    ip = client_ip(request)
     try:
-        user = authenticate(username, password, ip, db=db)
+        user = _deletion_account(form, client_ip(request), db)
     except HTTPException as exc:
         # Same generic message regardless of bad username vs. bad password —
         # no account enumeration, matching /auth/login's own error shape.
         error = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        _log.info("account deletion request refused: HTTP %s", exc.status_code)
         return HTMLResponse(_account_deletion_page(error=error), headers=_NO_STORE)
     try:
         accounts.request_deletion(user, db)
     except AdminAccountError as exc:
+        _log.info("account deletion not started: %s", exc)
         return HTMLResponse(_account_deletion_page(error=str(exc)), headers=_NO_STORE)
     return HTMLResponse(_account_deletion_done_page(), headers=_NO_STORE)

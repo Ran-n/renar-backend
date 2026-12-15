@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:14.018888
-Revised: 2026/12/09 00:20:14.365648
+Revised: 2026/12/15 08:40:07.431530
 
 Custom lists: user-made collections of titles, independent of LibraryEntry's
 own tracking status. See models.py's List/ListItem docstrings.
@@ -10,30 +10,25 @@ own tracking status. See models.py's List/ListItem docstrings.
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..catalog.titles import TitleSpec, find_or_create_title, find_title
-from ..database import get_db, is_unique_violation
+from ..database import constraint_failure, get_db, is_unique_violation
+from ..image_urls import title_image_url
 from ..list_locks import lock_list_for_add
 from ..models import List, ListItem, User
 from ..schemas import ListCreate, ListDetailOut, ListItemCreate, ListItemOut, ListItemReorder, ListOut, ListUpdate
 from ..schemas.lists import MAX_ITEMS_PER_LIST
 from ..users.auth import get_current_user
+from ._paging import DEFAULT_LIST_LIMIT
+from ._row_refresh import refresh_or_404
+from .title_query import find_or_create_named_title
 
 router = APIRouter(prefix="/lists", tags=["lists"])
 _log = logging.getLogger(__name__)
 _LIST_ITEM_CONSTRAINT = "uq_list_item"
-
-
-def _require_target(tmdb_id: int | None, title: str | None) -> None:
-    if tmdb_id is None and not title:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Provide tmdb_id or title",
-        )
 
 
 def _item_out(item: ListItem) -> dict:
@@ -42,26 +37,32 @@ def _item_out(item: ListItem) -> dict:
         "id": item.id,
         "title_id": t.id,
         "media_type": t.media_type,
-        "tmdb_id": t.tmdb_id,
         "title": t.title,
-        "poster_url": t.poster_url,
+        "poster_url": title_image_url(t.id) if t.poster_url else None,
         "position": item.position,
     }
 
 
-def _list_out(lst: List, item_count: int | None = None) -> dict:
+def _list_out(lst: List, item_count: int) -> dict:
+    """A list's overview. The count is passed in, never taken from ``lst.items``: that
+    would load every item of the list just to count it."""
     return {
         "id": lst.id,
         "name": lst.name,
-        "item_count": len(lst.items) if item_count is None else item_count,
+        "item_count": item_count,
         "created_at": lst.created_at,
         "updated_at": lst.updated_at,
     }
 
 
+def _item_count(db: Session, list_id: int) -> int:
+    """How many items a list holds, counted in SQL."""
+    return db.query(func.count(ListItem.id)).filter(ListItem.list_id == list_id).scalar()
+
+
 def _list_detail(lst: List) -> dict:
     """A list with its items in position order."""
-    out = _list_out(lst)
+    out = _list_out(lst, len(lst.items))  # the detail loads the items anyway
     out["items"] = [_item_out(item) for item in sorted(lst.items, key=lambda i: i.position)]
     return out
 
@@ -83,11 +84,24 @@ def _get_owned_list_with_items(db: Session, list_id: int, me: User) -> List:
 
 
 @router.get("", response_model=list[ListOut])
-def list_lists(db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    # Counted in SQL: the overview needs how many items, never the items.
+def list_lists(
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_user),
+):
+    """The caller's lists, newest first: a page of `limit` (60 when omitted) from `offset`.
+    Counted in SQL: the overview needs how many items, never the items."""
     count = select(func.count(ListItem.id)).where(ListItem.list_id == List.id).scalar_subquery()
-    rows = db.query(List, count).filter(List.user_id == me.id).order_by(List.created_at.desc(), List.id.desc()).all()
-    return [_list_out(lst, item_count=n) for lst, n in rows]
+    rows = (
+        db.query(List, count)
+        .filter(List.user_id == me.id)
+        .order_by(List.created_at.desc(), List.id.desc())
+        .offset(offset)
+        .limit(DEFAULT_LIST_LIMIT if limit is None else limit)
+        .all()
+    )
+    return [_list_out(lst, n) for lst, n in rows]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ListOut)
@@ -96,7 +110,7 @@ def create_list(data: ListCreate, db: Session = Depends(get_db), me: User = Depe
     db.add(lst)
     db.commit()
     db.refresh(lst)
-    return _list_out(lst)
+    return _list_out(lst, 0)  # a new list holds no items
 
 
 @router.get("/{list_id}", response_model=ListDetailOut)
@@ -110,13 +124,17 @@ def rename_list(list_id: int, data: ListUpdate, db: Session = Depends(get_db), m
     lst = _get_owned_list(db, list_id, me)
     lst.name = data.name
     db.commit()
-    db.refresh(lst)
-    return _list_out(lst)
+    refresh_or_404(db, lst)
+    return _list_out(lst, _item_count(db, lst.id))
 
 
 @router.delete("/{list_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_list(list_id: int, db: Session = Depends(get_db), me: User = Depends(get_current_user)):
     lst = _get_owned_list(db, list_id, me)
+    # The adds' lock: an add committed between reading the items and deleting the list
+    # would leave an item the cascade didn't see, and the list's delete would fail on it.
+    if not lock_list_for_add(db, lst):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     db.delete(lst)  # ORM delete cascades ListItem rows (cascade="all, delete-orphan")
     db.commit()
 
@@ -129,18 +147,9 @@ def add_list_item(
     me: User = Depends(get_current_user),
 ):
     lst = _get_owned_list_with_items(db, list_id, me)
-    lock_list_for_add(db, lst)
-    _require_target(data.tmdb_id, data.title)
-    if data.tmdb_id is not None and not data.title:
-        # a Title row may not exist yet, and one cannot be created nameless
-        target = find_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id))
-        if target is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Provide title for a tmdb_id not seen before",
-            )
-    else:
-        target = find_or_create_title(db, TitleSpec(data.media_type, tmdb_id=data.tmdb_id, title=data.title))
+    if not lock_list_for_add(db, lst):  # deleted since it was read
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    target = find_or_create_named_title(db, data)
     already = next((item for item in lst.items if item.title_id == target.id), None)
     if already is not None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Title already in this list")
@@ -153,7 +162,7 @@ def add_list_item(
     item = ListItem(list_id=lst.id, title_id=target.id, position=next_position)
     db.add(item)
     _commit_new_item(db)
-    db.refresh(item)
+    refresh_or_404(db, item)
     return _item_out(item)
 
 
@@ -165,7 +174,10 @@ def _commit_new_item(db: Session) -> None:
     except IntegrityError as exc:
         db.rollback()
         if not is_unique_violation(exc, _LIST_ITEM_CONSTRAINT):
-            _log.error("adding a list item failed on a database constraint that is not a duplicate: %s", exc)
+            _log.error(
+                "adding a list item failed on a database constraint that is not a duplicate: %s",
+                constraint_failure(exc),
+            )
             raise
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Title already in this list") from None
 

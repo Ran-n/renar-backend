@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:51.068679
-Revised: 2026/12/07 15:39:10.572008
+Revised: 2026/12/14 03:43:41.179731
 
 Legal notices: how many accounts still have to be told that the legal texts
 changed, a preview of the notice in every language, and the button that
@@ -17,7 +17,7 @@ import html
 import logging
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Form, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
@@ -126,7 +126,6 @@ def _send_in_background() -> None:
 
 @router.post("/legal-notices/send", include_in_schema=False)
 def send_legal_notices(
-    request: Request,
     background: BackgroundTasks,
     confirm: str = Form(""),
     admin: str = Depends(_require_admin),

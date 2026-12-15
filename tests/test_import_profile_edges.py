@@ -2,33 +2,32 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.265832
-Revised: 2026/12/08 21:40:16.992942
+Revised: 2026/12/14 03:05:56.670656
 
 Renar-export import corners (an airing show exported as completed, an entry
 deleted mid-import, long reply threads, re-imported and empty replies),
-profile edits that change nothing, and a custom-poster URL httpx can't parse.
+profile edits that change nothing, and a custom poster download.
 """
 
 import io
 import json
 import time
 
-import httpx
 import py7zr
 import pytest
+from _catalog_helpers import catalog_title_id
 from _race_helpers import commit_elsewhere
-from fastapi import HTTPException
 from sqlalchemy import event, false
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry, MediaType, Title, User
-from renar_backend.routers import tmdb as tmdb_router
-from renar_backend.users import renar_import
+from renar_backend.users import export_format, renar_import, renar_import_library
 
 
 def _export(*, library=None, comments=None) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr(json.dumps({}), "profile.json")
         if library is not None:
             zf.writestr(json.dumps(library), "library.json")
@@ -50,7 +49,11 @@ def _import(client, headers, data: bytes, *, timeout: float = 60.0) -> dict:
     pytest.fail("import did not finish")
 
 
-_SHOW = {"media_type": "tv_show", "title": "Severance", "tmdb_id": 95396}
+_SHOW = {"source": "series", "title": "Severance", "ref": "95396"}
+
+
+def _show_api() -> dict:
+    return {"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 95396, "Severance")}
 
 
 # ---------------------------------------------------------------------------
@@ -63,7 +66,9 @@ def test_import_reopens_an_airing_show_exported_as_completed(client, alice):
     still-airing show as completed; it's imported as in progress."""
     _, headers = alice
     commit_elsewhere(
-        Title(media_type=MediaType.tv_show, tmdb_id=_SHOW["tmdb_id"], title="Severance", show_status="Returning Series")
+        Title(
+            media_type=MediaType.tv_show, tmdb_id=int(_SHOW["ref"]), title="Severance", show_status="Returning Series"
+        )
     )
     row = {**_SHOW, "status": "completed", "episode_watches": [{"season": 1, "episode": 1}]}
 
@@ -100,7 +105,7 @@ def _delete_during_import(monkeypatch, *, after_locked_reads: int) -> None:
 
 def test_import_skips_a_row_whose_entry_was_deleted_before_reconcile(client, alice, monkeypatch):
     _, headers = alice
-    client.post("/media", json={**_SHOW, "status": "watching"}, headers=headers).raise_for_status()
+    client.post("/media", json=_show_api() | {"status": "watching"}, headers=headers).raise_for_status()
     _delete_during_import(monkeypatch, after_locked_reads=0)
     row = {**_SHOW, "status": "watching", "rating": 80, "episode_watches": [{"season": 1, "episode": 1}]}
 
@@ -112,9 +117,9 @@ def test_import_skips_a_row_whose_entry_was_deleted_before_reconcile(client, ali
 
 def test_import_skips_progress_sync_for_an_entry_deleted_after_its_watches(client, alice, monkeypatch):
     _, headers = alice
-    client.post("/media", json={**_SHOW, "status": "watching"}, headers=headers).raise_for_status()
+    client.post("/media", json=_show_api() | {"status": "watching"}, headers=headers).raise_for_status()
     synced = []
-    monkeypatch.setattr(renar_import, "_sync_progress", lambda item, db: synced.append(item.id))
+    monkeypatch.setattr(renar_import_library, "_sync_progress", lambda item, db: synced.append(item.id))
     _delete_during_import(monkeypatch, after_locked_reads=1)
     row = {**_SHOW, "status": "watching", "episode_watches": [{"season": 1, "episode": 1}]}
 
@@ -192,20 +197,3 @@ def test_profile_patch_clearing_images_that_were_never_set(client, alice, monkey
 
     assert r.status_code == 200, r.text
     assert r.json()["avatar"] is None
-
-
-# ---------------------------------------------------------------------------
-# custom poster download
-# ---------------------------------------------------------------------------
-
-
-def test_fetch_poster_bytes_rejects_a_url_httpx_cannot_parse(monkeypatch):
-    def _invalid(method, url):
-        raise httpx.InvalidURL("Invalid non-printable ASCII character in URL")
-
-    monkeypatch.setattr(tmdb_router.image_http_client, "stream", _invalid)
-
-    with pytest.raises(HTTPException) as exc:
-        tmdb_router.fetch_poster_bytes("https://image.tmdb.org/t/p/original/\x01.jpg")
-
-    assert exc.value.status_code == 422

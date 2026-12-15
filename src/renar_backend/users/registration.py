@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.988054
-Revised: 2026/12/09 00:35:30.650499
+Revised: 2026/12/14 04:33:16.128156
 
 Making an account: the one path behind POST /auth/register and the server's
 ``user-create`` command, so both keep the same username rules, email
@@ -16,20 +16,20 @@ instead.
 
 import logging
 
-from pydantic import ValidationError
-from sqlalchemy import or_
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..database import is_unique_violation
+from ..database import constraint_failure, is_unique_violation
 from ..models import User
-from ..schemas.auth import AccountDetails
+from ..schemas.auth import AccountDetails, UsernameAvailability
 from .auth import hash_password
 from .credentials import normalize_email, username_on_cooldown
+from .username_key import username_key
 
 _log = logging.getLogger(__name__)
 # The unique indexes behind the username and e-mail checks (models.User, unique=True).
-IDENTITY_INDEXES = ("ix_users_username", "ix_users_email")
+IDENTITY_INDEXES = ("ix_users_username", "ix_users_username_key", "ix_users_email")
 
 
 class AccountRefused(Exception):
@@ -46,11 +46,43 @@ def check_details(username: str, email: str, password: str) -> AccountDetails:
         raise AccountRefused(f"{field}: {first['msg']}") from None
 
 
+def name_taken(db: Session, username: str) -> bool:
+    """True when an account holds this name or one that counts as the same (users/username_key.py)."""
+    return db.query(User.id).filter(User.username_key == username_key(username)).first() is not None
+
+
+def _name_held(db: Session, username: str) -> bool:
+    """The one rule for "this name can't be registered now": signup and the live check both ask it."""
+    return name_taken(db, username) or username_on_cooldown(username, db)
+
+
 def identity_taken(username: str, email: str, db: Session) -> bool:
     """True when another account has the username or the email, or the username is on its cooldown."""
-    email = normalize_email(email)
-    taken = db.query(User.id).filter(or_(User.username == username, User.email == email)).first()
-    return taken is not None or username_on_cooldown(username, db)
+    email_taken = db.query(User.id).filter(User.email == normalize_email(email)).first() is not None
+    return email_taken or _name_held(db, username)
+
+
+# The register form's username field alone, with its limits.
+_USERNAME_FIELD = TypeAdapter(AccountDetails.model_fields["username"].rebuild_annotation())
+
+
+def _form_message(exc: ValidationError) -> str:
+    """The form's own words for the first problem, without pydantic's "Value error, " prefix."""
+    first = exc.errors()[0]
+    error = first.get("ctx", {}).get("error")
+    return str(error) if error is not None else first["msg"]
+
+
+def username_availability(username: str, db: Session) -> UsernameAvailability:
+    """Whether the signup would take this name right now, by the signup's own rules."""
+    try:
+        name = _USERNAME_FIELD.validate_python(username)
+    except ValidationError as exc:
+        _log.debug("username refused by the signup rules: %s", type(exc).__name__)
+        return UsernameAvailability(available=False, reason="invalid", message=_form_message(exc))
+    if _name_held(db, name):
+        return UsernameAvailability(available=False, reason="taken")
+    return UsernameAvailability(available=True)
 
 
 def new_user(username: str, email: str, password: str) -> User:
@@ -88,7 +120,9 @@ def create_for_operator(db: Session, username: str, email: str, *, password: str
     except IntegrityError as exc:
         db.rollback()
         if not any(is_unique_violation(exc, name) for name in IDENTITY_INDEXES):
-            _log.error("operator create failed on a database constraint that is not a duplicate: %s", exc)
+            _log.error(
+                "operator create failed on a database constraint that is not a duplicate: %s", constraint_failure(exc)
+            )
             raise
         raise AccountRefused("username or email already taken") from None
     db.refresh(user)

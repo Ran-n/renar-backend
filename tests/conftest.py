@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/08 23:27:20.703526
+Revised: 2026/12/15 13:36:12.713972
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -19,11 +19,13 @@ import os
 import shutil
 import tempfile
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 _TMP = Path(tempfile.mkdtemp(prefix="renar-tests-"))
 atexit.register(shutil.rmtree, _TMP)  # first registered, so last to run
-_PG_BASE_URL = "postgresql+psycopg://reska:reska@127.0.0.1:5432/reska"
+# RENAR_TEST_DATABASE_URL points the suite at another Postgres (docs/environment-variables.md, Test-only).
+_PG_BASE_URL = os.environ.get("RENAR_TEST_DATABASE_URL", "postgresql+psycopg://reska:reska@127.0.0.1:5432/reska")
 _SCHEMA = f"renar_test_{uuid.uuid4().hex[:8]}"
 os.environ["DATABASE_URL"] = f"{_PG_BASE_URL}?options=-csearch_path%3D{_SCHEMA}"
 os.environ["MEDIA_DIR"] = str(_TMP / "media")
@@ -55,6 +57,7 @@ os.environ["CF_ACCESS_AUD"] = ""
 os.environ["ABUSE_GUARD_ENABLED"] = "false"
 
 import bcrypt  # noqa: E402 after the test environment above is set
+import httpx  # noqa: E402 after the test environment above is set
 import pytest  # noqa: E402 after the test environment above is set
 from fastapi.testclient import TestClient  # noqa: E402 after the test environment above is set
 from sqlalchemy import create_engine, text  # noqa: E402 after the test environment above is set
@@ -110,10 +113,14 @@ def _admin_account():
 def admin_headers() -> dict[str, str]:
     """Headers carrying a valid session cookie of the ``root`` admin account
     (for helpers that can't take the admin_enabled fixture)."""
+    from renar_backend.models import AdminAccount
     from renar_backend.users import admin_session
 
-    user, account = _admin_account()
-    return {"Cookie": f"{admin_session.COOKIE_NAME}={admin_session.issue_account_session(account, user)}"}
+    user_id = _admin_account()[0].id
+    with SessionLocal() as db:  # the fingerprint reads the authenticator's version
+        user = db.get(User, user_id)
+        token = admin_session.issue_account_session(db.get(AdminAccount, user_id), user)
+    return {"Cookie": f"{admin_session.COOKIE_NAME}={token}"}
 
 
 @pytest.fixture
@@ -126,6 +133,24 @@ def admin_enabled():
     settings.admin_api_token = ADMIN_API_TOKEN
     yield admin_headers()
     settings.admin_api_token = ""
+
+
+def _reset_outside_caches() -> None:
+    """The image proxy's per-IP fetch budget and its remembered TMDB 404s; Open
+    Library's cached answers and edition lists, and the cover proxy's budget
+    and misses (items 73, 76); Wikidata's cached answers (item 75)."""
+    from renar_backend.openlibrary import openlibrary_api, openlibrary_http
+    from renar_backend.routers import catalog_images
+    from renar_backend.tmdb import tmdb_http
+    from renar_backend.wikidata import wikidata_http
+
+    wikidata_http._cache.clear()
+    tmdb_http._cache.clear()
+
+    catalog_images._fetches.clear()
+    catalog_images._missing.clear()
+    openlibrary_http._cache.clear()
+    openlibrary_api._editions_cache.clear()
 
 
 def _reset_process_state() -> None:
@@ -150,11 +175,7 @@ def _reset_process_state() -> None:
     renar_import._progress.clear()
     tvtime_import._progress.clear()
     svc._auth_failures.clear()
-    # The image proxy's per-IP fetch budget and its remembered TMDB 404s.
-    from renar_backend.routers import tmdb as tmdb_router
-
-    tmdb_router._image_fetches.clear()
-    tmdb_router._missing_images.clear()
+    _reset_outside_caches()
     # Temp bans queued by a failed admin sign-in (users/security.py) wait in a
     # module-level dict for the next AbuseGuardMiddleware to pick up; a test
     # building its own guarded app would inherit an earlier test's ban. The
@@ -173,6 +194,11 @@ def _reset_process_state() -> None:
     from renar_backend.users import archive_reader
 
     archive_reader.allow()
+    # Requests counted by an earlier test and not written yet would land in this test's tables.
+    from renar_backend.users import usage_counts
+
+    usage_counts._pending.take()
+    usage_counts._kept.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -184,6 +210,10 @@ def _fresh_db(monkeypatch):
     reference the OLD table OIDs after recreation ("cached plan must not
     change result type" errors in whatever test runs next).
     """
+    from renar_backend.users import export_queue
+
+    # An export an earlier test queued would still read the tables dropped below.
+    assert export_queue.drain(timeout=30), "an earlier test's export build never ended"
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     engine.dispose()
@@ -195,6 +225,41 @@ def _fresh_db(monkeypatch):
     # bootstrap tests that create it themselves.
     monkeypatch.setattr(settings, "turnstile_enabled", False)
     yield
+
+
+class _NoNetwork:
+    """Stands in for an outside service's httpx client: every request answers
+    418 at once (no retry, no wait), which the client maps to "unavailable".
+    A test that needs an answer monkeypatches the client's ``get`` itself."""
+
+    def get(self, url, **kwargs):
+        return httpx.Response(418, request=httpx.Request("GET", url))
+
+    @contextmanager
+    def stream(self, method, url, **kwargs):
+        yield httpx.Response(418, request=httpx.Request(method, url))
+
+    def build_request(self, method, url, **kwargs):
+        return httpx.Request(method, url, params=kwargs.get("params"), headers=kwargs.get("headers"))
+
+    def send(self, request, **kwargs):
+        return httpx.Response(418, request=request)
+
+
+@pytest.fixture(autouse=True)
+def _no_outside_network(monkeypatch):
+    """No test reaches Open Library, Wikidata or TMDB from the real network (a
+    dev PC may have a TMDB key configured, so TMDB must be stubbed too)."""
+    from renar_backend.openlibrary import openlibrary_http
+    from renar_backend.routers import _picture_sources
+    from renar_backend.tmdb import tmdb_http
+    from renar_backend.wikidata import wikidata_http
+
+    monkeypatch.setattr(openlibrary_http, "http_client", _NoNetwork())
+    monkeypatch.setattr(openlibrary_http, "image_http_client", _NoNetwork())
+    monkeypatch.setattr(wikidata_http, "http_client", _NoNetwork())
+    monkeypatch.setattr(tmdb_http, "http_client", _NoNetwork())
+    monkeypatch.setattr(_picture_sources, "image_http_client", _NoNetwork())
 
 
 @pytest.fixture
@@ -272,8 +337,11 @@ def bob(make_user):
     return make_user("bob")
 
 
-# Fixtures shared from helper modules (admin sign-in, phones, migrations); at the
-# end so the helpers can import this module's PASSWORD and register.
+# Fixtures shared from helper modules (admin sign-in, phones, authenticators,
+# migrations); at the end so the helpers can import this module's PASSWORD and register.
 from _admin_account_helpers import ada, clock  # noqa: E402, F401 fixtures, imported last
 from _admin_device_helpers import enrolled, issued, pairing  # noqa: E402, F401 fixtures, imported last
+from _app_authenticator_helpers import armed, guard_on  # noqa: E402, F401 fixtures, imported last
+from _catalog_helpers import fake_tmdb  # noqa: E402, F401 fixtures, imported last
 from _migration_helpers import scratch  # noqa: E402, F401 fixtures, imported last
+from _openlibrary_helpers import fake_openlibrary  # noqa: E402, F401 fixtures, imported last

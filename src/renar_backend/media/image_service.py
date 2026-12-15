@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.200759
-Revised: 2026/12/08 22:21:53.338026
+Revised: 2026/12/14 03:00:17.929605
 
 DB-side helpers for the content-addressed image store.
 
@@ -113,15 +113,16 @@ def _collect(image_id: int) -> None:
     if hash_ is None:
         return
     key = _lock_key(hash_)
-    with engine.connect() as locked:
-        locked.execute(text("SET lock_timeout = '5s'"))
+    # SET LOCAL: the 5 s limit ends with this transaction, however it ends, so a
+    # timed-out lock can't leave the pooled connection with it.
+    with engine.begin() as locked:
+        locked.execute(text("SET LOCAL lock_timeout = '5s'"))
         locked.execute(select(func.pg_advisory_lock(key)))
         try:
             if _delete_row_unless_referenced(image_id, hash_):
                 delete_image(hash_)  # after the commit, still under the lock
         finally:
             locked.execute(select(func.pg_advisory_unlock(key)))
-            locked.execute(text("RESET lock_timeout"))
 
 
 def _delete_row_unless_referenced(image_id: int, hash_: str) -> bool:

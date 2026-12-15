@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:18:09.570221
-Revised: 2026/12/01 11:22:08.970669
+Revised: 2026/12/10 19:52:09.460782
 
 Where each watch date comes from (item 61): every way of marking records its
 origin, bulk and assumed dates stay out of the activity stats, TV Time films
@@ -15,11 +15,12 @@ from datetime import UTC, date, datetime
 
 import py7zr
 import pytest
+from _catalog_helpers import catalog_title_id
 from test_renar_import import _download_export, _register_and_login, _wait_for_ready
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import DateOrigin, Episode, EpisodeWatch, LibraryEntry, WatchEvent
-from renar_backend.users import tvtime_import
+from renar_backend.users import export_format, tvtime_import
 
 pytestmark = pytest.mark.regression
 
@@ -234,6 +235,7 @@ def test_renar_export_round_trips_watch_events_with_their_origin(client, alice):
 def _library_archive(rows: list[dict]) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr("{}", "profile.json")
         zf.writestr(json.dumps(rows), "library.json")
     return buf.getvalue()
@@ -242,9 +244,9 @@ def _library_archive(rows: list[dict]) -> bytes:
 def test_an_import_twice_adds_no_watch_event_twice(client, alice):
     _, headers = alice
     row = {
-        "media_type": "film",
+        "source": "films",
         "title": "Twice",
-        "tmdb_id": 960,
+        "ref": "960",
         "status": "completed",
         "watch_events": [
             {
@@ -271,7 +273,7 @@ def test_an_import_twice_adds_no_watch_event_twice(client, alice):
         )
         assert r.status_code == 202, r.text
         assert _wait_for_ready(client, headers)["error"] is None
-    item = client.get("/media/by_tmdb", params={"media_type": "film", "tmdb_id": 960}, headers=headers).json()
+    item = client.get(f"/media/by-title/{catalog_title_id('film', 960)}", headers=headers).json()
     events = client.get(f"/media/{item['id']}/rewatch-events", headers=headers).json()
     assert len(events) == 2
     origins = sorted([(e["date_origin"] is None, e["date_origin"] or "") for e in events])
@@ -285,9 +287,9 @@ def test_two_watches_of_one_moment_both_survive_an_import_and_a_second_one_adds_
     _, headers = alice
     same_moment = {"season": 1, "episode": 1, "rating": None, "watched_at": "2021-05-26T09:44:21+00:00"}
     row = {
-        "media_type": "tv_show",
+        "source": "series",
         "title": "Same Moment",
-        "tmdb_id": 961,
+        "ref": "961",
         "status": "watching",
         "episode_watches": [{"season": 1, "episode": 1, "watched_at": "2021-05-26T09:44:21+00:00"}],
         "watch_events": [{**same_moment, "is_first_watch": False}, {**same_moment, "is_first_watch": False}],
@@ -298,7 +300,10 @@ def test_two_watches_of_one_moment_both_survive_an_import_and_a_second_one_adds_
         )
         assert r.status_code == 202, r.text
         assert _wait_for_ready(client, headers)["error"] is None
-    item = client.get("/media/by_tmdb", params={"media_type": "tv_show", "tmdb_id": 961}, headers=headers).json()
+    item = client.get(
+        f"/media/by-title/{catalog_title_id('tv_show', 961)}",
+        headers=headers,
+    ).json()
     scope = {"season": 1, "episode": 1}
     events = client.get(f"/media/{item['id']}/rewatch-events", params=scope, headers=headers).json()
     assert len(events) == 2

@@ -2,13 +2,15 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.427427
-Revised: 2026/11/25 10:25:54.922485
+Revised: 2026/12/15 02:34:03.267651
 
 Premium account features: the color palette, the profile style (avatar ring
 + username colors) and the verified-badge request flow.
 
 Everything that *writes* premium state is gated by require_premium — the
-frontend's locked controls are cosmetic, this is the enforcement.
+frontend's locked controls are cosmetic, this is the enforcement — except
+withdrawing a verification request, which an account can still do after its
+premium lapsed.
 """
 
 import logging

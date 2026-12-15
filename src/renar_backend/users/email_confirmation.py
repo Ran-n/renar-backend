@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 12:30:00.000000
-Revised: 2026/12/08 21:19:23.843502
+Revised: 2026/12/14 03:43:40.902784
 
 Registration/email-change confirmation codes — see routers/auth.py's
 /auth/confirm-email and /auth/resend-confirmation, and models.py's
@@ -43,15 +43,11 @@ CODE_LENGTH = 6
 MAX_ATTEMPTS = 8  # past this, a code is treated as burned regardless of expires_at
 # The two steps of changing a confirmed address (see User.pending_email).
 CHANGE_PURPOSES = ("change_authorize", "change_confirm")
-# Grace period (routers/auth.py's login) and cleanup age (cleanup_unconfirmed_accounts
+# Grace period (sign_in.past_confirmation_grace) and cleanup age (cleanup_unconfirmed_accounts
 # below) are both admin-tunable now — see site_settings.py's email_confirmation_grace_days
 # / unconfirmed_account_cleanup_days. Grace should stay shorter than cleanup so nobody
 # is deleted before ever being blocked at login, but that's an admin-panel convention,
 # not an enforced invariant here.
-
-# The shared Brevo client (users/mailer.py); the alias keeps the name the
-# tests patch.
-_http_client = mailer.http_client
 
 _SUBJECTS = {
     "register": "Confirm your Renar account",
@@ -124,7 +120,8 @@ def hash_code(code: str) -> str:
 def verify_code(code: str, code_hash: str) -> bool:
     try:
         return bcrypt.checkpw(code.encode(), code_hash.encode())
-    except ValueError:
+    except ValueError as exc:  # a stored hash bcrypt can't read: never a match, but say so
+        _log.error("a stored confirmation code hash is unreadable (%s); the code is refused", type(exc).__name__)
         return False
 
 

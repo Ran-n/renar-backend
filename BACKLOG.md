@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/08 14:46:48.824230
++ Revised: 	2026/12/15 15:53:01.750229
 -->
 
 # Backlog
@@ -14,9 +14,9 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **34** |
+| **19** | **35** |
 
-Next backlog number: 40
+Next backlog number: 41
 
 ## Index
 
@@ -54,6 +54,7 @@ Next backlog number: 40
 - [B37. Mark test accounts and keep them apart from real users](#b37-mark-test-accounts-and-keep-them-apart-from-real-users)
 - [B38. Run lint and the suite in CI on GitHub and GitLab](#b38-run-lint-and-the-suite-in-ci-on-github-and-gitlab)
 - [B39. Split the test files still over 500 lines](#b39-split-the-test-files-still-over-500-lines)
+- [B40. Tighten what the backend takes from its catalog suppliers](#b40-tighten-what-the-backend-takes-from-its-catalog-suppliers)
 
 ## Using the backlog
 
@@ -1147,3 +1148,21 @@ Each carries a `# File-size reason:` line that names this item.
 - Shared helpers already live in `tests/_gdpr_zip.py` and `tests/_update_fixture.py`; split modules should import
   from there rather than copy them.
 - Found by the clean-code sweep of 2026-11-30.
+
+## B40. Tighten what the backend takes from its catalog suppliers
+
+**Added:** 2026-12-15 · Area: catalog, upstream services
+**Why:** the 2026-12-15 sweep made a malformed TMDB, Open Library or Wikidata answer a 502 or a skipped field
+instead of a 500 (`docs/design-decisions.md`, "An upstream answer of the wrong shape"), and left these
+owner decisions open:
+- A malformed TMDB answer is stored in `tmdb_cache` before the 502, so the 502 repeats until that copy goes stale.
+  Option: don't store an answer that failed its own mapping.
+- TMDB bodies are read whole (`tmdb/tmdb_http.py`); Open Library and Wikidata stop at `http_body.JSON_MAX_BYTES`
+  (`read_capped`). Option: the same ceiling for TMDB.
+- Open Library's clients follow redirects to any host (covers redirect to archive.org); TMDB, TheTVDB and Wikidata
+  follow none. Option: allow only `*.archive.org` and `openlibrary.org`.
+- `upstream_fields.SEASONS_MAX = 500` bounds the seasons the episode sync and the TV Time import believe a show has, a bound picked by the sweep.
+- A show's runtime now averages only positive `episode_run_time` entries (zero ones used to count).
+- `GET /upcoming` and `/upcoming/history` use the UTC day, where diary and stats take the caller's `utc_offset`.
+- `_backfill_episodes` queues one background task per over-budget show, with no cap on how many.
+**Goal:** each point decided, and the chosen ones built with tests.

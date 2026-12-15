@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:58.686425
-Revised: 2026/12/09 00:20:14.628223
+Revised: 2026/12/14 03:00:18.826773
 
 The server's ``user-create`` command (user_cli.py, users/registration.py), on
 the real Postgres test schema: the account it makes signs in and can be given
@@ -140,19 +140,21 @@ def test_a_name_taken_after_the_check_is_refused_not_crashed(client, monkeypatch
     assert capsys.readouterr().err == "user-create: username or email already taken\n"
 
 
-def test_a_database_error_that_is_not_a_duplicate_is_raised_and_logged(monkeypatch, caplog):
+def test_a_database_error_that_is_not_a_duplicate_is_logged_and_refused(monkeypatch, caplog, capsys):
     """Regression: every IntegrityError from the insert was reported as a taken
     name. Only a duplicate on the username or e-mail index is; anything else is
-    logged and raised."""
+    logged, and the command ends on one refusal line (cli_support.run), never a
+    traceback."""
     monkeypatch.setattr("renar_backend.users.registration.identity_taken", lambda *_: False)
 
     def refuse(self):
         raise IntegrityError("INSERT", {}, Exception("some other constraint"))
 
     monkeypatch.setattr(Session, "commit", refuse)
-    with caplog.at_level(logging.ERROR), pytest.raises(IntegrityError):
-        _create(monkeypatch, "rut", "rut@example.com")
+    with caplog.at_level(logging.ERROR):
+        assert _create(monkeypatch, "rut", "rut@example.com") == 1
     assert "not a duplicate" in caplog.text
+    assert capsys.readouterr().err.startswith("user-create: the database refused it: ")
 
 
 def test_entry_point_exits_with_the_command_result(monkeypatch):

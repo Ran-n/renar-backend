@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:18:08.747952
-Revised: 2026/11/14 00:52:06.484734
+Revised: 2026/12/14 03:00:19.934181
 
 Snapshot tests: the derived value (API surface, a schema's field set) is
 compared against a checked-in baseline in tests/snapshots/ instead of
@@ -20,7 +20,7 @@ from pathlib import Path
 import pytest
 
 from renar_backend.main import app
-from renar_backend.schemas import LibraryEntryOut, TitleOut, UserOut
+from renar_backend.schemas import LibraryEntryOut, UserOut
 
 pytestmark = pytest.mark.snapshot
 
@@ -76,7 +76,3 @@ def test_user_out_shape_snapshot():
 
 def test_library_entry_out_shape_snapshot():
     _check("library_entry_out_shape", sorted(LibraryEntryOut.model_fields.keys()))
-
-
-def test_title_out_shape_snapshot():
-    _check("title_out_shape", sorted(TitleOut.model_fields.keys()))

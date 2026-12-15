@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.927740
-Revised: 2026/12/09 09:52:23.999295
+Revised: 2026/12/14 03:53:03.724250
 
 The admin sign-in's second step (routers/admin/login_code.py): an account
 with an authenticator passes its password into a short ``code`` session that
@@ -23,7 +23,7 @@ from renar_backend.config import settings
 from renar_backend.database import SessionLocal, engine
 from renar_backend.models import AdminAccount, Strike, User
 from renar_backend.routers.admin import _html
-from renar_backend.users import admin_login, admin_session, request_limits, security
+from renar_backend.users import admin_login, admin_session, authenticator, request_limits, security
 
 pytestmark = pytest.mark.regression
 
@@ -96,6 +96,15 @@ def test_a_wrong_code_is_refused_with_a_strike_and_the_step_stays_open(client, e
     assert (retry.status_code, retry.headers["location"]) == (303, "/admin")
 
 
+def test_a_wrong_code_counts_against_the_account_like_every_other_code_step(client, enrolled, monkeypatch):
+    noted = []
+    real = security.note_login_failure
+    monkeypatch.setattr(security, "note_login_failure", lambda subject, db: noted.append(subject) or real(subject, db))
+    _password_step(client)
+    assert client.post("/admin/login/code", data={"code": "000000"}, follow_redirects=False).status_code == 401
+    assert len(noted) == 1
+
+
 def test_a_reused_code_is_refused_without_a_strike_or_a_guess(client, ada, enrolled, clock, monkeypatch):
     # a second sign-in within the same 30 s types the right code again: no IP ban for it
     monkeypatch.setattr(settings, "abuse_guard_enabled", True)
@@ -111,7 +120,7 @@ def test_a_reused_code_is_refused_without_a_strike_or_a_guess(client, ada, enrol
             r = client.post("/admin/login/code", data={"code": code}, follow_redirects=False)
             assert r.status_code == 401 and "That code was just used" in r.text
         assert strikes() == 0
-        assert not security._login_failures_by_account.get(security.admin_code_subject(ada["id"]))
+        assert not security._login_failures_by_account.get(security.authenticator_code_subject(ada["id"]))
         clock.tick()
         retry = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
         assert (retry.status_code, retry.headers["location"]) == (303, "/admin")
@@ -160,15 +169,15 @@ def test_the_code_step_refuses_an_account_banned_after_its_password(client, enro
     with SessionLocal() as db:
         db.get(User, ada["id"]).banned = True
         db.commit()
-        assert admin_login.check_code(db, ada["id"], enrolled.at(clock.now)) is admin_login.CodeCheck.WRONG
+        assert admin_login.check_code(db, ada["id"], enrolled.at(clock.now)) is authenticator.CodeCheck.WRONG
     r = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/admin/login"
 
 
 def test_check_code_refuses_an_unknown_or_unenrolled_account(client, ada):
     with SessionLocal() as db:
-        assert admin_login.check_code(db, 999999, "123456") is admin_login.CodeCheck.WRONG
-        assert admin_login.check_code(db, ada["id"], "123456") is admin_login.CodeCheck.WRONG
+        assert admin_login.check_code(db, 999999, "123456") is authenticator.CodeCheck.WRONG
+        assert admin_login.check_code(db, ada["id"], "123456") is authenticator.CodeCheck.WRONG
 
 
 def test_sign_in_as_someone_else_logs_out_to_the_password_form(client, enrolled):
@@ -246,10 +255,10 @@ def test_a_right_code_clears_the_accounts_failures(client, ada, enrolled, clock,
     try:
         _password_step(client)
         assert client.post("/admin/login/code", data={"code": "000000"}, follow_redirects=False).status_code == 401
-        assert security._login_failures_by_account[security.admin_code_subject(ada["id"])]
+        assert security._login_failures_by_account[security.authenticator_code_subject(ada["id"])]
         ok = client.post("/admin/login/code", data={"code": enrolled.at(clock.now)}, follow_redirects=False)
         assert ok.status_code == 303
-        assert security.admin_code_subject(ada["id"]) not in security._login_failures_by_account
+        assert security.authenticator_code_subject(ada["id"]) not in security._login_failures_by_account
     finally:
         security._login_failures_by_key.clear()
         security._login_failures_by_account.clear()

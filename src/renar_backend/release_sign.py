@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.530491
-Revised: 2026/12/09 00:20:14.423525
+Revised: 2026/12/14 03:00:17.538013
 
 ``uv run renar-backend-sign``: makes and checks the release signatures the
 one-click update trusts (minisign's format, see release_signature.py).
@@ -77,9 +77,21 @@ def read_secret(source: str) -> bytes:
     return parse_secret(text)
 
 
-def checkout_version(pyproject: Path = Path("pyproject.toml")) -> str:
-    with pyproject.open("rb") as f:
-        return tomllib.load(f)["project"]["version"]
+# The checkout this module lives in (src/renar_backend/ is two levels down).
+CHECKOUT_PYPROJECT = Path(__file__).resolve().parents[2] / "pyproject.toml"
+
+
+def checkout_version(pyproject: Path | None = None) -> str:
+    """The version this checkout declares, read from the checkout the module
+    lives in (not the working directory); a clear refusal when there is none."""
+    path = pyproject or CHECKOUT_PYPROJECT
+    try:
+        with path.open("rb") as f:
+            return tomllib.load(f)["project"]["version"]
+    except OSError as exc:
+        raise SystemExit(f"{path} can't be read ({exc}): sign and verify need a renar-backend checkout") from None
+    except (tomllib.TOMLDecodeError, KeyError) as exc:
+        raise SystemExit(f"{path} has no project version: {exc}") from None
 
 
 def signature_text(secret: bytes, tarball: Path, version: str, *, keys: tuple[ReleaseKey, ...] | None = None) -> str:

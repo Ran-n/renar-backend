@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/27 11:17:50.133869
-Revised: 2026/12/02 18:54:29.726422
+Revised: 2026/12/15 15:15:01.441798
 
 HTTP layer for TheTVDB v4 (tvdb_http.py) — previously the lowest-coverage
 module in the backend (35%, per TODO.md's Testing entry). Covers
@@ -146,6 +146,35 @@ def test_concurrent_logins_share_one_request(monkeypatch):
     assert len(posts) == 1
 
 
+def test_a_login_made_while_this_caller_waited_for_the_lock_is_reused(monkeypatch):
+    """The double check under the login lock, made deterministic: no token before
+    the lock, one by the time it is held (another thread logged in meanwhile)."""
+    seen = iter([None, "tok2"])
+    monkeypatch.setattr(tvdb_http, "_usable_token", lambda rejected: next(seen))
+
+    def no_login():
+        raise AssertionError("a token was there once the lock was held: no second login")
+
+    monkeypatch.setattr(tvdb_http, "_fetch_token", no_login)
+    assert tvdb_http._login() == "tok2"
+
+
+def test_a_caller_with_a_usable_token_does_not_wait_for_a_login_in_progress(monkeypatch):
+    """Regression: every caller queued behind the login lock, held for the whole
+    login with its retries, even when its own token was already good."""
+    tvdb_http._token, tvdb_http._token_expiry = "tok1", 1e12
+    results: list[str | None] = []
+    worker = threading.Thread(target=lambda: results.append(tvdb_http._login()))
+    tvdb_http._login_lock.acquire()  # a login is in progress
+    try:
+        worker.start()
+        worker.join(timeout=5)
+        assert results == ["tok1"]
+    finally:
+        tvdb_http._login_lock.release()
+        worker.join()
+
+
 def test_tvdb_get_returns_none_when_not_configured(monkeypatch):
     monkeypatch.setattr(settings, "tvdb_api_key", "")
     assert tvdb_http.tvdb_get("/series/1") is None
@@ -160,6 +189,14 @@ def test_tvdb_get_happy_path(monkeypatch):
     monkeypatch.setattr(tvdb_http, "_login", lambda rejected=None: "tok1")
     monkeypatch.setattr(tvdb_http.http_client, "get", lambda url, **kw: FakeResponse(200, {"data": {"name": "Dark"}}))
     assert tvdb_http.tvdb_get("/series/1") == {"name": "Dark"}
+
+
+@pytest.mark.parametrize("body", [[1, 2], {"data": ["a"]}, {"data": "text"}, {"nothing": 1}])
+def test_tvdb_get_answers_none_for_a_body_with_no_data_record(monkeypatch, body):
+    """Regression: a list or text where the record should be reached the callers' .get()."""
+    monkeypatch.setattr(tvdb_http, "_login", lambda rejected=None: "tok1")
+    monkeypatch.setattr(tvdb_http.http_client, "get", lambda url, **kw: FakeResponse(200, body))
+    assert tvdb_http.tvdb_get("/series/1") is None
 
 
 def test_tvdb_get_non_200_returns_none_and_logs_a_warning(monkeypatch, caplog):

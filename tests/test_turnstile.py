@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/08 23:27:20.734516
+Revised: 2026/12/13 21:54:47.713946
 
 Cloudflare Turnstile gate on /auth/register. Mocks the siteverify HTTP call
 (no real network dependency in the suite) — verify_turnstile() itself is a
@@ -408,6 +408,13 @@ def test_siteverify_answer_that_is_not_json_fails_the_check(monkeypatch, caplog)
     monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: answer)
     assert turnstile_module.verify_turnstile("token", None, secret_key="secret") is False
     assert "isn't JSON" in caplog.text
+
+
+def test_siteverify_answer_that_is_a_json_list_fails_the_check(monkeypatch, caplog):
+    answer = httpx.Response(200, json=["success"], request=httpx.Request("POST", "https://x"))
+    monkeypatch.setattr(turnstile_module.http_client, "post", lambda *a, **kw: answer)
+    assert turnstile_module.verify_turnstile("token", None, secret_key="secret") is False
+    assert "isn't an object" in caplog.text
 
 
 def test_expired_widget_session_is_unknown_before_it_is_purged(client):

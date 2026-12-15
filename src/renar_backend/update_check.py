@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.387223
-Revised: 2026/12/07 15:39:12.345643
+Revised: 2026/12/15 18:25:12.173817
 
 The server's side of the admin panel's one-click update: whether an update
 is available or blocked (``check``), getting it ready (``prepare``),
@@ -11,8 +11,11 @@ its last outcome (``last_result``).
 
 Two sources, picked by what the project directory is:
 
-* a **git checkout** (``.git`` present) fast-forwards to ``origin/master``.
-  Only a clean ``master`` with no unpushed commits is allowed: the rollback
+* a **git checkout** (``.git`` present) fast-forwards to the latest
+  release's tag, and only once that tag holds exactly the files of the signed
+  release tarball (git_release_check.py), so a hijacked remote can't hand it
+  unsigned code; commits on ``master`` after the last release wait for the
+  next one. Only a clean ``master`` with nothing the release lacks is allowed: the rollback
   is a ``git reset --hard`` to the old commit, which must never throw away
   uncommitted work (a second editor often has some in a checkout), and an
   update must never create a merge commit.
@@ -22,6 +25,9 @@ Two sources, picked by what the project directory is:
   the ``.tar.gz.b3`` BLAKE3 sum published with it, and the bytes match both.
   ``prepare`` checks the signature before downloading the tarball, then
   checks and unpacks it before the helper starts.
+
+Both modes read the latest release from every forge in ``settings.update_feeds``
+(release_feeds.py): the forges must agree on the newest tag.
 
 The server must be running under ``uv run be`` (uvicorn's reloader), which
 writes logs/be.pid: the update restarts the worker by changing files, never
@@ -42,6 +48,7 @@ import sys
 import tarfile
 import time
 import tomllib
+import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -51,8 +58,9 @@ from typing import BinaryIO
 import blake3
 import httpx
 
-from . import release_signature, self_update
+from . import git_release_check, release_feeds, release_signature, self_update
 from .config import settings
+from .deploy_remote import KEPT
 
 _log = logging.getLogger(__name__)
 
@@ -63,6 +71,7 @@ MAX_TARBALL_BYTES = 100 * 1024 * 1024
 _MIB = 1024 * 1024
 MAX_UNPACKED_BYTES = 300 * _MIB  # a release is source and lock files: a few MB
 MAX_NOTES_CHARS = 4000
+MAX_CHECKSUM_BYTES = 4096  # a .b3 file is one line: a sum and a file name
 STALE_LOCK_SECONDS = 15 * 60
 SERVER_PID_FILE = "be.pid"
 MODE_GIT = self_update.MODE_GIT
@@ -93,12 +102,13 @@ def work_dir(repo: Path | None = None) -> Path:
 class UpdateStatus:
     mode: str = MODE_TARBALL
     current_version: str = ""
-    # the newer version: the release's in tarball mode, origin/master's pyproject.toml in git mode
+    # the latest release's version (both modes; a git checkout moves to its tag)
     latest_version: str | None = None
     blocked_reason: str | None = None
     retryable: bool = False  # a failed lookup (release feed or git fetch): the page's check button says "Retry"
     checked_at: datetime = field(default_factory=lambda: datetime.now(UTC))  # when check() built this
     # tarball mode
+    release_tag: str = ""  # the latest release's tag, e.g. "v0.29.0" (both modes)
     release_url: str = ""  # the release's web page
     release_notes: str = ""
     tarball_url: str = ""
@@ -138,7 +148,7 @@ def mode_of(repo: Path | None = None) -> str:
 def parse_version(text: str) -> tuple[int, ...]:
     """``"v1.2.3"`` -> ``(1, 2, 3)``; anything else raises UpdateError."""
     parts = text.strip().removeprefix("v").split(".")
-    if not parts or not all(p.isdigit() for p in parts):
+    if not parts or not all(p.isascii() and p.isdigit() for p in parts):  # "²" is a digit to isdigit
         raise UpdateError(f"not a release version: {text!r}")
     return tuple(int(p) for p in parts)
 
@@ -159,8 +169,8 @@ def _http() -> httpx.Client:
 
 
 def check(current_version: str, repo: Path | None = None) -> UpdateStatus:
-    """The update state of ``repo``: against origin/master for a git
-    checkout, against the latest release otherwise. Every problem becomes
+    """The update state of ``repo``: against the latest release's tag for a
+    git checkout, against the latest release's tarball otherwise. Every problem becomes
     ``blocked_reason``; a failed check is never "Up to date"."""
     repo = _repo(repo)
     status = UpdateStatus(mode=mode_of(repo), current_version=current_version)
@@ -169,6 +179,7 @@ def check(current_version: str, repo: Path | None = None) -> UpdateStatus:
             status.branch = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
             status.head_sha = _git(repo, "rev-parse", "HEAD").strip()
         except GitError as exc:
+            _log.error("could not read the checkout's branch and commit: %s", exc)
             status.blocked_reason = str(exc)
             return status
     if lock_active(repo):
@@ -195,6 +206,7 @@ def _checked_out_clean(repo: Path, status: UpdateStatus) -> bool:
     try:
         porcelain = _git(repo, "status", "--porcelain")
     except GitError as exc:
+        _log.error("could not read the checkout's status: %s", exc)
         status.blocked_reason = str(exc)
         return False
     status.dirty_paths = [line[3:] for line in porcelain.splitlines() if line.strip()]
@@ -205,47 +217,39 @@ def _checked_out_clean(repo: Path, status: UpdateStatus) -> bool:
 
 
 def _check_git(repo: Path, status: UpdateStatus) -> None:
-    """Fetch origin's branch, then compare the checkout with it."""
+    """Fetch origin's tags, read the latest release from the forges, then compare
+    the checkout with that release's tag: a checkout only ever moves to a release."""
     if not _checked_out_clean(repo, status):
         return
     try:
-        _git(repo, "fetch", REMOTE, BRANCH)
+        _git(repo, "fetch", "--tags", REMOTE)
     except GitError as exc:
         _log.error("git fetch failed: %s", exc)
         status.blocked_reason = f"Couldn't check for updates: {exc}"
         status.retryable = True
         return
-    _compare_with_remote(repo, status)
+    if _found_release(status):
+        _compare_with_tag(repo, status)
 
 
-def _check_git_offline(repo: Path, status: UpdateStatus) -> None:
-    """Compare the checkout with the origin branch already on disk, no fetch."""
-    if _checked_out_clean(repo, status):
-        _compare_with_remote(repo, status)
-
-
-def _compare_with_remote(repo: Path, status: UpdateStatus) -> None:
-    ref = f"{REMOTE}/{BRANCH}"
+def _compare_with_tag(repo: Path, status: UpdateStatus) -> None:
+    tag = status.release_tag
     try:
-        status.remote_sha = _git(repo, "rev-parse", ref).strip()
-        if _git(repo, "rev-list", f"{ref}..HEAD").strip():
-            status.blocked_reason = "Local commits not pushed; an update would need a merge."
+        status.remote_sha = _git(repo, "rev-parse", f"{tag}^{{commit}}").strip()
+        ahead = int(_git(repo, "rev-list", "--count", f"{tag}..HEAD").strip() or 0)
+        status.behind_count = int(_git(repo, "rev-list", "--count", f"HEAD..{tag}").strip() or 0)
+        if status.behind_count and ahead:
+            status.behind_count = 0
+            status.blocked_reason = (
+                f"This checkout has commits that release {tag} doesn't; an update would need a merge."
+            )
             return
-        status.behind_count = int(_git(repo, "rev-list", "--count", f"HEAD..{ref}").strip() or 0)
         if status.behind_count:
-            log = _git(repo, "log", f"--max-count={MAX_LISTED_COMMITS}", "--format=%h %s", f"HEAD..{ref}")
+            log = _git(repo, "log", f"--max-count={MAX_LISTED_COMMITS}", "--format=%h %s", f"HEAD..{tag}")
             status.behind = log.splitlines()
-            status.latest_version = _version_at(repo, ref)
     except GitError as exc:
-        status.blocked_reason = str(exc)
-
-
-def _version_at(repo: Path, ref: str) -> str | None:
-    try:
-        return tomllib.loads(_git(repo, "show", f"{ref}:pyproject.toml"))["project"]["version"]
-    except (GitError, tomllib.TOMLDecodeError, KeyError) as exc:
-        _log.error("can't read the version at %s: %s", ref, exc)
-        return None
+        _log.error("release tag %s can't be read from %s: %s", tag, REMOTE, exc)
+        status.blocked_reason = f"The release tag {tag} can't be read from {REMOTE}: {exc}"
 
 
 def _git_exe() -> str:
@@ -253,6 +257,19 @@ def _git_exe() -> str:
     if git is None:
         raise GitError("git is not installed or not on PATH")
     return git
+
+
+def _git_bytes(repo: Path, *args: str) -> bytes:
+    """A git command's raw output (``git archive``), with _git's error handling."""
+    try:
+        proc = subprocess.run(  # nosec B603  # fixed argv, no shell
+            [_git_exe(), *args], cwd=repo, capture_output=True, timeout=GIT_TIMEOUT_SECONDS, check=False
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        raise GitError(f"git {args[0]} failed: {exc}") from exc
+    if proc.returncode != 0:
+        raise GitError(f"git {' '.join(args)} failed: {proc.stderr.decode('utf-8', 'replace').strip()}")
+    return proc.stdout
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -277,73 +294,74 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _check_release(status: UpdateStatus) -> None:
-    current_version = status.current_version
     try:
-        parse_version(current_version)
+        parse_version(status.current_version)
     except UpdateError as exc:
+        _log.warning("the running version %r can't be compared: %s", status.current_version, exc)
         status.blocked_reason = f"The running version can't be compared: {exc}"
         return
+    _found_release(status)
+
+
+def _found_release(status: UpdateStatus) -> bool:
+    """Read the latest release every answering forge agrees on into ``status``;
+    False, with ``blocked_reason`` set, when there is none to use."""
+    if settings.update_release_url:
+        _log.warning("UPDATE_RELEASE_URL is ignored: the update check reads UPDATE_FEEDS; remove it from .env")
     try:
         with _http() as client:
-            response = client.get(settings.update_release_url, headers={"Accept": "application/json"})
-        response.raise_for_status()
-        release = response.json()
-    except (httpx.HTTPError, ValueError) as exc:
-        _log.error("release lookup at %s failed: %s", settings.update_release_url, exc)
-        status.blocked_reason = f"Couldn't check for updates: {exc}"
-        status.retryable = True
-        return
-    try:
+            release = release_feeds.latest(client, settings.update_feeds)
         _read_release(release, status)
-    except UpdateError as exc:
-        _log.error("unusable latest release at %s: %s", settings.update_release_url, exc)
+    except release_feeds.FeedError as exc:
+        _log.warning("the release feeds can't be read: %s", exc)
         status.blocked_reason = str(exc)
+        status.retryable = exc.retryable
+        return False
+    except UpdateError as exc:
+        _log.error("unusable latest release: %s", exc)
+        status.blocked_reason = str(exc)
+        return False
+    return True
 
 
-def _read_release(release: object, status: UpdateStatus) -> None:
-    if not isinstance(release, dict) or not isinstance(release.get("tag_name"), str):
-        raise UpdateError("The release feed answered without a tag_name.")
-    version = release["tag_name"].strip().removeprefix("v")
+def _read_release(release: release_feeds.Release, status: UpdateStatus) -> None:
+    version = release.tag.removeprefix("v")
     parse_version(version)
     status.latest_version = version
-    status.release_url = str(release.get("html_url") or "")
-    status.release_notes = _clip_notes(str(release.get("body") or ""))
-    assets = _asset_urls(release.get("assets") or [])
+    status.release_tag = release.tag
+    status.release_url = release.page_url
+    status.release_notes = _clip_notes(release.notes)
     name = tarball_name(version)
-    if name not in assets or f"{name}.b3" not in assets:
+    if name not in release.assets or f"{name}.b3" not in release.assets:
         raise UpdateError(f"Release {version} has no {name} with its {name}.b3 checksum.")
-    if f"{name}.minisig" not in assets:
+    if f"{name}.minisig" not in release.assets:
         raise UpdateError(f"Blocked: the release isn't signed with this server's key (no {name}.minisig).")
-    status.tarball_url = assets[name]
-    status.checksum_url = assets[f"{name}.b3"]
-    status.signature_url = assets[f"{name}.minisig"]
+    status.tarball_url = release.assets[name]
+    status.checksum_url = release.assets[f"{name}.b3"]
+    status.signature_url = release.assets[f"{name}.minisig"]
 
 
 def _clip_notes(notes: str) -> str:
     return notes if len(notes) <= MAX_NOTES_CHARS else notes[:MAX_NOTES_CHARS] + "\n…"
 
 
-def _asset_urls(assets: list) -> dict:
-    """Download URL by asset name, for the entries that carry one."""
-    return {
-        a.get("name"): a.get("browser_download_url")
-        for a in assets
-        if isinstance(a, dict) and a.get("browser_download_url")
-    }
-
-
 # ---- prepare ----------------------------------------------------------------
 
 
 def prepare(status: UpdateStatus, repo: Path | None = None) -> Path | None:
-    """Tarball mode: download the release tarball, check it against its
-    ``.b3`` sum and unpack it into the work dir's ``stage``; returns that
-    directory. Git mode has nothing to get ready (the fetch already ran):
-    returns None. The caller holds the lock. Any problem raises UpdateError."""
+    """Download the release tarball and check it against its signature and
+    ``.b3`` sum. Tarball mode unpacks it into the work dir's ``stage`` and
+    returns that directory. Git mode checks that the release tag holds exactly
+    the tarball's files (git_release_check.py) and returns None: the helper then
+    fast-forwards to the tag's commit. The caller holds the lock. Any problem
+    raises UpdateError, before a file of the server moves."""
     repo = _repo(repo)
     if not status.available:
         raise UpdateError("Nothing newer to install.")
     if status.mode == MODE_GIT:
+        if not _checked_out_clean(repo, status):  # edited since the check: the update would overwrite them
+            raise UpdateError(status.blocked_reason)
+        _verify_tag(status, repo)
         return None
     work = work_dir(repo)
     stage = work / self_update.STAGE_DIR
@@ -362,6 +380,24 @@ def prepare(status: UpdateStatus, repo: Path | None = None) -> Path | None:
     return stage
 
 
+def _verify_tag(status: UpdateStatus, repo: Path) -> None:
+    work = work_dir(repo)
+    work.mkdir(parents=True, exist_ok=True)
+    tarball = work / tarball_name(status.latest_version)
+    _fetch_checked(status, tarball)
+    try:
+        # The commit the check saw, which the helper installs, not the tag as it is now:
+        # a tag moved in between must not get a different commit verified.
+        git_release_check.check(
+            tarball, status.release_tag, lambda _tag: _git_bytes(repo, "archive", "--format=tar", status.remote_sha)
+        )
+    except (git_release_check.SourceMismatch, GitError) as exc:
+        _log.error("refusing the update to %s: %s", status.release_tag, exc)
+        raise UpdateError(f"Blocked at {git_release_check.STEP}: {exc}") from exc
+    finally:
+        tarball.unlink(missing_ok=True)
+
+
 def _fetch_checked(status: UpdateStatus, tarball: Path) -> None:
     """Download the release tarball to ``tarball`` after its signature is
     checked to state its sum, and check the bytes against both; on any
@@ -375,19 +411,43 @@ def _fetch_checked(status: UpdateStatus, tarball: Path) -> None:
             raise UpdateError(f"{tarball.name} doesn't match its BLAKE3 sum (got {actual}, expected {expected}).")
         _check_signed_file(signed, blake2b, tarball.name)
     except httpx.HTTPError as exc:
-        tarball.unlink(missing_ok=True)
+        _discard(tarball)
         raise UpdateError(f"Couldn't download the release: {exc}") from exc
+    except OSError as exc:  # the disk, e.g. full: the partial file must not stay in the work dir
+        _discard(tarball)
+        raise UpdateError(f"Couldn't save the release: {exc}") from exc
     except UpdateError:
-        tarball.unlink(missing_ok=True)
+        _discard(tarball)
         raise
     _log.info("downloaded %s, BLAKE3 %s, signature checked", tarball.name, actual)
 
 
+def _discard(tarball: Path) -> None:
+    """Remove a partial or refused download. A failure here is logged: it must
+    not hide the error that caused the removal."""
+    try:
+        tarball.unlink(missing_ok=True)
+    except OSError:
+        _log.exception("could not remove the partial download %s", tarball)
+
+
+def _small_text(client: httpx.Client, url: str, *, cap: int, file_name: str) -> str:
+    """A small release file's text, read no further than ``cap`` bytes: a hijacked
+    forge answering with a huge body is refused before it is held in memory."""
+    with client.stream("GET", url) as response:
+        response.raise_for_status()
+        body = bytearray()
+        for chunk in response.iter_bytes():
+            body += chunk
+            if len(body) > cap:
+                raise UpdateError(f"{file_name} is over {cap} bytes.")
+    return body.decode("utf-8", errors="replace")
+
+
 def _expected_sum(client: httpx.Client, url: str, name: str) -> str:
-    response = client.get(url)
-    response.raise_for_status()
+    text = _small_text(client, url, cap=MAX_CHECKSUM_BYTES, file_name=f"{name}.b3")
     # b3sum format: "<64 hex>  <file name>"
-    for line in response.text.splitlines():
+    for line in text.splitlines():
         fields = line.split()
         if len(fields) >= 2 and fields[-1].lstrip("*") == name:
             return fields[0].lower()
@@ -401,13 +461,12 @@ def _signed_statement(
 ) -> tuple[release_signature.Minisig, release_signature.ReleaseKey]:
     """The release's signature, checked to be by a built-in key and to state
     this version, file and sum, before a byte of the tarball is fetched."""
-    response = client.get(status.signature_url)
-    response.raise_for_status()
-    if len(response.content) > release_signature.MAX_SIGNATURE_BYTES:
-        raise UpdateError(f"{name}.minisig is over {release_signature.MAX_SIGNATURE_BYTES} bytes.")
+    text = _small_text(
+        client, status.signature_url, cap=release_signature.MAX_SIGNATURE_BYTES, file_name=f"{name}.minisig"
+    )
     try:
         statement = release_signature.Statement(status.latest_version, name, blake3_hex)
-        return release_signature.check_statement(response.text, statement)
+        return release_signature.check_statement(text, statement)
     except release_signature.SignatureError as exc:
         raise UpdateError(f"Blocked: the release isn't signed with this server's key ({exc}).") from exc
 
@@ -454,6 +513,16 @@ def _refuse_a_bomb(tar: tarfile.TarFile) -> None:
         )
 
 
+def _check_staged_entries(stage: Path, name: str) -> None:
+    """The files every release has are there, and none of the server's own state
+    (.env, media/, logs/ ...: deploy_remote.KEPT), which a release never replaces."""
+    for required in ("pyproject.toml", "uv.lock", "alembic.ini", f"src/{PACKAGE}/__init__.py"):
+        if not (stage / required).is_file():
+            raise UpdateError(f"{name} has no {required}.")
+    if kept := sorted(entry for entry in KEPT if (stage / entry).exists()):
+        raise UpdateError(f"{name} holds {', '.join(kept)}, which an update must never replace.")
+
+
 def _unpack(tarball: Path, stage: Path, version: str) -> None:
     unpacked = stage.parent / f"{self_update.STAGE_DIR}.unpack"
     shutil.rmtree(unpacked, ignore_errors=True)
@@ -471,9 +540,7 @@ def _unpack(tarball: Path, stage: Path, version: str) -> None:
     os.replace(roots[0], stage)
     unpacked.rmdir()
     (stage / "PKG-INFO").unlink(missing_ok=True)  # sdist metadata, not a project file
-    for required in ("pyproject.toml", "uv.lock", "alembic.ini", f"src/{PACKAGE}/__init__.py"):
-        if not (stage / required).is_file():
-            raise UpdateError(f"{tarball.name} has no {required}.")
+    _check_staged_entries(stage, tarball.name)
     try:
         found = tomllib.loads((stage / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     except (tomllib.TOMLDecodeError, KeyError) as exc:
@@ -540,14 +607,51 @@ def lock_active(repo: Path | None = None) -> bool:
     died) and is removed, logged at WARNING."""
     path = _lock_path(repo)
     try:
-        age = time.time() - path.stat().st_mtime
+        seen = path.stat()
     except FileNotFoundError:
         return False
+    age = time.time() - seen.st_mtime
     if age < STALE_LOCK_SECONDS:
         return True
     _log.warning("removing stale self-update lock (%d min old)", age // 60)
-    path.unlink(missing_ok=True)  # a concurrent check may have removed it already
-    return False
+    return _clear_stale(path, seen)
+
+
+def _clear_stale(path: Path, seen: os.stat_result) -> bool:
+    """Remove the stale lock ``seen`` describes, unless another taker has
+    replaced it since: a fresh lock is never deleted. The stale file is first
+    renamed to a unique name, so the file removed is the one judged; a check
+    followed by a delete would leave a window for a fresh lock to be deleted
+    in. Returns True when a fresh lock is there instead, False when the path
+    is now free."""
+    aside = path.with_name(f"{path.name}.{uuid.uuid4().hex}.stale")
+    try:
+        os.replace(path, aside)
+    except FileNotFoundError:
+        return False  # a concurrent check removed it already
+    except OSError as exc:
+        _log.error("could not clear the stale self-update lock: %s; treating it as held", exc)
+        return True
+    taken = os.stat(aside)
+    if (taken.st_ino, taken.st_mtime_ns) == (seen.st_ino, seen.st_mtime_ns):
+        aside.unlink(missing_ok=True)
+        return False
+    return _put_back(aside, path)
+
+
+def _put_back(aside: Path, path: Path) -> bool:
+    """A fresh lock was moved aside by mistake: link it back under its own name.
+    ``os.link`` never overwrites, so a lock taken meanwhile is kept. Always True:
+    the lock is held."""
+    try:
+        os.link(aside, path)
+    except OSError as exc:
+        _log.error(
+            "a fresh self-update lock was moved aside and could not be put back (%s); it is kept at %s", exc, aside
+        )
+        return True
+    aside.unlink(missing_ok=True)
+    return True
 
 
 def take_lock(repo: Path | None = None) -> bool:

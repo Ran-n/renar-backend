@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.223079
-Revised: 2026/12/08 23:52:54.466981
+Revised: 2026/12/15 15:37:29.464360
 
 The admin panel's one-click server update, as a detached helper process.
 
@@ -20,8 +20,9 @@ running code consistent at each moment, the order is:
            non-code files in place; the reloader only watches src/, so
            nothing restarts yet
 2. sync    ``uv sync --locked`` (``--no-dev`` when the server runs without dev deps)
-3. migrate ``uv run --no-sync alembic upgrade head`` (one transaction:
-           a failure leaves the schema as it was)
+3. migrate ``uv run --no-sync alembic upgrade head`` (one transaction,
+           except that a revision's autocommit block, ``ALTER TYPE ... ADD
+           VALUE``, commits the revisions before it)
 4. swap    put the new src/ in place, then touch the package's __init__.py
            so the reloader restarts
 5. verify  the new worker writes logs/be-worker.json on startup; wait for a
@@ -32,8 +33,11 @@ Steps 1 and 4 depend on the source (``--mode``):
 
 * ``git``: stage is ``git checkout <to> -- pyproject.toml uv.lock
   alembic.ini alembic``, swap is ``git merge --ff-only <to>``, and the
-  rollback is ``git reset --hard <from>`` (safe: the tree was clean, a
-  precondition update_check enforces).
+  rollback is ``git reset --hard <from>``. The tree was clean when the update
+  was checked, and stage and rollback check again that HEAD is still where
+  the update put it and that nothing but the staged files changed: an edit or
+  a commit made meanwhile is never reset away (the rollback stops instead,
+  and the checkout is left for a person).
 * ``tarball``: update_check.prepare() has unpacked the release into
   ``.self-update/stage``. Every change is a rename between the stage, the
   project and ``.self-update/previous`` (one filesystem, so nothing is
@@ -43,8 +47,9 @@ Steps 1 and 4 depend on the source (``--mode``):
   reverse order and deletes entries the old release didn't have. After a
   success ``previous`` keeps the old files until the next update.
 
-Any failure rolls back: ``alembic downgrade <from revision>`` if step 3 ran
-(with the new scripts, still in place), the source's restore, ``uv sync``
+Any failure rolls back: ``alembic downgrade <from revision>`` if step 3 started
+(with the new scripts, still in place; a no-op when a failed upgrade committed
+nothing), the source's restore, ``uv sync``
 again, touch, and wait for the old version. The outcome lands in
 logs/self-update-last.json (``ok`` / ``rolled_back`` / ``failed``), every
 command's output in logs/self-update-<timestamp>.log, and the lock
@@ -184,7 +189,19 @@ class GitSource:
     def begin(self) -> None:
         pass
 
+    def _require_untouched(self, step: str, heads: tuple[str, ...]) -> None:
+        """Refuse ``step`` unless HEAD is one of ``heads`` and the only changes are
+        the staged files: a reset now would throw away someone's commit or edit."""
+        head = self.run([self.git, "rev-parse", "HEAD"], step).strip()
+        if head not in heads:
+            raise StepFailed(step, f"HEAD moved to {head[:12]} during the update; nothing was reset")
+        changed = [line[3:] for line in self.run([self.git, "status", "--porcelain"], step).splitlines() if line]
+        foreign = [path for path in changed if path.split("/", 1)[0] not in GIT_STAGED_PATHS]
+        if foreign:
+            raise StepFailed(step, f"files changed during the update ({', '.join(foreign[:5])}); nothing was reset")
+
     def stage(self) -> None:
+        self._require_untouched("stage", (self.from_sha,))
         listed = self.run([self.git, "ls-tree", "--name-only", self.to_sha, "--", *GIT_STAGED_PATHS], "stage")
         present = [p for p in listed.split() if p]
         if present:
@@ -194,6 +211,7 @@ class GitSource:
         self.run([self.git, "merge", "--ff-only", self.to_sha], "swap")
 
     def restore(self) -> None:
+        self._require_untouched("rollback-reset", (self.from_sha, self.to_sha))
         self.run([self.git, "reset", "--hard", self.from_sha], "rollback-reset")
 
     def finish(self) -> None:
@@ -331,17 +349,17 @@ class Updater:
 
     def renew_lock(self) -> None:
         """Keep the lock from going stale (update_check.STALE_LOCK_SECONDS)
-        while a long update is still at work."""
+        while a long update is still at work. A failure is logged, not raised:
+        the step that is running matters more than the renewal."""
         try:
             os.utime(self.logs / LOCK_FILE)
         except FileNotFoundError:
             _log.warning("the lock file is gone; nothing stops a second update from starting")
+        except OSError as exc:
+            _log.error("could not renew the lock: %s; a second update could start once it goes stale", exc)
 
     def release_lock(self) -> None:
-        try:
-            (self.logs / LOCK_FILE).unlink()
-        except FileNotFoundError:
-            _log.warning("lock file already gone")
+        _remove_lock(self.logs / LOCK_FILE)
 
     def sync_cmd(self) -> list[str]:
         cmd = [self.uv, "sync", "--locked"]
@@ -374,8 +392,10 @@ class Updater:
         self.run(self.sync_cmd(), "sync")
 
     def migrate(self) -> None:
-        self.run([self.uv, "run", "--no-sync", "alembic", "upgrade", "head"], "migrate")
+        # Set first: a failed upgrade may have committed the revisions before an
+        # autocommit block, and the old code can't run on them.
         self.migrated = True
+        self.run([self.uv, "run", "--no-sync", "alembic", "upgrade", "head"], "migrate")
 
     def swap(self) -> float:
         self.source.swap()
@@ -432,7 +452,10 @@ class Updater:
         try:
             data = json.loads((self.logs / WORKER_MARKER).read_text(encoding="utf-8"))
             return float(data["started_at"])
-        except (OSError, ValueError, KeyError, TypeError):
+        except FileNotFoundError:
+            return None  # no worker has written its marker yet: the normal state while it starts
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            _log.warning("unreadable %s, so no worker can be confirmed from it: %s", WORKER_MARKER, exc)
             return None
 
     # ---- orchestration ----------------------------------------------------
@@ -440,29 +463,40 @@ class Updater:
     def update(self) -> str:
         self.write_status("running")
         try:
-            self.source.begin()
-            self.from_revision = self.current_revision()
-            self.source.stage()
-            self.sync()
-            self.migrate()
-            since = self.swap()
-            self.wait_healthy(self.to_version, since, "verify")
+            self.execute_steps()
         except StepFailed as failure:
             _log.error("update failed at %s; rolling back to %s", failure.step, self.from_version)
-            try:
-                self.rollback()
-            except StepFailed as rollback_failure:
-                _log.error("rollback failed: %s", rollback_failure)
-                self.write_status("failed", failure.step, f"{failure}; rollback: {rollback_failure}")
-                return "failed"
-            finally:
-                self.source.finish()
-            self.write_status("rolled_back", failure.step, str(failure))
-            return "rolled_back"
+            return self.roll_back_after(failure.step, str(failure))
+        except Exception as exc:  # e.g. a PermissionError escaping the swap: the same rollback as a failed step
+            _log.exception("update failed unexpectedly; rolling back to %s", self.from_version)
+            return self.roll_back_after("helper", repr(exc))
         self.source.finish()
         self.write_status("ok")
         _log.info("updated %s -> %s", self.from_version, self.to_version)
         return "ok"
+
+    def execute_steps(self) -> None:
+        self.source.begin()
+        self.from_revision = self.current_revision()
+        self.source.stage()
+        self.sync()
+        self.migrate()
+        since = self.swap()
+        self.wait_healthy(self.to_version, since, "verify")
+
+    def roll_back_after(self, step: str, error: str) -> str:
+        """Roll the update back and record the outcome: ``rolled_back`` when the
+        old release is back and verified, ``failed`` when that didn't work."""
+        try:
+            self.rollback()
+        except Exception as rollback_failure:  # any error here still ends in a status, never a half-swapped tree
+            _log.exception("rollback failed: %s", rollback_failure)
+            self.write_status("failed", step, f"{error}; rollback: {rollback_failure}")
+            return "failed"
+        finally:
+            self.source.finish()
+        self.write_status("rolled_back", step, error)
+        return "rolled_back"
 
     def rollback(self) -> None:
         refusal = self.rollback_downgrade()
@@ -486,7 +520,12 @@ class Updater:
     def rollback_downgrade(self) -> StepFailed | None:
         """Downgrade the schema when this update migrated it. A failure is logged
         and returned, not raised, so the caller still restores the old files."""
-        if not (self.migrated and self.from_revision):
+        if not self.migrated:
+            return None
+        if self.from_revision is None:
+            _log.warning(
+                "[rollback-migrate] the schema was migrated but its previous revision is unknown; not downgraded"
+            )
             return None
         try:
             # The downgrade scripts are the new ones, still in place.
@@ -520,26 +559,45 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return args
 
 
+def _remove_lock(path: Path) -> None:
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        _log.warning("lock file already gone")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    lock = Path(args.repo).resolve() / "logs" / LOCK_FILE
+    try:
+        return _run_update(args)
+    finally:
+        # Freed on every path, including a log file that can't be opened before the update starts.
+        _remove_lock(lock)
+
+
+def _run_update(args: argparse.Namespace) -> int:
     log_path = Path(args.log_path)
     log_path.parent.mkdir(parents=True, exist_ok=True)
     handler = logging.FileHandler(log_path, encoding="utf-8")
     handler.setFormatter(logging.Formatter(_LOG_FORMAT, "%Y-%m-%d %H:%M:%S"))
     _log.addHandler(handler)
     _log.setLevel(logging.INFO)
-    updater = Updater(args, log_path)
     try:
-        result = updater.update()
-    except Exception as exc:  # anything unforeseen still ends in a status and no lock
-        _log.exception("self-update crashed")
-        updater.write_status("failed", "helper", repr(exc))
-        result = "failed"
+        result = _update_or_fail(Updater(args, log_path))
     finally:
-        updater.release_lock()
         _log.removeHandler(handler)  # closed but still attached, it would reopen the file
         handler.close()
     return 0 if result == "ok" else 1
+
+
+def _update_or_fail(updater: Updater) -> str:
+    try:
+        return updater.update()
+    except Exception as exc:  # anything unforeseen still ends in a status and no lock
+        _log.exception("self-update crashed")
+        updater.write_status("failed", "helper", repr(exc))
+        return "failed"
 
 
 if __name__ == "__main__":

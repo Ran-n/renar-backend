@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.289705
-Revised: 2026/12/09 00:06:38.413502
+Revised: 2026/12/14 04:33:16.939144
 
 users/credentials.py: which account a username-or-email opens, that an
 unknown one costs the same as a wrong password, and that every credential
@@ -150,14 +150,9 @@ def test_renaming_does_not_give_the_account_a_new_budget(guard_on, client, alice
     assert _login(client, "alicia").status_code == 401
 
 
-def test_name_in_another_case_does_not_reset_an_account_budget(guard_on, client):
+def test_every_spelling_of_a_name_spends_one_budget(guard_on, client):
     register(client, "bob")
-    other = register(client, "other")
-    _set(other["id"], username="BOB")
-    _fail(client, "BOB", "BOB")
-    assert _login(client, "bob").status_code == 200
-    _fail(client, "BOB")
-    assert _login(client, "other@example.com").status_code == 401  # 3 failures: out of budget
+    assert _fail(client, "BOB", " Bob ", "b0b", "bob") == [401, 401, 401, 429]
 
 
 def test_signing_in_clears_the_budget(guard_on, client, alice):
@@ -180,7 +175,7 @@ def test_resetting_the_backoff_clears_every_budget_of_the_account(guard_on, clie
     body = {"current_password": "wrong-password", "new_password": NEW_PASSWORD}
     for _ in range(3):
         client.post("/auth/change_password", json=body, headers=headers)
-    code_budget = security.admin_code_subject(user["id"])
+    code_budget = security.authenticator_code_subject(user["id"])
     for _ in range(3):
         security.check_guess_allowed(code_budget, "testclient")
     with SessionLocal() as db:
@@ -251,3 +246,18 @@ def test_a_slowed_wrong_password_holds_no_pooled_connection(guard_on, client, al
         assert _login_from(client, f"192.0.2.{n + 1}", "wrong-password") == 401
     assert _login_from(client, "192.0.2.50", "wrong-password") == 401
     assert held_during_wait and all(held == 0 for held in held_during_wait)
+
+
+def test_a_username_and_an_address_spend_one_account_budget(guard_on, client, alice, monkeypatch):
+    """Regression: the account-wide penalty read only the typed string, so a
+    username and an e-mail were two budgets. Failures spread over both
+    spellings now reach the account's one budget and are slowed."""
+    real_current = site_settings.current
+    monkeypatch.setattr(site_settings, "current", lambda: _SmallAccountBudget(real_current()))
+    waits: list[float] = []
+    monkeypatch.setattr(security.time, "sleep", waits.append)
+    monkeypatch.setattr(security, "_ACCOUNT_CEILING_PENALTY_SECONDS", 0.5)
+
+    assert _fail(client, "alice", "alice", "alice@example.com") == [401, 401, 401]
+
+    assert waits == [0.5]

@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/25 00:00:00.000000
-Revised: 2026/12/07 15:39:14.478957
+Revised: 2026/12/14 03:35:39.119963
 
-Stresses the `users/renar_import.py` reconcile-lock fix (`with_for_update` +
+Stresses the `users/renar_import_library.py` reconcile-lock fix (`with_for_update` +
 per-row commit — see docs/design-decisions.md's "Renar-export reconcile
 locks the row and commits per entry") against a real server on a real
 socket, with a real thread pool firing real HTTP requests — no
@@ -27,6 +27,8 @@ import httpx
 import py7zr
 import pytest
 
+from renar_backend.users import export_format
+
 from .conftest import register_and_login
 
 pytestmark = [pytest.mark.integration, pytest.mark.load]
@@ -38,6 +40,7 @@ _PATCH_ATTEMPTS_PER_SHOW = 3
 def _library_7z(rows: list[dict]) -> bytes:
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr("{}", "profile.json")
         zf.writestr(json.dumps(rows), "library.json")
     return buf.getvalue()
@@ -109,8 +112,8 @@ def _seed_tracked_shows(client: httpx.Client, headers: dict, tmdb_ids: list[int]
 def _reconcile_archive(tmdb_ids: list[int]) -> bytes:
     return _library_7z([
         {
-            "media_type": "tv_show",
-            "tmdb_id": tmdb_id,
+            "source": "series",
+            "ref": str(tmdb_id),
             "title": f"Show {tmdb_id}",
             "status": "watching",
             "rating": (tmdb_id % 100) + 1,

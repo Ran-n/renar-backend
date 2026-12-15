@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:12.015226
+Revised: 2026/12/15 15:41:10.657623
 
 Periodic-task tracking: each background task (see TASKS) is independently
 enabled, independently scheduled, and reports its own run status — one
@@ -14,10 +14,14 @@ also affecting notifications.
 
 Public surface:
 - `is_enabled(task_key)` / `get_interval_minutes(task_key)` — short-TTL
-  cached reads; used in the task loop and in AbuseGuardMiddleware's
-  per-request strike-cleanup gate (same pattern as site_settings.current()).
+  cached reads; used by the task loops (books_periodic.py, social/notifier.py)
+  and site_cli.py (same pattern as site_settings.current()).
 - `enable_task(task_key)` / `disable_task(task_key)` / `set_interval_minutes(task_key, minutes)`
   — admin writes; invalidate the cache.
+- `switch(task_key, enabled=…)` / `change_interval(task_key, minutes)` — the
+  same writes for a task key an operator typed (the admin page, the
+  ``site-task`` and ``site-task-interval`` commands): refused when the key or
+  the interval isn't one.
 - `record_run(task_key, started_at, status, detail)` — upsert the outcome of
   a run. Never raises — a tracking failure must not take down the task loop.
 - `list_runs()` — every task's current row, for the admin page; raises when
@@ -29,9 +33,12 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 
+from sqlalchemy.dialects.postgresql import insert
+
 from .database import SessionLocal
 from .models import PeriodicTaskRun, utcnow
 from .negative_cache import failed_load_stamp
+from .refusal import ActionRefused
 
 _log = logging.getLogger(__name__)
 
@@ -110,6 +117,15 @@ TASKS: list[TaskSpec] = [
         360,
     ),
     TaskSpec(
+        "title_gc",
+        "Title cleanup",
+        "Delete stub titles that an answer showed (search, trending, details) and that no "
+        "library entry, comment, review, list, rating or link keeps, once they were not seen "
+        "for 30 days; then forget people no title references.",
+        "General",
+        1440,
+    ),
+    TaskSpec(
         "unmatched_title_retry",
         "Unmatched title retry",
         "Re-attempt a TMDB match for every title that came out of an import "
@@ -118,9 +134,29 @@ TASKS: list[TaskSpec] = [
         "General",
         360,
     ),
+    TaskSpec(
+        "adaptations_refresh",
+        "Adaptations refresh",
+        "Ask Wikidata again which films and series are based on which books, for the "
+        "titles whose links are 30 days old (oldest first, 200 a run).",
+        "Books",
+        1440,
+    ),
+    TaskSpec(
+        "book_edition_guess",
+        "Book edition guess",
+        "Guess the edition of books added while Open Library was down, in their "
+        "reader's language (oldest first, 200 a run; stops while Open Library is down).",
+        "Books",
+        1440,
+    ),
 ]
 
 _TASKS_BY_KEY = {t.key: t for t in TASKS}
+
+# The poll intervals an operator may set, in minutes.
+INTERVAL_MIN = 1
+INTERVAL_MAX = 10080  # one week
 
 
 @dataclass(frozen=True)
@@ -149,27 +185,37 @@ def _load_state() -> dict[str, _TaskState]:
     return state
 
 
+def _default_interval(task_key: str) -> int:
+    spec = _TASKS_BY_KEY.get(task_key)
+    return spec.interval_minutes if spec else 60
+
+
 def _state(task_key: str) -> _TaskState:
+    """The task's state. A failed load keeps the last state that loaded; when
+    none ever loaded, the state is None and the task is reported disabled, so
+    a task the DB disabled never starts while the DB can't be read. The load is
+    retried once per FAILURE_TTL, from the stamp alone (a failed load leaves
+    the cache empty)."""
     global _state_cache, _state_cache_ts
     now = time.time()
-    if _state_cache is None or now - _state_cache_ts >= _CACHE_TTL:
+    if now - _state_cache_ts >= _CACHE_TTL:
         try:
             _state_cache = _load_state()
             _state_cache_ts = now
         except Exception:
-            _log.exception("could not load periodic task state; using defaults")
-            if _state_cache is None:
-                _state_cache = _defaults()
+            _log.exception("could not load periodic task state; keeping the last known state")
             _state_cache_ts = failed_load_stamp(now, _CACHE_TTL)
-    spec = _TASKS_BY_KEY.get(task_key)
-    return _state_cache.get(task_key) or _TaskState(True, spec.interval_minutes if spec else 60)
+    if _state_cache is None:
+        return _TaskState(False, _default_interval(task_key))
+    return _state_cache.get(task_key) or _TaskState(True, _default_interval(task_key))
 
 
 def is_enabled(task_key: str) -> bool:
     """Whether `task_key` should run, refreshed from the DB at most every 5s.
 
-    Defaults to True (unknown/new task, or table unreachable) so a task never
-    silently stops running just because tracking failed to load.
+    False while the state has never loaded (the DB unreachable from the start):
+    no task runs until it can be read. A key missing from a loaded state is a
+    task never toggled, so it runs with its default.
     """
     return _state(task_key).enabled
 
@@ -186,15 +232,17 @@ def _invalidate() -> None:
 
 def _write_task_fields(task_key: str, **fields) -> None:
     """Upsert the task's row with ``fields`` and drop the cached state."""
-    with SessionLocal() as db:
-        row = db.get(PeriodicTaskRun, task_key)
-        if row is None:
-            db.add(PeriodicTaskRun(task_key=task_key, **fields))
-        else:
-            for name, value in fields.items():
-                setattr(row, name, value)
-        db.commit()
+    _upsert(task_key, **fields)
     _invalidate()
+
+
+def _upsert(task_key: str, **fields) -> None:
+    """One INSERT … ON CONFLICT: two first writes of a task's row (a toggle and a
+    run's record) can't both insert it and fail on its key."""
+    with SessionLocal() as db:
+        statement = insert(PeriodicTaskRun).values(task_key=task_key, **fields)
+        db.execute(statement.on_conflict_do_update(index_elements=[PeriodicTaskRun.task_key], set_=fields))
+        db.commit()
 
 
 def enable_task(task_key: str) -> None:
@@ -206,31 +254,36 @@ def disable_task(task_key: str) -> None:
 
 
 def set_interval_minutes(task_key: str, minutes: int) -> None:
-    with SessionLocal() as db:
-        row = db.get(PeriodicTaskRun, task_key)
-        if row is None:
-            row = PeriodicTaskRun(task_key=task_key, interval_minutes=minutes)
-            db.add(row)
-        else:
-            row.interval_minutes = minutes
-        db.commit()
-    _invalidate()
+    _write_task_fields(task_key, interval_minutes=minutes)
+
+
+def require_known(task_key: str) -> None:
+    if task_key not in _TASKS_BY_KEY:
+        raise ActionRefused(422, "Unknown periodic task")
+
+
+def switch(task_key: str, *, enabled: bool) -> None:
+    """Turn a task on or off."""
+    require_known(task_key)
+    if enabled:
+        enable_task(task_key)
+    else:
+        disable_task(task_key)
+
+
+def change_interval(task_key: str, minutes: int) -> None:
+    """Set a task's poll interval, within INTERVAL_MIN..INTERVAL_MAX."""
+    require_known(task_key)
+    if not INTERVAL_MIN <= minutes <= INTERVAL_MAX:
+        raise ActionRefused(422, f"The interval must be {INTERVAL_MIN}-{INTERVAL_MAX} minutes")
+    set_interval_minutes(task_key, minutes)
 
 
 def record_run(task_key: str, started_at: datetime, status: str, *, detail: str) -> None:
     """Upsert the latest outcome for `task_key`. Never raises — a tracking
     failure must not take down the task loop that called it."""
     try:
-        with SessionLocal() as db:
-            row = db.get(PeriodicTaskRun, task_key)
-            if row is None:
-                row = PeriodicTaskRun(task_key=task_key)
-                db.add(row)
-            row.last_started_at = started_at
-            row.last_finished_at = utcnow()
-            row.last_status = status
-            row.last_detail = detail
-            db.commit()
+        _upsert(task_key, last_started_at=started_at, last_finished_at=utcnow(), last_status=status, last_detail=detail)
     except Exception:
         _log.exception("could not record periodic task run for %s", task_key)
 

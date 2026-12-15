@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/08 14:47:34.941001
++ Revised: 	2026/12/15 18:39:38.818560
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **20** | **34** |
+| **19** | **35** |
 
-Next item number: 83
+Next item number: 94
 
 ## Index
 
@@ -42,13 +42,12 @@ Next item number: 83
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
-- [71. Give every panel action a server command](#71-give-every-panel-action-a-server-command)
-- [77. Authenticator code at app login: optional for users, required for admins](#77-authenticator-code-at-app-login-optional-for-users-required-for-admins)
-- [78. Make usernames unique regardless of case, spaces and look-alike letters](#78-make-usernames-unique-regardless-of-case-spaces-and-look-alike-letters)
-- [79. Answer "is this username free?" for the signup's live check](#79-answer-is-this-username-free-for-the-signups-live-check)
-- [80. Count requests in memory and write the counters in batches](#80-count-requests-in-memory-and-write-the-counters-in-batches)
-- [81. Put time limits on database statements and idle transactions](#81-put-time-limits-on-database-statements-and-idle-transactions)
-- [82. Sign-check git-mode self-updates and check both forges](#82-sign-check-git-mode-self-updates-and-check-both-forges)
+- [88. Require the password before turning on an authenticator in the app](#88-require-the-password-before-turning-on-an-authenticator-in-the-app)
+- [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
+- [90. Decide what happens to other people's replies when an account deletes itself](#90-decide-what-happens-to-other-peoples-replies-when-an-account-deletes-itself)
+- [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
+- [92. Save a new library entry and its first watch in one transaction](#92-save-a-new-library-entry-and-its-first-watch-in-one-transaction)
+- [93. Decide how far moderators and phone sessions reach in the admin panel](#93-decide-how-far-moderators-and-phone-sessions-reach-in-the-admin-panel)
 
 ## Adding an item
 
@@ -843,423 +842,195 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
 
-## 71. Give every panel action a server command
+## 88. Require the password before turning on an authenticator in the app
 
 [Blocking for 1.0]
 
-Area: Admin / CLI
+**Owner decision needed:** this changes the request the app sends (renar-frontend must ask for the password), so the two repos ship it together. Found by the 2026-12-13 release sweep.
 
-**Goal:** every account and admin task the panel (or the app) can do can also be done from the server shell with one
-`uv run <command>`, so prod can be run over SSH alone (a fresh prod with no admin yet, a broken panel, a script).
-
-**Why:** the owner asked for "commands for everything" (2026-12-06), when no command could make an account and the
-first admin had to be registered through the app. `user-create` (0.27.0) was the first; this item covers the rest.
-
-**Today:** the commands are `admin-unban <ip>`, `admin-grant`, `admin-revoke`, `admin-list`, `admin-reset-totp`
-(`admin_cli.py`), `user-create` (`user_cli.py`), `backup-pull`, `deploy-prod` and `renar-backend-sign`. The panel's
-write routes (`src/renar_backend/routers/admin/`) with no command yet:
-- Users: delete (`/users/{id}/delete`), ban and unban, edit (username/email), set a password (`/password`), cancel a
-  deletion, reset the login limit, reset onboarding, verify / unverify / deny verification, whitelist and unwhitelist
-  reviews, give and revoke premium.
-- Invites: create, revoke, delete, restore, reset uses, restore expiry.
-- Moderation: delete or dismiss a reported comment, review or user; resend a decision email; delete a ban.
-- Site: change a setting (`/settings`), toggle a periodic task and set its interval, toggle premium for everyone,
-  send the legal-notice email, list and delete app releases.
+**Why:** `POST /auth/authenticator/begin` and `POST /auth/authenticator/confirm` (`src/renar_backend/routers/auth_authenticator.py`, `_set_up_caller`) accept a signed-in user's access token alone. Access tokens live 7 days (`ACCESS_TOKEN_EXPIRE_MINUTES`). Whoever holds a stolen token can turn on an authenticator of their own, receive the ten recovery codes, and from then on the owner's password no longer signs in: only `uv run admin-reset-totp` gets the account back. `POST /auth/change_password` already asks for the current password for the same reason.
+**Goal:** turning on an authenticator from a signed-in session needs the account's current password; the set-up a sign-in challenge opens (`authenticator_required`) stays as it is, since that challenge already came from the password.
 
 ### Behaviour
-- Each command calls the same function the panel route calls (move the route's logic into a `users/` or
-  service module first where it lives inside the route), so the shell and the panel can't drift apart.
-- Naming: `user-<verb>` for one account (`user-delete <username>`, `user-ban <username> [--reason]`,
-  `user-password <username>`, `user-premium <username> --until <date>|--forever|--revoke`, …), `invite-<verb>`,
-  `site-setting <name> [<value>]` (no value prints it), `app-release-list` / `app-release-delete <id>`.
-- Same conventions as `admin_cli.py`: result on stdout, a refusal as one line on stderr with exit 1, usage errors
-  exit 2; a password is never an argument (typed twice, stdin, or `--generate-password`, as `user-create`).
-- Each one logs what it did with the account id (never a password or an email), as the panel's action log does; if
-  the panel records the acting admin, the command records `shell` as the actor.
-- Destructive ones (`user-delete`, `invite-delete`, `app-release-delete`) ask `Type the username to confirm` on a
-  terminal and take `--yes` for scripts.
-
-### Implementation
-1. Group the commands by subject in modules beside `user_cli.py` (`invite_cli.py`, `moderation_cli.py`,
-   `site_cli.py`), each under 200 lines; add each to `[project.scripts]`.
-2. For each route listed above: extract its logic if needed, call it from the route and the command.
-3. `README.md`: one table of every server command (name, what it does, example) in the admin section, replacing the
-   prose list.
-
-### Tests
-- Per command, on the real Postgres schema: it does the same thing as its panel route (assert the same rows), each
-  refusal exits 1 with its line, `--help` exits 0 through the entry point; a confirm prompt answered wrong changes
-  nothing.
-- A test that lists the panel's write routes and fails when one has no command (a mapping route → command in the test,
-  so a new route without a command breaks the build).
-
-### Docs
-- `README.md` command table; `docs/design-decisions.md`: why every panel action has a command and both share one
-  function; Changelog: one line per new command group.
-
-### Done when
-- [ ] Every route listed above has a command, and the route-coverage test passes.
-- [ ] The README table lists every command.
-- [ ] The full suite passes with the coverage gate.
-
-## 77. Authenticator code at app login: optional for users, required for admins
-
-Area: Auth / Security
-
-**Goal:** any account can turn on an authenticator in the app; once it has one, signing in to the app asks for its
-code (or a recovery code) after the password. Every admin (any account with a role) must have one: an admin without
-one is made to set it up at the app's next sign-in, as the panel already does.
-
-**Why:** the owner asked for it on 2026-12-07 ("if an admin account has otp then require it on the normal login
-too"; "otp is asked to those that have it setup or required for admins"). Today an admin's password alone can't open
-the panel, but it opens the same account in the app: its library and profile, and changing the email or the password
-there takes the account away from its owner, admin role included.
-
-**Today:** `POST /auth/login` (`routers/auth.py`) returns a `Token` after the password alone. The only authenticator
-is the panel's, stored per admin in `admin_accounts.totp_secret_enc` (sealed, `users/admin_crypto.py`), with
-`totp_last_step` (replay lock) and the recovery codes in `users/admin_recovery.py`; the panel's two-step sign-in is in
-`routers/admin/login.py` and `login_code.py`. Other routes that hand out a token: `POST /auth/change_password`, and the
-email-confirmation flow; `GET|POST /auth/account-deletion` takes a password.
-
-### Behaviour
-- One authenticator per account, shared by the panel and the app: setting it up in either place covers both;
-  `admin-reset-totp` clears it for both.
-- `POST /auth/login` for an account with an authenticator answers `401 {"detail": "code_required", "challenge": …}`
-  instead of a token; a short-lived challenge (ten minutes, one account) plus the code at `POST /auth/login/code` gives
-  the token. A wrong code is a login failure (same per-account limit and IP strike as a wrong password); a used time
-  step is never accepted again; a recovery code works once.
-- An account with a role and no authenticator gets `403 {"detail": "authenticator_required", "challenge": …}`; the
-  challenge opens only the set-up endpoints (`POST /auth/authenticator/begin` → secret + otpauth URI,
-  `POST /auth/authenticator/confirm` with a code → token + the ten recovery codes, shown once).
-- A signed-in user can set one up, see how many recovery codes are left, make new ones (needs a current code) and
-  turn it off (needs a current code; refused for an account with a role).
-- No route hands out a token on the password alone for an account with an authenticator: change_password, the
-  email-confirmation result and the account-deletion page all need the code too.
-- Granting a role to an account without one doesn't block the grant; the next sign-in (panel or app) forces set-up.
+- `POST /auth/authenticator/begin` with an access token takes JSON `{"current_password": "..."}`; a wrong or missing password is 400 "Wrong password" (never 401, which signs the app out) and counts in the password budget like `change_password`'s.
+- `POST /auth/authenticator/confirm` with an access token needs nothing more: `begin` already checked the password, and only the secret it made can be confirmed.
+- With an `enrol` challenge (a role without an authenticator signing in) neither route asks for the password.
 
 ### Out of scope
-- The app's screens (renar-frontend's matching item).
-- Email or SMS codes: authenticator apps only.
+- Turning an authenticator off or making new recovery codes (both already need a current code).
 
 ### Implementation
-1. Migration: move `totp_secret_enc`, `totp_version`, `totp_last_step` and the recovery codes from `admin_accounts` to
-   a per-user table (`user_authenticators`, BCNF, one row per user), keeping every admin's current secret; the panel
-   reads it from there.
-2. `users/authenticator.py`: the shared set-up, check (step lock) and recovery logic now in `admin_login.py`,
-   `admin_enrol.py` and `admin_recovery.py`, used by the panel and `routers/auth.py`.
-3. `routers/auth.py`: the code step, the set-up and management routes, the challenge token (its own JWT audience).
-4. The token-issuing routes listed under Today: check the code where the account has one.
+1. `src/renar_backend/schemas/authenticator.py`: a `SetUpBegin` body with an optional `current_password` (at most 128 characters, as `schemas/auth.py` `PasswordChange`'s new password).
+2. `src/renar_backend/routers/auth_authenticator.py` `begin_set_up`: when `_set_up_caller` says it isn't a challenge, call `users/credentials.py` `require_current_password(user, body.current_password or "", client_ip(request))` before `authenticator.begin`.
+3. renar-frontend: the "Turn on" step of the authenticator screen asks for the password first and sends it; its error text for 400 "Wrong password" in every locale.
 
 ### Tests
-- Login: no authenticator → token; with one → `code_required`, right code → token, wrong → 401 + strike, replayed
-  step → 401, recovery code once; an admin without one → `authenticator_required`, set-up → token + codes.
-- The challenge opens nothing else and expires; a full token can't be used as a challenge, nor the reverse.
-- Panel set-up then app login needs the same code (and the reverse); `admin-reset-totp` clears both.
-- Turning it off: needs a code; refused with a role. Every token route refuses the password alone.
-- The migration keeps an existing admin's secret: the same code works before and after.
+- `tests/test_app_authenticator_manage.py`: begin without a password is 400 and makes no pending secret; with a wrong one 400 and one password failure counted; with the right one the secret; through an `enrol` challenge no password is asked.
+- renar-frontend: the rendered test of the set-up screen with the password step, light and dark.
 
 ### Docs
-- `README.md` (auth endpoints, admin sign-in), `docs/design-decisions.md` (one authenticator per account, why admins
-  must have one), `docs/anti-abuse.md` (code failures). Changelog: "Accounts can turn on an authenticator; the app's
-  login then asks for its code, and admins must have one".
+- `README.md`: the `POST /auth/authenticator/begin` line names `current_password`.
+- `docs/design-decisions.md`, "One authenticator per account": why the password is asked. Changelog: "Turning on an authenticator in the app asks for the account's password".
 
 ### Done when
-- [ ] An admin signing in to the app with only the right password gets no token.
-- [ ] A user can turn the authenticator on and off, and login asks for it only while it is on.
-- [ ] The full suite passes with the coverage gate.
+- [ ] The owner approved the API change.
+- [ ] A stolen access token alone can't turn on an authenticator (test above).
+- [ ] The app's set-up works end to end against the dev server.
+- [ ] The whole suite passes in both repos.
 
-## 78. Make usernames unique regardless of case, spaces and look-alike letters
+## 89. Decide what a Renar export restores, and restore it
 
 [Blocking for 1.0]
 
-Area: Auth / Accounts
+**Owner decision needed:** which of the parts below a re-import must bring back. Found by the 2026-12-13 release sweep.
 
-**Why:** usernames are unique only by their exact spelling. `users.username` has `unique=True` (`models.py`, `User`),
-and every check compares with `==`: signup (`users/registration.py` `identity_taken`), the app's rename
-(`routers/auth.py` `_rename`), the panel's rename (`routers/admin/users.py` `_clean_username`), sign-in
-(`users/credentials.py` `find_account`), the deleted-name cooldown (`users/credentials.py` `username_on_cooldown`),
-the admin sign-in (`users/admin_login.py`), `users/admin_accounts.py` and the Renar import (`users/renar_import.py`
-`_account_id`). So `Alice`, `alice` and `alice ` (trailing space, the `Username` type in `schemas/common.py` doesn't
-trim) can be three accounts, and `аlice` with a Cyrillic `а` passes as a fourth. Anyone can take a name that looks
-exactly like someone else's and comment or share as them. Found 2026-12-08 when the owner asked how a free username
-is checked at signup; the owner chose to do it after the 0.28.0 release.
-
-**Goal:** a username that differs from an existing one (or one in its 30-day cooldown) only by letter case, by
-surrounding spaces or by look-alike letters is refused as taken. Each account keeps the spelling its owner typed
-for display, and signing in works with any case.
+**Why:** the export (`src/renar_backend/users/export.py`, `export_data.py`, `export_library.py`) carries everything the account holds, as the right to data portability needs, but the import (`src/renar_backend/users/renar_import.py`, `_MEMBERS`, and the `renar_import_*.py` modules it calls) reads only `manifest.json`, `profile.json`, `library.json`, `comments.json` and `social.json`. Not restored today: reviews and lists; each library entry's own link (`url`) and the date it was added; custom posters, backdrops and episode stills; the avatar and profile background; an edition's ISBN when Open Library is down; when a block was made. The import's docstring lists what doesn't come back (since the 2026-12-14 sweep).
+**Goal:** moving to a new account or server with a Renar export brings back what the owner decides, and the docs say exactly what doesn't come back.
 
 ### Behaviour
-- Signup, the app's rename and the panel's rename trim surrounding whitespace before any check; the trimmed name is
-  what is stored.
-- `bob` is refused when `Bob` exists (409 "Username or email already taken" at signup, "Username already taken" on a
-  rename), and the same for a name released less than `username_cooldown_days` ago in any case.
-- A name that mixes scripts (Latin with Cyrillic or Greek) or that is confusable with an existing name under the
-  Unicode skeleton of UTS #39 (`аlice` vs `alice`) is refused like a taken one.
-- An account renamed to a different case of its own name (`bob` to `Bob`) is allowed.
-- Sign-in with `BOB` opens `bob`'s account; the e-mail address still wins over a username, as today.
-- Two signups racing for `Bob` and `bob` at the same moment: one is created, the other gets the 409 (the database
-  index decides, through `_conflict_as_409`).
-- Existing accounts that already clash keep working until the operator resolves them; the migration refuses to add
-  the index while clashes remain and lists them.
+- For each part the owner keeps: an export re-imported into an empty account gives the same rows back (reviews with their ratings, lists with their order, links, added dates, pictures through the image store's size and type checks); importing the same file twice adds nothing the second time.
+- For each part left out: the import summary and the docs name it.
 
 ### Out of scope
-- Changing the allowed length (3-50) or the "no `@`" rule.
-- Renaming existing accounts automatically.
-- Search (`routers/social.py` already uses `ilike`).
+- Reactions, reports, notifications, sign-ins and request statistics: they describe other people's actions or the server's records, not the account's own content.
 
 ### Implementation
-1. `src/renar_backend/users/username_key.py` (new): `username_key(name: str) -> str`, which returns the UTS #39
-   skeleton of `name.strip().casefold()` after NFKC, and `mixed_script(name: str) -> bool`. Use a maintained
-   confusables library, checked against its official docs and pinned with `uv add`; if none fits, vendor the
-   Unicode `confusables.txt` mapping with its version and licence noted. Log nothing (it runs on every check).
-2. `src/renar_backend/models.py` `User`: add `username_key: Mapped[str] = mapped_column(String(50), unique=True,
-   index=True)`; `ReleasedUsername`: add `username_key` (indexed, not unique). Keep `username` unique too.
-3. `alembic/versions/<rev>_username_keys.py`: add both columns nullable, fill them with `username_key()` row by row,
-   query for duplicate keys in `users`; if any, raise with the list of clashing usernames and ids and tell the
-   operator to rename one of each pair in the panel (Users, edit; `user-rename` arrives with item 71) and run the
-   upgrade again; then set
-   NOT NULL and add the unique index. Downgrade drops the columns. Within the clean-code limits (helpers per step).
-4. `src/renar_backend/schemas/common.py` `Username`: strip surrounding whitespace before the length checks
-   (`StringConstraints(strip_whitespace=True)`, as `TrimmedStr` does), and refuse `mixed_script()` names with a clear
-   message in `constants.py` next to `USERNAME_NO_AT`.
-5. Compare by key everywhere: `registration.identity_taken`, `routers/auth.py` `_rename` (allow the user's own key),
-   `routers/admin/users.py` `_clean_username` (strip, mixed-script check, key), `credentials.find_account`,
-   `credentials.username_on_cooldown`, `users/admin_login.py`, `users/admin_accounts.py`,
-   `users/renar_import.py` `_account_id`, `_test_server.py`. Set `username_key` wherever `username` is set
-   (`registration.new_user`, both renames, `users/accounts.py` where `ReleasedUsername` is written).
-6. Grep `User.username ==` and `ReleasedUsername.username` again afterwards; none may be left outside display code.
+1. Ask the owner which parts to restore; write the answer in `docs/design-decisions.md`.
+2. `src/renar_backend/users/renar_import.py`: read the chosen members, through the same bounds as the others (`import_limits.py`), each part reconciled like the library (no duplicates on a second import).
+3. Fix the module docstrings of `renar_import.py` and `routers/export.py` to list what is and isn't restored.
 
 ### Tests
-- `tests/test_username_key.py`: the key folds case, trims, maps `а` to `a`, leaves distinct names distinct; mixed
-  scripts detected; a property test that the key is idempotent.
-- `tests/test_auth.py` (or a new `tests/test_username_uniqueness.py`): signup refused for `bob` after `Bob`, for
-  ` bob ` (stored trimmed when free), for `bоb` with a Cyrillic `о`; rename to another case of one's own name
-  allowed, to another account's name in any case refused; sign-in with `BOB` works.
-- `tests/test_username_cooldown.py`: a released `Bob` blocks `bob` until the cooldown ends.
-- `tests/test_admin_users.py`: the panel rename trims, refuses a clash in any case.
-- The race: two threads register `Bob` and `bob`; exactly one 201, one 409.
-- `tests/test_migration_*`: upgrade fills keys; with a clash seeded it stops and names both accounts; downgrade
-  works (use `_migration_helpers.ScratchSchema`).
+- `tests/test_renar_import*.py`: a full round trip (export, delete, import) compares every kept part; a second import adds nothing; damaged or oversized parts are dropped and counted.
 
 ### Docs
-- `README.md` (account rules) and `docs/design-decisions.md`: a section "Usernames compare by a key" with the reason
-  (impersonation), the library chosen and why.
-- Changelog: "Usernames that differ only by letter case, surrounding spaces or look-alike letters count as the same
-  name: signup and rename refuse them, and sign-in accepts any case".
+- `README.md` (`POST /import` line) and `docs/privacy-policy.md` / `docs/politica-de-privacidad.es.md` if they describe the import. Changelog: "A Renar export brings back <the kept parts>".
 
 ### Done when
-- [ ] Every path in Behaviour has a passing test.
-- [ ] The migration stops on a seeded clash and names both accounts, and runs clean without one.
-- [ ] No `User.username ==` comparison is left outside display code.
-- [ ] Ruff, the limits test and the full suite with the coverage gate pass.
+- [ ] The owner chose the parts.
+- [ ] The round-trip test passes for each of them.
+- [ ] The docs list exactly what an import leaves out.
 
-## 79. Answer "is this username free?" for the signup's live check
+## 90. Decide what happens to other people's replies when an account deletes itself
 
-[Blocking for 1.0]
+**Owner decision needed:** keep other people's replies, or delete them and tell their authors. Found by the 2026-12-14 release sweep.
 
-Area: Auth / Accounts
-
-**Why:** the signup learns that a username is taken only after **Create account**: `POST /auth/register`
-(`routers/auth.py` `register` → `_require_identity_free` → `users/registration.py` `identity_taken`) answers 409
-"Username or email already taken", without saying which of the two, and the person guesses and submits again. The
-owner chose on 2026-12-08 to check the username as it is typed, like GitHub's signup, after weighing the load: one
-indexed lookup per check, a handful per signup. renar-frontend item 69 shows the result under the field. Do it after
-item 78, whose comparison key this check uses.
-
-**Goal:** `GET /auth/username-available?username=<name>` tells the app, without signing in, whether the name can be
-registered right now, with the same rule as the signup itself.
+**Why:** deleting an account (`src/renar_backend/users/accounts.py`, `_comment_depths` and `_delete_comments`, run by the `account_purge` task after the grace period, by `DELETE /auth/me`, `user-delete` and the admin panel) deletes the account's comments together with every reply beneath them, written by anyone, and every report and like on those replies. The authors of those replies are not told, and the reporters of those replies never hear an outcome. `docs/design-decisions.md` ("Comment replies: adjacency list, whole-subtree cascade delete") chose the cascade because "a reply without its context is worthless", but it was written for one comment's deletion by its owner or a moderator, not for an account taking every thread it started with it. A moderator's deletion now records a decision for each removed reply by another author and tells its reporters (`moderation/content_measures.py`, 2026-12-14 sweep).
+**Goal:** an account deleting itself never removes another person's writing without a rule the owner chose and the privacy policy states.
 
 ### Behaviour
-- Free name: `200 {"available": true, "reason": null}`.
-- Taken in any case, spacing or look-alike spelling (item 78's key), or released less than `username_cooldown_days`
-  ago: `200 {"available": false, "reason": "taken"}`. Taken and cooling down give the same answer, so the cooldown
-  isn't revealed.
-- A name the signup form would refuse (under 3 or over 50 characters after trimming, containing `@`, mixed scripts,
-  a NUL byte): `200 {"available": false, "reason": "invalid", "message": "<the form's own message>"}`.
-- Missing parameter: 422 as FastAPI gives it.
-- Each IP gets `username_check_per_minute` checks a minute (default 60, an admin-panel setting next to the other
-  anti-abuse limits); over it, 429 with `Retry-After`, and the request is not counted against the login and
-  registration budget (`_AUTH_PATHS`), so typing never blocks the submit. An exempt IP isn't limited.
-- The answer carries `Cache-Control: no-store`. The e-mail address is never checked here.
-- Logging: DEBUG per check (no name logged at INFO: it is typed text), WARNING when an IP hits the limit.
+- Option A (keep): the deleted account's comments become placeholders ("Deleted comment", no author, no text) that hold their replies; a placeholder with no replies left is deleted.
+- Option B (delete and tell): the replies go as today, and each reply author is told by e-mail that their reply was removed because the thread's author deleted their account; each open report on a removed reply is answered.
+- Either way, an account deletion still deletes every comment the account wrote.
 
 ### Out of scope
-- Suggesting free alternatives.
-- The registration rules themselves (item 78).
-- A Bloom filter or other in-memory set in front of the database (considered 2026-12-08): the check is one indexed
-  lookup of about a millisecond; a Bloom filter can't drop names whose cooldown ended, still needs the database for
-  every "maybe", must stay in step with every signup, rename, deletion and restart across processes, and sent to the
-  app it would let anyone test which names exist. Revisit only if metrics show these checks as real load.
+- A moderator's deletion of one comment: it already records decisions for the replies it removes.
 
 ### Implementation
-1. `src/renar_backend/schemas/auth.py`: `UsernameAvailability` (`available: bool`, `reason: Literal["taken",
-   "invalid"] | None`, `message: str | None`).
-2. `src/renar_backend/users/registration.py`: `username_availability(name, db) -> UsernameAvailability`, validating
-   through the `Username` type (the same messages as the form) and then item 78's key against `users` and the
-   cooldown; reuse it inside `identity_taken` so the two can't drift.
-3. `src/renar_backend/routers/auth.py`: the route, `response_model=UsernameAvailability`.
-4. `src/renar_backend/models.py` `SiteSettings`, `config.py`, `site_settings.py` defaults, the admin settings form
-   and an Alembic migration: `username_check_per_minute` (default 60).
-5. `src/renar_backend/users/security.py`: a per-IP counter for `/auth/username-available` in the middleware, apart
-   from `auth_hits`, answering 429 over the limit, skipping exempt IPs.
-6. `tests/snapshots/api_surface.json`: accept the new route (`UPDATE_SNAPSHOTS=1`).
+1. Ask the owner for A or B, and write the answer in `docs/design-decisions.md` under the comment-replies entry.
+2. For A: add a nullable author and a `deleted` flag to `comments` in a new Alembic revision (with a working downgrade), make `_delete_comments` blank the account's own comments that have replies by others instead of deleting them, and make `GET /comments` and the feed show placeholders.
+3. For B: collect the reply authors and the reporters in `_delete_comments` before deleting, and send them their notices after the commit (reuse `moderation/mail.py`).
 
 ### Tests
-- `tests/test_username_available.py`: free, taken in another case, taken with spaces, look-alike, cooling down
-  (same answer as taken), each invalid reason with the form's message, missing parameter 422, `no-store` header.
-- The limit: with the guard on, the 61st check in a minute is 429 and a following `POST /auth/register` from that IP
-  still goes through; an exempt IP is never limited.
-- A property test: for any string, `username_availability(...).available` is true exactly when a register with it
-  (and a fresh e-mail) succeeds.
-- Contract test picks up the response model; `-m integration` smoke-calls the route on the live server.
+- `tests/test_accounts*.py`: an account with a comment that has another user's reply and a report on it. Deleting the account leaves the reply under a placeholder (A), or removes it and sends one notice to its author and one to its reporter (B).
 
 ### Docs
-- `README.md` API list and `docs/anti-abuse.md` (the new per-IP limit and why it is separate from the login budget).
-- `docs/environment-variables.md`: `USERNAME_CHECK_PER_MINUTE`.
-- Changelog: "`GET /auth/username-available` tells the signup whether a username is free as it is typed, with its
-  own per-address limit".
+- `docs/design-decisions.md`, `docs/privacy-policy.md` and `docs/politica-de-privacidad.es.md` (what happens to replies when an account is deleted). Changelog: "Deleting an account keeps other people's replies" (A) or "… tells the authors of the replies it removes" (B).
 
 ### Done when
-- [ ] Every Behaviour case has a passing test.
-- [ ] The register route and the check use one function, proven by the property test.
-- [ ] Ruff, the limits test and the full suite with the coverage gate pass.
+- [ ] The owner chose A or B.
+- [ ] The test for the chosen option passes.
+- [ ] The design decision and both privacy policies say what happens.
 
-## 80. Count requests in memory and write the counters in batches
+## 91. Give every list endpoint one paging shape, and page `GET /upcoming`
 
-**Why:** `UsageTrackingMiddleware` (`users/usage.py`) runs `_record` after every
-tracked response: it opens its own session from the pool (5 + 10 overflow,
-`database.py`), upserts the `endpoint_stats` row for (method, route, user) and,
-for signed-in calls, the `request_days` row, then commits. Every anonymous call
-to one route shares a single row (`UNIQUE NULLS NOT DISTINCT`), so a burst of
-anonymous traffic (the image proxy, `/auth/login`) queues on that row's lock
-while each waiting request holds a pool connection and one of the 80 worker
-threads. Found by the 2026-12-08 sweep; not measured yet.
-**Goal:** request counting costs no database round trip per request, and the
-admin usage dashboard shows the same numbers, at most a few seconds late.
+**[Blocking for 1.0]** · Area: API · **Owner decision needed:** which shape (A or B below). Found by the 2026-12-15 sweep.
+
+**Why:** list endpoints page two ways. `GET /notifications`, `GET /comments`, `GET /feed` and `GET /users/{id}/media` take only `offset` and return a fixed page (50 or 100, constants in each router); `GET /media`, `GET /lists`, `GET /users/blocked` and the follower/following lists take `limit` (1–500, 60 when omitted, `routers/_paging.py`) and `offset`, and `GET /media` also sends `X-Page-Size`. `GET /upcoming` (`src/renar_backend/routers/upcoming.py`, `get_upcoming`) is not paged at all: it returns every upcoming item of the library in one answer. After 1.0 a change of shape breaks released apps (no aliases before 1.0, none after without a version), so it has to be settled now.
+**Goal:** every list endpoint pages the same way, and none returns an unbounded list.
 
 ### Behaviour
-- A request adds 1 to an in-memory counter keyed by (method, route template,
-  user id or none, day); nothing is written during the request.
-- A background flusher writes all pending counters every 5 seconds in one
-  transaction (one upsert per key with `count = count + n`), and once more at
-  shutdown.
-- A failed flush is logged at ERROR with the number of hits it held and
-  retried with the next batch (the hits are added back, not lost); after 3
-  failed flushes in a row the oldest batch is dropped with an ERROR naming its
-  size, so memory stays bounded.
-- A deleted user's pending hits are attributed to no one, as today.
+- Option A (`limit` + `offset` everywhere): each list takes `limit` (1–500, default `DEFAULT_LIST_LIMIT` = 60) and `offset`, and answers `X-Page-Size`.
+- Option B (fixed pages): each list takes `offset` only, with one page size per endpoint, documented in README.
+- `GET /upcoming` takes the chosen shape too, ordered as today (soonest first, ties by title id so pages never overlap).
 
 ### Out of scope
-- What is counted and how the dashboard reads it.
+- `GET /media/keys` (unpaged by design: the "already in my library" marks need every key).
+- `GET /upcoming/history` (already pages by its `before` cursor).
 
 ### Implementation
-1. Measure first: run `uv run be` locally, fire 500 concurrent anonymous
-   requests at one route (a short script with httpx and a thread pool), and
-   write down the p95 latency and pool waits before the change.
-2. `users/usage.py`: replace `_record` per request with a thread-safe
-   `_Pending` map (a lock around a dict of counts) and a `flush()` that
-   swaps the map out under the lock, then upserts outside it.
-3. `main.py` lifespan: start the flusher task (every 5 s, `anyio` sleep loop)
-   and call `flush()` once at shutdown, before the engine is disposed.
-4. Repeat the step-1 measurement and record both numbers in
-   `docs/design-decisions.md` (usage tracking section).
+1. Ask the owner for A or B; record it in `docs/design-decisions.md` (a new entry "One paging shape").
+2. Change the routers named above to that shape, reusing `routers/_paging.py`.
+3. Add a stable `order_by` (with `id` last) to `_upcoming_query` and page it.
+4. renar-frontend: update every caller of these endpoints to the shape.
 
 ### Tests
-- `tests/test_usage.py`: 50 calls produce one upsert of 50 after a flush;
-  anonymous and signed-in keys stay apart; a failing flush keeps the hits for
-  the next one; shutdown flushes; a deleted user's hits go to no one.
+- One test per changed endpoint: the default page size, a `limit`/`offset` (or `offset`) walk that returns every row once, and 422 for a value out of range.
 
 ### Docs
-- `docs/design-decisions.md`: the batching, the 5-second delay and the
-  measurements. Changelog: "Request counting no longer writes to the database
-  on every request".
+- README "Endpoints": the paging of each list. Changelog: "Every list endpoint pages with `limit` and `offset`" (A) or "… pages with `offset` and a fixed page size" (B), plus "`GET /upcoming` is paged".
 
 ### Done when
-- [ ] The before/after measurements are in the design doc.
-- [ ] The tests above pass with the full suite and its coverage gate.
+- [ ] The owner chose A or B, and the design decision says so.
+- [ ] Every list endpoint above, `GET /upcoming` included, pages that way, with tests.
+- [ ] renar-frontend reads the new shape.
 
-## 81. Put time limits on database statements and idle transactions
+## 92. Save a new library entry and its first watch in one transaction
 
-**Why:** the app engine (`database.py`) sets only `connect_timeout=5`. A
-runaway query, or a transaction left open by a bug, holds a pooled connection
-(and its locks) until the server restarts. Found by the 2026-12-08 sweep.
-**Goal:** a statement that runs too long, or a transaction idle too long, is
-ended by Postgres and the request answers 503 with a logged error, while the
-legitimately long jobs keep working.
+**[Blocking for 1.0]** · Area: Library · Found by the 2026-12-15 sweep.
+
+**Why:** `POST /media` (`src/renar_backend/routers/media.py`, `create_media`) commits the new entry in `_add_entry`, then guesses a book's edition (`routers/_book_editions.py`, `edition_on_create`, which may call Open Library and commits), then records the first watch and the rating in `_record_initial_watch` (which may sync a show's episodes from the film catalog, then commits). A database failure in the last step leaves the entry saved without its first watch and rating, the client gets a 500, and its retry answers 409 "You already saved this title", so the rating it sent is lost. The steps are split because the edition guess and the episode sync are network calls, which must not hold a transaction open.
+**Goal:** a `POST /media` either saves the entry with its first watch and rating, or nothing.
 
 ### Behaviour
-- Request handlers: `statement_timeout` and
-  `idle_in_transaction_session_timeout`, values chosen in step 1.
-- Background jobs that legitimately run long (imports, title merges, the
-  account purge, backups, Alembic migrations) use a session or engine without
-  the statement limit, or a larger one, named in the code with the reason.
-- A timeout raises in the request; it is logged at ERROR with the route and
-  answered 503 "The server is busy, please try again", never a 500.
+- Do the network work first (the episode sync for a show added as completed, the edition lookup for a book), outside any transaction, then write the entry, its edition, its first watch and its rating, and commit once.
+- A failure of the final commit leaves no entry; a duplicate still answers 409.
+- An unreachable Open Library still saves the entry without a guessed edition, as today.
 
 ### Out of scope
-- Making slow queries faster (separate items if step 1 finds any).
+- `PATCH /media/{id}` (one commit already).
 
 ### Implementation
-1. Measure: turn on `log_min_duration_statement = 1000` on the dev database
-   for a day of normal use, and time the long jobs above; pick limits about
-   10 times the slowest normal request statement.
-2. `database.py`: pass the limits through
-   `connect_args={"options": "-c statement_timeout=... -c idle_in_transaction_session_timeout=..."}`
-   for the request engine; add a second engine (or `SET LOCAL` per job) for
-   the long jobs.
-3. `main.py`: an exception handler for `sqlalchemy.exc.OperationalError` with
-   SQLSTATE 57014 (query_canceled) that logs and answers 503.
+1. `routers/media.py`: split `_record_initial_watch` and `edition_on_create` into a fetch step (network, no writes) and a write step (no commit); make `_add_entry` flush instead of commit, keeping its IntegrityError handling.
+2. `create_media`: fetch, then write all, then one `db.commit()`.
 
 ### Tests
-- A request running `SELECT pg_sleep(...)` past a lowered limit answers 503
-  and logs; a long job's session is not limited; an idle transaction is ended.
+- `tests/test_media*.py`: a commit failure in the first-watch write (`fail_commit_adding` from `tests/_race_helpers.py`) leaves no entry and a retry saves it with its rating; the existing add tests still pass.
 
 ### Docs
-- `docs/design-decisions.md` and `docs/environment-variables.md` if the limits
-  are configurable. Changelog: "Database statements and idle transactions have
-  time limits".
+- `docs/design-decisions.md`: why the network steps come first. Changelog: "Adding a title saves it with its first watch and rating, or not at all".
 
 ### Done when
-- [ ] The measured numbers and chosen limits are in the design doc.
-- [ ] The tests pass with the full suite and its coverage gate.
+- [ ] The failure test passes and no entry is left behind.
+- [ ] Every existing `POST /media` test passes.
 
-## 82. Sign-check git-mode self-updates and check both forges
+## 93. Decide how far moderators and phone sessions reach in the admin panel
 
-[Blocking for 1.0]
+**[Blocking for 1.0]** · Area: Admin · Found by the 2026-12-15 sweep. Needs the owner's decision before building.
 
-**Why:** a git checkout updates by fast-forwarding `origin/master` with no signature and no checksum check. `update_check.py` fetches `origin master` (lines ~183-184) and passes the commit range to the helper (lines ~212-218); `self_update.py` line ~194 runs `git merge --ff-only`. Tarball installs, by contrast, must carry a minisign signature from a built-in key and match a BLAKE3 sum (see item 69). A compromised or hijacked remote therefore becomes code the server runs, with no check. `docs/design-decisions.md` (section "Self-update: git checkouts fast-forward, everything else installs release tarballs") records this as deliberate; this item reverses that decision. The update feed also reads one source only: `update_release_url` in `config.py` (line ~122) points at GitHub's API alone, while the in-app updater spec requires GitHub and GitLab.
-**Goal:** a git-mode update moves the code only when the release it moves to is signed by the built-in release key, and the update check reads GitHub and GitLab, so one forge being unreachable or lying does not decide the update.
+**Why:** three admin rules don't match what the code says about itself:
+1. `src/renar_backend/routers/admin/_roles.py` says a moderator can't act on a role holder's account, and `_guard.py` refuses account routes whose `user_id` is a role holder. But the content routes take a comment, review or report id, not a user id, so a moderator can still delete or dismiss a comment or review written by an admin or another moderator, and resend a moderation decision about one.
+2. The 2026-12-08 decision in `docs/design-decisions.md` lets a paired-phone session (not strong) set passwords, edit accounts and grant premium. Phone sessions also reach the site settings (exempt IPs, `trust_proxy_headers`), `POST {ADMIN_PATH}/update` (the one-click server update), account deletion and verification grants, which that decision doesn't name.
+3. `POST {ADMIN_PATH}/devices/{id}/remove` has no `require_strong`, so a phone session can unpair other devices, the browser's paired devices included.
+**Goal:** each of these is either allowed on purpose (and written down) or refused.
 
 ### Behaviour
-- Git mode fast-forwards to a target only when that target is a published release whose signed source archive matches the commit. Chosen approach: for the release tag, `git archive <tag>` must produce the same file contents as the release's `renar_backend-<version>.tar.gz`, and that tarball must pass the existing minisign check (`release_signature.py`) and the `.b3` BLAKE3 sum. Plain `master` commits that have no signed release are refused with a message saying so.
-- The check runs before any file moves. A failed check changes nothing and reports `failed` at a step named `verify-source`.
-- The update check queries the release list on GitHub and on GitLab (both configured URLs, in `config.py`). It offers the newest release that both forges report with the same tag and commit. If they disagree on the newest tag, it offers nothing and shows "the forges disagree about the latest release; try again later".
-- One forge unreachable: the other one decides, with a log line naming the unreachable forge. Both unreachable: "Couldn't check for updates", retryable, as today.
-- Tarball mode is unchanged.
+- Owner picks, per point: allowed (document why) or refused (403 for moderators; the "needs a strong sign-in" answer `require_strong` gives for phone sessions).
+- Suggested default, to check with the owner: moderators can't touch content written by a role holder (matches `_roles.py`); site settings, update, account deletion and device removal need a strong session; verification grants follow premium grants.
 
 ### Out of scope
-- Signing individual git commits or tags with GPG; the release key and the tarball signature remain the one trust root.
-- Changing the release process itself (item 69 owns signing the releases).
+- Password, account edit and premium grants from a phone: already decided (2026-12-08).
 
 ### Implementation
-1. `src/renar_backend/config.py` (line ~122): replace `update_release_url` with a list of feed URLs, GitHub's and GitLab's `releases` API, one per forge, with a `.env` override.
-2. `src/renar_backend/update_check.py` (lines ~170-220, and the git branch near ~681): query every feed, pick the release both forges agree on, and log a WARNING per unreachable forge.
-3. `src/renar_backend/self_update.py` (the git path, before `git merge --ff-only` at line ~194): fetch the release tarball for the target tag, run `release_signature.py` and the BLAKE3 check, compare `git archive <tag>` with the tarball's contents, and raise a `verify-source` failure on any mismatch.
-4. `docs/design-decisions.md` (section "Self-update: git checkouts fast-forward, everything else installs release tarballs"): replace the "deliberate" statement with the approach above and its reason.
-5. `docs/environment-variables.md`: document the feed override variable that replaces `UPDATE_RELEASE_URL`.
+1. `routers/admin/_guard.py`: for comment, review and report routes, load the content's author and refuse a moderator when the author is in `AdminAccount`.
+2. `routers/admin/settings.py`, `routers/admin/update.py`, the account-deletion and verification routes in `routers/admin/users.py`, and `routers/admin/devices.py` remove: add `require_strong` where the owner chose "refused".
 
 ### Tests
-- `tests/test_self_update_git.py`: a target without a signed release is refused and nothing moves; a valid signed release moves; a tarball whose contents differ from `git archive` is refused; a bad minisign or BLAKE3 sum is refused. Each refusal reports `failed` at `verify-source`.
-- `tests/test_update_check_git.py`: one forge down still offers the release from the other; the two forges naming different newest tags offer nothing; both down reports the retryable error.
-- `tests/test_update_check.py`: the configured feed list is read in order, and an empty list is refused at start-up.
+- `tests/test_admin_roles.py`: a moderator deleting or dismissing a role holder's comment or review gets 403; a plain user's still works.
+- `tests/test_admin_devices*.py` / `tests/test_admin_settings.py`: a phone session gets the strong-sign-in refusal on each route the owner closed; a browser session still works.
 
 ### Docs
-- `docs/design-decisions.md`: the new git-mode rule and why it replaces the old one.
-- `docs/environment-variables.md`: the feed list variable.
-- Changelog: "Git-checkout updates check the release signature before moving the code, and the update check reads GitHub and GitLab".
+- `docs/design-decisions.md`: extend the 2026-12-08 entry with the full list of what a phone session may do; add the moderator content rule. Changelog: "Moderators can't act on content written by an admin or another moderator; <routes> need a full sign-in from a phone".
 
 ### Done when
-- [ ] A git checkout refuses an unsigned `master` commit and says why, with no file changed.
-- [ ] A checkout with a signed release updates, and the update log names the forge that answered.
-- [ ] One forge being down still lets the update check answer.
-- [ ] The tests above pass, and the design doc no longer calls the old behaviour deliberate.
+- [ ] The owner's choice for each of the three points is written in `docs/design-decisions.md`.
+- [ ] The tests above pass, and the full suite is green.

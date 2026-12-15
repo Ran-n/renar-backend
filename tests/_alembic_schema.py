@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:02.252677
-Revised: 2026/12/07 15:39:13.974626
+Revised: 2026/12/14 03:00:18.096309
 
 Shared fixtures for migration tests that run the real alembic history in a child process
 against a throwaway schema of the test server (the pattern the older test_migration_*.py
@@ -19,6 +19,8 @@ from pathlib import Path
 
 from conftest import _PG_BASE_URL
 from sqlalchemy import Engine, create_engine, text
+
+from renar_backend import _test_leftovers
 
 _ROOT = Path(__file__).resolve().parent.parent
 
@@ -45,14 +47,15 @@ def alembic(schema: str, *args: str) -> None:
 def throwaway_schema() -> Iterator[tuple[str, Engine]]:
     """A new empty schema and an engine bound to it; both are dropped afterwards."""
     schema = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(_PG_BASE_URL)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    engine = create_engine(schema_url(schema))
-    try:
-        yield schema, engine
-    finally:
-        engine.dispose()
+    with _test_leftovers.owned(_PG_BASE_URL, schema):  # owned before it exists: a sweep can't take it
+        admin = create_engine(_PG_BASE_URL)
         with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        engine = create_engine(schema_url(schema))
+        try:
+            yield schema, engine
+        finally:
+            engine.dispose()
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            admin.dispose()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 17:00:30.032438
-Revised: 2026/12/01 10:28:27.779430
+Revised: 2026/12/14 03:35:48.494382
 
 Machine-to-machine endpoints so the renar-frontend web server's own
 anti-abuse guard (renar-frontend/src/renar_frontend/anti_abuse.py) can
@@ -133,6 +133,9 @@ class StrikeRequest(_IpRequest):
     pass
 
 
+# Deliberately unpaged: the frontend preloads the whole permaban set at its start (renar-frontend
+# anti_abuse.py, GET /svc/bans). A page would silently leave the rest unbanned after a restart.
+# Paging needs a coordinated change: a "more" signal here and a loop there.
 @router.get("/bans", dependencies=[Depends(_require_internal_secret)], response_model=BansOut)
 def list_banned_ips(db: Session = Depends(get_db)):
     return {

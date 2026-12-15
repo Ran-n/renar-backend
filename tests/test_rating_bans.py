@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 12:00:00.000000
-Revised: 2026/12/09 01:56:03.499204
+Revised: 2026/12/10 19:52:09.064329
 
 Banned accounts leave ratings out of every average and count (film ratings,
 episode ratings, the show's episode list): the rating triggers skip a banned
@@ -14,6 +14,7 @@ import threading
 import time
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from conftest import hard_delete
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -21,8 +22,13 @@ from sqlalchemy.exc import OperationalError
 from renar_backend.database import SessionLocal
 from renar_backend.models import LibraryEntry, User
 
-FILM = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
-SHOW = {"tmdb_id": 70523, "season": 1, "episode": 1}
+
+def _film() -> dict:
+    return {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
+
+
+def _show() -> dict:
+    return {"title_id": catalog_title_id("tv_show", 70523, "Dark"), "season": 1, "episode": 1}
 
 
 @pytest.fixture
@@ -37,22 +43,24 @@ def _set_banned(user_id: int, banned: bool) -> None:
 
 
 def _film_rating(client, headers) -> dict:
-    return client.get("/media/ratings", params={"media_type": "film", "tmdb_id": 949}, headers=headers).json()
+    return client.get(
+        "/media/ratings", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=headers
+    ).json()
 
 
 def _episode_rating(client, headers) -> dict:
-    return client.get("/media/episode-ratings", params=SHOW, headers=headers).json()
+    return client.get("/media/episode-ratings", params=_show(), headers=headers).json()
 
 
 def _rate_film(client, headers, rating: int) -> None:
-    r = client.post("/media", json={**FILM, "rating": rating}, headers=headers)
+    r = client.post("/media", json={**_film(), "rating": rating}, headers=headers)
     assert r.status_code == 201, r.text
 
 
 def _rate_episode(client, headers, rating: int) -> None:
     show = client.post(
         "/media",
-        json={"media_type": "tv_show", "tmdb_id": 70523, "title": "Dark", "total_episodes": 3},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark"), "total_episodes": 3},
         headers=headers,
     )
     assert show.status_code == 201, show.text
@@ -144,7 +152,7 @@ def test_a_null_rating_moves_nothing_through_a_ban(client, alice, bob):
     bob_user, bob_headers = bob
     _, alice_headers = alice
     _rate_film(client, alice_headers, 80)
-    r = client.post("/media", json=FILM, headers=bob_headers)  # no rating
+    r = client.post("/media", json=_film(), headers=bob_headers)  # no rating
     assert r.status_code == 201, r.text
     _set_banned(bob_user["id"], True)
     assert _film_rating(client, alice_headers) == {"average": 80, "count": 1}

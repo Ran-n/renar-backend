@@ -2,14 +2,17 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:30:55.860413
-Revised: 2026/12/07 15:39:19.979803
+Revised: 2026/12/14 18:46:31.434376
 
 The three JSON routes a paired phone signs in with (pair, challenge, session;
 see users/admin_devices.py for the protocol). The Phones page that pairs it is
 devices.py.
 
 Each answers one ``401 {"detail": "Refused"}`` whatever was wrong, and each
-refusal is an abuse strike, like a failed sign-in.
+refusal is an abuse strike, like a failed sign-in. The challenge route is the
+exception: it answers ``200 {"challenge": ...}`` for every device id, so a
+refusal there (an unknown or banned id, or no room for it) gets a random
+challenge that never verifies, and the same strike.
 """
 
 import logging
@@ -31,10 +34,14 @@ _log = logging.getLogger(__name__)
 _REFUSED = {"detail": "Refused"}
 
 
-def _refused(request: Request, exc: Exception) -> JSONResponse:
+def _strike_refusal(request: Request, exc: Exception) -> None:
     ip = security.client_ip(request)
     _log.warning("phone %s refused ip=%s: %s", request.url.path.rsplit("/", 1)[-1], ip, exc)
     strike(ip)
+
+
+def _refused(request: Request, exc: Exception) -> JSONResponse:
+    _strike_refusal(request, exc)
     return JSONResponse(_REFUSED, status_code=401)
 
 
@@ -68,10 +75,14 @@ def phone_pair(request: Request, body: PairIn, db: Session = Depends(get_db)):
 
 @router.post("/devices/challenge", include_in_schema=False)
 def phone_challenge(request: Request, body: ChallengeIn, db: Session = Depends(get_db)):
+    """Same answer for every id, so the route can't tell a real phone from a
+    made-up one: a refusal gets a decoy challenge (never held, never verifies)."""
     try:
-        return {"challenge": admin_devices.new_challenge(db, body.device_id)}
+        challenge = admin_devices.new_challenge(db, body.device_id)
     except admin_devices.DeviceRefused as exc:
-        return _refused(request, exc)
+        _strike_refusal(request, exc)
+        challenge = admin_devices.decoy_challenge()
+    return {"challenge": challenge}
 
 
 @router.post("/devices/session", include_in_schema=False)

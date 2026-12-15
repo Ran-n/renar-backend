@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:25:00.356823
-Revised: 2026/12/01 10:28:41.038157
+Revised: 2026/12/15 15:36:28.687490
 
 The role check every admin route passes through (a dependency of the whole
 admin router): a moderator's request to a route outside ``_roles``'s table,
@@ -35,7 +35,15 @@ def _route_path(request: Request) -> str:
 
 def _targets_a_role_holder(request: Request, db: Session) -> bool:
     raw = request.path_params.get("user_id")
-    return raw is not None and str(raw).isdigit() and db.get(AdminAccount, int(raw)) is not None
+    if raw is None:
+        return False
+    # The same int() the route's own parameter goes through (fullwidth digits included),
+    # so the id checked is the id acted on; "²" is refused by int(), not a 500.
+    try:
+        user_id = int(raw)
+    except ValueError:
+        return False
+    return db.get(AdminAccount, user_id) is not None
 
 
 def enforce_role(request: Request, db: Session = Depends(get_db)) -> None:

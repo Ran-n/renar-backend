@@ -2,12 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/12/01 10:28:29.854067
+Revised: 2026/12/15 13:36:12.687991
 
 Priority queue for building personal-data exports (see users/export.py).
 
-Building an export is cheap today (a handful of DB reads plus a small JSON
-zip), so a single worker thread processing one job at a time is plenty —
+Building an export is cheap today (a handful of DB reads plus a small 7z
+archive of JSON files), so a single worker thread processing one job at a time is plenty —
 the queue isn't about throughput, it's about ordering: premium requests are
 dequeued ahead of free ones because premium pays for compute priority, same
 as any other resource-priority perk. It is NOT a way to slow down or
@@ -25,6 +25,7 @@ import threading
 from ..database import SessionLocal
 from ..models import ExportJob, User, utcnow
 from .export import build_export, delete_export, write_export
+from .import_jobs import log_failure
 
 _log = logging.getLogger(__name__)
 
@@ -34,6 +35,8 @@ _heap: list[tuple[int, int, int]] = []  # (priority, seq, user_id) — see PRIOR
 _counter = itertools.count()
 _queued_user_ids: set[int] = set()
 _worker_started = False
+# Whether the worker is building one now; changed under _lock, waited on by drain().
+_building = False
 
 # Live progress, mirrored to the durable ExportJob row at start/finish. A
 # server restart wipes this dict; ExportJob.finished lets a status poll
@@ -93,7 +96,29 @@ def _worker_loop() -> None:
                 _not_empty.wait()
             _, _, user_id = heapq.heappop(_heap)
             _queued_user_ids.discard(user_id)
-        _run(user_id)
+            _set_building(True)
+        try:
+            _run(user_id)
+        finally:
+            with _not_empty:
+                _set_building(False)
+
+
+def _set_building(building: bool) -> None:
+    """Call under ``_lock``; wakes drain() when the worker goes idle."""
+    global _building
+    _building = building
+    _not_empty.notify_all()
+
+
+def drain(timeout: float) -> bool:
+    """Drop the exports still queued and wait for the one being built to end
+    (the test suite calls it before it drops the tables a build reads). True
+    when the worker is idle, False when ``timeout`` seconds weren't enough."""
+    with _not_empty:
+        _heap.clear()
+        _queued_user_ids.clear()
+        return _not_empty.wait_for(lambda: not _building, timeout=timeout)
 
 
 # The real exception goes to the log only: callers see this, via
@@ -106,10 +131,15 @@ def _run(user_id: int) -> None:
     export too, so one failure (an unreachable database included) must not
     end it."""
     _progress[user_id] = {"state": "processing"}
+    built, failure = False, None
     try:
         built = _build(user_id)
-    except Exception:
-        _log.warning("export failed for user_id=%s", user_id, exc_info=True)
+    except Exception as exc:
+        failure = exc
+    if failure is not None:
+        # Recorded after the handler, not inside it: a failure to record would
+        # otherwise carry this one, DETAIL included, as its chained context.
+        log_failure(_log, failure, "export failed for user_id=%s", user_id)
         _record_failure(user_id)
         _progress[user_id] = {"state": "failed", "error": _GENERIC_ERROR}
         return
@@ -141,14 +171,17 @@ def _build(user_id: int) -> bool:
 
 
 def _record_failure(user_id: int) -> None:
+    """Mark the job failed and remove the file: a build that wrote its archive
+    and then failed to commit, or a re-request that failed after an expired
+    export, may both have left one. A failed job never serves a file."""
+    delete_export(user_id)
     try:
         with SessionLocal() as db:
             job = db.get(ExportJob, user_id)
             if job is None:
-                delete_export(user_id)
                 return
             job.finished = True
             job.error = _GENERIC_ERROR
             db.commit()
-    except Exception:
-        _log.exception("could not record the failed export of user_id=%s", user_id)
+    except Exception as exc:
+        log_failure(_log, exc, "could not record the failed export of user_id=%s", user_id, level=logging.ERROR)

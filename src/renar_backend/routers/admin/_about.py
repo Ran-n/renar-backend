@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 17:19:06.270614
-Revised: 2026/12/01 10:28:40.908305
+Revised: 2026/12/14 03:00:17.506090
 
 The About card at the bottom of the admin panel's Site Settings page: what
 this server is, which version and build, who made it, the publisher
@@ -25,6 +25,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from ... import update_check
+from ...backend_version import backend_version
 from ._html import _LOGO_MARK_SVG
 
 APP_NAME = "Renar Backend"
@@ -137,8 +138,6 @@ def _packages_html() -> str:
 
 
 def about_card() -> str:
-    from ...main import backend_version  # main imports the admin routers: resolve at call time
-
     version = backend_version()
     build = _BUILDS.get(update_check.mode_of(), "Unknown")
     report = f"mailto:{AUTHOR_EMAIL}?subject={quote(f'{APP_NAME} {version} problem')}"

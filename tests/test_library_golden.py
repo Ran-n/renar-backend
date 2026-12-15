@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.855507
-Revised: 2026/12/01 11:22:08.434396
+Revised: 2026/12/10 11:30:59.183636
 
 The library.json contract (item 61): a checked-in golden file, built from hand-made fixed
 rows, pins every watch field the export writes (dates, clocks, origins, places, status
@@ -39,11 +39,12 @@ from renar_backend.models import (
     WatchPlace,
     WatchStatus,
 )
+from renar_backend.users import export_format
 from renar_backend.users.export_library import library, library_entries
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression]
 
-GOLDEN = Path(__file__).parent / "golden" / "library-v1.json"
+GOLDEN = Path(__file__).parent / "golden" / "export_v2" / "library.json"
 VOLATILE = ("added_at", "updated_at")
 NETFLIX = 8
 
@@ -148,7 +149,11 @@ def _export(user_id: int) -> list[dict]:
     with SessionLocal() as db:
         rows = library(library_entries(db.get(User, user_id), db))
     stable = [{k: v for k, v in row.items() if k not in VOLATILE} for row in rows]
-    return _in_utc(json.loads(json.dumps(sorted(stable, key=lambda row: row["tmdb_id"]), default=str)))
+    return _in_utc(
+        json.loads(
+            json.dumps(sorted(stable, key=lambda row: (row["source"], row["ref"] or "", row["title"])), default=str)
+        )
+    )
 
 
 def _golden() -> list[dict]:
@@ -173,6 +178,7 @@ def test_the_golden_file_restores_into_a_fresh_account_and_exports_back_to_itsel
     headers = _register_and_login(client, "golden_restore")
     buf = io.BytesIO()
     with py7zr.SevenZipFile(buf, "w") as zf:
+        zf.writestr(json.dumps(export_format.manifest()), export_format.MANIFEST)
         zf.writestr("{}", "profile.json")
         zf.writestr(json.dumps(golden), "library.json")
     r = client.post(

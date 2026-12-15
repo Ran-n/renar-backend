@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.456017
-Revised: 2026/12/09 10:41:10.823902
+Revised: 2026/12/14 03:43:41.308223
 
 Phones: pair a phone with the signed-in admin account, list and remove them.
 The JSON routes the paired phone signs in with are in phone_auth.py.
@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 
 from ...config import settings
 from ...database import get_db
-from ...users import admin_devices, admin_session
+from ...users import admin_devices, admin_session, security
 from ...users.auth import require_admin as _require_admin
 from ._guard import require_strong
 from ._html import _P, _fmt_ts, admin_document
@@ -101,7 +101,8 @@ _COUNTDOWN_SCRIPT = """<script>
 
 def qr_payload(request: Request, code: str) -> dict:
     """What the QR code holds for the phone."""
-    payload = {"v": 1, "server": f"{request.url.scheme}://{request.headers.get('host', '')}{_P}", "code": code}
+    scheme = security.request_scheme(request)
+    payload = {"v": 1, "server": f"{scheme}://{request.headers.get('host', '')}{_P}", "code": code}
     if settings.cf_access_phone_client_id:
         payload["cf_client_id"] = settings.cf_access_phone_client_id
         payload["cf_client_secret"] = settings.cf_access_phone_client_secret
@@ -125,7 +126,12 @@ def pair_code(
     refusal = confirm_with_code(request, db, admin, code=code)
     if refusal is not None:
         return HTMLResponse(_devices_page(db, admin, error=refusal.message), status_code=refusal.status_code)
-    pairing = admin_devices.new_pairing_code(admin.user_id)
+    try:
+        pairing = admin_devices.new_pairing_code(admin.user_id)
+    except admin_devices.DeviceRefused as exc:  # every pending slot is taken (a flood of pairings)
+        _log.warning("admin %s could not get a pairing code: %s", admin.username, exc)
+        busy = "Too many pairings are waiting; try again in 5 minutes."
+        return HTMLResponse(_devices_page(db, admin, error=busy), status_code=503)
     qr = segno.make(json.dumps(qr_payload(request, pairing))).svg_inline(scale=4, dark="#000", light="#fff")
     body = f"""<p class="pu-lead">Scan this with the renar admin app</p>
       <p>It works once, within 5 minutes.</p>

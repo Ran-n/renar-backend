@@ -2,13 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:54.476420
-Revised: 2026/12/01 09:18:20.704174
+Revised: 2026/12/10 05:50:17.298405
 
 Rewatch, rating batch, import, export, upcoming and diary schemas.
 """
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -75,8 +75,9 @@ class StatusChangeOut(BaseModel):
 
 
 class RatingsBatchRequest(BaseModel):
-    media_type: MediaType
-    tmdb_ids: list[int] = Field(min_length=1, max_length=100)
+    """POST /media/ratings/batch: up to 100 titles by their Renar title ids (item 85)."""
+
+    title_ids: list[Annotated[int, Field(ge=1, le=PG_INT32_MAX)]] = Field(min_length=1, max_length=100)
 
 
 # ---------- import ----------
@@ -141,9 +142,9 @@ class UpcomingItemOut(BaseModel):
     GET /upcoming and GET /upcoming/history."""
 
     item_id: int
+    title_id: int
     media_type: str
     title: str
-    tmdb_id: int | None = None
     poster_url: str | None = None
     date: str
     days_until: int
@@ -158,14 +159,13 @@ class UpcomingItemOut(BaseModel):
 class DiaryEntryOut(BaseModel):
     """One watch in GET /diary: a watched episode (`type` "episode", with
     `season`/`episode` and the episode's name when the catalog has it) or a
-    watched film (`type` "film", those three null). `title` is the show's or
+    watched film or a finished book (`type` "film" or "book", those three null). `title` is the show's or
     film's display name, `item_id` the caller's library entry for it, and
     `rating` the caller's own 1-100 grade for that episode or film."""
 
-    type: Literal["film", "episode"]
+    type: Literal["film", "episode", "book"]
     item_id: int
     title_id: int
-    tmdb_id: int | None = None
     media_type: MediaType
     title: str
     poster_url: str | None = None

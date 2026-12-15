@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/01 10:28:36.407637
+Revised: 2026/12/10 22:01:37.268179
 
 Retry/backoff behavior of tmdb_get against transient TMDB failures (429s,
 5xx, network errors) — see TODO.md's "Transient TMDB failures
@@ -100,7 +100,7 @@ def test_a_read_timeout_is_not_retried(monkeypatch, _no_real_sleep):
     with pytest.raises(HTTPException) as exc:
         tmdb_http.tmdb_get_uncached("/movie/1")
     assert exc.value.status_code == 502
-    assert exc.value.detail == "Could not reach TMDB"
+    assert exc.value.detail == "The film catalog is unavailable"
     assert calls["n"] == 1
     assert _no_real_sleep == []
 
@@ -115,7 +115,7 @@ def test_a_200_with_a_non_json_body_is_an_upstream_error(monkeypatch, _no_real_s
     with caplog.at_level("WARNING", logger=tmdb_http.__name__), pytest.raises(HTTPException) as exc:
         tmdb_http.tmdb_get_uncached("/movie/1")
     assert exc.value.status_code == 502
-    assert exc.value.detail == "TMDB sent an invalid response"
+    assert exc.value.detail == "The film catalog is unavailable"
     assert calls["n"] == 1  # a 200 is not retried, whatever its body
     assert "non-JSON body for /movie/1" in caplog.text
 

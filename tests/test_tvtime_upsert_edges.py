@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:12.124916
-Revised: 2026/12/01 10:28:37.043141
+Revised: 2026/12/14 17:57:32.136581
 
 TV Time importer building blocks on their own: the fuzzy matcher keeping the
 best of several candidates, a list cell with no key:value pairs, and
@@ -100,14 +100,16 @@ def test_lost_insert_race_with_no_findable_winner(user_id, monkeypatch):
     commit_elsewhere(LibraryEntry(user_id=user_id, title_id=title_id))  # the sibling row's insert
     monkeypatch.setattr(tvtime, "find_title", lambda *a, **kw: None)
 
-    assert _upsert(user_id, "Lost", tmdb_id=1400) == (None, False, False, False, False)
+    # no winner to fall back on: counted as a row error, not a skip
+    assert _upsert(user_id, "Lost", tmdb_id=1400) == (None, False, False, True, False)
 
 
 def test_entry_deleted_since_the_import_started(user_id):
+    # the entry vanished under the import: counted as a row error, not a skip
     assert _upsert(user_id, "Gone", existing_map={("tv_show", "gone"): 2147483647}) == (
         None,
         False,
         False,
-        False,
+        True,
         False,
     )

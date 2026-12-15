@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.564162
-Revised: 2026/12/01 10:28:44.340554
+Revised: 2026/12/14 03:00:18.505889
 
 ``deploy-prod``'s release side (real ``git`` on a throwaway repo).
 
@@ -21,7 +21,7 @@ from pathlib import Path
 import pytest
 from _deploy_repo import commit, git, release_repo
 
-from renar_backend import deploy_release
+from renar_backend import deploy_prod, deploy_release
 from renar_backend.deploy_release import ownership_sql, prepare, top_level_entries
 from renar_backend.deploy_remote import DeployError
 
@@ -104,3 +104,37 @@ def test_git_that_hangs_or_is_missing_is_a_deploy_error(monkeypatch, tmp_path):
     monkeypatch.setattr(deploy_release.subprocess, "run", missing)
     with pytest.raises(DeployError, match="couldn't start"):
         prepare(tmp_path, "v1.2.3", tmp_path)
+
+
+def _tag_with_preflight(repo: Path, tag: str, preflight: str) -> None:
+    """Commit ``preflight`` as the tag's alembic/preflight.py, at the tag's own version."""
+    version = tag.removeprefix("v")
+    (repo / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{version}"\n', encoding="utf-8")
+    (repo / "alembic").mkdir(exist_ok=True)
+    (repo / "alembic" / "preflight.py").write_text(preflight, encoding="utf-8")
+    git(repo, "add", ".")
+    commit(repo, f"preflight for {tag}")
+    git(repo, "tag", tag)
+
+
+@pytest.mark.parametrize(
+    "preflight",
+    ["def broken(:\n", "OTHER = 1\n", "FOREIGN_OBJECTS_SQL = 'x {nope}'\n"],
+    ids=["syntax-error", "no-query", "bad-format"],
+)
+def test_a_preflight_that_cannot_run_is_a_deploy_error(repo, tmp_path, preflight):
+    _tag_with_preflight(repo, "v1.2.9", preflight)
+    with pytest.raises(DeployError, match="can't give the ownership query"):
+        ownership_sql(repo, "v1.2.9", tmp_path)
+
+
+def test_a_broken_preflight_stops_deploy_prod_cleanly(repo, tmp_path):
+    _tag_with_preflight(repo, "v1.2.9", "def broken(:\n")
+    assert deploy_prod.main(["v1.2.9", "--repo", str(repo), "--check"]) == deploy_prod.EXIT_UNCHANGED
+
+
+def test_an_unreadable_archive_is_a_deploy_error(tmp_path):
+    archive = tmp_path / "bad.tar"
+    archive.write_bytes(b"not a tar at all")
+    with pytest.raises(DeployError, match="can't be read"):
+        top_level_entries(archive)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/12/08 18:27:59.007242
+Revised: 2026/12/15 10:24:17.461327
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
@@ -14,7 +14,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import and_, func, or_
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from ..catalog.titles import WITH_TITLE_GENRES
@@ -45,7 +45,7 @@ def _tv_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
         "item_id": entry.id,
         "media_type": "tv_show",
         "title": title.title,
-        "tmdb_id": title.tmdb_id,
+        "title_id": title.id,
         "poster_url": entry.poster_url,
         "date": when.isoformat(),
         "days_until": (when - today).days,
@@ -57,13 +57,13 @@ def _tv_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
 
 def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
     when = title.release_date
-    if when is None or when <= today:
+    if when is None or when < today:  # a film released today is upcoming, as an episode airing today is
         return None
     return {
         "item_id": entry.id,
         "media_type": "film",
         "title": title.title,
-        "tmdb_id": title.tmdb_id,
+        "title_id": title.id,
         "poster_url": entry.poster_url,
         "date": when.isoformat(),
         "days_until": (when - today).days,
@@ -115,15 +115,23 @@ def get_upcoming(
     # this is a plain DB read — no per-title TMDB round trips on the request path.
     out = []
     for entry, title in rows:
-        found = (
-            _tv_entry(entry, title, today)
-            if title.media_type == MediaType.tv_show
-            else _film_entry(entry, title, today)
-        )
+        found = _upcoming_entry(entry, title, today)
         if found is not None:
             out.append(found)
     out.sort(key=lambda e: e["date"])
     return out
+
+
+def _upcoming_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
+    """A show's next episode or a film's release. The query holds only those
+    two types (a book has no TMDB id and nothing airs: item 74)."""
+    match title.media_type:
+        case MediaType.tv_show:
+            return _tv_entry(entry, title, today)
+        case MediaType.film:
+            return _film_entry(entry, title, today)
+        case _:
+            raise ValueError(f"nothing upcoming for media type {title.media_type!r}")
 
 
 def _whole_days(entries: list[dict], limit: int) -> list[dict]:
@@ -172,15 +180,16 @@ class _HistoryCut:
 
 
 def _history_cutoff(before: str | None, today: date) -> date:
-    """The day the history stops before: the `before` cursor, or today."""
+    """The day the history stops before: the `before` cursor, or today. A cursor
+    after today is cut to today, so an episode not yet aired never reads as history."""
     if before is None:
-        # today's own releases belong to /upcoming (which counts an episode
-        # airing today, though not a film released today, as "upcoming" —
-        # see _tv_entry/_film_entry above); cutting off at today rather than
+        # today's own releases belong to /upcoming (an episode airing today
+        # and a film released today both count as "upcoming" — see
+        # _tv_entry/_film_entry above); cutting off at today rather than
         # tomorrow keeps them from also showing up here as "history"
         return today
     try:
-        return date.fromisoformat(before)
+        return min(date.fromisoformat(before), today)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=f"Invalid date: {before!r}") from exc
 
@@ -250,7 +259,7 @@ def _tv_history(db: Session, background_tasks: BackgroundTasks, user_id: int, *,
             "item_id": entry.id,
             "media_type": "tv_show",
             "title": title.title,
-            "tmdb_id": title.tmdb_id,
+            "title_id": title.id,
             "poster_url": entry.poster_url,
             "date": ep.air_date.isoformat(),
             "days_until": (ep.air_date - cut.today).days,
@@ -261,11 +270,11 @@ def _tv_history(db: Session, background_tasks: BackgroundTasks, user_id: int, *,
     return items
 
 
-def _film_history(db: Session, user_id: int, cut: _HistoryCut) -> list[dict]:
+def _film_history_query(db: Session, user_id: int, cut: _HistoryCut):
+    """The released films of the history before the cutoff, as a query (no ordering, no limit)."""
     film_query = (
-        db.query(LibraryEntry, Title)
+        db.query(LibraryEntry)
         .join(Title, LibraryEntry.title_id == Title.id)
-        .options(*WITH_TITLE_GENRES)
         .filter(
             LibraryEntry.user_id == user_id,
             Title.media_type == MediaType.film,
@@ -277,12 +286,34 @@ def _film_history(db: Session, user_id: int, cut: _HistoryCut) -> list[dict]:
     )
     if cut.status_filter is not None:
         film_query = film_query.filter(LibraryEntry.status == cut.status_filter)
+    return film_query
+
+
+def _film_history(db: Session, user_id: int, cut: _HistoryCut) -> list[dict]:
+    """The films of the page, ranked by release date in SQL: the newest ``cut.limit``
+    plus any sharing the last one's day (rank(), as _ranked_episodes does for TV), which is
+    the set _whole_days keeps. A library of films is never loaded whole for one page."""
+    rank = func.rank().over(order_by=Title.release_date.desc())
+    ranked = (
+        _film_history_query(db, user_id, cut)
+        .with_entities(LibraryEntry.id.label("id"), rank.label("rank"))
+        .order_by(None)
+        .subquery()
+    )
+    top_ids = select(ranked.c.id).where(ranked.c.rank <= cut.limit)
+    rows = (
+        db.query(LibraryEntry, Title)
+        .join(Title, LibraryEntry.title_id == Title.id)
+        .options(*WITH_TITLE_GENRES)
+        .filter(LibraryEntry.id.in_(top_ids))
+        .all()
+    )
     return [
         {
             "item_id": entry.id,
             "media_type": "film",
             "title": title.title,
-            "tmdb_id": title.tmdb_id,
+            "title_id": title.id,
             "poster_url": entry.poster_url,
             "date": title.release_date.isoformat(),
             "days_until": (title.release_date - cut.today).days,
@@ -290,7 +321,7 @@ def _film_history(db: Session, user_id: int, cut: _HistoryCut) -> list[dict]:
             "episode": None,
             "episode_name": None,
         }
-        for entry, title in film_query.all()
+        for entry, title in rows
     ]
 
 
@@ -312,5 +343,6 @@ def get_upcoming_history(
         out.extend(_tv_history(db, background_tasks, user.id, cut=cut))
     if query.media_type is None or query.media_type == MediaType.film:
         out.extend(_film_history(db, user.id, cut))
+    # a book (item 74) has no air or release dates: nothing to add for it
     out.sort(key=lambda e: e["date"], reverse=True)
     return _whole_days(out, cut.limit)

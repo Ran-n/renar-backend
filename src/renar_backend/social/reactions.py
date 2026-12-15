@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.813271
-Revised: 2026/12/07 15:39:11.896500
+Revised: 2026/12/14 22:43:31.519917
 
 Like/dislike reactions, shared by every reactable thing (comments, reviews).
 
@@ -17,6 +17,10 @@ from typing import Any
 
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
+
+from ..database import constraint_failure, is_foreign_key_violation, is_unique_violation
+from .errors import TargetGone
 
 _log = logging.getLogger(__name__)
 
@@ -28,11 +32,13 @@ DISLIKE = -1
 class ReactionTarget:
     """The thing being reacted to: its reaction table (`model`), the FK column
     of that table naming the thing (`column`, e.g. `CommentLike.comment_id`),
-    and the thing's id."""
+    the thing's id, and the table's one-reaction-per-user unique constraint
+    (`constraint`, e.g. `uq_comment_like`)."""
 
     model: type
     column: Any
     target_id: int
+    constraint: str
 
 
 def set_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: int) -> bool:
@@ -47,20 +53,46 @@ def set_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: in
         if existing.value == value:
             return False
         existing.value = value
-        db.commit()
-        return True
-    db.add(model(**{target.column.key: target.target_id, "user_id": user_id, "value": value}))
+        try:
+            db.commit()
+            return True
+        except StaleDataError:  # deleted meanwhile (an unreaction, or its target's delete): insert afresh
+            db.rollback()
+    return _insert(db, target, user_id, value=value)
+
+
+def _insert(db: Session, target: ReactionTarget, user_id: int, *, value: int) -> bool:
+    """The first reaction of `user_id` on `target`. Commits."""
+    db.add(target.model(**{target.column.key: target.target_id, "user_id": user_id, "value": value}))
     try:
         db.commit()
-    except IntegrityError:
-        # the same user's concurrent request inserted the row first: the
-        # reaction exists, which is what this call wanted
+    except IntegrityError as exc:
         db.rollback()
+        return _refused_insert(exc, target, user_id)
+    return True
+
+
+def _refused_insert(error: IntegrityError, target: ReactionTarget, user_id: int) -> bool:
+    """Why the first reaction's insert was refused. A duplicate on the table's
+    constraint: the same user's concurrent request inserted it first, so the
+    reaction exists (False). A target deleted meanwhile: TargetGone. Any other
+    constraint failure is logged and raised."""
+    if is_unique_violation(error, target.constraint):
         _log.info(
-            "concurrent %s reaction by user %s on %s: kept the first", model.__tablename__, user_id, target.target_id
+            "concurrent %s reaction by user %s on %s: kept the first",
+            target.model.__tablename__,
+            user_id,
+            target.target_id,
         )
         return False
-    return True
+    if is_foreign_key_violation(error):
+        raise TargetGone(f"{target.model.__tablename__} target {target.target_id} was deleted") from error
+    _log.error(
+        "%s reaction failed on a constraint that is not a duplicate: %s",
+        target.model.__tablename__,
+        constraint_failure(error),
+    )
+    raise error
 
 
 def clear_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: int) -> bool:
@@ -79,7 +111,8 @@ def clear_reaction(db: Session, target: ReactionTarget, user_id: int, *, value: 
 def reaction_counts(reactions: list, user_id: int) -> dict:
     """The four reaction fields every reactable API object carries. A banned
     account's reaction is left out of the counts (its row needs `user` loaded);
-    unbanning counts it again."""
+    unbanning counts it again. Callers load the reactions with their users in one
+    query (selectinload(...likes).selectinload(...user)), never one per reaction."""
     counted = [r for r in reactions if not r.user.banned]
     return {
         "likes": sum(1 for r in counted if r.value > 0),

@@ -2,22 +2,28 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:14.175174
-Revised: 2026/12/01 10:28:29.935038
+Revised: 2026/12/15 01:11:57.318962
 
 Premium feature rules: the color palette users may pick from and the
 derivation of the "flair" (badge + colors) every user payload carries.
 
-The palette is server-defined and validated on write so a client can never
-store an arbitrary hex value: every option stays readable on both the light
-and the dark theme. The frontend fetches it from GET /premium/palette
-instead of duplicating the list.
+The palette is server-defined: a list of suggested colors, each readable on
+both the light and the dark theme. A write accepts any #rrggbb color, not
+only the palette's (schemas/auth.py). The frontend fetches the palette from
+GET /premium/palette instead of duplicating the list.
+
+Also each perk's site-wide switch (``switch_feature``), which the admin
+Premium Features page and the ``site-premium`` command both use.
 """
 
 from collections.abc import Collection
 from typing import Literal, get_args
 
+from sqlalchemy.orm import Session
+
 from .. import site_settings
 from ..models import User
+from ..refusal import ActionRefused
 
 # Radix-scale step-9 accents (saturated enough to read as color on white and
 # on near-black backgrounds alike), plus true black/white/grey. The frontend
@@ -94,10 +100,39 @@ def feature_enabled(feature: PremiumFeature) -> bool:
     return getattr(site_settings.current(), f"premium_{feature}_enabled")
 
 
+def switch_feature(db: Session, feature: str, *, enabled: bool) -> None:
+    """Turn one perk on or off for everyone; the users' own premium_until
+    dates are kept. This process sees it at once, another within
+    site_settings' TTL."""
+    if feature not in PREMIUM_FEATURES:
+        raise ActionRefused(422, "Unknown premium feature")
+    setattr(site_settings.get_site_settings(db), f"premium_{feature}_enabled", enabled)
+    db.commit()
+    site_settings.invalidate()
+
+
 def premium_active(user: User, feature: PremiumFeature) -> bool:
     """Whether this user should get the given premium perk right now —
     both an unexpired subscription and that perk's admin toggle must hold."""
     return user.is_premium and feature_enabled(feature)
+
+
+# Profile choices only an active subscription may make: field, its free
+# values, the perk gating the rest, and how a refusal names it. PATCH
+# /auth/profile refuses the others; the Renar import skips them.
+PREMIUM_PROFILE_CHOICES: tuple[tuple[str, frozenset[str], PremiumFeature, str], ...] = (
+    ("theme", FREE_THEMES, "themes", "theme"),
+    ("home_progress_style", FREE_PROGRESS_STYLES, "progress_style", "progress style"),
+    ("episode_label_style", FREE_EPISODE_LABEL_STYLES, "episode_label", "episode label style"),
+)
+
+
+def profile_choice_allowed(user: User, field: str, value: object) -> bool:
+    """Whether ``user`` may hold ``value`` in the profile setting ``field`` now."""
+    for name, free_values, feature, _label in PREMIUM_PROFILE_CHOICES:
+        if name == field:
+            return value in free_values or premium_active(user, feature)
+    return True
 
 
 def flair(user: User, reviewer_ids: Collection[int] = ()) -> dict:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.945210
-Revised: 2026/12/07 15:39:16.205796
+Revised: 2026/12/14 03:05:56.638003
 
 Status history and the Renar import: the rarer branches.
 
@@ -19,7 +19,8 @@ import pytest
 from renar_backend.catalog import status_history
 from renar_backend.database import SessionLocal
 from renar_backend.models import WatchEvent, WatchPlace
-from renar_backend.users import renar_import
+from renar_backend.users import renar_import_watches
+from renar_backend.users.renar_import_run import ImportRun
 
 OLD = datetime(2015, 6, 1, 20, 0, tzinfo=UTC)
 
@@ -57,17 +58,20 @@ def test_an_imported_streaming_watch_without_a_usable_service_becomes_other(prov
     dropped: Counter[str] = Counter()
     row = {"place": "streaming", "provider_id": provider_id}
     with SessionLocal() as db:
-        assert renar_import._place_and_service(db, row, dropped) == (WatchPlace.other, None)
+        assert renar_import_watches._place_and_service(db, row, dropped) == (WatchPlace.other, None)
     assert dropped == {"streaming watches without a usable service": 1}
 
 
-def test_imported_watch_events_stop_at_the_limit_and_take_utc_for_a_naive_date(client, alice, monkeypatch):
+def _run_with_rewatches(rewatches: int) -> ImportRun:
+    return ImportRun(user_id=0, summary={}, report=lambda **fields: None, rewatches_left=rewatches)
+
+
+def test_imported_watch_events_stop_at_the_limit_and_take_utc_for_a_naive_date(client, alice):
     film_id = _film(client, alice[1])
-    monkeypatch.setattr(renar_import, "MAX_IMPORT_REWATCHES", 1)
     rows = [{"watched_at": "2020-01-01T20:00:00"}, {"watched_at": "2020-01-02T20:00:00+00:00"}]
     dropped: Counter[str] = Counter()
     with SessionLocal() as db:
-        assert renar_import._import_watch_events(db, film_id, rows, dropped=dropped) == 1
+        assert renar_import_watches.WatchImport(db, _run_with_rewatches(1), dropped).events(film_id, rows) == 1
         db.flush()
         added = db.query(WatchEvent).filter_by(media_item_id=film_id).one()
         assert added.watched_at == datetime(2020, 1, 1, 20, 0, tzinfo=UTC)

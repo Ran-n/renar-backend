@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.128466
-Revised: 2026/12/01 10:28:29.755791
+Revised: 2026/12/14 03:43:40.941593
 
 The library part of a personal-data export (users/export.py): the tracked
 titles with their watches, ratings and custom images. See export_data.py for
@@ -13,8 +13,8 @@ from collections.abc import Iterable
 
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from ..models import EpisodeCustomStill, LibraryEntry, User
-from .export_format import image_ref, iso
+from ..models import EpisodeCustomStill, EpisodeWatch, LibraryEntry, Title, TitleAuthor, User, WatchEvent
+from .export_format import image_ref, iso, title_ref
 
 
 def _place_fields(watch) -> dict:
@@ -68,13 +68,29 @@ def _watches(item: LibraryEntry) -> dict:
     }
 
 
+def _book_fields(item: LibraryEntry) -> dict:
+    """A book's authors and progress (item 72); its work id is the title's ref. Empty values for a film or show."""
+    return {
+        "page_count": item.page_count,
+        "authors": [{"source": "authors", "ref": a.openlibrary_author_id, "name": a.name} for a in item.authors],
+        "pages_read": item.pages_read,
+        "edition_pages": item.edition_pages,
+        "edition": _edition(item),
+        "edition_source": item.edition_source.value if item.edition_source else None,
+    }
+
+
+def _edition(item: LibraryEntry) -> dict | None:
+    """The reader's edition (item 76): enough to find it again, its ref being its Open Library id."""
+    if item.edition is None:
+        return None
+    return {"source": "editions", "ref": item.edition.openlibrary_edition_id, "isbn_13": item.edition.isbn_13}
+
+
 def _library_entry(item: LibraryEntry) -> dict:
     return {
-        "title": item.title,
+        **title_ref(item.title_ref),
         "original_title": item.original_title,
-        "year": item.year,
-        "media_type": item.media_type.value,
-        "tmdb_id": item.tmdb_id,
         "status": item.status.value,
         "rating": item.rating,
         "notes": item.notes,
@@ -83,6 +99,7 @@ def _library_entry(item: LibraryEntry) -> dict:
         "current_season": item.current_season,
         "current_episode": item.current_episode,
         "episodes_watched": item.episodes_watched,
+        **_book_fields(item),
         "poster": image_ref(item.custom_poster_image),
         "backdrop": image_ref(item.custom_backdrop_image),
         "added_at": iso(item.created_at),
@@ -98,13 +115,14 @@ def library_entries(user: User, db: Session) -> list[LibraryEntry]:
     return (
         db.query(LibraryEntry)
         .options(
-            joinedload(LibraryEntry.title_ref),
-            selectinload(LibraryEntry.episode_watches),
+            joinedload(LibraryEntry.title_ref).selectinload(Title.author_links).selectinload(TitleAuthor.author),
+            selectinload(LibraryEntry.episode_watches).selectinload(EpisodeWatch.provider),
             selectinload(LibraryEntry.season_ratings),
             selectinload(LibraryEntry.status_changes),
-            selectinload(LibraryEntry.watch_events),
+            selectinload(LibraryEntry.watch_events).selectinload(WatchEvent.provider),
             selectinload(LibraryEntry.custom_poster_image),
             selectinload(LibraryEntry.custom_backdrop_image),
+            selectinload(LibraryEntry.edition),
             selectinload(LibraryEntry.episode_custom_stills).selectinload(EpisodeCustomStill.still_image),
         )
         .filter(LibraryEntry.user_id == user.id)

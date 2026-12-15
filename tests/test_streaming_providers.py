@@ -2,11 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/01 10:28:46.034015
+Revised: 2026/12/14 03:00:19.044824
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
 
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -60,6 +62,26 @@ def test_movie_and_tv_lists_merge_by_id_in_display_priority_order(client, alice,
         (337, "Disney Plus", 2),
         (350, "Apple TV", 9),
     ]
+
+
+def test_an_expired_cache_is_refetched_once_for_concurrent_callers(monkeypatch):
+    """Regression: every caller finding the cache expired fetched both lists again at once."""
+    asked = _lists(monkeypatch)
+    real_fetch = watch_providers._fetch
+
+    def slow_fetch():
+        time.sleep(0.05)  # hold the fetch open so the others arrive while it runs
+        return real_fetch()
+
+    monkeypatch.setattr(watch_providers, "_fetch", slow_fetch)
+    results: list[list] = []
+    workers = [threading.Thread(target=lambda: results.append(watch_providers.all_providers())) for _ in range(8)]
+    for worker in workers:
+        worker.start()
+    for worker in workers:
+        worker.join()
+    assert len(asked) == 2  # one fetch: the movie and the TV list
+    assert len(results) == 8 and all([p.id for p in r] == [8, 337, 350] for r in results)
 
 
 def test_the_route_answers_id_name_and_logo_url(client, alice, monkeypatch):

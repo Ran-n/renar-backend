@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:09.885548
+Revised: 2026/12/10 02:51:24.542214
 
 Shared HTML/CSS primitives for the admin control panel.
 
@@ -16,13 +16,13 @@ on their domain logic.
 
 import html
 import json
-import re
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote
 
 from ...config import settings
+from ...constants import EMAIL_RE
 from ...models import utcnow
 from ._theme import THEME_CSS
 
@@ -31,7 +31,7 @@ from ._theme import THEME_CSS
 _P = settings.admin_path.rstrip("/") or "/admin"
 
 # Minimal but correct email check: local@domain.tld
-_EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_EMAIL_RE = EMAIL_RE
 
 # Served by main.py's /favicon.ico route. A same-origin URL, not a data:
 # URI: the panel's CSP is default-src 'self', which blocks data: icons in

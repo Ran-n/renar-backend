@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 16:20:15.571378
-Revised: 2026/12/01 10:28:32.435650
+Revised: 2026/12/14 18:40:21.938456
 
 App-release hosting for in-app updates: admin upload rules (idempotency,
 conflicts, validation, size cap), the public latest/download routes, the
@@ -23,7 +23,7 @@ from fastapi.testclient import TestClient
 
 from renar_backend import app_releases, constants
 from renar_backend.config import settings
-from renar_backend.database import SessionLocal
+from renar_backend.database import RequestSessionLocal, SessionLocal
 from renar_backend.models import AppRelease
 from renar_backend.routers import app_releases as public_router
 from renar_backend.users import security
@@ -121,7 +121,7 @@ def test_upload_same_bytes_under_another_version_conflicts(client, admin_enabled
 def test_losing_the_race_for_the_same_bytes_keeps_the_winners_file(client, admin_enabled, version, status):
     data = apk()
     first = upload(client, data).json()
-    remove = hide_selects(SessionLocal, AppRelease, times=2)  # neither check saw the winner yet
+    remove = hide_selects(RequestSessionLocal, AppRelease, times=2)  # neither check saw the winner yet
     try:
         second = upload(client, data, version=version)
     finally:
@@ -133,7 +133,7 @@ def test_losing_the_race_for_the_same_bytes_keeps_the_winners_file(client, admin
 
 def test_losing_the_race_for_a_version_removes_the_losers_file(client, admin_enabled):
     first = upload(client, apk("a")).json()
-    remove = hide_selects(SessionLocal, AppRelease, times=2)
+    remove = hide_selects(RequestSessionLocal, AppRelease, times=2)
     try:
         second = upload(client, apk("b"))
     finally:
@@ -262,6 +262,22 @@ def test_delete_with_file_already_missing_still_deletes_row(client, admin_enable
         r = client.post(f"/admin/app-releases/{release['id']}/delete", headers=admin_enabled, follow_redirects=False)
     assert r.status_code == 303
     assert any("had no file" in rec.getMessage() for rec in caplog.records)
+    with SessionLocal() as db:
+        assert db.query(AppRelease).count() == 0
+
+
+def test_delete_with_a_file_that_cannot_be_removed_still_deletes_row(client, admin_enabled, caplog, monkeypatch):
+    """Regression: only a missing file was caught, so a locked one raised after the row was gone."""
+    release = upload(client, apk()).json()
+
+    def locked(self, missing_ok=False):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(type(app_releases.releases_root()), "unlink", locked)
+    with caplog.at_level(logging.ERROR, logger="renar_backend.app_releases"):
+        r = client.post(f"/admin/app-releases/{release['id']}/delete", headers=admin_enabled, follow_redirects=False)
+    assert r.status_code == 303
+    assert any("could not be removed" in rec.getMessage() for rec in caplog.records)
     with SessionLocal() as db:
         assert db.query(AppRelease).count() == 0
 

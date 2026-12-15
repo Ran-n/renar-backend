@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.140446
-Revised: 2026/12/08 18:25:14.656628
+Revised: 2026/12/10 04:08:20.707225
 
 Phones paired with admin accounts, what is refused: spent or expired codes
 and challenges, wrong keys and signatures, a phone's session doing what
@@ -14,7 +14,8 @@ import time
 import pytest
 from _admin_account_helpers import grant, strikes
 from _admin_device_helpers import Phone, b64, pair, pair_code, paired, phone_sign_in, refused
-from conftest import PASSWORD, login, register
+from _app_authenticator_helpers import signed_in
+from conftest import PASSWORD, register
 from cryptography.hazmat.primitives.asymmetric import ec
 
 from renar_backend.database import SessionLocal
@@ -90,8 +91,37 @@ def test_a_challenge_expires(client, enrolled, clock, issued, monkeypatch, pairi
     assert refused(client.post("/admin/devices/session", json=body))
 
 
-def test_an_unknown_phone_gets_no_challenge(client, enrolled):
-    assert refused(client.post("/admin/devices/challenge", json={"device_id": 999999}))
+CHALLENGE_LENGTH = 43  # 32 random bytes, base64url without padding
+
+
+def _assert_decoy_answer(client, device_id: int) -> None:
+    """An id with no usable phone gets the answer a real phone gets (200 with one
+    challenge of the same length), is struck, and its challenge never signs in."""
+    before = strikes()
+    r = client.post("/admin/devices/challenge", json={"device_id": device_id})
+
+    assert r.status_code == 200 and set(r.json()) == {"challenge"}
+    assert len(r.json()["challenge"]) == CHALLENGE_LENGTH
+    assert strikes() == before + 1
+    body = {"device_id": device_id, "challenge": r.json()["challenge"], "signature": b64(b"x" * 64)}
+    assert refused(client.post("/admin/devices/session", json=body))
+
+
+def test_an_unknown_phone_gets_a_decoy_challenge_that_never_signs_in(client, enrolled, clock, issued, pairing):
+    phone = paired(client, pairing)
+    real = client.post("/admin/devices/challenge", json={"device_id": phone.device_id})
+    assert (real.status_code, len(real.json()["challenge"])) == (200, CHALLENGE_LENGTH)
+    _assert_decoy_answer(client, 999999)
+
+
+def test_a_banned_accounts_phone_gets_a_decoy_challenge_that_never_signs_in(client, enrolled, clock, issued, pairing):
+    """Regression: a banned account's phone id answered 401 here while a real
+    phone answered 200, which told the two apart."""
+    phone = paired(client, pairing)
+    with SessionLocal() as db:
+        db.get(User, _ada_id()).banned = True
+        db.commit()
+    _assert_decoy_answer(client, phone.device_id)
 
 
 @pytest.mark.parametrize(
@@ -99,8 +129,10 @@ def test_an_unknown_phone_gets_no_challenge(client, enrolled):
     [{}, {"device_id": "x"}, {"device_id": 1, "challenge": "c" * 65, "signature": "s"}, [], "text"],
 )
 def test_malformed_bodies_are_refused_without_a_crash(client, enrolled, body):
-    for route in ("pair", "challenge", "session"):
+    for route in ("pair", "session"):
         assert client.post(f"/admin/devices/{route}", json=body).status_code in (401, 422)
+    # the challenge route answers every well-formed id alike (200, see the decoy tests): only a 422 for a bad body
+    assert client.post("/admin/devices/challenge", json=body).status_code in (200, 422)
 
 
 # ---------- what a phone's session may not do ----------
@@ -176,10 +208,12 @@ def test_a_banned_account_loses_its_phones(client, enrolled, clock, issued, pair
 
 def test_a_new_app_password_forgets_the_phones(client, enrolled, clock, issued, pairing):
     paired(client, pairing)
-    headers = login(client, "ada")
+    clock.tick()
+    headers = signed_in(client, enrolled, clock, username="ada")  # the app's sign-in asks an admin for the code too
+    clock.tick()
     r = client.post(
         "/auth/change_password",
-        json={"current_password": PASSWORD, "new_password": "another-Passw0rd!"},
+        json={"current_password": PASSWORD, "new_password": "another-Passw0rd!", "code": enrolled.at(clock.now)},
         headers=headers,
     )
     assert r.status_code in (200, 204)

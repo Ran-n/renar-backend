@@ -2,13 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.713668
-Revised: 2026/12/08 18:06:44.324904
+Revised: 2026/12/14 04:46:11.158899
 
 Watch-time and library statistics for the current user.
 """
 
 import logging
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Annotated, NamedTuple
@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..catalog.book_stats import book_rereads, whole_item_finishes
 from ..catalog.titles import WITH_TITLE_GENRES
 from ..catalog.watch_corrections import corrections_by_item
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME, MAX_UTC_OFFSET_MINUTES
@@ -84,6 +85,15 @@ class _Clock(NamedTuple):
     utc_offset: int
 
 
+@dataclass(frozen=True)
+class _LibraryExtras:
+    """What the stats read beside the entries: each show's watch-time
+    corrections and each book's rereads, keyed by entry id."""
+
+    corrections: dict[int, int]
+    rereads: dict[int, int] = field(default_factory=dict)
+
+
 @dataclass
 class _LibraryTally:
     """What the library alone says: minutes, counts, ratings and genres."""
@@ -95,6 +105,9 @@ class _LibraryTally:
     shows_completed: int = 0
     shows_watching: int = 0
     favorites: int = 0
+    books_read: int = 0
+    books_reading: int = 0
+    pages_read: int = 0
     genre_counter: Counter[str] = field(default_factory=Counter)
     ratings: list[int] = field(default_factory=list)
     episodes_per_item: Counter[int] = field(default_factory=Counter)
@@ -120,7 +133,18 @@ def _tally_show(tally: _LibraryTally, item: LibraryEntry, correction: int) -> No
     tally.tv_minutes += eps * _runtime_or_default(item.runtime_minutes, DEFAULT_EPISODE_RUNTIME) + correction
 
 
-def _tally_library(items: list[LibraryEntry], corrections: dict[int, int]) -> _LibraryTally:
+def _tally_book(tally: _LibraryTally, item: LibraryEntry, rereads: int) -> None:
+    """A book adds no watch time (it has none): it counts as read (once per
+    finish, rereads included), as being read, and by its pages. A reread adds
+    the whole book's pages again; the first read is the pages read so far."""
+    if item.status == WatchStatus.completed:
+        tally.books_read += 1 + rereads
+    elif item.status == WatchStatus.watching:
+        tally.books_reading += 1
+    tally.pages_read += item.pages_read + rereads * (item.pages_total or 0)
+
+
+def _tally_library(items: list[LibraryEntry], extras: _LibraryExtras) -> _LibraryTally:
     tally = _LibraryTally()
     for item in items:
         if item.is_favorite:
@@ -128,10 +152,15 @@ def _tally_library(items: list[LibraryEntry], corrections: dict[int, int]) -> _L
         if item.rating:
             tally.ratings.append(item.rating)
         tally.genre_counter.update(item.genres)
-        if item.media_type == MediaType.film:
-            _tally_film(tally, item)
-        else:  # MediaType.tv_show, the only other media type
-            _tally_show(tally, item, corrections.get(item.id, 0))
+        match item.media_type:
+            case MediaType.film:
+                _tally_film(tally, item)
+            case MediaType.tv_show:
+                _tally_show(tally, item, extras.corrections.get(item.id, 0))
+            case MediaType.book:
+                _tally_book(tally, item, extras.rereads.get(item.id, 0))
+            case _:
+                raise ValueError(f"no stats rule for media type {item.media_type!r}")
     return tally
 
 
@@ -196,18 +225,24 @@ def _rating_distribution(ratings: list[int]) -> Counter[str]:
     return distribution
 
 
-def _stats_payload(
-    items: list[LibraryEntry],
-    watches: list[tuple[datetime, int | None, DateOrigin | None]],
-    corrections: dict[int, int],
-    *,
-    clock: _Clock,
-) -> dict:
+@dataclass(frozen=True)
+class _Watches:
+    """(watched_at, its own offset or None, how its date came about) of every
+    episode watch, and of every finished book or film: a finish is a streak
+    day like an episode, but no episode."""
+
+    episodes: list[tuple[datetime, int | None, DateOrigin | None]]
+    finishes: list[tuple[datetime, int | None, DateOrigin | None]] = field(default_factory=list)
+
+
+def _stats_payload(items: list[LibraryEntry], watches: _Watches, extras: _LibraryExtras, *, clock: _Clock) -> dict:
     items_by_id = {item.id: item for item in items}
-    library = _tally_library(items, corrections)
-    activity = _tally_activity(watches, clock.now, clock.utc_offset)
+    library = _tally_library(items, extras)
+    activity = _tally_activity(watches.episodes, clock.now, clock.utc_offset)
+    activity.watch_days |= _tally_activity(watches.finishes, clock.now, clock.utc_offset).watch_days
     today = _local(clock.now, None, clock.utc_offset).date()
     current_streak, longest_streak = _streaks(sorted(activity.watch_days), today)
+    corrections = extras.corrections
     ratings = library.ratings
     return {
         "total_watch_minutes": library.film_minutes + library.tv_minutes,
@@ -219,6 +254,9 @@ def _stats_payload(
         "shows_watching": library.shows_watching,
         "total_items": len(items),
         "favorites": library.favorites,
+        "books_read": library.books_read,
+        "books_reading": library.books_reading,
+        "pages_read": library.pages_read,
         "avg_rating": round(sum(ratings) / len(ratings)) if ratings else None,
         "rating_distribution": dict(sorted(_rating_distribution(ratings).items())),
         "episodes_last_7_days": activity.episodes_last_7_days,
@@ -245,9 +283,9 @@ def get_stats(
     items: list[LibraryEntry] = (
         db.query(LibraryEntry).options(*WITH_TITLE_GENRES).filter(LibraryEntry.user_id == user.id).all()
     )
-    # only the two columns are used below — selecting them skips ORM
+    # only the needed columns are used below — selecting them skips ORM
     # hydration of every watch row, which dominated this endpoint's time
-    watches = [
+    episodes = [
         tuple(row)
         for row in db.execute(
             select(EpisodeWatch.watched_at, EpisodeWatch.utc_offset_minutes, EpisodeWatch.date_origin)
@@ -255,32 +293,9 @@ def get_stats(
             .where(LibraryEntry.user_id == user.id)
         )
     ]
-    return _stats_payload(items, watches, corrections_by_item(db, user.id), clock=_Clock(datetime.now(UTC), utc_offset))
-
-
-def _total_watch_minutes_by_user(db: Session, user_id: int | None = None) -> dict[int, int]:
-    """Total film + tv watch minutes for every user, keyed by user id — an
-    independent, from-scratch computation. Not used by request-time code
-    (which reads the trigger-maintained User.total_watch_minutes column
-    directly, see RankingMetric below); this exists so tests can verify the
-    Postgres triggers added in migration a7c2e9f4b816 actually keep that
-    column correct, by comparing against this."""
-    totals: dict[int, int] = defaultdict(int)
-    query = db.query(LibraryEntry)
-    if user_id is not None:
-        query = query.filter(LibraryEntry.user_id == user_id)
-    corrections = corrections_by_item(db, user_id)
-    for item in query.all():
-        if item.media_type == MediaType.film:
-            if item.status == WatchStatus.completed:
-                totals[item.user_id] += _runtime_or_default(item.runtime_minutes, DEFAULT_FILM_RUNTIME)
-        else:  # MediaType.tv_show
-            eps = item.episodes_watched or 0
-            if item.status == WatchStatus.completed and eps == 0 and item.total_episodes:
-                eps = item.total_episodes
-            totals[item.user_id] += eps * _runtime_or_default(item.runtime_minutes, DEFAULT_EPISODE_RUNTIME)
-        totals[item.user_id] += corrections.get(item.id, 0)
-    return totals
+    watches = _Watches(episodes, whole_item_finishes(db, user.id))
+    extras = _LibraryExtras(corrections_by_item(db, user.id), book_rereads(db, user.id))
+    return _stats_payload(items, watches, extras, clock=_Clock(datetime.now(UTC), utc_offset))
 
 
 @dataclass(frozen=True)
@@ -304,6 +319,8 @@ class RankingMetric:
     attr: str  # name of the persisted, trigger-maintained column on User
 
 
+# Every metric ranks watch time, which books don't have: reading adds nothing
+# to a ranking (a reading metric would need its own column and trigger).
 RANKING_METRICS: dict[str, RankingMetric] = {
     m.key: m
     for m in [

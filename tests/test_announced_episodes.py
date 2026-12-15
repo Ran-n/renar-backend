@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/23 11:49:59.650423
-Revised: 2026/12/08 18:28:16.544958
+Revised: 2026/12/10 19:55:07.402499
 
 Episodes TMDB adds to a season after all the ones it listed have aired: the
 show's details announce them, and the catalog must fetch the season again
@@ -14,6 +14,7 @@ finished forever.
 from datetime import date, timedelta
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from fastapi import HTTPException, status
 
 from renar_backend.database import SessionLocal
@@ -188,9 +189,14 @@ def test_sync_episodes_losing_an_insert_race_keeps_the_rest(db, monkeypatch, cap
 
 
 def _caught_up_show(client, headers, show: tuple[str, int], *, last_watched) -> None:
-    """A one-season show (`show` = title, tmdb_id) in progress whose two known episodes are watched."""
+    """A one-season show (`show` = title, catalog id) in progress whose two known episodes are watched."""
     title, tmdb_id = show
-    body = {"media_type": "tv_show", "status": "watching", "title": title, "tmdb_id": tmdb_id}
+    body = {
+        "media_type": "tv_show",
+        "status": "watching",
+        "title": title,
+        "title_id": catalog_title_id("tv_show", tmdb_id, title),
+    }
     r = client.post("/media", json=body, headers=headers)
     assert r.status_code == 201, r.text
     with SessionLocal() as db:

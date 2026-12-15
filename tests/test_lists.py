@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:49.981313
-Revised: 2026/12/09 00:20:14.569278
+Revised: 2026/12/10 20:06:04.255888
 
 Custom lists: create/rename/delete a list, add/remove/reorder items,
 ownership, and normalization.
 """
 
 import pytest
+from _catalog_helpers import catalog_title_id
 
 from renar_backend.routers import lists as lists_router
 
@@ -21,9 +22,10 @@ def _create_list(client, headers, name="Favorites") -> dict:
     return r.json()
 
 
-def _add_item(client, headers, list_id, **overrides) -> dict:
-    payload = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
-    payload.update(overrides)
+def _add_item(client, headers, list_id, **fields) -> dict:
+    """Add a film to a list by its catalog title (TMDB 949 "Heat" unless given)."""
+    tmdb_id, title = fields.pop("tmdb_id", 949), fields.pop("title", "Heat")
+    payload = {"media_type": "film", "title_id": catalog_title_id("film", tmdb_id, title), **fields}
     r = client.post(f"/lists/{list_id}/items", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
@@ -77,7 +79,7 @@ def test_adding_same_title_twice_conflicts(client, alice):
     _add_item(client, headers, lst["id"])
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")},
         headers=headers,
     )
     assert r.status_code == 409
@@ -93,7 +95,7 @@ def test_a_list_holds_at_most_the_shared_number_of_titles(client, alice, monkeyp
     items = [_add_item(client, headers, lst["id"], tmdb_id=1000 + n, title=f"Film {n}") for n in range(3)]
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 9999, "title": "One too many"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 9999, "One too many")},
         headers=headers,
     )
     assert r.status_code == 409
@@ -102,15 +104,15 @@ def test_a_list_holds_at_most_the_shared_number_of_titles(client, alice, monkeyp
     _add_item(client, headers, lst["id"], tmdb_id=9999, title="Fits now")
 
 
-def test_add_item_by_tmdb_id_without_title_needs_known_title(client, alice):
+def test_add_item_by_unissued_title_id_is_not_found(client, alice):
     _, headers = alice
     lst = _create_list(client, headers)
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 949},
+        json={"media_type": "film", "title_id": 999999},
         headers=headers,
     )
-    assert r.status_code == 422
+    assert r.status_code == 404
 
 
 def test_reorder_items(client, alice):
@@ -161,7 +163,7 @@ def test_other_users_list_is_not_found(client, alice, bob):
     assert (
         client.post(
             f"/lists/{lst['id']}/items",
-            json={"media_type": "film", "tmdb_id": 949, "title": "Heat"},
+            json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")},
             headers=b_headers,
         ).status_code
         == 404
@@ -218,7 +220,7 @@ def test_add_item_conflict_from_db_race(client, alice):
     # didn't, the IntegrityError handler must return 409 not 500.
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")},
         headers=headers,
     )
     assert r.status_code == 409
@@ -253,14 +255,14 @@ def test_add_item_integrity_error_returns_409(client, alice, monkeypatch):
     # Use different title so Python duplicate-check passes, but the patched commit raises
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 550, "title": "Fight Club"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 550, "Fight Club")},
         headers=headers,
     )
     assert r.status_code == 409
 
 
-def test_add_item_without_tmdb_id_or_title_rejected(client, alice):
-    """POST /{list_id}/items with neither tmdb_id nor title returns 422 —
+def test_add_item_without_title_id_or_title_rejected(client, alice):
+    """POST /{list_id}/items with neither title_id nor title returns 422 —
     covers lists.py _require_target's raise (line 29)."""
     _, headers = alice
     lst = _create_list(client, headers)
@@ -272,8 +274,8 @@ def test_add_item_without_tmdb_id_or_title_rejected(client, alice):
     assert r.status_code == 422
 
 
-def test_add_item_by_known_tmdb_id_without_title(client, alice):
-    """Once a Title exists in the DB, adding it to a list by tmdb_id alone
+def test_add_item_by_known_title_id_without_title(client, alice):
+    """Once a Title exists in the DB, adding it to a list by title_id alone
     (no title) succeeds — covers lists.py's `if target is None:` False branch
     (line 126->133)."""
     _, headers = alice
@@ -287,10 +289,10 @@ def test_add_item_by_known_tmdb_id_without_title(client, alice):
     with SessionLocal() as db:
         db.query(ListItem).filter_by(list_id=lst["id"]).delete()
         db.commit()
-    # Now add by tmdb_id alone — Title exists, should work
+    # Now add by title_id alone — Title exists, should work
     r = client.post(
         f"/lists/{lst['id']}/items",
-        json={"media_type": "film", "tmdb_id": 949},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949)},
         headers=headers,
     )
     assert r.status_code == 201
@@ -375,6 +377,6 @@ def test_a_list_item_failure_on_another_constraint_is_raised_not_409(client, ali
     with pytest.raises(SAIntegrityError):
         client.post(
             f"/lists/{lst['id']}/items",
-            json={"media_type": "film", "tmdb_id": 550, "title": "Fight Club"},
+            json={"media_type": "film", "title_id": catalog_title_id("film", 550, "Fight Club")},
             headers=headers,
         )

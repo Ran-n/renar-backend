@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 18:22:03.949779
-Revised: 2026/12/01 10:28:40.293435
+Revised: 2026/12/14 04:38:31.960636
 
 The failed-load stamp shared by the database-backed caches (site_settings.py,
-task_runs.py). A failed load keeps the last value (or the defaults) and is
+task_runs.py). A failed load keeps the last value it loaded and is
 retried once per FAILURE_TTL, not on every request: a database that is down
 costs one attempt a second, not one per request.
 """

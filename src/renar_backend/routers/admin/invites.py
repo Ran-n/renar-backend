@@ -2,10 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/08 22:21:53.583133
+Revised: 2026/12/14 03:43:41.243456
 
 Admin invite-codes page: list, generate, revoke, restore, and delete
-registration invite codes.
+registration invite codes. Each action calls invite_codes.py, as the
+server's ``invite-*`` commands do.
 """
 
 # File-size reason: the invite page (markup and inline script) stays whole until the
@@ -13,18 +14,18 @@ registration invite codes.
 
 import html
 import logging
-import secrets
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import NamedTuple
-from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session, joinedload
 
+from ... import invite_codes
 from ...database import get_db
 from ...models import InviteCode, utcnow
 from ...users.auth import require_admin as _require_admin
+from ...users.shown_once import ShownOnce
 from ._html import (
     _BASE_CSS,
     _FAVICON,
@@ -36,11 +37,15 @@ from ._html import (
     _stat_tile,
     confirm_attr,
 )
+from ._refusal import http_refusals
 from ._table_js import TABLE_JS, refresh_button
 from .settings import _SETTINGS_CSS
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
+# A new code waits here for its one showing, under the token the redirect carries
+# (never the code itself in a URL: access logs, history and Referer would keep it).
+_REVEALS = ShownOnce(lifetime_seconds=120, max_items=100)
 
 _INVITES_CSS = """
     .status-pill {
@@ -169,17 +174,6 @@ _INVITE_STATUS = {
 def _status_pill(state: str) -> str:
     label, color = _INVITE_STATUS[state]
     return f'<span class="status-pill" style="color:var({color});background:var({color}-bg)">{label}</span>'
-
-
-def _parse_expires_at(expires_at: str | None) -> datetime | None:
-    if not expires_at:
-        return None
-    try:
-        parsed = datetime.fromisoformat(expires_at)
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail="Invalid expires_at format") from exc
-    # an explicit offset is kept: converted to UTC, not overwritten
-    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 class _InviteState(NamedTuple):
@@ -748,14 +742,14 @@ def _render_invites(codes: list[InviteCode], flash: str = "") -> str:
 
 @router.get("/invites", response_class=HTMLResponse, include_in_schema=False)
 def list_invites(
-    generated: str | None = Query(default=None),
+    shown: str | None = Query(default=None),
     _: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
     codes = db.query(InviteCode).options(joinedload(InviteCode.created_by)).all()
     flash = ""
-    if generated:
-        code_esc = html.escape(generated)
+    if code := _REVEALS.take(shown):
+        code_esc = html.escape(code)
         flash = (
             '<div class="just-generated">'
             '<span class="just-generated-label">&#x2713; Generated</span>'
@@ -777,34 +771,27 @@ def create_invite(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    parsed_max_uses: int | None = None
-    if max_uses:
-        try:
-            parsed_max_uses = int(max_uses)
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail="max_uses must be a whole number") from exc
-        if parsed_max_uses < 1:
-            raise HTTPException(status_code=422, detail="max_uses must be at least 1")
-    parsed_expires = _parse_expires_at(expires_at)
-    code = InviteCode(
-        code=secrets.token_urlsafe(10),
-        created_by_user_id=None,
-        created_by_admin=admin_user,
-        max_uses=parsed_max_uses,
-        uses=0,
-        expires_at=parsed_expires,
-        revoked=False,
-    )
-    db.add(code)
-    db.commit()
+    with http_refusals():
+        code = invite_codes.create(db, max_uses, expires_at, admin=admin_user)
     _log.info(
         "admin=%s generated invite id=%s max_uses=%s expires=%s",
         admin_user,
         code.id,
-        parsed_max_uses,
-        parsed_expires,
+        code.max_uses,
+        code.expires_at,
     )
-    return RedirectResponse(f"{_P}/invites?generated={quote(code.code)}", status_code=303)
+    return RedirectResponse(f"{_P}/invites?shown={_REVEALS.put(code.code)}", status_code=303)
+
+
+def _code_or_404(db: Session, code_id: int) -> InviteCode:
+    code = db.get(InviteCode, code_id)
+    if not code:
+        raise HTTPException(status_code=404, detail="Invite code not found")
+    return code
+
+
+def _back_to_invites() -> RedirectResponse:
+    return RedirectResponse(f"{_P}/invites", status_code=303)
 
 
 @router.post("/invites/{code_id}/revoke", include_in_schema=False)
@@ -813,13 +800,9 @@ def revoke_invite(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    code = db.get(InviteCode, code_id)
-    if not code:
-        raise HTTPException(status_code=404, detail="Invite code not found")
-    code.revoked = True
-    db.commit()
+    invite_codes.revoke(db, _code_or_404(db, code_id))
     _log.info("admin=%s revoked invite id=%s", admin_user, code_id)
-    return RedirectResponse(f"{_P}/invites", status_code=303)
+    return _back_to_invites()
 
 
 @router.post("/invites/{code_id}/restore", include_in_schema=False)
@@ -828,15 +811,10 @@ def restore_invite(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Clear the revoked flag; the code's actual state still depends on
-    expiry/uses, same as any other code — this just undoes the revoke."""
-    code = db.get(InviteCode, code_id)
-    if not code:
-        raise HTTPException(status_code=404, detail="Invite code not found")
-    code.revoked = False
-    db.commit()
+    """Undo a revoke (invite_codes.restore)."""
+    invite_codes.restore(db, _code_or_404(db, code_id))
     _log.info("admin=%s restored invite id=%s", admin_user, code_id)
-    return RedirectResponse(f"{_P}/invites", status_code=303)
+    return _back_to_invites()
 
 
 @router.post("/invites/{code_id}/restore-expiry", include_in_schema=False)
@@ -846,24 +824,17 @@ def restore_invite_expiry(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Give a time-expired code a new expires_at (or None = never) and reset
-    its use count to 0 — a code that expired by time may also have been at
-    or near its use cap, so restoring it makes it fully usable again rather
-    than immediately falling straight into "exhausted"."""
-    code = db.get(InviteCode, code_id)
-    if not code:
-        raise HTTPException(status_code=404, detail="Invite code not found")
-    parsed_expires = _parse_expires_at(expires_at)
-    code.expires_at = parsed_expires
-    code.uses = 0
-    db.commit()
+    """A new expiry and no uses for a time-expired code (invite_codes.restore_expiry)."""
+    code = _code_or_404(db, code_id)
+    with http_refusals():
+        parsed_expires = invite_codes.restore_expiry(db, code, expires_at)
     _log.info(
         "admin=%s restored expired invite id=%s new_expires=%s",
         admin_user,
         code_id,
         parsed_expires,
     )
-    return RedirectResponse(f"{_P}/invites", status_code=303)
+    return _back_to_invites()
 
 
 @router.post("/invites/{code_id}/reset-uses", include_in_schema=False)
@@ -872,15 +843,10 @@ def reset_invite_uses(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    """Reset a usage-exhausted code's use counter to 0; max_uses is left
-    untouched and the prior use count isn't preserved anywhere."""
-    code = db.get(InviteCode, code_id)
-    if not code:
-        raise HTTPException(status_code=404, detail="Invite code not found")
-    code.uses = 0
-    db.commit()
+    """Reset a usage-exhausted code's use counter (invite_codes.reset_uses)."""
+    invite_codes.reset_uses(db, _code_or_404(db, code_id))
     _log.info("admin=%s reset uses on invite id=%s", admin_user, code_id)
-    return RedirectResponse(f"{_P}/invites", status_code=303)
+    return _back_to_invites()
 
 
 @router.post("/invites/{code_id}/delete", include_in_schema=False)
@@ -890,10 +856,6 @@ def delete_invite(
     db: Session = Depends(get_db),
 ):
     """Permanently remove the row — unlike revoke, this cannot be undone."""
-    code = db.get(InviteCode, code_id)
-    if not code:
-        raise HTTPException(status_code=404, detail="Invite code not found")
-    db.delete(code)
-    db.commit()
+    invite_codes.delete(db, _code_or_404(db, code_id))
     _log.info("admin=%s deleted invite id=%s", admin_user, code_id)
-    return RedirectResponse(f"{_P}/invites", status_code=303)
+    return _back_to_invites()

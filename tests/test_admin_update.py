@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:19.233482
-Revised: 2026/11/11 11:11:07.168952
+Revised: 2026/12/14 03:00:18.681071
 
 The admin Server Update page and its routes: each state's rendering (the
 Update button enabled only when an update is available), the POST re-check,
@@ -20,8 +20,9 @@ import pytest
 from renar_backend import self_update, update_check
 from renar_backend.database import SessionLocal
 from renar_backend.models import User
+from renar_backend.refusal import ActionRefused
 from renar_backend.routers.admin import update as update_page
-from renar_backend.routers.admin import users as admin_users
+from renar_backend.users import account_edit
 
 
 @pytest.fixture
@@ -135,7 +136,7 @@ def test_git_mode_available_lists_commits(client, admin_enabled, state):
 
 
 def test_git_mode_same_version_labels_commit_count(client, admin_enabled, state):
-    from renar_backend.main import backend_version
+    from renar_backend.backend_version import backend_version
 
     state(**{**GIT_AVAILABLE, "latest_version": backend_version()})
     assert "Update (2 commits)" in client.get("/admin/update", headers=admin_enabled).text
@@ -375,13 +376,11 @@ def test_new_update_result_shows_again_after_a_seen_one(client, admin_enabled, s
 
 def test_an_admin_edit_that_takes_a_name_in_use_is_409(alice, bob):
     """The real duplicate on the username index: the edit is refused with 409."""
-    from fastapi import HTTPException
-
     with SessionLocal() as db:
         user = db.get(User, alice[0]["id"])
-        with pytest.raises(HTTPException) as refused:
-            admin_users._apply_edit(db, user, bob[0]["username"], new_email=None)
-    assert refused.value.status_code == 409
+        with pytest.raises(ActionRefused) as refused:
+            account_edit.apply_edit(db, user, bob[0]["username"], new_email=None)
+    assert refused.value.status == 409
 
 
 def test_an_admin_edit_hitting_another_constraint_is_raised_not_409(alice, bob, monkeypatch, caplog):
@@ -389,9 +388,9 @@ def test_an_admin_edit_hitting_another_constraint_is_raised_not_409(alice, bob, 
     name. A duplicate that is not on the username or e-mail index now re-raises."""
     from sqlalchemy.exc import IntegrityError
 
-    monkeypatch.setattr(admin_users, "is_unique_violation", lambda *_: False)
+    monkeypatch.setattr(account_edit, "is_unique_violation", lambda *_: False)
     with SessionLocal() as db:
         user = db.get(User, alice[0]["id"])
         with caplog.at_level("ERROR"), pytest.raises(IntegrityError):
-            admin_users._apply_edit(db, user, bob[0]["username"], new_email=None)
+            account_edit.apply_edit(db, user, bob[0]["username"], new_email=None)
     assert "not a duplicate" in caplog.text

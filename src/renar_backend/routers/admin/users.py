@@ -2,10 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/08 18:03:00.065374
+Revised: 2026/12/15 15:38:09.932646
 
-Admin user-management: list, detail, library drill-down, and all user
-action endpoints (ban/unban, premium, verify, edit, password, delete).
+Admin user-management: list, detail, library drill-down, and the user
+action endpoints (premium, verify, edit, password, onboarding). Each action
+calls the service function the server's commands call too (users/
+account_admin.py, users/account_edit.py); ban, unban and delete live in
+account_moderation.py.
 """
 
 # File-size reason: the admin page module keeps its markup helpers together until
@@ -15,16 +18,14 @@ import enum
 import html
 import logging
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ...constants import USERNAME_NO_AT
-from ...database import get_db, is_unique_violation
+from ...database import get_db
 from ...models import (
     AdminAccount,
     Comment,
@@ -33,7 +34,6 @@ from ...models import (
     LibraryEntry,
     LoginEvent,
     MediaType,
-    ModerationAction,
     RequestDay,
     ReviewWhitelist,
     Title,
@@ -42,18 +42,16 @@ from ...models import (
     WatchStatus,
     utcnow,
 )
-from ...moderation.decisions import Measure, record_and_notify
-from ...schemas import BCRYPT_MAX_PASSWORD_BYTES
-from ...users import accounts, admin_devices, credentials
-from ...users.auth import hash_password
+from ...moderation.reasons import Ruling
+from ...users import account_admin, account_edit, accounts, credentials
+from ...users.account_admin import PREMIUM_FOREVER, PremiumGrant
+from ...users.account_edit import USERNAME_MAX, USERNAME_MIN, AccountEdit
 from ...users.auth import require_admin as _require_admin
-from ...users.registration import IDENTITY_INDEXES
 from ._html import (
     _BASE_CSS,
     _CHART_DAYS,
     _CHART_TIP,
     _DETAIL_CSS,
-    _EMAIL_RE,
     _FAVICON,
     _P,
     _PAGE_CSS,
@@ -73,7 +71,8 @@ from ._html import (
     avatar_letter,
     confirm_attr,
 )
-from ._moderation_form import NOT_MODERATION, measure_fields, optional_measure_fields, optional_reason
+from ._moderation_form import DETAILS_MAX, NOT_MODERATION, measure_fields, optional_measure_fields
+from ._refusal import http_refusals
 from ._roles import hide_forbidden_forms
 from ._table_js import TABLE_JS, refresh_button
 from ._user_roles import role_pill, roles_of
@@ -82,15 +81,6 @@ router = APIRouter()
 _log = logging.getLogger(__name__)
 
 _USERS_PAGE_SIZE = 200
-
-# The same bounds registration enforces (schemas.UserCreate.username).
-USERNAME_MIN = 3
-USERNAME_MAX = 50
-
-# Sentinel for a permanent grant: is_premium checks premium_until > utcnow(),
-# there's no separate boolean, so "forever" is just a date past any realistic
-# lapse. datetime.max itself doesn't round-trip through every DB driver.
-PREMIUM_FOREVER = datetime(9999, 1, 1, tzinfo=UTC)
 
 # Inline copies of renar_frontend's badge_premium.svg / badge_verified.svg —
 # the admin pages have no static-asset pipeline, so the markup is embedded
@@ -119,10 +109,10 @@ _VERIFIED_BADGE_SVG = (
 
 
 def _premium_pills(user: User, size: int = 16) -> str:
-    """Stored premium/verified state (shown even while lapsed — the admin
-    needs to see what is on the account, not what currently renders).
-    Premium/verified render as their brand badge icon (matching the app),
-    not a text pill — "verification requested" has no icon and stays text."""
+    """The badges the account shows in the app now: verified, or premium while
+    it is active (a lapsed premium is spelled out on the detail page, "Premium
+    lapsed ..."). They render as their brand badge icon, matching the app, not
+    a text pill; "verification requested" has no icon and stays text."""
     pills = ""
     if user.verified:
         svg = _VERIFIED_BADGE_SVG.format(size=size, uid=user.id)
@@ -425,7 +415,7 @@ def _detail_document(title: str, body: str) -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} &middot; renar</title>
+  <title>{html.escape(title)} &middot; renar</title>
   <link rel="icon" href="{_FAVICON}">
   <style>{_BASE_CSS}{_PAGE_CSS}{_DETAIL_CSS}{_RESPONSIVE_CSS}</style>
 </head>
@@ -465,7 +455,7 @@ def _render_user_detail(user: User, activity: _UserActivity) -> str:
     <div class="stats">{_activity_tiles(activity)}</div>
 
     <div class="charts-grid">{_activity_charts(user, activity)}</div>"""
-    return _detail_document(html.escape(user.username), body)
+    return _detail_document(user.username, body)
 
 
 def _account_link(user_id: int, label: str, css: str) -> str:
@@ -943,79 +933,42 @@ def user_library(
     return _render_user_library(user, entries, label)
 
 
-@dataclass(frozen=True)
-class _PremiumGrant:
-    """A premium grant from the admin form: days, a calendar date, or forever."""
+def _user_or_404(db: Session, user_id: int) -> User:
+    user = db.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+    return user
 
-    days: int | None
-    until_date: date | None
-    forever: bool
+
+def _back_to_user(user_id: int) -> RedirectResponse:
+    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
 
 
 def _premium_grant(
     days: int | None = Form(None, ge=1),
     until_date: date | None = Form(None),
     forever: bool = Form(False),
-) -> _PremiumGrant:
-    return _PremiumGrant(days, until_date, forever)
-
-
-def _extended_until(user: User, days: int) -> datetime:
-    # No `days < 1` check in the body: the `ge=1` bound on the parameter
-    # itself rejects that before the handler runs. There is deliberately
-    # no *upper* bound — see test_premium.py's
-    # test_admin_grant_premium_large_days_allowed: the old 3650-day cap
-    # was an arbitrary sanity limit, not a real constraint.
-    # extend from whichever is later: an active subscription keeps its
-    # remaining time, a lapsed one restarts from now
-    base = user.premium_until if user.is_premium else utcnow()
-    # Clamp instead of overflowing. Two ways this used to 500, both
-    # fuzz-discovered and neither reachable by the DataError handler in
-    # main.py (they're plain Python OverflowErrors, raised before any DB
-    # write): `base` already at the PREMIUM_FOREVER sentinel (9999-01-01)
-    # so adding even one day leaves datetime's range, and a `days` value
-    # so large that `timedelta(days=days)` can't be constructed at all
-    # (timedelta.max is ~10**9 days). Comparing the plain integers first
-    # avoids building the timedelta in either case — `remaining_days` is
-    # never more than ~2.9M, so any grant at or beyond it is a permanent
-    # one, and topping up an already-permanent subscription just leaves
-    # it permanent.
-    remaining_days = (PREMIUM_FOREVER - base).days
-    return base + timedelta(days=days) if days < remaining_days else max(base, PREMIUM_FOREVER)
-
-
-def _new_premium_until(user: User, grant: _PremiumGrant) -> datetime:
-    if grant.forever:
-        return PREMIUM_FOREVER
-    if grant.until_date is not None:
-        new_until = datetime.combine(grant.until_date, time.min, tzinfo=UTC)
-        if new_until <= utcnow():
-            raise HTTPException(status_code=422, detail="until_date must be in the future")
-        return new_until
-    if grant.days is not None:
-        return _extended_until(user, grant.days)
-    raise HTTPException(status_code=422, detail="one of days, until_date, forever is required")
+) -> PremiumGrant:
+    return PremiumGrant(days, until_date, forever)
 
 
 @router.post("/users/{user_id}/premium", include_in_schema=False)
 def grant_premium(
     user_id: int,
-    grant: _PremiumGrant = Depends(_premium_grant),
+    grant: PremiumGrant = Depends(_premium_grant),
     ctx: _AdminCall = Depends(_admin_call),
 ):
-    user = ctx.db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.premium_until = _new_premium_until(user, grant)
-    ctx.db.commit()
+    user = _user_or_404(ctx.db, user_id)
+    with http_refusals():
+        until = account_admin.grant_premium(ctx.db, user, grant)
     _log.info(
         "admin=%s granted premium to user id=%s username=%s (until %s)",
         ctx.admin,
         user_id,
         user.username,
-        user.premium_until.isoformat(),
+        until.isoformat(),
     )
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/premium/revoke", include_in_schema=False)
@@ -1024,13 +977,9 @@ def revoke_premium(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.premium_until = None
-    db.commit()
+    account_admin.revoke_premium(db, _user_or_404(db, user_id))
     _log.info("admin=%s revoked premium for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/cancel-deletion", include_in_schema=False)
@@ -1039,12 +988,9 @@ def admin_cancel_deletion(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    accounts.cancel_deletion(user, db)
+    accounts.cancel_deletion(_user_or_404(db, user_id), db)
     _log.info("admin=%s cancelled pending deletion for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/verify", include_in_schema=False)
@@ -1053,14 +999,9 @@ def verify_user(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.verified = True
-    user.verification_requested = False
-    db.commit()
+    account_admin.verify(db, _user_or_404(db, user_id))
     _log.info("admin=%s verified user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/unverify", include_in_schema=False)
@@ -1069,14 +1010,9 @@ def unverify_user(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.verified = False
-    user.verification_requested = False
-    db.commit()
+    account_admin.unverify(db, _user_or_404(db, user_id))
     _log.info("admin=%s unverified user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/verify/deny", include_in_schema=False)
@@ -1085,79 +1021,9 @@ def deny_verification(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.verification_requested = False
-    db.commit()
+    account_admin.deny_verification(db, _user_or_404(db, user_id))
     _log.info("admin=%s denied verification request for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
-
-
-# Both cleaners mirror the normalization registration applies (routers/auth.py),
-# or the panel could create a case-variant duplicate (Foo@Example.com next to
-# foo@example.com) that the unique index doesn't catch.
-
-
-def _clean_username(db: Session, user: User, value: str | None) -> str | None:
-    """The username to store, None when it doesn't change."""
-    name = user.username if value is None else value.strip()
-    if name == user.username:
-        return None
-    if not USERNAME_MIN <= len(name) <= USERNAME_MAX or "\x00" in name:
-        raise HTTPException(status_code=422, detail=f"Username must be {USERNAME_MIN}-{USERNAME_MAX} characters")
-    if "@" in name:
-        raise HTTPException(status_code=422, detail=USERNAME_NO_AT)
-    if db.query(User).filter(User.username == name).first():
-        raise HTTPException(status_code=409, detail="Username already taken")
-    return name
-
-
-def _clean_email(db: Session, user: User, value: str | None) -> str | None:
-    """The address to store, None when it doesn't change."""
-    email = user.email if value is None else credentials.normalize_email(value)
-    if email == user.email:
-        return None
-    if not _EMAIL_RE.match(email):
-        raise HTTPException(status_code=422, detail="Invalid email address")
-    if db.query(User).filter(User.email == email).first():
-        raise HTTPException(status_code=409, detail="Email already taken")
-    return email
-
-
-def _username_measure(user: User, new_username: str, form: tuple[str, str, str]) -> Measure | None:
-    """A username changed as a moderation measure gets a decision and a
-    statement; "Not a moderation measure" (a typo fix) gets neither."""
-    reason, details, admin_user = form
-    action = ModerationAction.username_reset
-    picked = optional_reason(action, reason)
-    if picked is None:
-        return None
-    return Measure(
-        action=action,
-        reason=picked,
-        moderator=admin_user,
-        user=user,
-        details=details,
-        content=user.username,
-        new_username=new_username,
-        old_username=user.username,
-    )
-
-
-def _apply_edit(db: Session, user: User, new_username: str | None, *, new_email: str | None) -> None:
-    """Write the edit without committing; 409 when another account took the
-    name or the address since the check."""
-    user.username = new_username or user.username
-    user.email = new_email or user.email
-    try:
-        db.flush()
-    except IntegrityError as exc:
-        db.rollback()
-        if not any(is_unique_violation(exc, name) for name in IDENTITY_INDEXES):
-            _log.error("the account edit failed on a database constraint that is not a duplicate: %s", exc)
-            raise
-        raise HTTPException(status_code=409, detail="Username or email already taken") from exc
+    return _back_to_user(user_id)
 
 
 @dataclass(frozen=True)
@@ -1172,7 +1038,7 @@ def _edit_form(
     username: str | None = Form(default=None),
     email: str | None = Form(default=None),
     reason: str = Form(default=NOT_MODERATION),
-    details: str = Form(default=""),
+    details: str = Form(default="", max_length=DETAILS_MAX),
 ) -> _EditForm:
     return _EditForm(username, email, reason, details)
 
@@ -1184,20 +1050,12 @@ def edit_user(
     form: _EditForm = Depends(_edit_form),
     ctx: _AdminCall = Depends(_admin_call),
 ):
-    db = ctx.db
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    new_username = _clean_username(db, user, form.username)
-    new_email = _clean_email(db, user, form.email)
-    measure = _username_measure(user, new_username, (form.reason, form.details, ctx.admin)) if new_username else None
-    _apply_edit(db, user, new_username, new_email=new_email)
-    if measure is not None:
-        # Commits the rename and its decision together: neither exists alone.
-        record_and_notify(db, measure, background_tasks)
-    db.commit()
+    user = _user_or_404(ctx.db, user_id)
+    change = AccountEdit(form.username, form.email, Ruling(ctx.admin, form.reason, form.details))
+    with http_refusals():
+        account_edit.edit(ctx.db, user, change, background_tasks=background_tasks)
     _log.info("admin=%s edited user id=%s (username/email)", ctx.admin, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/password", include_in_schema=False)
@@ -1207,18 +1065,11 @@ def set_user_password(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    # bcrypt refuses >BCRYPT_MAX_PASSWORD_BYTES; mirror the registration floor of 8.
-    if len(new_password) < 8 or len(new_password.encode()) > BCRYPT_MAX_PASSWORD_BYTES:
-        raise HTTPException(status_code=422, detail="Password must be 8-72 characters")
-    user.password_hash = hash_password(new_password)
-    user.password_changed_at = utcnow()
-    admin_devices.forget_all(db, user_id)  # an admin's paired phones go with the old password
-    db.commit()
+    user = _user_or_404(db, user_id)
+    with http_refusals():
+        account_admin.set_password(db, user, new_password)
     _log.info("admin=%s reset password for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/reset-login-limit", include_in_schema=False)
@@ -1227,12 +1078,10 @@ def reset_user_login_limit(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    credentials.reset_backoff(user)
+    # Memory only (users/security.py): no server command can reach it.
+    credentials.reset_backoff(_user_or_404(db, user_id))
     _log.info("admin=%s reset login rate limit for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)
 
 
 @router.post("/users/{user_id}/reset-onboarding", include_in_schema=False)
@@ -1241,10 +1090,6 @@ def reset_user_onboarding(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    user.has_seen_welcome = False
-    db.commit()
+    account_admin.reset_onboarding(db, _user_or_404(db, user_id))
     _log.info("admin=%s reset onboarding for user id=%s", admin_user, user_id)
-    return RedirectResponse(f"{_P}/users/{user_id}", status_code=303)
+    return _back_to_user(user_id)

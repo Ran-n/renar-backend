@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 00:00:00.000000
-Revised: 2026/12/01 10:28:25.599154
+Revised: 2026/12/10 02:51:24.489186
 
 Admin premium-features page: one card per premium perk, each with its own
 instant on/off switch (SiteSettings.premium_<feature>_enabled). Independent
@@ -13,17 +13,17 @@ back here.
 import html
 import logging
 
-from fastapi import APIRouter, Depends, Form, HTTPException
+from fastapi import APIRouter, Depends, Form
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from ... import site_settings as _site_settings_mod
 from ...database import get_db
 from ...models import SiteSettings
 from ...site_settings import get_site_settings
 from ...users.auth import require_admin as _require_admin
-from ...users.premium import PREMIUM_FEATURES
+from ...users.premium import switch_feature
 from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _SWITCH_CSS, _logout_button, toggle_switch
+from ._refusal import http_refusals
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -261,12 +261,8 @@ def toggle_premium_feature(
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    if feature not in PREMIUM_FEATURES:
-        raise HTTPException(status_code=422, detail="Unknown premium feature")
-    ss = get_site_settings(db)
     enabled = value == "1"
-    setattr(ss, f"premium_{feature}_enabled", enabled)
-    db.commit()
-    _site_settings_mod.invalidate()
+    with http_refusals():
+        switch_feature(db, feature, enabled=enabled)
     _log.info("admin=%s set premium feature %s enabled=%s", admin_user, feature, enabled)
     return RedirectResponse(f"{_P}/premium", status_code=303)

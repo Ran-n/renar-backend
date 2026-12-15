@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/09 10:41:10.308103
+Revised: 2026/12/14 04:33:16.446163
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -31,9 +31,10 @@ from sqlalchemy import (
     UniqueConstraint,
     column,
     event,
+    select,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, Session, mapped_column, object_session, relationship
+from sqlalchemy.orm import Mapped, Session, mapped_column, object_session, relationship, validates
 
 from .database import Base
 from .db_triggers import (
@@ -43,6 +44,8 @@ from .db_triggers import (
     WATCH_CORRECTIONS_TRIGGER_SQL,
     WATCH_MINUTES_TRIGGER_SQL,
 )
+from .image_urls import BACKDROP_SIZE, artwork_id_of_source, title_image_url
+from .users.username_key import username_key
 
 
 def utcnow() -> datetime:
@@ -66,6 +69,7 @@ def normalize_title_key(title: str) -> str:
 class MediaType(enum.StrEnum):
     film = "film"
     tv_show = "tv_show"
+    book = "book"
 
 
 class WatchStatus(enum.StrEnum):
@@ -83,6 +87,24 @@ class PersonRole(enum.StrEnum):
     cast = "cast"
     director = "director"
     creator = "creator"
+
+
+class AdaptationMatch(enum.StrEnum):
+    """How a film or series is based on a book, said from the book's side
+    (item 75): on this very book, on a part of it, or on the whole it is part of."""
+
+    direct = "direct"
+    part = "part"
+    whole = "whole"
+
+
+class EditionSource(enum.StrEnum):
+    """How a library entry's edition was chosen (item 76): guessed by the app
+    language, picked by the reader, or named by a scanned or typed ISBN."""
+
+    guess = "guess"
+    picked = "picked"
+    isbn = "isbn"
 
 
 class WatchPlace(enum.StrEnum):
@@ -211,6 +233,11 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    # What makes two names "the same name" (users/username_key.py): case,
+    # surrounding spaces and look-alike letters folded. Unique, so `bob` can't
+    # sit next to `Bob`; set from `username` by _derive_username_key, never by
+    # hand. Unbounded: a prototype can be longer than its letter (m -> rn).
+    username_key: Mapped[str] = mapped_column(String, unique=True, index=True)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     # Bumped whenever the password changes (self-service or admin reset).
@@ -331,6 +358,11 @@ class User(Base):
     background_image: Mapped[Image | None] = relationship(foreign_keys=[background_id])
     library_entries: Mapped[list[LibraryEntry]] = relationship(back_populates="owner", cascade="all, delete-orphan")
 
+    @validates("username")
+    def _derive_username_key(self, _field: str, value: str) -> str:
+        self.username_key = username_key(value)
+        return value
+
     @property
     def avatar(self) -> str | None:
         """URL path the frontend can fetch, e.g. /images/<hash>."""
@@ -344,6 +376,19 @@ class User(Base):
     @property
     def is_premium(self) -> bool:
         return self.premium_until is not None and self.premium_until > utcnow()
+
+    @property
+    def authenticator_enabled(self) -> bool:
+        """Whether signing in needs an authenticator code (users/authenticator.py).
+        Read from the database each time, never from a cached relationship, so
+        it follows a set-up or a reset made earlier in the same session."""
+        session = object_session(self)
+        if session is None or self.id is None:
+            return False
+        stmt = select(UserAuthenticator.user_id).where(
+            UserAuthenticator.user_id == self.id, UserAuthenticator.secret_enc.is_not(None)
+        )
+        return session.scalar(stmt) is not None
 
     @property
     def badge(self) -> str | None:
@@ -425,6 +470,8 @@ class SiteSettings(Base):
     premium_ranking_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     auth_rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30)
     register_per_hour_per_ip: Mapped[int] = mapped_column(Integer, default=20)
+    # GET /auth/username-available per IP and minute, apart from the auth budget.
+    username_check_per_minute: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=600)
     flood_ban_per_minute: Mapped[int] = mapped_column(Integer, default=2000)
     login_backoff_threshold: Mapped[int] = mapped_column(Integer, default=5)
@@ -560,38 +607,53 @@ class AdminRole(enum.StrEnum):
 
 class AdminAccount(Base):
     """A renar account's role in the admin panel, granted from the server
-    shell (``uv run admin-grant``). No row means an ordinary user.
-
-    The authenticator secret is AES-256-GCM encrypted with a key kept outside
-    the database (users/admin_crypto.py), so a dump alone can't make codes.
-    ``totp_last_step`` is the replay guard, stored so a restart doesn't forget
-    which code was already used. Every column depends on ``user_id`` alone."""
+    shell (``uv run admin-grant``). No row means an ordinary user. The
+    account's authenticator lives in ``user_authenticators``: every account
+    may have one, and one with a role must. Every column depends on
+    ``user_id`` alone."""
 
     __tablename__ = "admin_accounts"
     __table_args__ = (CheckConstraint("role IN ('admin', 'moderator')", name="ck_admin_accounts_role"),)
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
     role: Mapped[str] = mapped_column(String(20))
-    # nonce (12 bytes) followed by the ciphertext and its tag
-    totp_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
-    # bumped when the secret is replaced, so sessions signed under the old one end
-    totp_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
-    totp_last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     granted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     user: Mapped[User] = relationship(passive_deletes=True)
 
 
-class AdminRecoveryCode(Base):
-    """One recovery code of an admin account (users/admin_recovery.py): a
-    BLAKE3 hash, never the code, and when it was used. Deleted with the
-    account's role."""
+class UserAuthenticator(Base):
+    """An account's authenticator (users/authenticator.py), shared by the app's
+    sign-in and the admin panel's. Secrets are AES-256-GCM encrypted with a key
+    kept outside the database (users/admin_crypto.py), so a dump alone can't
+    make codes. ``secret_enc`` is the one in use (None: no authenticator);
+    ``pending_secret_enc`` one being set up, until a code confirms it.
+    ``last_step`` is the replay guard, stored so a restart doesn't forget which
+    code was already used. A row is only cleared, never deleted (except with
+    the account), so ``version`` only goes up: it is bumped whenever the secret
+    changes, and sessions signed under an older one end. Every column depends
+    on ``user_id`` alone."""
 
-    __tablename__ = "admin_recovery_codes"
-    __table_args__ = (UniqueConstraint("user_id", "code_hash", name="uq_admin_recovery_code"),)
+    __tablename__ = "user_authenticators"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # nonce (12 bytes) followed by the ciphertext and its tag
+    secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    pending_secret_enc: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_step: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class AuthenticatorRecoveryCode(Base):
+    """One recovery code of an account's authenticator (users/authenticator.py):
+    a BLAKE3 hash, never the code, and when it was used. Deleted when the
+    authenticator is turned off or reset."""
+
+    __tablename__ = "authenticator_recovery_codes"
+    __table_args__ = (UniqueConstraint("user_id", "code_hash", name="uq_authenticator_recovery_code"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("admin_accounts.user_id", ondelete="CASCADE"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_authenticators.user_id", ondelete="CASCADE"))
     code_hash: Mapped[str] = mapped_column(String(64))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -676,7 +738,14 @@ class ReleasedUsername(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(String(50), index=True)
+    # The cooldown holds every spelling with the same key (users/username_key.py).
+    username_key: Mapped[str] = mapped_column(String, index=True)
     released_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+    @validates("username")
+    def _derive_username_key(self, _field: str, value: str) -> str:
+        self.username_key = username_key(value)
+        return value
 
 
 class ModerationAction(enum.StrEnum):
@@ -697,7 +766,10 @@ class ModerationAction(enum.StrEnum):
 
 class ModerationReason(enum.StrEnum):
     """Why: the rules of the Terms of Service's "Acceptable use" section,
-    plus illegal content and, for a dismissed report, no breach found."""
+    plus illegal content and, for a dismissed report, no breach found.
+    ``parent_removed`` is not a breach: it is the reason a reply is removed
+    along with the comment it answers (moderation/content_measures.py), and
+    no moderator can pick it."""
 
     illegal_content = "illegal_content"
     no_rights = "no_rights"
@@ -709,6 +781,7 @@ class ModerationReason(enum.StrEnum):
     scraping = "scraping"
     disruption = "disruption"
     no_breach = "no_breach"
+    parent_removed = "parent_removed"
 
 
 class MailStatus(enum.StrEnum):
@@ -732,8 +805,9 @@ class ModerationDecision(Base):
     task.
 
     ``user_id`` is the affected user and goes NULL when the account is
-    deleted; ``username`` keeps who it was, as it was then, so the decision
-    can still be checked if it is contested. ``content_excerpt`` is the only
+    deleted; ``username`` keeps who it was, as it was then, and ``new_username``
+    the name a username_reset gave it, so the decision can still be checked if
+    it is contested. ``content_excerpt`` is the only
     copy of user content kept: the removed text, cut to 300 characters, which
     the statement quotes. ``measure_ended_at`` is set at once for one-off
     measures (a removal, a closed account, a dismissed report) and when the
@@ -749,13 +823,40 @@ class ModerationDecision(Base):
     moderator: Mapped[str] = mapped_column(String(255))
     user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
     username: Mapped[str] = mapped_column(String(50))
+    # The name a username_reset gave the account; NULL for every other action.
+    new_username: Mapped[str | None] = mapped_column(String(50), nullable=True)
     target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     content_excerpt: Mapped[str | None] = mapped_column(Text, nullable=True)
     from_report: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
     measure_ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, index=True)
     email_status: Mapped[MailStatus] = mapped_column(Enum(MailStatus), default=MailStatus.pending)
+    # Cached: how many of ``reporters`` were sent their outcome (their
+    # email_status is sent); kept current by moderation/decisions.py so the
+    # Decisions page needs no join.
     reporters_notified: Mapped[int] = mapped_column(Integer, default=0)
+    reporters: Mapped[list[ModerationDecisionReporter]] = relationship(
+        back_populates="decision", cascade="all, delete-orphan"
+    )
+
+
+class ModerationDecisionReporter(Base):
+    """One reporter told the outcome of a decision (DSA art. 16(5)), with
+    the status of that one e-mail, so a failed one can be sent again without
+    sending the others twice. Written by moderation/decisions.py when the
+    decision is recorded; the reporter's row goes with the reporter's account
+    and the decision's with its purge."""
+
+    __tablename__ = "moderation_decision_reporters"
+    __table_args__ = (UniqueConstraint("decision_id", "reporter_id", name="uq_decision_reporter"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    decision_id: Mapped[int] = mapped_column(ForeignKey("moderation_decisions.id", ondelete="CASCADE"), index=True)
+    reporter_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    email_status: Mapped[MailStatus] = mapped_column(Enum(MailStatus), default=MailStatus.pending)
+
+    decision: Mapped[ModerationDecision] = relationship(back_populates="reporters")
+    reporter: Mapped[User] = relationship()
 
 
 class EndpointStat(Base):
@@ -854,6 +955,11 @@ class Person(Base):
     tmdb_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
     profile_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    # When an answer (a title's people, its credits, a season's guest stars)
+    # last named this person. The title_gc task deletes a person no title
+    # links once this is 30 days old, so a person id an answer just gave out
+    # keeps naming the same person; None for rows from before it was kept.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class TitlePerson(Base):
@@ -895,10 +1001,44 @@ title_countries = Table(
 )
 
 
-class Title(Base):
-    """A movie or show, shared across every user who tracks it.
+class Author(Base):
+    """A book's author, shared by every book they wrote (item 72). Open
+    Library's author id is the identity when known; an author typed by hand
+    has none and is the same author only by the exact (trimmed, single-spaced)
+    name, so ``uq_author_name_unlinked`` keeps one row per such name."""
 
-    Identity is the tmdb_id when we have one; manually-entered items (or ones
+    __tablename__ = "authors"
+    __table_args__ = (
+        Index(
+            "uq_author_name_unlinked",
+            "name",
+            unique=True,
+            postgresql_where=column("openlibrary_author_id").is_(None),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    openlibrary_author_id: Mapped[str | None] = mapped_column(String(20), unique=True, nullable=True)
+    name: Mapped[str] = mapped_column(String(300))
+
+
+class TitleAuthor(Base):
+    """One author of one book, in Open Library's order (``position``)."""
+
+    __tablename__ = "title_authors"
+
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id", ondelete="CASCADE"), primary_key=True)
+    author_id: Mapped[int] = mapped_column(ForeignKey("authors.id"), primary_key=True, index=True)
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+    author: Mapped[Author] = relationship()
+
+
+class Title(Base):
+    """A film, show or book, shared across every user who tracks it.
+
+    Identity is the tmdb_id when we have one (a book's: openlibrary_work_id);
+    manually-entered items (or ones
     without a TMDB/catalog match) fall back to a normalized title_key. Either
     way, this row is the single source of truth for title/year/poster/genres/
     etc. — user-specific state lives on LibraryEntry instead.
@@ -913,6 +1053,14 @@ class Title(Base):
             unique=True,
             postgresql_where=column("tmdb_id").isnot(None),
         ),
+        Index(
+            "uq_title_openlibrary",
+            "media_type",
+            "openlibrary_work_id",
+            unique=True,
+            postgresql_where=column("openlibrary_work_id").isnot(None),
+        ),
+        CheckConstraint("page_count > 0", name="ck_title_page_count_positive"),
         Index(
             "uq_title_key",
             "media_type",
@@ -948,6 +1096,18 @@ class Title(Base):
     # wikidata_id) can look this title up without their own matching step.
     imdb_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     wikidata_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # A book's identity (item 72): Open Library's work id ("OL45883W"), the
+    # book across all its editions. None for films and shows.
+    openlibrary_work_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # A book's length: Open Library's number_of_pages_median. None otherwise.
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # When this title's book <-> screen links were last asked of Wikidata
+    # (item 75); None when never. Refreshed when 30 days old.
+    adaptations_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When an answer (search, trending, popular, details) last showed this
+    # title (item 84). A title nobody references and nobody has seen for 30
+    # days is deleted by the title_gc task; None when it was never shown.
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     title_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     # TMDB's own original_title/original_name: language-independent, unlike
@@ -988,10 +1148,67 @@ class Title(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
     genre_rows: Mapped[list[Genre]] = relationship(secondary=title_genres, order_by=Genre.name)
+    author_links: Mapped[list[TitleAuthor]] = relationship(
+        order_by=TitleAuthor.position, cascade="all, delete-orphan", passive_deletes=True
+    )
 
     @property
     def genres(self) -> list[str]:
         return [g.name for g in self.genre_rows]
+
+    @property
+    def authors(self) -> list[Author]:
+        """A book's authors in Open Library's order; empty for films and shows."""
+        return [link.author for link in self.author_links]
+
+
+class Edition(Base):
+    """One printing of a book (item 76), from Open Library: its own page
+    count, ISBNs, publisher, year, language (Open Library's MARC code) and
+    cover. A fact about the edition, shared by every reader who has it.
+    An ISBN-13 names one edition: the first stored keeps it."""
+
+    __tablename__ = "editions"
+    __table_args__ = (CheckConstraint("page_count > 0", name="ck_edition_page_count_positive"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title_id: Mapped[int] = mapped_column(ForeignKey("titles.id", ondelete="CASCADE"), index=True)
+    openlibrary_edition_id: Mapped[str] = mapped_column(String(20), unique=True)
+    isbn_13: Mapped[str | None] = mapped_column(String(13), unique=True, nullable=True)
+    isbn_10: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    publisher: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    publish_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    language: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    cover_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class TitleAdaptation(Base):
+    """A film or series based on a book (item 75), from Wikidata: a fact
+    about two titles, read from both sides (the book's adaptations, the
+    screen title's books). ``match`` is said from the book's side."""
+
+    __tablename__ = "title_adaptations"
+    __table_args__ = (CheckConstraint("source_title_id <> adaptation_title_id", name="ck_title_adaptation_two_titles"),)
+
+    source_title_id: Mapped[int] = mapped_column(ForeignKey("titles.id", ondelete="CASCADE"), primary_key=True)
+    adaptation_title_id: Mapped[int] = mapped_column(
+        ForeignKey("titles.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    match: Mapped[AdaptationMatch] = mapped_column(Enum(AdaptationMatch, name="adaptationmatch"))
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class TitleRedirect(Base):
+    """A title merged into another (item 84): the id it had points at the
+    survivor, so an id a client holds keeps working. ``old_id`` is no
+    foreign key, since the merged title's row is deleted. Chains are kept
+    flat: a redirect always names a live title."""
+
+    __tablename__ = "title_redirects"
+
+    old_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    new_id: Mapped[int] = mapped_column(ForeignKey("titles.id", ondelete="CASCADE"), index=True)
 
 
 class TmdbCache(Base):
@@ -1124,6 +1341,8 @@ class LibraryEntry(Base):
     __table_args__ = (
         UniqueConstraint("user_id", "title_id", name="uq_user_title"),
         CheckConstraint("rating BETWEEN 1 AND 100", name="ck_media_item_rating_range"),
+        CheckConstraint("pages_read >= 0", name="ck_media_item_pages_read"),
+        CheckConstraint("edition_pages > 0", name="ck_media_item_edition_pages"),
         Index("ix_media_items_user_id_status", "user_id", "status"),
         Index("ix_media_items_user_id_updated_at", "user_id", "updated_at"),
         Index("ix_media_items_user_id_last_watched_at", "user_id", "last_watched_at"),
@@ -1144,6 +1363,20 @@ class LibraryEntry(Base):
     current_season: Mapped[int | None] = mapped_column(Integer, nullable=True)
     current_episode: Mapped[int | None] = mapped_column(Integer, nullable=True)
     episodes_watched: Mapped[int] = mapped_column(Integer, default=0)
+    # A book's progress (item 72), its own column so pages never count as
+    # episodes; may pass the page total (a miscounted edition).
+    # server default only: rows written by older code (and migration tests) get 0 too
+    pages_read: Mapped[int] = mapped_column(Integer, server_default="0")
+    # The pages of the user's own copy, when it differs from the title's count.
+    edition_pages: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Which edition the reader has (item 76), and how it was chosen. A source
+    # without an edition is a guess that found none.
+    edition_id: Mapped[int | None] = mapped_column(
+        ForeignKey("editions.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    edition_source: Mapped[EditionSource | None] = mapped_column(
+        Enum(EditionSource, name="editionsource"), nullable=True
+    )
     # Set only when the user actually marks an episode (or, for a film, the
     # item itself) watched/rewatched — unlike updated_at, this deliberately
     # does NOT move on a favorite toggle, rating, note, or status edit, so
@@ -1163,6 +1396,7 @@ class LibraryEntry(Base):
     title_ref: Mapped[Title] = relationship()
     custom_poster_image: Mapped[Image | None] = relationship(foreign_keys=[custom_poster_image_id])
     custom_backdrop_image: Mapped[Image | None] = relationship(foreign_keys=[custom_backdrop_image_id])
+    edition: Mapped[Edition | None] = relationship()
     episode_watches: Mapped[list[EpisodeWatch]] = relationship(back_populates="item", cascade="all, delete-orphan")
     season_ratings: Mapped[list[SeasonRating]] = relationship(back_populates="item", cascade="all, delete-orphan")
     watch_events: Mapped[list[WatchEvent]] = relationship(cascade="all, delete-orphan")
@@ -1220,18 +1454,17 @@ class LibraryEntry(Base):
         return f"/images/{self.custom_poster_image.hash}" if self.custom_poster_image else None
 
     @property
-    def custom_poster_source_url(self) -> str | None:
-        """The TMDB alternate URL the current custom poster was picked from,
-        when known — lets the alternates picker highlight the active tile.
-        None for an uploaded poster or one set before Image.source_url
-        existed."""
-        return self.custom_poster_image.source_url if self.custom_poster_image else None
+    def custom_poster_artwork_id(self) -> str | None:
+        """The catalog artwork the current custom poster was picked from, when
+        known — lets the alternates picker highlight the active tile. None for
+        an uploaded poster or one set before Image.source_url existed."""
+        return artwork_id_of_source(self.custom_poster_image.source_url) if self.custom_poster_image else None
 
     @property
     def poster_url(self) -> str | None:
         if self.custom_poster_image is not None and self.owner.is_premium:
             return self.custom_poster_url
-        return self.title_ref.poster_url
+        return title_image_url(self.title_id, "poster") if self.title_ref.poster_url else None
 
     @property
     def custom_backdrop_url(self) -> str | None:
@@ -1240,15 +1473,15 @@ class LibraryEntry(Base):
         return f"/images/{self.custom_backdrop_image.hash}" if self.custom_backdrop_image else None
 
     @property
-    def custom_backdrop_source_url(self) -> str | None:
-        """Same as `custom_poster_source_url`, for the backdrop override."""
-        return self.custom_backdrop_image.source_url if self.custom_backdrop_image else None
+    def custom_backdrop_artwork_id(self) -> str | None:
+        """Same as `custom_poster_artwork_id`, for the backdrop override."""
+        return artwork_id_of_source(self.custom_backdrop_image.source_url) if self.custom_backdrop_image else None
 
     @property
     def backdrop_url(self) -> str | None:
         if self.custom_backdrop_image is not None and self.owner.is_premium:
             return self.custom_backdrop_url
-        return self.title_ref.backdrop_url
+        return title_image_url(self.title_id, "backdrop", BACKDROP_SIZE) if self.title_ref.backdrop_url else None
 
     @property
     def _episodes(self) -> list[Episode]:
@@ -1321,10 +1554,6 @@ class LibraryEntry(Base):
         return count or None
 
     @property
-    def tmdb_id(self) -> int | None:
-        return self.title_ref.tmdb_id
-
-    @property
     def runtime_minutes(self) -> int | None:
         return self.title_ref.runtime_minutes
 
@@ -1364,6 +1593,26 @@ class LibraryEntry(Base):
     @property
     def genres(self) -> list[str]:
         return self.title_ref.genres
+
+    @property
+    def page_count(self) -> int | None:
+        return self.title_ref.page_count
+
+    @property
+    def authors(self) -> list[Author]:
+        return self.title_ref.authors
+
+    @property
+    def pages_total(self) -> int | None:
+        """Pages of the user's copy: their own count, else their edition's, else the title's."""
+        edition_pages = self.edition.page_count if self.edition is not None else None
+        return self.edition_pages or edition_pages or self.title_ref.page_count
+
+    @property
+    def progress_percent(self) -> int | None:
+        """Pages read out of pages_total, rounded down and capped at 100."""
+        total = self.pages_total
+        return min(100, self.pages_read * 100 // total) if total else None
 
 
 class StreamingProvider(Base):

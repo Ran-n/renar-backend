@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:11:06.162695
-Revised: 2026/12/07 15:39:09.274198
+Revised: 2026/12/14 23:42:43.666669
 
 Watch dates and the rating cache that follows them (item 60).
 
@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import DateOrigin, EpisodeWatch, LibraryEntry, WatchEvent, WatchPlace, utcnow
+from ..models import DateOrigin, EpisodeWatch, LibraryEntry, MediaType, WatchEvent, WatchPlace, utcnow
 
 _log = logging.getLogger(__name__)
 
@@ -92,6 +92,22 @@ def latest_event(db: Session, item_id: int, scope: Scope) -> WatchEvent | None:
     )
 
 
+def latest_rewatch(db: Session, item_id: int, scope: Scope) -> WatchEvent | None:
+    """The newest rewatch of `scope`: its newest WatchEvent that is not the
+    first watch. The rows _rewatches counts, so an undo removes only a rewatch."""
+    return (
+        db.query(WatchEvent)
+        .filter(
+            WatchEvent.media_item_id == item_id,
+            WatchEvent.season == scope.season,
+            WatchEvent.episode == scope.episode,
+            WatchEvent.is_initial.is_not(True),
+        )
+        .order_by(WatchEvent.watched_at.desc(), WatchEvent.id.desc())
+        .first()
+    )
+
+
 def episode_watch(db: Session, item_id: int, scope: Scope) -> EpisodeWatch | None:
     return (
         db.query(EpisodeWatch)
@@ -147,6 +163,18 @@ def refresh_last_watched(db: Session, item: LibraryEntry) -> None:
     newest = newest_watch_at(db, item.id)
     if newest is not None:
         item.last_watched_at = newest
+
+
+def reset_last_watched(db: Session, item: LibraryEntry) -> None:
+    """Set `last_watched_at` to the newest watch that is left, None when no watch is left. Call after a
+    watch was removed: a diary date must not keep a watch that no longer exists. A show whose progress
+    was typed in by hand (episodes counted, no episode rows) keeps its stamp: it dates that progress,
+    not a removed watch. No commit."""
+    db.flush()
+    newest = newest_watch_at(db, item.id)
+    if newest is None and item.media_type == MediaType.tv_show and item.episodes_watched:
+        return
+    item.last_watched_at = newest
 
 
 def _rewatches(db: Session, item_id: int, scope: Scope) -> list[WatchEvent]:

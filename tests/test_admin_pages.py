@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.231326
-Revised: 2026/12/07 15:39:15.133186
+Revised: 2026/12/14 00:31:50.345780
 
 Admin pages as a browser gets them: confirmations that hold for any
 username, links to the page that has the needed form, names for every
@@ -227,3 +227,11 @@ def test_invite_expiry_comes_from_the_browser_clock(client, admin_enabled):
     assert not re.search(r'type="datetime-local"[^>]*value=', page)
     assert "group.querySelector('.chip.active').click();" in page
     assert "input.required = true;" in page
+
+
+def test_the_periodic_tasks_page_has_each_group_once(client, admin_enabled):
+    from renar_backend import task_runs
+
+    page = client.get("/admin/periodic-tasks", headers=admin_enabled).text
+    titles = re.findall(r'<div class="task-section-title">([^<]*)</div>', page)
+    assert sorted(titles) == sorted({spec.group for spec in task_runs.TASKS})

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 16:07:59.351553
-Revised: 2026/12/01 10:28:45.841679
+Revised: 2026/12/15 10:08:45.003281
 
 Request bounds: every numeric field a client sends is limited to what the
 column can store, and a crop box must lie inside the image."""
@@ -10,6 +10,7 @@ column can store, and a crop box must lie inside the image."""
 import pytest
 from pydantic import ValidationError
 
+from renar_backend.constants import LIBRARY_NOTES_MAX
 from renar_backend.models import MediaType
 from renar_backend.schemas import (
     MAX_EPISODE_NUMBER,
@@ -43,7 +44,7 @@ def _refused(build) -> None:
 @pytest.mark.parametrize(
     ("field", "limit"),
     [
-        ("tmdb_id", PG_INT32_MAX),
+        ("title_id", PG_INT32_MAX),
         ("runtime_minutes", MAX_RUNTIME_MINUTES),
         ("total_episodes", MAX_TOTAL_EPISODES),
         ("current_season", MAX_SEASON_NUMBER),
@@ -65,14 +66,18 @@ def test_library_entry_create_refuses_a_negative_count(field):
 
 
 # ---------------------------------------------------------------------------
-# LibraryEntryUpdate: a relink tmdb_id must be a real positive id
+# LibraryEntryUpdate: a relink title_id must be a real positive id
 # ---------------------------------------------------------------------------
 
 
-def test_library_entry_update_refuses_a_zero_or_overflowing_tmdb_id():
-    assert LibraryEntryUpdate(tmdb_id=PG_INT32_MAX).tmdb_id == PG_INT32_MAX
-    _refused(lambda: LibraryEntryUpdate(tmdb_id=0))
-    _refused(lambda: LibraryEntryUpdate(tmdb_id=PG_INT32_MAX + 1))
+def test_library_entry_create_needs_a_title_id_or_a_title():
+    _refused(lambda: LibraryEntryCreate(media_type=MediaType.film))
+
+
+def test_library_entry_update_refuses_a_zero_or_overflowing_title_id():
+    assert LibraryEntryUpdate(title_id=PG_INT32_MAX).title_id == PG_INT32_MAX
+    _refused(lambda: LibraryEntryUpdate(title_id=0))
+    _refused(lambda: LibraryEntryUpdate(title_id=PG_INT32_MAX + 1))
 
 
 @pytest.mark.parametrize(
@@ -90,21 +95,22 @@ def test_library_entry_update_bounds_its_progress_numbers(field, limit):
 
 
 # ---------------------------------------------------------------------------
-# ListItemCreate and CommentCreate: tmdb_id fits the integer column
+# ListItemCreate and CommentCreate: title_id fits the integer column
 # ---------------------------------------------------------------------------
 
 
-def test_list_item_refuses_a_tmdb_id_past_the_integer_column():
-    assert ListItemCreate(media_type=MediaType.film, tmdb_id=PG_INT32_MAX).tmdb_id == PG_INT32_MAX
-    _refused(lambda: ListItemCreate(media_type=MediaType.film, tmdb_id=PG_INT32_MAX + 1))
+def test_list_item_refuses_a_title_id_past_the_integer_column():
+    assert ListItemCreate(media_type=MediaType.film, title_id=PG_INT32_MAX).title_id == PG_INT32_MAX
+    _refused(lambda: ListItemCreate(media_type=MediaType.film, title_id=PG_INT32_MAX + 1))
 
 
-def test_comment_refuses_a_tmdb_id_and_scope_past_their_limits():
+def test_comment_refuses_a_title_id_and_scope_past_their_limits():
     base = {"media_type": MediaType.tv_show, "text": "hi"}
-    assert CommentCreate(**base, tmdb_id=PG_INT32_MAX, season=MAX_SEASON_NUMBER).tmdb_id == PG_INT32_MAX
-    _refused(lambda: CommentCreate(**base, tmdb_id=PG_INT32_MAX + 1))
-    _refused(lambda: CommentCreate(**base, season=MAX_SEASON_NUMBER + 1))
-    _refused(lambda: CommentCreate(**base, episode=MAX_EPISODE_NUMBER + 1))
+    widest = CommentCreate(**base, title_id=PG_INT32_MAX, season=MAX_SEASON_NUMBER, episode=MAX_EPISODE_NUMBER)
+    assert widest.title_id == PG_INT32_MAX
+    _refused(lambda: CommentCreate(**base, title_id=PG_INT32_MAX + 1))
+    _refused(lambda: CommentCreate(**base, season=MAX_SEASON_NUMBER + 1, episode=1))
+    _refused(lambda: CommentCreate(**base, season=1, episode=MAX_EPISODE_NUMBER + 1))
 
 
 # ---------------------------------------------------------------------------
@@ -140,3 +146,33 @@ def test_a_crop_box_that_runs_past_an_edge_is_refused(box):
 
 def test_a_crop_box_with_zero_size_is_refused():
     _refused(lambda: CropBox(x=0, y=0, w=0, h=1))
+
+
+# ---------------------------------------------------------------------------
+# A title the catalog doesn't know is trimmed, and a blank one is refused
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda title: LibraryEntryCreate(media_type=MediaType.film, title=title),
+        lambda title: CommentCreate(media_type=MediaType.film, title=title, text="hi"),
+        lambda title: ListItemCreate(media_type=MediaType.film, title=title),
+    ],
+)
+def test_a_blank_title_is_refused_and_a_padded_one_trimmed(build):
+    """Regression: every all-blank name shared one title row, found by its empty key."""
+    _refused(lambda: build("   "))
+    assert build("  Dune ").title == "Dune"
+
+
+# ---------------------------------------------------------------------------
+# A library entry's private notes are bounded like every other free text
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("build", [lambda notes: _entry(notes=notes), lambda notes: LibraryEntryUpdate(notes=notes)])
+def test_library_notes_accept_the_limit_and_refuse_one_past_it(build):
+    assert len(build("x" * LIBRARY_NOTES_MAX).notes) == LIBRARY_NOTES_MAX
+    _refused(lambda: build("x" * (LIBRARY_NOTES_MAX + 1)))

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.803666
-Revised: 2026/11/25 15:23:15.892121
+Revised: 2026/12/15 10:08:44.290370
 
 What an uploaded import file may hold. The bytes are the uploader's, not
 ours: an archive of a few KB can unpack to terabytes, and one CSV cell can
@@ -16,7 +16,9 @@ import zipfile
 import zlib
 from collections import Counter
 
-from ..constants import COMMENT_TEXT_MAX
+from ..constants import COMMENT_TEXT_MAX, LIBRARY_NOTES_MAX
+from ..schemas.common import MAX_EPISODE_NUMBER, MAX_RUNTIME_MINUTES, MAX_SEASON_NUMBER
+from .import_readers import bounded_repr
 
 _log = logging.getLogger(__name__)
 
@@ -41,11 +43,10 @@ _BOUNDED_COMPRESSION = {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}
 # Rewatches of one episode, and those one import may add in all.
 MAX_EPISODE_REWATCHES = 1000
 MAX_IMPORT_REWATCHES = 100_000
-# Season/episode numbers reach integer columns; no show comes near this.
-MAX_EPISODE_NUMBER = 100_000
-# What an id column holds, and a title's name column.
+# What an id column holds, a title's name column, and a list's name column.
 _MAX_ID = 2**31 - 1
 TITLE_MAX = 300
+LIST_NAME_MAX = 100
 
 
 class ImportRefusedError(ValueError):
@@ -93,7 +94,7 @@ def count_byte(zf: zipfile.ZipFile, entry: zipfile.ZipInfo, byte: bytes) -> int:
         with zf.open(entry) as member:
             return sum(piece.count(byte) for piece in iter(lambda: member.read(_PIECE_BYTES), b""))
     except (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError) as exc:  # RuntimeError: it has a password
-        _log.info("%s can't be unpacked: %s", entry.filename, exc)
+        _log.info("%s can't be unpacked: %s", bounded_repr(entry.filename), type(exc).__name__)
         raise UnreadableImportError from None
 
 
@@ -104,7 +105,14 @@ def load_json(members: dict[str, bytes], name: str) -> dict | list:
     if raw is None:
         return {}
     require_within(sum(raw.count(mark) for mark in (b"{", b"[", b",")), MAX_JSON_VALUES)
-    return json.loads(raw)
+    try:
+        return json.loads(raw)
+    except ValueError as exc:  # not JSON, or not UTF-8: a damaged file, not a server error
+        _log.info("%s isn't readable JSON: %s", name, exc)
+        raise UnreadableImportError from None
+    except RecursionError:  # nested deeper than the parser allows: damaged, as above
+        _log.info("%s is nested too deeply to read as JSON", name)
+        raise UnreadableImportError from None
 
 
 def require_unique(names: list[str]) -> None:
@@ -125,9 +133,25 @@ def whole_between(value: object, low: int, high: int) -> int | None:
     return value if low <= value <= high else None
 
 
+def season_number(value: object) -> int | None:
+    """A season number out of a file, within the bounds the API accepts; None when it isn't one."""
+    return whole_between(value, 0, MAX_SEASON_NUMBER)
+
+
 def episode_number(value: object) -> int | None:
-    """A season or episode number out of a file, None when it isn't one."""
+    """An episode number out of a file, within the bounds the API accepts; None when it isn't one."""
     return whole_between(value, 0, MAX_EPISODE_NUMBER)
+
+
+def runtime_minutes(value: object) -> int | None:
+    """A runtime in minutes out of a file, within the bounds the API accepts."""
+    return whole_between(value, 1, MAX_RUNTIME_MINUTES)
+
+
+def runtime_seconds_cell(text: str | None) -> int | None:
+    """A CSV cell's runtime in seconds, bounded to the runtime the API accepts
+    before anyone divides it: a long digit run is a whole int too big to divide."""
+    return whole_between(number_cell(text), 0, MAX_RUNTIME_MINUTES * 60)
 
 
 def number_cell(text: str | None) -> int | None:
@@ -139,8 +163,17 @@ def number_cell(text: str | None) -> int | None:
         return None
 
 
+def season_cell(text: str | None) -> int | None:
+    return season_number(number_cell(text))
+
+
 def episode_cell(text: str | None) -> int | None:
     return episode_number(number_cell(text))
+
+
+def list_name(value: object) -> str:
+    """A list's name as its column holds it: plain text, capped to the column."""
+    return plain_text(value)[:LIST_NAME_MAX]
 
 
 def valid_rating(value: object) -> int | None:
@@ -176,3 +209,9 @@ def comment_text(value: object) -> str:
     """A comment as POST /comments would accept it (length, no NUL), "" for
     anything that isn't text."""
     return plain_text(value)[:COMMENT_TEXT_MAX]
+
+
+def notes_text(value: object) -> str:
+    """A library entry's notes as PATCH /media/{id} would accept them (length,
+    no NUL), "" for anything that isn't text."""
+    return plain_text(value)[:LIBRARY_NOTES_MAX]

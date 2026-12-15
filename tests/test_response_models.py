@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:45.422229
-Revised: 2026/11/13 14:25:45.422229
+Revised: 2026/12/11 22:11:36.213500
 
 Response-schema guard: every documented endpoint that answers with a JSON
 body declares a response_model, so app.openapi() describes the real shape
@@ -34,7 +34,13 @@ pytestmark = pytest.mark.contract
 _NON_JSON_BODIES = {
     ("GET", "/events"),  # Server-Sent Events stream
     ("GET", "/images/{hash_}"),  # image bytes
-    ("GET", "/tmdb/image/{size}/{filename}"),  # proxied image bytes
+    ("GET", "/images/titles/{title_id}/poster"),  # picture bytes
+    ("GET", "/images/titles/{title_id}/backdrop"),  # picture bytes
+    ("GET", "/images/titles/{title_id}/seasons/{season}/episodes/{episode}/still"),  # picture bytes
+    ("GET", "/images/people/{person_id}"),  # picture bytes
+    ("GET", "/images/artwork/{artwork_id}"),  # picture bytes
+    ("GET", "/images/editions/{edition_id}"),  # picture bytes
+    ("GET", "/images/covers/{cover_id}"),  # picture bytes
     ("GET", "/export/data/download"),  # zip archive
     ("GET", "/app-releases/{release_id}/download"),  # APK bytes
 }

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 23:20:00.000000
-Revised: 2026/12/09 00:20:14.540303
+Revised: 2026/12/15 18:25:12.116638
 
 A banned account is hidden everywhere it would show: search, the profile
 (410 with a neutral notice, nothing about the account), its library, the
@@ -14,11 +14,17 @@ import contextlib
 from datetime import timedelta
 
 import pytest
+from _catalog_helpers import catalog_title_id
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import ReviewWhitelist, User, utcnow
+from renar_backend.users import export_queue
 
-FILM = {"media_type": "film", "tmdb_id": 949}
+
+def _film() -> dict:
+    return {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
+
+
 SUSPENDED = {"detail": "This account is suspended"}
 
 
@@ -29,17 +35,15 @@ def _set_banned(user_id: int, banned: bool) -> None:
 
 
 def _comment_texts(client, headers) -> list[str]:
-    return [c["text"] for c in client.get("/comments", params=FILM, headers=headers).json()]
+    return [c["text"] for c in client.get("/comments", params=_film(), headers=headers).json()]
 
 
 def _review_names(client, headers) -> list[str]:
-    return [
-        r["username"] for r in client.get("/media/reviews", params={**FILM, "title": "Heat"}, headers=headers).json()
-    ]
+    return [r["username"] for r in client.get("/media/reviews", params=_film(), headers=headers).json()]
 
 
 def _comment(client, headers, text: str) -> dict:
-    r = client.post("/comments", json={**FILM, "title": "Heat", "text": text}, headers=headers)
+    r = client.post("/comments", json={**_film(), "text": text}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -50,7 +54,7 @@ def _review(client, user: dict, headers) -> dict:
         db.commit()
     r = client.post(
         "/media/reviews",
-        params={**FILM, "title": "Heat"},
+        params=_film(),
         json={"text": "A genuine masterpiece.", "rating": 95},
         headers=headers,
     )
@@ -130,7 +134,7 @@ def test_a_banned_accounts_comments_leave_the_title_page_and_cannot_be_replied_t
     assert _comment_texts(client, alice_headers) == []
     reply = client.post(
         "/comments",
-        json={**FILM, "title": "Heat", "text": "Agreed.", "parent_id": comment["id"]},
+        json={**_film(), "text": "Agreed.", "parent_id": comment["id"]},
         headers=alice_headers,
     )
     assert reply.status_code == 404
@@ -252,13 +256,15 @@ def _ready_export(user_id: int):
         path.unlink(missing_ok=True)
 
 
-def test_a_banned_account_can_export_its_own_data_and_nothing_else(client, alice):
+def test_a_banned_account_can_export_its_own_data_and_nothing_else(client, alice, monkeypatch):
     """GDPR access and portability: a banned account keeps its own export (request,
     status, download) with the token it already holds; every other route still
     answers 403 with the ban. Before the export is ready the download answers 404
     with its own detail; once ready it is served."""
     alice_user, headers = alice
     _set_banned(alice_user["id"], True)
+    # the queue's worker must not build the export before the "not ready" check below
+    monkeypatch.setattr(export_queue, "_run", lambda _user_id: None)
     assert client.post("/export/data", headers=headers).status_code == 202
     assert client.get("/export/data/status", headers=headers).status_code == 200
     not_ready = client.get("/export/data/download", headers=headers)
@@ -283,8 +289,8 @@ def test_a_banned_reactors_likes_and_dislikes_leave_the_counts_until_unbanned(cl
     assert client.post(f"/media/reviews/{review['id']}/dislike", headers=bob_headers).status_code == 204
 
     def counts() -> tuple:
-        thread = client.get("/comments", params=FILM, headers=alice_headers).json()
-        reviews = client.get("/media/reviews", params={**FILM, "title": "Heat"}, headers=alice_headers).json()
+        thread = client.get("/comments", params=_film(), headers=alice_headers).json()
+        reviews = client.get("/media/reviews", params=_film(), headers=alice_headers).json()
         return (thread[0]["likes"], reviews[0]["dislikes"])
 
     assert counts() == (1, 1)

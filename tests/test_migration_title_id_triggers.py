@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.577257
-Revised: 2026/12/07 15:39:17.005025
+Revised: 2026/12/14 03:00:18.211891
 
 Migration c4f1a8d2e6b3 on a database that already holds what it guards
 against: rows that break the new CHECK constraints and totals that drifted.
@@ -31,6 +31,7 @@ from conftest import _PG_BASE_URL
 from sqlalchemy import CheckConstraint, Connection, Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 
+from renar_backend import _test_leftovers
 from renar_backend.database import Base
 
 pytestmark = pytest.mark.regression
@@ -138,17 +139,18 @@ def _model_checks() -> set:
 @pytest.fixture
 def database() -> Iterator[_Database]:
     schema = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    admin = create_engine(_PG_BASE_URL)
-    with admin.begin() as conn:
-        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-    database = _Database(schema)
-    try:
-        yield database
-    finally:
-        database.engine.dispose()
+    with _test_leftovers.owned(_PG_BASE_URL, schema):  # owned before it exists: a sweep can't take it
+        admin = create_engine(_PG_BASE_URL)
         with admin.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        admin.dispose()
+            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+        database = _Database(schema)
+        try:
+            yield database
+        finally:
+            database.engine.dispose()
+            with admin.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            admin.dispose()
 
 
 def test_upgrade_repairs_rows_and_totals_and_downgrade_restores(database: _Database):

@@ -2,13 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:37:50.106302
-Revised: 2026/12/01 10:28:35.377535
+Revised: 2026/12/13 21:50:38.579080
 
 Reviews: whitelist-gated create, edit/delete own, one-per-title,
 ownership, and the admin whitelist toggle.
 """
 
 import pytest
+from _catalog_helpers import catalog_title_id
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import ReviewWhitelist, User
@@ -26,7 +27,7 @@ def _whitelist(user_id: int) -> None:
 
 
 def _post_review(client, headers, **overrides) -> dict:
-    params = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
+    params = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
     params.update(overrides)
     payload = {"text": "A genuine masterpiece.", "rating": 95}
     r = client.post("/media/reviews", params=params, json=payload, headers=headers)
@@ -70,7 +71,9 @@ def test_others_can_read_but_not_edit_or_delete(client, alice, bob):
     _whitelist(alice_user["id"])
     review = _post_review(client, a_headers).json()
 
-    listed = client.get("/media/reviews", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    listed = client.get(
+        "/media/reviews", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert len(listed) == 1
     assert listed[0]["mine"] is False
 
@@ -87,7 +90,9 @@ def test_review_carries_reviewer_badge(client, alice, bob):
     _whitelist(alice_user["id"])
     _post_review(client, a_headers)
 
-    (listed,) = client.get("/media/reviews", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (listed,) = client.get(
+        "/media/reviews", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert listed["is_reviewer"] is True
 
 
@@ -102,7 +107,9 @@ def test_review_reviewer_badge_false_after_whitelist_revoked(client, alice, bob,
     )
     assert r.status_code == 303
 
-    (listed,) = client.get("/media/reviews", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (listed,) = client.get(
+        "/media/reviews", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert listed["is_reviewer"] is False
 
 
@@ -167,16 +174,16 @@ def test_reviewer_ids_empty_set_returns_empty(client):
     assert result == set()
 
 
-def test_list_reviews_no_tmdb_id_no_title_rejected(client, alice):
-    """GET /media/reviews with neither tmdb_id nor title returns 422 —
+def test_list_reviews_no_title_id_no_title_rejected(client, alice):
+    """GET /media/reviews with neither title_id nor title returns 422 —
     covers reviews.py _require_target line 49."""
     _, headers = alice
     r = client.get("/media/reviews", params={"media_type": "film"}, headers=headers)
     assert r.status_code == 422
 
 
-def test_create_review_no_tmdb_id_no_title_rejected(client, alice):
-    """POST /media/reviews with neither tmdb_id nor title returns 422 —
+def test_create_review_no_title_id_no_title_rejected(client, alice):
+    """POST /media/reviews with neither title_id nor title returns 422 —
     covers reviews.py _require_target line 49 via create path."""
     user, headers = alice
     _whitelist(user["id"])
@@ -190,34 +197,34 @@ def test_create_review_no_tmdb_id_no_title_rejected(client, alice):
 
 
 def test_list_reviews_unknown_title_returns_empty(client, alice):
-    """GET /media/reviews for an unseen tmdb_id returns [] without error —
+    """GET /media/reviews for a text-named title nobody has made returns [] without error —
     covers reviews.py line 95."""
     _, headers = alice
-    params = {"media_type": "film", "tmdb_id": 99999, "title": "Unknown Film"}
+    params = {"media_type": "film", "title": "Unknown Film"}
     r = client.get("/media/reviews", params=params, headers=headers)
     assert r.status_code == 200
     assert r.json() == []
 
 
-def test_create_review_tmdb_id_only_unknown_title_rejected(client, alice):
-    """POST /media/reviews with tmdb_id only for an unknown title returns 422 —
-    covers reviews.py _resolve_target lines 74-80."""
+def test_create_review_unissued_title_id_not_found(client, alice):
+    """POST /media/reviews with a title_id the backend never issued returns 404 —
+    covers reviews.py _resolve_target."""
     user, headers = alice
     _whitelist(user["id"])
     r = client.post(
         "/media/reviews",
-        params={"media_type": "film", "tmdb_id": 77777},
+        params={"media_type": "film", "title_id": 77777},
         json={"text": "Great film.", "rating": 90},
         headers=headers,
     )
-    assert r.status_code == 422
-    assert "tmdb_id" in r.json()["detail"].lower() or "title" in r.json()["detail"].lower()
+    assert r.status_code == 404
+    assert r.json()["detail"] == "Not found"
 
 
 def test_create_review_integrity_error_returns_409(client, alice, monkeypatch):
     """When db.commit() raises IntegrityError past the Python-level duplicate
     check, the handler returns 409 — covers reviews.py lines 129-133."""
-    from sqlalchemy.exc import IntegrityError as SAIntegrityError
+    from _race_helpers import unique_violation
     from sqlalchemy.orm import Session
 
     user, headers = alice
@@ -233,18 +240,33 @@ def test_create_review_integrity_error_returns_409(client, alice, monkeypatch):
         if new_reviews and call_count[0] == 0:
             call_count[0] += 1
             self.rollback()
-            raise SAIntegrityError("INSERT INTO reviews", {}, Exception("unique violation"))
+            raise unique_violation("uq_review_user_title")
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
 
     r = client.post(
         "/media/reviews",
-        params={"media_type": "film", "tmdb_id": 949, "title": "Heat"},
+        params={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")},
         json={"text": "A genuine masterpiece.", "rating": 95},
         headers=headers,
     )
     assert r.status_code == 409
+
+
+def test_a_review_failing_on_another_constraint_is_raised_not_a_409(client, alice):
+    from _race_helpers import fail_commit_adding, integrity_error
+    from sqlalchemy.exc import IntegrityError
+
+    from renar_backend.models import Review
+
+    user, headers = alice
+    _whitelist(user["id"])
+    params = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
+    with fail_commit_adding(Review, integrity_error()), pytest.raises(IntegrityError):
+        client.post(
+            "/media/reviews", params=params, json={"text": "A genuine masterpiece.", "rating": 95}, headers=headers
+        )
 
 
 def test_delete_account_removes_reviews_and_whitelist(client, alice):
@@ -280,7 +302,9 @@ def _reviewed(client, alice) -> tuple[dict, dict]:
 
 
 def _listed(client, headers) -> dict:
-    r = client.get("/media/reviews", params={"media_type": "film", "tmdb_id": 949}, headers=headers)
+    r = client.get(
+        "/media/reviews", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=headers
+    )
     assert r.status_code == 200, r.text
     return r.json()[0]
 
@@ -407,7 +431,7 @@ def test_review_like_value_constraint(client, alice, bob):
 def test_review_like_concurrent_integrity_error_is_noop(client, alice, bob, monkeypatch):
     """Two simultaneous likes from one user: the loser's INSERT hits the
     unique constraint and is swallowed as "already liked" (204, no 500)."""
-    from sqlalchemy.exc import IntegrityError
+    from _race_helpers import unique_violation
     from sqlalchemy.orm import Session
 
     from renar_backend.models import ReviewLike
@@ -418,7 +442,7 @@ def test_review_like_concurrent_integrity_error_is_noop(client, alice, bob, monk
 
     def patched_commit(self):
         if any(isinstance(obj, ReviewLike) for obj in self.new):
-            raise IntegrityError("INSERT INTO review_likes", {}, Exception("unique violation"))
+            raise unique_violation("uq_review_like")
         return original_commit(self)
 
     monkeypatch.setattr(Session, "commit", patched_commit)
@@ -437,7 +461,7 @@ def test_delete_account_removes_review_reactions_both_ways(client, alice, bob):
     user_a, _ = alice
     user_b, b = bob
     _whitelist(user_b["id"])
-    r = _post_review(client, b, tmdb_id=950, title="Collateral")
+    r = _post_review(client, b, title_id=catalog_title_id("film", 950, "Collateral"))
     assert r.status_code == 201, r.text
     client.post(f"/media/reviews/{review['id']}/like", headers=b)  # bob on alice's
     client.post(f"/media/reviews/{r.json()['id']}/dislike", headers=a)  # alice on bob's
@@ -455,7 +479,7 @@ def test_delete_account_removes_review_reactions_both_ways(client, alice, bob):
 def test_blank_review_text_rejected_and_padding_trimmed(client, alice):
     user, headers = alice
     _whitelist(user["id"])
-    params = {"media_type": "film", "tmdb_id": 949, "title": "Heat"}
+    params = {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
     blank = client.post("/media/reviews", params=params, json={"text": " \n\t ", "rating": 95}, headers=headers)
     assert blank.status_code == 422
     review = client.post("/media/reviews", params=params, json={"text": "  fine \n", "rating": 95}, headers=headers)

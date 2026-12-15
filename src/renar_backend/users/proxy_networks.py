@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 19:08:31.852954
-Revised: 2026/12/08 23:27:20.672518
+Revised: 2026/12/15 02:34:03.408979
 
 The peers whose X-Forwarded-For is believed (users/security.py client_ip):
 Cloudflare's proxies, and loopback (a reverse proxy or a Cloudflare Tunnel
@@ -91,16 +91,16 @@ def is_loopback(peer: str) -> bool:
 
 def parse_forwarded_client(forwarded: str) -> str | None:
     """The client address a trusted proxy appended to X-Forwarded-For: its
-    rightmost entry, returned exactly as written, or None when that entry isn't
-    an IP address (garbage, an empty entry, a value too long to be one)."""
+    rightmost entry, in the canonical form bans and exempt addresses are
+    stored and compared in, or None when that entry isn't an IP address
+    (garbage, an empty entry, a value too long to be one)."""
     token = forwarded.rsplit(",", 1)[-1].strip()
     if not token or len(token) > _MAX_FORWARDED_TOKEN_LENGTH:
         return None
     try:
-        ip_address(token)
+        return str(ip_address(token))
     except ValueError:
         return None
-    return token
 
 
 def note_untrusted_forwarding(peer: str) -> None:

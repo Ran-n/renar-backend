@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.965957
-Revised: 2026/12/01 10:28:29.651983
+Revised: 2026/12/14 17:45:19.939079
 
 What goes into a personal-data export (users/export.py), one function per
 file in the archive (the library is in export_library.py): everything the account's owner gave Renar or made by
@@ -83,11 +83,11 @@ def _comment(comment: Comment, scope: Scope, titles: dict[int, Title]) -> dict:
     title_id, season, episode = scope
     return {
         # `id`/`parent_id` are this instance's own row ids, not portable
-        # identifiers — kept so build_import can restitch reply chains: a
-        # reply's parent is either another comment in this same export (self
-        # -reply, matched via these ids) or, when re-importing into the very
-        # database this came from (the common "restore my account" case),
-        # still resolvable as a live Comment.id belonging to someone else.
+        # identifiers — kept so the reader in users/renar_import_comments.py can
+        # restitch reply chains: a reply's parent is another comment in this same
+        # export (a self-reply, matched via these ids). A reply to someone else's
+        # comment has a parent outside the export, which the reader does not
+        # place (even when re-importing into the database this came from).
         # Meaningless noise for any other reader; never used as an API id.
         "id": comment.id,
         "parent_id": comment.parent_id,

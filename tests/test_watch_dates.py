@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:11:06.223288
-Revised: 2026/12/07 15:39:19.410952
+Revised: 2026/12/14 18:25:15.210116
 
 Setting and correcting a watch's date (item 60): the PUT/POST date fields, the
 two PATCH routes, the refusals, and that last_watched_at and the cached grade
@@ -21,6 +21,7 @@ from renar_backend.schemas.media import redact_for
 pytestmark = pytest.mark.regression
 
 OLD = "2015-06-01T20:00:00+00:00"
+RECENT = "2020-06-01T20:00:00+00:00"
 
 
 def _show(client, headers, total: int = 2) -> dict:
@@ -261,12 +262,23 @@ def test_another_users_watch_is_not_found(client, alice, bob):
 
 
 def test_unmarking_an_old_episode_does_not_move_its_show(client, alice):
+    """Unmarking an old episode leaves the show where its newest remaining watch puts it."""
     _, headers = alice
     old_show = _show(client, headers)
     _put_watch(client, headers, old_show["id"], episode=1, watched_at=OLD)
+    _put_watch(client, headers, old_show["id"], episode=2, watched_at=RECENT)
     before = _entry(client, headers, old_show["id"])["last_watched_at"]
     client.put(f"/media/{old_show['id']}/episodes/1/1", json={"watched": False}, headers=headers)
     assert _entry(client, headers, old_show["id"])["last_watched_at"] == before
+
+
+def test_unmarking_the_only_watch_clears_the_show_stamp(client, alice):
+    """With no watch left the stamp is cleared, not kept at the removed watch's date."""
+    _, headers = alice
+    old_show = _show(client, headers)
+    _put_watch(client, headers, old_show["id"], episode=1, watched_at=OLD)
+    client.put(f"/media/{old_show['id']}/episodes/1/1", json={"watched": False}, headers=headers)
+    assert _entry(client, headers, old_show["id"])["last_watched_at"] is None
 
 
 def test_grading_an_old_episode_does_not_move_its_show(client, alice):

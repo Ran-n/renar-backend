@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:46:44.195690
-Revised: 2026/12/01 10:28:42.295354
+Revised: 2026/12/13 21:52:05.510766
 
 Admin roles on renar accounts: grant, revoke, list, and the rule that the
 panel always keeps at least one ``admin``.
@@ -22,8 +22,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..config import settings
-from ..models import AdminAccount, AdminRole, User
+from ..models import AdminAccount, AdminRole, User, UserAuthenticator
 from . import admin_crypto
+from .username_key import username_key
 
 _log = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class AdminListing:
 
 
 def _user_by_name(db: Session, username: str) -> User:
-    user = db.scalar(select(User).where(User.username == username))
+    user = db.scalar(select(User).where(User.username_key == username_key(username)))
     if user is None:
         raise AdminAccountError(f"no account is called {username!r}")
     return user
@@ -72,6 +73,17 @@ def is_last_admin(db: Session, user_id: int) -> bool:
 def refuse_if_last_admin(db: Session, user: User) -> None:
     """Raise AdminAccountError when removing ``user`` would leave no admin."""
     if is_last_admin(db, user.id):
+        raise AdminAccountError(f"{user.username}: {LAST_ADMIN_MESSAGE}")
+
+
+def refuse_if_last_unbanned_admin(db: Session, user: User) -> None:
+    """Raise AdminAccountError when banning ``user`` would leave no admin who
+    can sign in (a banned admin can't, so it doesn't count)."""
+    admins = _lock_admins(db)
+    if user.id not in admins:
+        return
+    others = [user_id for user_id in admins if user_id != user.id]
+    if not db.scalar(select(User.id).where(User.id.in_(others), User.banned.is_(False)).limit(1)):
         raise AdminAccountError(f"{user.username}: {LAST_ADMIN_MESSAGE}")
 
 
@@ -116,6 +128,11 @@ def revoke(db: Session, username: str) -> str:
     return f"{username}: revoked {role}"
 
 
+def has_role(db: Session, user_id: int) -> bool:
+    """Whether ``user_id`` has a panel role (and so must have an authenticator)."""
+    return db.get(AdminAccount, user_id) is not None
+
+
 def listing(db: Session) -> list[AdminListing]:
     """Everyone with a role, admins first, then by username."""
     rows = db.execute(
@@ -128,8 +145,10 @@ def listing(db: Session) -> list[AdminListing]:
 
 def secret_key(db: Session) -> bytes:
     """The key sealing authenticator secrets (``ADMIN_KEY_FILE``), created on
-    first use while no secret depends on it yet."""
-    stmt = select(AdminAccount.user_id).where(AdminAccount.totp_secret_enc.is_not(None)).limit(1)
+    first use while no secret depends on it yet (one in use or one being set
+    up, users/authenticator.py)."""
+    sealed = (UserAuthenticator.secret_enc.is_not(None)) | (UserAuthenticator.pending_secret_enc.is_not(None))
+    stmt = select(UserAuthenticator.user_id).where(sealed).limit(1)
     exists = db.scalar(stmt) is not None
     return admin_crypto.load_key(Path(settings.admin_key_file), secrets_exist=exists)
 

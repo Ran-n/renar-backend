@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:02.660072
-Revised: 2026/11/22 01:51:02.660072
+Revised: 2026/12/14 04:33:16.813264
 
 Wording of the moderation e-mails, in every app language (the languages of
 renar-frontend's i18n/translations.py: English, Galician, Portuguese,
@@ -62,6 +62,7 @@ EN = {
     "reason.scraping": f"It uses automated means to scrape or bulk-extract data ({_TERMS['en']}).",
     "reason.disruption": f"It interferes with the service or with other users' access to it ({_TERMS['en']}).",
     "reason.no_breach": "We found no breach of the law or of the Terms of Service.",
+    "reason.parent_removed": "The comment it replies to was removed, so this reply is removed with it.",
     "report.comment": "Thank you for your report about a comment by {author}.",
     "report.review": "Thank you for your report about a review by {author}.",
     "report.profile": "Thank you for your report about the profile of {author}.",
@@ -107,6 +108,7 @@ GL = {
     "reason.scraping": f"Usa medios automatizados para extraer datos de forma masiva ({_TERMS['gl']}).",
     "reason.disruption": f"Interfire no funcionamento do servizo ou no acceso doutros usuarios ({_TERMS['gl']}).",
     "reason.no_breach": "Non atopamos ningún incumprimento da lei nin dos Termos do servizo.",
+    "reason.parent_removed": "Retirouse porque se retirou o comentario ao que responde, e retírase con el.",
     "report.comment": "Grazas pola túa denuncia sobre un comentario de {author}.",
     "report.review": "Grazas pola túa denuncia sobre unha recensión de {author}.",
     "report.profile": "Grazas pola túa denuncia sobre o perfil de {author}.",
@@ -154,6 +156,7 @@ PT = {
     "reason.scraping": f"Usa meios automatizados para extrair dados em massa ({_TERMS['pt']}).",
     "reason.disruption": f"Interfere com o serviço ou com o acesso de outros utilizadores ({_TERMS['pt']}).",
     "reason.no_breach": "Não encontrámos qualquer violação da lei ou dos Termos de Serviço.",
+    "reason.parent_removed": "Foi removido porque o comentário a que responde foi removido, e é removido com ele.",
     "report.comment": "Obrigado pela sua denúncia sobre um comentário de {author}.",
     "report.review": "Obrigado pela sua denúncia sobre uma crítica de {author}.",
     "report.profile": "Obrigado pela sua denúncia sobre o perfil de {author}.",
@@ -203,6 +206,7 @@ ES = {
         f"Interfiere en el funcionamiento del servicio o en el acceso de otros usuarios ({_TERMS['es']})."
     ),
     "reason.no_breach": "No encontramos ningún incumplimiento de la ley ni de los Términos del servicio.",
+    "reason.parent_removed": "Se retiró porque se retiró el comentario al que responde, y se retira con él.",
     "report.comment": "Gracias por tu denuncia sobre un comentario de {author}.",
     "report.review": "Gracias por tu denuncia sobre una reseña de {author}.",
     "report.profile": "Gracias por tu denuncia sobre el perfil de {author}.",
@@ -248,6 +252,7 @@ EO = {
     "reason.scraping": f"Ĝi uzas aŭtomatajn rimedojn por amase elkopii datumojn ({_TERMS['eo']}).",
     "reason.disruption": f"Ĝi malhelpas la servon aŭ la aliron de aliaj uzantoj al ĝi ({_TERMS['eo']}).",
     "reason.no_breach": "Ni trovis nenian malobservon de la leĝo aŭ de la Servaj Kondiĉoj.",
+    "reason.parent_removed": "Ĝi estis forigita, ĉar la komento, al kiu ĝi respondas, estis forigita.",
     "report.comment": "Dankon pro via raporto pri komento de {author}.",
     "report.review": "Dankon pro via raporto pri recenzo de {author}.",
     "report.profile": "Dankon pro via raporto pri la profilo de {author}.",

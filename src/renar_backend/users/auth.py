@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.008319
-Revised: 2026/12/01 10:28:29.301411
+Revised: 2026/12/14 04:33:15.898035
 """
 
 import logging
@@ -86,7 +86,8 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, password_hash: str) -> bool:
     try:
         return bcrypt.checkpw(password.encode(), password_hash.encode())
-    except ValueError:
+    except ValueError as exc:
+        _log.debug("password check refused: %s", type(exc).__name__)
         return False
 
 
@@ -109,7 +110,8 @@ def user_id_from_token(token: str) -> int | None:
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[ALGORITHM])
         return int(payload["sub"])
-    except (jwt.PyJWTError, KeyError, ValueError):
+    except (jwt.PyJWTError, KeyError, ValueError) as exc:
+        _log.debug("bearer token not usable: %s", type(exc).__name__)
         return None
 
 

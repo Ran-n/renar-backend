@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.607537
-Revised: 2026/12/07 15:39:17.454794
+Revised: 2026/12/10 20:06:04.053690
 
 Premium accounts: badge derivation, style colors, verification requests,
 custom posters (upload + GC) and the admin grant/revoke/verify actions.
@@ -15,10 +15,12 @@ import io
 from datetime import timedelta
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from _events_helpers import InlineLoop
 from PIL import Image as PILImage
 
 from renar_backend.database import SessionLocal
+from renar_backend.image_urls import artwork_id_for
 from renar_backend.models import Image, SiteSettings, Title, User, utcnow
 from renar_backend.users.premium import PALETTE
 
@@ -68,8 +70,19 @@ def _image_count() -> int:
         db.close()
 
 
+def _art(path: str) -> str:
+    """The artwork id of a catalog picture path (what a picker sends back)."""
+    return artwork_id_for(path)
+
+
+def _raw_art(path: str) -> str:
+    """An artwork id encoding any path, catalog picture or not (what a crafted request sends)."""
+    return base64.urlsafe_b64encode(path.encode()).rstrip(b"=").decode()
+
+
 def _add_film(client, headers, title: str = "Heat", *, tmdb_id: int = 949) -> dict:
-    r = client.post("/media", json={"media_type": "film", "title": title, "tmdb_id": tmdb_id}, headers=headers)
+    title_id = catalog_title_id("film", tmdb_id, title)
+    r = client.post("/media", json={"media_type": "film", "title_id": title_id}, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
 
@@ -302,10 +315,12 @@ def test_comment_carries_flair(client, alice, bob):
     _, b_headers = bob
     client.post(
         "/comments",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "great"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "great"},
         headers=a_headers,
     )
-    (comment,) = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (comment,) = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert comment["badge"] == "premium"
     assert comment["ring_color"] == COLOR
     assert comment["name_color"] == COLOR2
@@ -316,11 +331,13 @@ def test_comment_flair_blank_after_lapse(client, alice, bob):
     _, b_headers = bob
     client.post(
         "/comments",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "great"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "great"},
         headers=a_headers,
     )
     _set_premium(user["id"], days=-1)
-    (comment,) = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (comment,) = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert comment["badge"] is None
     assert comment["ring_color"] is None
     assert comment["name_color"] is None
@@ -365,10 +382,12 @@ def test_comment_carries_reviewer_badge(client, alice, bob):
     _whitelist_reviewer(a_user["id"])
     client.post(
         "/comments",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "great"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "great"},
         headers=a_headers,
     )
-    (comment,) = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (comment,) = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert comment["is_reviewer"] is True
 
 
@@ -377,10 +396,12 @@ def test_comment_reviewer_badge_false_for_non_reviewer(client, alice, bob):
     _, b_headers = bob
     client.post(
         "/comments",
-        json={"media_type": "film", "tmdb_id": 949, "title": "Heat", "text": "great"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat"), "text": "great"},
         headers=a_headers,
     )
-    (comment,) = client.get("/comments", params={"media_type": "film", "tmdb_id": 949}, headers=b_headers).json()
+    (comment,) = client.get(
+        "/comments", params={"media_type": "film", "title_id": catalog_title_id("film", 949)}, headers=b_headers
+    ).json()
     assert comment["is_reviewer"] is False
 
 
@@ -467,15 +488,11 @@ def test_upload_poster_overrides_only_own_entry(client, alice, bob):
     assert client.get(f"/media/{b_item['id']}", headers=b_headers).json()["poster_url"] is None
 
 
-def test_poster_from_foreign_url_rejected(client, alice):
+def test_poster_from_a_non_catalog_artwork_id_rejected(client, alice):
     user, headers = alice
     _set_premium(user["id"])
     item = _add_film(client, headers)
-    r = client.put(
-        f"/media/{item['id']}/poster",
-        json={"tmdb_url": "https://evil.example.com/x.jpg"},
-        headers=headers,
-    )
+    r = client.put(f"/media/{item['id']}/poster", json={"artwork_id": _raw_art("/../x.jpg")}, headers=headers)
     assert r.status_code == 422
 
 
@@ -483,9 +500,9 @@ def test_poster_requires_exactly_one_source(client, alice):
     user, headers = alice
     _set_premium(user["id"])
     item = _add_film(client, headers)
-    url = "https://image.tmdb.org/t/p/w500/x.jpg"
     assert client.put(f"/media/{item['id']}/poster", json={}, headers=headers).status_code == 422
-    r = client.put(f"/media/{item['id']}/poster", json={"image_b64": _png_b64(), "tmdb_url": url}, headers=headers)
+    body = {"image_b64": _png_b64(), "artwork_id": _art("/x.jpg")}
+    r = client.put(f"/media/{item['id']}/poster", json=body, headers=headers)
     assert r.status_code == 422
 
 
@@ -541,47 +558,43 @@ def test_delete_entry_gcs_poster_image(client, alice):
     assert _image_count() == 0
 
 
-def test_set_poster_from_tmdb_records_source_url(client, alice, monkeypatch):
-    """Picking a TMDB alternate (vs. uploading) should leave a trail back to
-    the URL it came from, so the frontend's alternates picker can highlight
-    the currently-active tile."""
+def test_set_poster_from_artwork_records_its_artwork_id(client, alice, fake_tmdb):
+    """Picking a catalog alternate (vs. uploading) should leave a trail back to
+    the picture it came from, so the alternates picker can highlight the
+    currently-active tile."""
     user, headers = alice
     _set_premium(user["id"])
     item = _add_film(client, headers)
-    url = "https://image.tmdb.org/t/p/w500/abc.jpg"
-    monkeypatch.setattr("renar_backend.routers.media.fetch_poster_bytes", lambda u: base64.b64decode(_png_b64()))
+    fake_tmdb.bytes["/t/p/w500/abc.jpg"] = base64.b64decode(_png_b64())
 
-    r = client.put(f"/media/{item['id']}/poster", json={"tmdb_url": url}, headers=headers)
+    r = client.put(f"/media/{item['id']}/poster", json={"artwork_id": _art("/abc.jpg")}, headers=headers)
     assert r.status_code == 200
-    assert r.json()["custom_poster_source_url"] == url
+    assert r.json()["custom_poster_artwork_id"] == _art("/abc.jpg")
 
-    # an upload has no source URL to record
+    # an upload has no artwork id to record
     client.put(f"/media/{item['id']}/poster", json={"image_b64": _png_b64((30, 30, 200))}, headers=headers)
-    assert client.get(f"/media/{item['id']}", headers=headers).json()["custom_poster_source_url"] is None
+    assert client.get(f"/media/{item['id']}", headers=headers).json()["custom_poster_artwork_id"] is None
 
 
-def test_set_poster_from_tmdb_backfills_source_url_on_dedup_hit(client, alice, monkeypatch):
+def test_set_poster_from_artwork_backfills_artwork_id_on_dedup_hit(client, alice, fake_tmdb):
     """A dedup hit against an existing (upload-created) image row should
-    still record the source URL if that row didn't have one yet — otherwise
-    re-picking the exact same TMDB alternate a user already has set (a very
-    likely first thing to try after this feature shipped, on an image set
-    before this column existed) would silently never gain a source_url."""
+    still record the artwork id if that row didn't have one yet — otherwise
+    re-picking the exact same catalog alternate a user already has set would
+    silently never gain an artwork id."""
     user, headers = alice
     _set_premium(user["id"])
     item = _add_film(client, headers)
-    png_bytes = base64.b64decode(_png_b64())
+    fake_tmdb.bytes["/t/p/w500/dedup.jpg"] = base64.b64decode(_png_b64())
 
-    # upload-created row: no source_url
+    # upload-created row: no artwork id
     client.put(f"/media/{item['id']}/poster", json={"image_b64": _png_b64()}, headers=headers)
-    assert client.get(f"/media/{item['id']}", headers=headers).json()["custom_poster_source_url"] is None
+    assert client.get(f"/media/{item['id']}", headers=headers).json()["custom_poster_artwork_id"] is None
 
-    # a TMDB pick that happens to produce byte-identical content dedups onto
-    # that same row, and should backfill its source_url
-    url = "https://image.tmdb.org/t/p/w500/dedup.jpg"
-    monkeypatch.setattr("renar_backend.routers.media.fetch_poster_bytes", lambda u: png_bytes)
-    r = client.put(f"/media/{item['id']}/poster", json={"tmdb_url": url}, headers=headers)
+    # a catalog pick that happens to produce byte-identical content dedups onto
+    # that same row, and should backfill its artwork id
+    r = client.put(f"/media/{item['id']}/poster", json={"artwork_id": _art("/dedup.jpg")}, headers=headers)
     assert r.status_code == 200
-    assert r.json()["custom_poster_source_url"] == url
+    assert r.json()["custom_poster_artwork_id"] == _art("/dedup.jpg")
     assert _image_count() == 1  # still deduped onto one row, not a second
 
 
@@ -607,9 +620,10 @@ def test_shared_image_survives_poster_gc(client, alice):
     assert client.get(me["avatar"]).status_code == 200
 
 
-def test_tmdb_posters_unconfigured_returns_503(client, alice):
+def test_catalog_artwork_unconfigured_returns_503(client, alice):
     _, headers = alice
-    r = client.get("/tmdb/posters", params={"media_type": "film", "tmdb_id": 949}, headers=headers)
+    title_id = catalog_title_id("film", 949, "Heat")
+    r = client.get(f"/catalog/{title_id}/artwork", params={"kind": "poster"}, headers=headers)
     assert r.status_code == 503  # no TMDB_API_KEY in the test env
 
 

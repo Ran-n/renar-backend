@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:09.807030
+Revised: 2026/12/14 04:33:16.379927
 
 Admin router package.
 
@@ -33,11 +33,15 @@ update           — one-click server update (fast-forward, sync, migrate, reloa
 _html            — shared CSS constants, chart helpers, HTML utilities
 _theme           — the panel's dark and light palettes
 _table_js        — the sortable, refreshable table script
-_settings_form   — the site settings form: bounds, parsing, audit lines
+_settings_form   — the site settings save's audit lines (bounds and checks: site_settings_edit.py)
+_refusal         — a service's ActionRefused answered as the route's HTTP error
 _moderation_form — the reason picker every moderation form shares
 _roles           — what a moderator may open; _guard enforces it on every route
 _panel_ui        — the cards, notices, buttons and code field the own-account pages share
 _user_roles      — which accounts have a panel role, and the pill the Users pages show
+_reauth          — an authenticator code confirming an action while already signed in (no abuse strike)
+_about           — the About card at the bottom of the Site Settings page
+legal_notices    — the legal-notice sender: how many accounts to tell, the preview, the send
 """
 
 from fastapi import APIRouter, Depends

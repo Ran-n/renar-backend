@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/09 00:35:30.680229
+Revised: 2026/12/15 10:08:44.835554
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -10,7 +10,7 @@ Social graph: user search, profiles, follow/unfollow, activity feed.
 import logging
 from dataclasses import dataclass
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy import BigInteger, case, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -18,24 +18,23 @@ from sqlalchemy.orm import Session
 from ..catalog.titles import WITH_TITLE_GENRES, escape_like
 from ..catalog.watch_corrections import corrections_expr
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
-from ..database import get_db, is_unique_violation
+from ..database import constraint_failure, get_db, is_foreign_key_violation, is_unique_violation
 from ..models import Follow, LibraryEntry, MediaType, Title, User, UserReport, WatchStatus, prefetch_episode_cache
-from ..schemas import FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
+from ..schemas import PG_INT32_MAX, FeedEntryOut, LibraryEntryOut, PublicUserOut, ReportCreate, redact_for
 from ..social.blocks import blocked_pair_ids, hidden_filter, lock_pair
+from ..social.errors import TargetGone
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
+from ._paging import DEFAULT_LIST_LIMIT
 from .reviews import reviewer_ids
 
 router = APIRouter(tags=["social"])
 _log = logging.getLogger(__name__)
 _FOLLOW_CONSTRAINT = "uq_follow_pair"  # models.Follow
-
-# default page size when the caller omits `limit` — same unbounded-default
-# bug shape as `list_media` (see routers/media.py's `_DEFAULT_LIST_LIMIT`),
-# fixed the same way: a very large follower/following list would otherwise
-# come back in one response.
-_DEFAULT_LIST_LIMIT = 60
+# A user id in a path: bounded to what the integer columns store, so an out-of-range id
+# is a 422 here and never reaches the advisory lock or a query as a 500.
+_USER_ID = Path(ge=1, le=PG_INT32_MAX)
 
 
 def _user_or_404(user_id: int, db: Session) -> User:
@@ -89,7 +88,7 @@ def _watch_minutes_expr():
         ),
         # BIGINT before the product: 100000 episodes x 100000 minutes is past INT32
         (Title.media_type == MediaType.tv_show, cast(episodes, BigInteger) * episode_runtime),
-        else_=0,
+        else_=0,  # a book (or an unfinished film) adds no watch time
     )
 
 
@@ -194,13 +193,14 @@ def search_users(
 ):
     query = db.query(User).filter(User.username.ilike(f"%{escape_like(q)}%", escape="\\"), User.id != me.id)
     query = query.filter(hidden_filter(db, me.id, User.id))
-    users = query.limit(20).all()
+    # A stable page: the shortest (closest) names first, then by name.
+    users = query.order_by(func.length(User.username), User.username_key, User.id).limit(20).all()
     return public_users_batch(users, me, db)
 
 
 @router.get("/users/{user_id}", response_model=PublicUserOut)
 def get_user(
-    user_id: int,
+    user_id: int = _USER_ID,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
@@ -209,7 +209,7 @@ def get_user(
 
 @router.post("/users/{user_id}/follow", status_code=status.HTTP_204_NO_CONTENT)
 def follow_user(
-    user_id: int,
+    user_id: int = _USER_ID,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
@@ -223,14 +223,21 @@ def follow_user(
             db.commit()
         except IntegrityError as exc:
             db.rollback()
+            if is_foreign_key_violation(exc):  # the followed user was deleted after the check above
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found") from exc
             if not is_unique_violation(exc, _FOLLOW_CONSTRAINT):
+                _log.error(
+                    "following failed on a database constraint that is not a duplicate: %s",
+                    constraint_failure(exc),
+                )
                 raise
             # a concurrent follow request beat us: already following
+            _log.info("concurrent follow of user %s by user %s: kept the first", user_id, me.id)
 
 
 @router.delete("/users/{user_id}/follow", status_code=status.HTTP_204_NO_CONTENT)
 def unfollow_user(
-    user_id: int,
+    user_id: int = _USER_ID,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
@@ -242,7 +249,7 @@ def unfollow_user(
 
 @router.post("/users/{user_id}/report", status_code=status.HTTP_204_NO_CONTENT)
 def report_user(
-    user_id: int,
+    user_id: int = _USER_ID,
     data: ReportCreate | None = None,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
@@ -252,18 +259,24 @@ def report_user(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report yourself")
     visible_user_or_404(user_id, me, db)
     reason = data.reason if data else ""
-    add_report(
-        db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id, reason=reason
-    )
+    target = ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id, "uq_user_report")
+    try:
+        add_report(db, target, me.id, reason=reason)
+    except TargetGone:  # the account was deleted between the check above and the write
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
 
 
 @router.delete("/users/{user_id}/report", status_code=status.HTTP_204_NO_CONTENT)
 def unreport_user(
-    user_id: int,
+    user_id: int = _USER_ID,
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id), me.id)
+    remove_report(
+        db,
+        ReportTarget(UserReport, UserReport.reported_user_id, user_id, UserReport.reporter_id, "uq_user_report"),
+        me.id,
+    )
 
 
 @dataclass(frozen=True)
@@ -298,19 +311,24 @@ def _follow_list(db: Session, me: User, user_id: int, *, query: _FollowQuery) ->
     """One page of the users on one side of ``user_id``'s follows, newest
     follow first. Users blocked either way with ``me`` are left out."""
     visible_user_or_404(user_id, me, db)
-    limit = _DEFAULT_LIST_LIMIT if query.limit is None else query.limit
+    limit = DEFAULT_LIST_LIMIT if query.limit is None else query.limit
     shown_column = getattr(Follow, query.side.shown)
     statement = db.query(Follow).filter(getattr(Follow, query.side.owned) == user_id)
     statement = statement.filter(hidden_filter(db, me.id, shown_column))
     follows = statement.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(query.offset).limit(limit).all()
     shown_ids = [getattr(follow, query.side.shown) for follow in follows]
-    users_by_id = {u.id: u for u in db.query(User).filter(User.id.in_(shown_ids))}
-    return public_users_batch([users_by_id[shown_id] for shown_id in shown_ids], me, db)
+    users_by_id = _users_by_id(db, shown_ids)
+    # an account deleted since its follow row was read is left out, not a KeyError
+    return public_users_batch([users_by_id[sid] for sid in shown_ids if sid in users_by_id], me, db)
+
+
+def _users_by_id(db: Session, user_ids: list[int]) -> dict[int, User]:
+    return {u.id: u for u in db.query(User).filter(User.id.in_(user_ids))}
 
 
 @router.get("/users/{user_id}/following", response_model=list[PublicUserOut])
 def list_following(
-    user_id: int,
+    user_id: int = _USER_ID,
     query: _FollowQuery = Depends(_following_query),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
@@ -327,7 +345,7 @@ def _followers_query(
 
 @router.get("/users/{user_id}/followers", response_model=list[PublicUserOut])
 def list_followers(
-    user_id: int,
+    user_id: int = _USER_ID,
     query: _FollowQuery = Depends(_followers_query),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
@@ -341,7 +359,7 @@ FEED_PAGE_SIZE = 50
 
 @router.get("/users/{user_id}/media", response_model=list[LibraryEntryOut])
 def user_media(
-    user_id: int,
+    user_id: int = _USER_ID,
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
@@ -394,9 +412,11 @@ def activity_feed(
             "poster_url": item.poster_url,
             "status": item.status.value,
             "rating": item.rating,
-            "tmdb_id": item.tmdb_id,
+            "title_id": item.title_id,
             "episodes_watched": item.episodes_watched,
             "total_episodes": item.total_episodes,
+            "pages_read": item.pages_read,
+            "page_count": item.pages_total,
             "updated_at": item.updated_at,
         }
         for item, owner in entries

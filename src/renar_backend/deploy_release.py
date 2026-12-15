@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.157640
-Revised: 2026/12/02 14:55:44.093131
+Revised: 2026/12/14 03:00:17.276972
 
 The release side of ``deploy-prod``, on this PC: the tag is checked and
 archived with ``git archive``, so only committed, tagged files reach prod and
@@ -54,8 +54,11 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def top_level_entries(archive: Path) -> list[str]:
-    with tarfile.open(archive) as tar:
-        names = {member.name.split("/", 1)[0] for member in tar.getmembers()}
+    try:
+        with tarfile.open(archive) as tar:
+            names = {member.name.split("/", 1)[0] for member in tar.getmembers()}
+    except (tarfile.TarError, OSError) as exc:
+        raise DeployError(f"the release archive {archive.name} can't be read: {exc}") from None
     names.discard("")
     if bad := sorted(n for n in names if n in KEPT or not _ENTRY.match(n)):
         raise DeployError(f"the archive holds {bad}, which a deploy must never replace")
@@ -85,7 +88,10 @@ def ownership_sql(repo: Path, tag: str, work: Path) -> str:
     run, whatever the checkout holds), asked as the app's role in prod."""
     path = work / "preflight.py"
     path.write_text(_git(repo, "show", f"{tag}:{_PREFLIGHT}"), encoding="utf-8")
-    spec = importlib.util.spec_from_file_location("renar_alembic_preflight", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module.FOREIGN_OBJECTS_SQL.format(owner="current_user")
+    try:
+        spec = importlib.util.spec_from_file_location("renar_alembic_preflight", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.FOREIGN_OBJECTS_SQL.format(owner="current_user")
+    except Exception as exc:  # the tag's own code: any failure is a clean stop, not a traceback
+        raise DeployError(f"{tag}'s {_PREFLIGHT} can't give the ownership query: {exc!r}") from exc

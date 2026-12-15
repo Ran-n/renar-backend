@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:40:09.511339
-Revised: 2026/12/07 15:39:14.226906
+Revised: 2026/12/10 00:49:54.648678
 
 Throwaway projects for the self-update tests, laid out like this one
 (pyproject.toml, uv.lock, alembic/, src/renar_backend/), for both sources:
@@ -107,9 +107,9 @@ class FakeForge:
     """The release feed and its asset downloads (the tarball via a redirect,
     like GitHub's CDN). Edit the attributes to break things."""
 
-    def __init__(self, tmp_path: Path, version: str = "0.2.0"):
+    def __init__(self, tmp_path: Path, version: str = "0.2.0", *, tarball: bytes | None = None):
         self.version = version
-        self.tarball = build_tarball(tmp_path, version)
+        self.tarball = tarball if tarball is not None else build_tarball(tmp_path, version)
         self.checksum = b3_line(self.tarball, f"renar_backend-{version}.tar.gz")
         self.signature: str | None = None  # None: a good one for the tarball and checksum served
         self.feed_status = 200
@@ -187,7 +187,8 @@ def make_pair(tmp_path: Path) -> tuple[Path, Path]:
     (clone / ".gitignore").write_text("/logs/\n/.self-update/\n", encoding="utf-8")
     git(clone, "add", ".")
     git(clone, "commit", "-m", "initial")
-    git(clone, "push", "origin", "master")
+    git(clone, "tag", "v0.1.0")
+    git(clone, "push", "origin", "master", "--tags")
     (clone / "logs").mkdir()
     return origin, clone
 
@@ -211,6 +212,35 @@ def push_update(tmp_path: Path, origin: Path, version: str, *, subjects: list[st
         git(other, "commit", "-m", subject)
     git(other, "push", "origin", "master")
     return git(other, "rev-parse", "HEAD")
+
+
+def tag_release(tmp_path: Path, origin: Path, version: str) -> str:
+    """Tag origin/master as release ``version`` (``v<version>``); returns the tagged sha."""
+    other = tmp_path / f"tagger-{version}"
+    git(tmp_path, "clone", str(origin), str(other))
+    _configure(other)
+    git(other, "tag", f"v{version}")
+    git(other, "push", "origin", f"v{version}")
+    return git(other, "rev-parse", "HEAD")
+
+
+def tarball_from_tag(origin: Path, version: str, *, extra: dict[str, bytes] | None = None) -> bytes:
+    """The release sdist of tag ``v<version>``: its files under ``renar_backend-<version>/`` plus PKG-INFO."""
+    listing = subprocess.run(
+        [GIT, "archive", "--format=tar", f"v{version}"], cwd=origin, capture_output=True, check=True
+    )
+    files = {"PKG-INFO": b"Metadata-Version: 2.4\n", **(extra or {})}
+    with tarfile.open(fileobj=io.BytesIO(listing.stdout)) as tagged:
+        for member in tagged.getmembers():
+            if member.isfile():
+                files.setdefault(member.name, tagged.extractfile(member).read())
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        for name, data in sorted(files.items()):
+            info = tarfile.TarInfo(f"renar_backend-{version}/{name}")
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
 
 
 def write_be_pid(project: Path, *, port: int = 8000, scheme: str = "http", deps: str = "dev") -> None:

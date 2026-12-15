@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/09 10:41:10.160020
++ Revised: 	2026/12/15 15:54:30.610624
 -->
 
 # Design decisions
@@ -51,10 +51,25 @@ its caught-up entries, and a revived one reopens them. Migration
 `c4e8a1d07f52` moved existing completed entries on airing shows back to
 `watching`.
 
+A refresh leaves a user's own completion of an *ended* show alone when no
+episode is counted (`apply_status(keep_user_completion=True)`): nothing was
+auto-promoted, so there is nothing to undo, and a Renar-created or imported
+completion with no episode rows survives later TMDB syncs. An airing show
+still reopens: a completed entry with nothing counted goes to `watching`, never
+`want_to_watch`, because the show is still on the air. Unmarking the last episode goes
+through `resolve_status` without the flag and reverts an auto-promotion to
+`want_to_watch`, as before.
+
 **Why:** "completed" means nothing left to watch, which an airing show
 can't promise. Auto-completing it (formerly labelled "Caught up") dropped
 it out of every "In progress" filter until the notifier happened to catch a
 new episode within 7 days of airing.
+
+**Imports:** a Renar import applies the same rule to every entry it touches
+(`users/renar_import_library.py`, `_sync_progress`): a `completed` entry on
+a still-airing show becomes `watching`, which also corrects exports written
+before airing shows stopped auto-completing. Episodes that finish an airing
+show otherwise go through `caught_up_status`, as in the TV Time import.
 
 Specials (season 0) are counted in `episodes_watched` like any episode, but
 finishing a show neither needs them nor may use them in place of a regular
@@ -76,15 +91,309 @@ entered items (no TMDB match) still dedupe and share a `Title` row across
 users, instead of every user's manual entry creating its own untracked
 title.
 
+### Clients name titles by Renar id (item 84, 2026-12-10)
+
+**Why:** the public API must not name its suppliers (TMDB, Open Library, TVDB, Wikidata), so a client cannot
+address a result by `tmdb_id` or `openlibrary_work_id` once item 85 removes them from the API. Every title the API
+shows therefore has a `titles` row and a stable Renar id from the first answer that shows it.
+
+**How:**
+- **Stubs on first sight.** Search, trending, popular and details write one `titles` row per result, from the
+  supplier's own answer only (name, year, poster, type, supplier id): no extra supplier call. `catalog/title_seen.py`
+  `upsert_seen_titles(db, kind, results)` is one `INSERT ... ON CONFLICT` per answer on the partial unique index of the
+  supplier id, so concurrent answers for one title make one row. It never renames an existing row, only fills a
+  missing year or poster, and commits. Details of a title no answer showed first create the stub after the fetch,
+  so that first payload is not cached; the next details call caches it.
+- **Seen, not kept.** Each answer sets `titles.last_seen_at`. A stub is not a library title: the search fallback
+  (`search_local_titles`, used while TMDB is down) lists only titles someone has in a library.
+- **Filling on add.** An add onto a stub (or a title first named by a comment) takes the caller's runtime, episode
+  count, poster, year and genres wherever the row lacks them (`catalog/titles.py` `fill_from_spec`). A book is filled
+  from Open Library only (`catalog/book_titles.py`); while Open Library is down the title is a stub of the caller's name and
+  the work id only (no year, poster, author, page count or genres) until the next add or details call completes it.
+- **Redirects on merge.** `merge_titles` writes `title_redirects(old_id -> new_id)` before it deletes the loser and
+  repoints the redirects that named the loser, so chains stay flat and every redirect names a live title.
+  `old_id` is not a foreign key: its row is gone by design. `catalog/title_ids.py` `resolve_title(db, id)` follows one
+  hop and raises 404 "Not found" otherwise.
+- **Cleanup.** The daily `title_gc` task (`catalog/title_gc.py`, 1440 minutes, batches of 1000) deletes a title when
+  nothing references it (library entry, comment, review, list item, episode rating aggregate, redirect into it, or a
+  book <-> screen link to a title that is kept) and it was last seen, or created when never seen, 30 days ago. Rows
+  without a cascade go first (cached TMDB payloads, episodes, genres, people, companies, networks, countries); editions,
+  authors and links cascade. People no title links are deleted in the same run once no answer has named them for 30
+  days (`people.last_seen_at`, set by every upsert): a credits or season answer gives out person ids without linking
+  them to a title, and deleting those at once would let the next answer hand out another id for the same person.
+- **Supplier ids stay.** `tmdb_id`, `tvdb_id`, `openlibrary_work_id`, `imdb_id` and `wikidata_id` remain in the database,
+  which the server needs to talk to the suppliers; only the API stops showing them (item 85).
+
+**Races:** each batch locks its rows and checks the references again before it deletes, so a reference committed
+after the selection keeps its title (or person). A request that is about to reference a title it found takes
+`SELECT … FOR KEY SHARE` on that title row first (`catalog/titles.py` `lock_for_reference`, used by
+`find_or_create_title`, `book_title_for` and `routers/title_query.py`): the cleanup's delete then waits for the
+request's commit and its re-check sees the new reference, and a title the cleanup already deleted reads as gone (a new
+stub, or 404 for a title id).
+
+**Upstream answers are read with a ceiling:** pictures stop past 6 MB (`http_body.IMAGE_MAX_BYTES`) and Open Library
+and Wikidata JSON past 8 MB (`JSON_MAX_BYTES`), read in pieces, so an oversized answer is refused as the catalog being
+unavailable without ever being held whole. A Wikidata answer cut at its 200-row limit stores what it has without
+removing the links past the cut.
+
+### One catalog router, no supplier in the API, no aliases (item 85, 2026-12-10)
+
+**Why:** the API named its suppliers in its paths (`/tmdb/*`, `/books/*`, `/media/by_tmdb`, `/media/by_openlibrary`,
+`/media/based-on`), its fields (`tmdb_id`, `openlibrary_work_id`, `openlibrary_edition_id`, `tmdb_url`) and its picture
+URLs (TMDB file names). The owner decided (2026-12-10): one `/catalog` router for films, series and books, clients name
+titles by the Renar title id from item 84, and the old names are removed, not aliased. There are no users before 1.0,
+so no compatibility is kept: no old route answers, no redirect, no alias field.
+
+**How:**
+- **`routers/catalog.py`** (search, trending, popular, details), **`catalog_screen.py`** (credits, seasons, artwork,
+  stills), **`catalog_books.py`** (editions, adaptations, ISBN). `type` is `film`, `series` or `book`; a series is a
+  `tv_show` row. Every route after the list routes takes a Renar `title_id` (`/catalog/{title_id}/...`). The catalog's
+  own key (TMDB id, Open Library work id) is read by `catalog/title_ids.py` `catalog_key` and never written into an
+  answer; a title with no catalog entry (one a user made up) is 404 there.
+- **Answers carry Renar ids only.** Results and details are `{id, type, title, year, poster_url, ...}`; people in
+  credits carry `people.id`; editions carry `editions.id` as `edition_id` (an edition listed or named is stored
+  first, so it has one). `routers/_catalog_answers.py` is the only place that shapes them.
+- **Pictures under `/images/`.** `/images/titles/{id}/poster|backdrop`, `/images/titles/{id}/seasons/{n}/episodes/{e}/still`,
+  `/images/people/{id}`, `/images/artwork/{artwork_id}`, `/images/editions/{id}` and `/images/covers/{id}` (the cover a
+  book search result or a work's details show, by the catalog's cover number: such a result has no edition row yet),
+  beside the store's `/images/{hash}`. A cover Open Library fails to answer is a 404 that is asked again next time,
+  not remembered as missing (only Open Library's own 404 is).
+  `routers/_picture_sources.py` finds the catalog file behind an id; `routers/catalog_images.py` serves it through the
+  same guards as the old image proxy (size list, per-IP budget for new pictures, remembered misses, a limiter of its
+  own, stored once). Pictures are stored under the catalog's own file names, so existing stored copies still serve.
+- **Artwork ids.** An alternate poster, backdrop or still is named by `artwork_id`: the URL-safe base64 (no padding) of
+  the catalog's file path (`/abc.jpg`). It needs no table and can only name a picture the decoder accepts
+  (`image_urls.py`). A custom poster, backdrop or still takes `artwork_id` instead of a catalog URL.
+- **Stored poster values keep their format.** A title's stored `poster_url` is still the catalog URL (or the Open Library
+  cover in its storage form `/books/cover/{id}?size=M`), so no migration was needed. That string is a storage format,
+  never a route: no API answer shows it.
+- **Title ids in every other route.** `POST /media` takes `title_id` (or `title` and `media_type` for a title the
+  catalog doesn't know); `PATCH /media/{id}` relinks with `title_id`; `GET /media/by-title/{title_id}` replaces the
+  two `by_*` routes; `/media/keys`, ratings, the ratings batch (`title_ids`, up to 100, keyed by the id asked for, a
+  merged title's old id answers under its survivor), episode ratings, reviews, comments, list items, the feed, the
+  diary and upcoming use `title_id`. The book's edition is named by `edition_id`.
+- **Removed:** `/tmdb/*`, `/books/*`, `/media/by_tmdb`, `/media/by_openlibrary`, `/media/based-on`, and the fields
+  `tmdb_id`, `openlibrary_work_id`, `openlibrary_author_id`, `openlibrary_edition_id`, `tmdb_url`, `tmdb_ids`,
+  `openlibrary_work_ids`, `custom_*_source_url`. The search and trending results lost `vote_average` and
+  `vote_count`; the details keep them.
+- **Errors name the catalog, not the supplier** (item 87): "The film catalog is unavailable", "The book catalog is
+  unavailable", "Adaptations are unavailable right now". `tests/test_supplier_names.py` fails on any supplier name in a
+  public path, schema name or field, and in any error detail built in the backend.
+- **Media type is checked on every title id.** A comment, review or list item naming a title id of another media
+  type than its own `media_type` answers 422 "That title is of another media type", the check `POST /media` uses
+  (`routers/title_query.py` `check_media_type`).
+- **Picture errors are not remembered.** A catalog server error answers 404 but is not put in the miss cache
+  (`PictureUnavailable`), so the next request asks again; only a picture the catalog says is missing is remembered.
+- **Relinks refresh the new title.** `PATCH /media/{id}` with a `title_id` refreshes that title's details from the
+  catalog, as an add does, best-effort.
+- **Owner-only pages keep supplier names** (the admin panel), and the privacy policy and the attribution texts keep
+  naming the sources (their terms require it).
+
+**Not done by this item:** the Renar import reads the supplier ids of an export (`renar_import*.py`); that is the file
+format, not the API, and it stays.
+
+### Books are back (2026-12-06)
+
+Books were tracked once (Open Library, 2026-07) and taken out on 2026-07-19
+(migration `a3f8c1e97b52`) together with YouTube, only to focus on films and
+TV first, not because of a flaw. The owner brought them back on 2026-12-06.
+They return through a new forward migration (`7a1b1bf45f01`), since
+`a3f8c1e97b52` can't be undone; its downgrade deletes every book with all
+its rows and rebuilds the enum without `book`.
+
+- **Identity is the Open Library work id** (`titles.openlibrary_work_id`,
+  `OL45883W`, unique per media type with `uq_title_openlibrary`). A work is
+  the book across all its editions, so one book is one title, the way one
+  TMDB id is one film; an edition id would split a book into one title per
+  printing. A book with no Open Library match falls back to `title_key`
+  like a manual film.
+- **Authors are tables** (`authors`, `title_authors` with `position` in
+  Open Library's order), not a text column: an author's name depends on the
+  author, not the book, and a book can have several (BCNF). An author with
+  an Open Library id is that id; one typed by hand is the same author only
+  by the same name after NFC, trimming and collapsing whitespace
+  (`uq_author_name_unlinked`). Case is kept, since an author's own spelling
+  is part of the name (`bell hooks`).
+- **`media_items.pages_read` is its own column**, not a reuse of
+  `episodes_watched`, so episode stats, the feed and the hero card never
+  count pages as episodes. It may pass the page total (a miscounted
+  edition); the cap is `MAX_PAGES_READ`. Reading a page of a Planned book
+  moves it to In progress, as a first episode starts a show; setting it
+  finished fills `pages_read` up to the known total so "Read" and the
+  progress bar agree.
+- **`media_items.edition_pages`** is the reader's own copy's length (a
+  fact about the entry, not the title). `pages_total` is `edition_pages`,
+  else `titles.page_count` (Open Library's `number_of_pages_median`).
+- **Statuses stay the same `WatchStatus` values**; the app words them for
+  reading. A book is read as a whole, like a film: status changes create
+  its whole-item watch event (`WHOLE_ITEM_TYPES` in
+  `routers/_media_fields.py`), so a finished book is a diary entry and a
+  reread is `POST /media/{id}/rewatch`.
+- **A book's year may be far older than 1880** (down to -3000); films and
+  shows keep the 1880 floor.
+- **The backend proxies Open Library** (`/books/*`, item 73), as it does
+  TMDB: the app never calls Open Library itself, so there is one cache (6 h,
+  `openlibrary/openlibrary_http.py`), one identifying User-Agent
+  (`Renar/<version> (+https://renar.breren.com)`, which Open Library asks
+  API clients to send) and covers from one host. Covers are fetched once
+  into the image store (`external_images`, source `openlibrary`, key
+  `<cover id>-<size>`) with `?default=false`, so a cover Open Library lacks
+  is a 404, not a blank 1x1 image. The cover route is public like
+  `/tmdb/image`, since an image widget can't send a token; the same guards
+  apply (numeric id, `S`/`M`/`L` only, a per-IP budget for new covers,
+  remembered misses, a limiter of its own). The owner confirmed on
+  2026-12-10 that covers stay public.
+- **"Popular" is Open Library's yearly trending list**: Open Library has no
+  popular list, and a year of trending is the nearest steady one.
+- **The server refetches a work on create**: `POST /media` with an
+  `openlibrary_work_id` nobody has added yet fills the shared Title (title,
+  year, authors, pages, cover, description, subjects) from Open Library, not
+  from the body, so a client can't plant a wrong author or page count on a
+  Title every reader shares (as TMDB-linked titles are filled from TMDB). An
+  unknown work is a 404; while Open Library is down the body's values are
+  used and a WARNING is logged, so adding still works. A merged work (Open
+  Library's `/type/redirect`) is stored under the work it was merged into.
+- **Outages are errors, not empty lists**: Open Library down, timing out or
+  failing is `OpenLibraryUnavailable`, a 502 "Open Library is unavailable"
+  from main.py's handler, logged at WARNING with the path.
+- **Books in stats, lists, ratings and the feed** (item 74). `GET /stats`
+  adds `books_read` (finished readings, rereads included), `books_reading`
+  and `pages_read` (every book's `pages_read`, plus each reread's whole
+  `pages_total`). Books add no watch time: they have no runtime, the
+  watch-minutes trigger already returns 0 for any type but film and show,
+  and the rankings rank watch time only (a reading metric would need its own
+  column and trigger). A finish is an activity day for the streak (the
+  event of a finished book, or a reread), never a page update. Since the
+  owner's decision of 2026-12-10 a finished film counts the same way (its
+  watch event once completed, or a rewatch; `catalog/book_stats.py`'s
+  `whole_item_finishes`), as episodes always have; a film or book only
+  started is no streak day. A
+  finished book is a `type: "book"` diary row. A title is addressed by
+  (`media_type`, `tmdb_id` | `openlibrary_work_id`) in ratings, the ratings
+  batch (`openlibrary_work_ids`), reviews, comments and list items
+  (`routers/title_query.py`): a book named by a `tmdb_id`, or a film or show
+  by a work id, is a 422. `/media/keys` and list items return the work id;
+  `GET /media/by_openlibrary` is the book's counterpart of `/by_tmdb`.
+- **Every two-type branch was checked** (grep of `MediaType.film`,
+  `MediaType.tv_show` and `"tv_show"` in `src/`, 2026-12-10). Made
+  explicit, raising on any other type: the stats tally and the from-scratch
+  watch minutes (`match`), the upcoming entry, `sync_title_details`,
+  `sync_title_people`, the TMDB country codes, the notifier's fetcher choice
+  (`tmdb_fetch_for`) and its match. Filtered to films and shows: the TMDB
+  resync and the unmatched-title retry (before this, the retry would have
+  searched TMDB's films for every book and linked one). Correct as they are:
+  the TV Time import (films and shows only), the episode, season and
+  episode-rating routes (shows only, 422 otherwise), the status rules of
+  `catalog/progress.py` (shows only), Home's watch-next filter (every
+  non-show is kept, so a book being read is up next), the feed's watch
+  minutes (`else 0`), `/tmdb/*` (its `media_type` pattern is
+  `film|tv_show`), the watch-date and watch-place routes (a book takes the
+  whole-item path, like a film) and the diary's episode rows.
+- **Book <-> screen links come from Wikidata** (item 75): neither TMDB nor
+  Open Library holds them, and Wikidata states them: a film or series item
+  says "based on" (`P144`) a literary work, which carries its "Open Library
+  ID" (`P648`); films carry "TMDB movie ID" (`P4947`), series "TMDB TV
+  series ID" (`P4983`). The queries also follow "part of" (`P361`) and "has
+  part(s)" (`P527`) one step, so *The Fellowship of the Ring* (2001) links
+  to *The Lord of the Rings* with `match: "part"` (said from the book's
+  side: `direct`, `part`, `whole`). Property ids checked on their Wikidata
+  pages on 2026-12-10 (`wikidata/adaptation_queries.py`); ids reach a query
+  only after a full-match check, so no request text changes a query.
+  Coverage is partial (WikiProject Movies counted `P144` on about 4 % of
+  film items, mostly well-known adaptations), so "no link" is normal.
+- **Stored, refreshed after 30 days**: one `title_adaptations` row per
+  (book, screen title) pair, read from both sides, plus
+  `titles.adaptations_checked_at`. The first view fetches (10-second
+  timeout; Wikidata down is a 503 "Adaptations are unavailable right now", which the app
+  shows as "try later", and nothing is stored); an empty answer is stored as
+  checked. That first view creates at most 5 titles Renar doesn't hold yet
+  (`SYNC_NEW_TITLES`; each costs Open Library or TMDB calls, and a page
+  mustn't wait on up to 200 of them): titles already stored link at no cost,
+  and the rest are created by a background refresh right after the response
+  (one queued per title at a time, at most 64 queued). Every query ends in an
+  `ORDER BY`, so a cut answer (200 rows) is the same every run, and logged; a
+  title whose refresh fails is due again a day later, behind the titles due
+  now, so one failing work can't hold the head of the daily queue. Any other
+  error on one title is logged with its traceback, that title is deferred the
+  same way and the rest of the run goes on; the run then raises, so it is
+  recorded as failed. A link whose title was deleted since it was found is left
+  out (not stored, not stamped), and a title being refreshed deleted meanwhile is a 404;
+  rows 30 days old are refreshed after the response and by the
+  daily `adaptations_refresh` task (oldest first, 200 a run), so a page never
+  waits on Wikidata after the first time. The titles at the other end are
+  created from TMDB (an id TMDB no longer knows is dropped, logged at INFO)
+  or Open Library. Etiquette: Renar's User-Agent (Wikimedia requires an
+  identifying one), at most 2 queries in flight, answers cached 6 hours.
+  Merging two titles moves their links to the survivor.
+- **Links aren't user-submitted (yet)**: Wikidata is open to edit, so a
+  missing link can be added there and Renar picks it up within 30 days.
+- **The HTTP clients are not closed at shutdown**, like TMDB's: they are
+  module-level and the process exit frees them; closing them in the
+  lifespan would break every later in-process app start (the test suite's).
+- **Each reader's edition is a row of its own** (item 76): `editions` holds
+  one row per Open Library edition someone has (page count, ISBN-13 and
+  ISBN-10, publisher, year, MARC language, cover id), shared by its
+  readers and deleted with its title; `media_items.edition_id` points at
+  one (`SET NULL` when it goes) and `edition_source` says how it was chosen
+  (`guess`, `picked`, `isbn`). `pages_total` is `edition_pages`, else the
+  edition's page count, else the title's. Changing the edition keeps
+  `pages_read`; clearing it (`edition_id: null`) is kept as
+  `picked` with no edition, so the daily guess doesn't bring one back.
+  Merging two titles moves their editions to the survivor.
+- **One ISBN is one edition, kept as 13 digits** (`catalog/isbn.py`): an
+  ISBN-10 becomes its ISBN-13, hyphens and spaces go, a wrong check digit is
+  a 422 before Open Library is asked: "Not a valid ISBN" on the ISBN lookup
+  (`GET /catalog/isbn/{isbn}`), the field's validation message on
+  `POST /media` and `PATCH /media/{id}`. `editions.isbn_13`
+  is unique; Open Library has a few duplicated records, so an ISBN another
+  edition already holds is stored only on the first one.
+- **The guess**: when a book is added without a named edition, among the
+  work's editions in the app language (`en` eng, `es` spa, `gl` glg, `pt`
+  por, `eo` epo) that have a page count, the one published most recently,
+  a cover breaking a tie; with none in that language, the same over the
+  English editions; with none there either, no edition (the title's count
+  applies, and the guess isn't tried again). Never a third language: the
+  first rule took the newest edition of any language, which gave a
+  Galician or Esperanto reader of *Pride and Prejudice* a 2024 Romanian
+  edition; the owner decided on 2026-12-10 that English is the only
+  fallback, for the add-time guess and the daily task alike. The newest is the one most
+  likely on sale today. Compared on 2026-12-10 with Open Library's search
+  API pick (`q=key:/works/X language:spa&editions.sort=new`, one newest
+  edition) over 5 works x 4 languages: the two agreed in about 7 of 12
+  comparable cases, and in about 6 the search pick had no page count, which
+  the guess exists to give, so the guess reads `/works/{id}/editions.json`.
+  Three of the works had no Galician edition at all. A work's first 1000
+  editions stand for it (Pride and Prejudice has about 4000); the list is
+  cached mapped for 6 hours. Known limit, kept by the owner's decision of
+  2026-12-10: an edition past the first 1000 is neither listed nor
+  guessed, though an ISBN or a picked id still finds it.
+- **Open Library down when a book is added**: the book is added with no
+  edition (logged at WARNING) and the daily `book_edition_guess` task
+  (oldest first, 200 a run, stopping at the first failure) guesses later
+  in the reader's account language. A picked edition or an ISBN needs Open
+  Library, so it answers 502 then; it is checked before anything is
+  stored, so a wrong or unknown edition adds nothing.
+- **A Renar export re-imports books whole** (item 83,
+  `users/renar_import_books.py`): a book row finds its entry by its work id
+  (two books called "Emma" stay two), its Title comes from Open Library as
+  on `POST /media` (the file's values only while Open Library is down), and
+  a new entry takes `pages_read` and `edition_pages`; one already there
+  keeps the larger `pages_read`. A malformed work id, or one Open Library no
+  longer has, falls back to the title text; a work Open Library merged
+  into another lands on the entry the reader already has for it. The edition is looked up again
+  on Open Library by its id and kept only when it is one of the work's: a
+  file can't write facts onto an `editions` row other readers share. While
+  Open Library is down the run stops asking and the daily guess fills them.
+
 ### Import reconciliation keys on the raw source name, not the resolved title
 
 `_process_show`/`_process_movie` (`users/tvtime_import.py`) look up whether
 a row is already in the user's library using an identity built from the
-*raw* TV Time export name (`normalize_title_key(name)`), not the title TMDB
+*raw* TV Time export name (`title_key_of(name)`), not the title TMDB
 resolved this run (`final_title`).
 
 **Why:** when a row's TMDB match fails, the created `Title` has no
-`tmdb_id`, so its `title_key` is `normalize_title_key(name)` — `final_title
+`tmdb_id`, so its `title_key` is `title_key_of(name)` — `final_title
 == name` in that branch (see `_process_show`'s fallback). A later re-import
 where TMDB *now* resolves a match produces a `final_title` that's TMDB's
 own text — routinely a different language, punctuation, or capitalization
@@ -112,9 +421,62 @@ where a user, list or episode already has one on the surviving title, that
 one is kept. The rating totals are left to the triggers, which follow the
 moved entries.
 
+### A TV Time row matches a title by its id; a name matches only a title with no id (decided 2026-12-15)
+
+`_load_existing_titles` (`users/tvtime_import.py`) keys a title the user
+already tracks by its TMDB id and its TVDB id, and by its name only when it
+has neither. The name rule is the one `renar_import_library._LibraryIndex.find`
+follows.
+
+**Why:** two titles with different ids can share a name: "Dune" (1984) and
+"Dune" (2021) are two films. Merging a row into the other one put a new
+film's import onto the user's existing entry, with its watches, rating and
+episode history. An entry with no id is the one case a name may stand for
+the title: an earlier import that TMDB did not match, which a later run heals
+when TMDB resolves it (the existing `existing_map` test covers it).
+
+**A film row no catalog matched** carries no id that could tell it apart from
+a tracked title of the same name, so it joins that title's entry whatever ids
+the title has (the `any_name` keys in `existing_map`), instead of becoming a
+second, id-less entry of the same film. A show row never takes this path: its
+TheTVDB id (TV Time's `tv_show_id`) is its identity and always gives it a TVDB
+key, so a show with another TVDB id is another show even when the name matches.
+
+**Consequence:** a tracked, unwatched film that has a TMDB id is searched
+again on each re-import, since the skip for unwatched films needs a name key.
+
+### TV Time special episodes and rewatch counters (decided 2026-12-15)
+
+- A name that is not matched to a title is tried as "show - episode" only
+  when there is evidence of a watch: a movie the export reports watched, or
+  a show row whose export holds episode watches of that show. An unwatched
+  movie stays unmatched.
+- Each special is attached in its own savepoint. An already-watched episode
+  is found in the database as well as in this run's set, so a re-run does
+  not insert it again. A failed attach is a counted error and the run goes on.
+- A rewatch count is compared with the rewatches (`is_initial` is not true),
+  not with the first watch.
+- Nothing maintains `episodes_watched` or the current position from episode
+  rows, so the rewatch pass syncs the entries that gained an episode row
+  after it writes them.
+
+### TV Time comment ids are scoped to their file; a list's titles resolve before its lock
+
+TV Time numbers each comment file's rows on its own, so `show_comment.csv`,
+`episode_comment.csv` and the movie comments can share an id. `tvtime_import.py`
+keys each comment id by its file (`_file_scoped_id`, e.g. `show:1`), and a reply's
+parent is looked up only within its own file. No test fixture has a reply whose
+parent sits in another file, so the choice is unconfirmed: if TV Time ever
+numbers ids across files, a cross-file reply is dropped here, not misfiled.
+
+A list row's objects are resolved to titles first (TMDB and TVDB calls, no lock
+held), and only then does `lock_list_for_add` take the list's row lock for the
+dedupe, the cap check and the inserts. Holding the lock across the network calls
+made the user's own add to the same list wait until it timed out.
+
 ### Renar-export reconcile locks the row and commits per entry, not once at the end
 
-`users/renar_import.py`'s `_import_library` fetches each already-tracked
+`users/renar_import_library.py`'s `import_library` fetches each already-tracked
 `LibraryEntry` with `with_for_update` and commits right after reconciling
 it, instead of batching every row into one transaction committed at the
 very end of the file.
@@ -133,6 +495,26 @@ of the fresh row instead of a stale snapshot. Committing per row (rather
 than once at the end) keeps each lock's hold time to a single entry instead
 of the whole file. Mirrors the same pattern `tvtime_import.py`'s
 `_upsert_library_entry` already used for exactly this reason.
+
+### A Renar import keeps one first watch per scope
+
+`users/renar_import_watches.py`'s `WatchImport.events` gives each scope (a
+film, or one season and episode) at most one first watch (`WatchEvent.is_initial`).
+The readers in `catalog/watch_dates.py` take one (`.first()`), so two would
+make the date of the first watch depend on row order.
+
+A file row marked `is_first_watch` is added as the first watch only when its
+scope has none: neither an existing event of the entry nor an earlier row of
+the same file. Otherwise it is added as a rewatch (`is_initial` NULL). An
+existing first watch is never demoted or replaced, even when the file's first
+watch is earlier: the same rule as a TV Time import's film first watch
+(`tvtime_import.py`'s `_stamp_film_watch`), which keeps the entry's own.
+
+**Known consequence:** a rewatch stored from the file can then be dated before
+its scope's first watch. The app refuses that for a user's own edit
+(`catalog/watch_dates.py`'s `check_rewatch_date`); the import does not check it.
+Swapping the two when the file's watch is earlier would keep the order, at the
+cost of changing a date the entry already had. Not done yet.
 
 ### TheTVDB as a genuine fallback identity, not just a name source
 
@@ -218,7 +600,7 @@ that complexity — the same trade the existing periodic tasks already make.
 **What it still can't do:** heal a *pre-existing duplicate pair* (an
 unmatched entry and an already-correctly-matched entry for the same show,
 both already in a user's library) — resolving the same `tmdb_id` a second
-time hits `uq_title_tmdb` and is skipped, same as `_relink_tmdb`'s 409 path.
+time hits `uq_title_tmdb` and is skipped, same as the manual relink's (`_relink_catalog`) 409 path.
 See `TODO.md`'s note on this. It also skips a movie that now
 resolves as a TV show (or vice versa) rather than rewriting `media_type` in
 place — a real media-type correction, left for manual relink.
@@ -283,16 +665,18 @@ list but was never followed or watched), it is skipped and counted in
 normalized and looked up in `items_by_movie` (from the movie pass) first; on a
 miss a fresh `_search_movie` call creates a `Title`-only row as above.
 
-### Manual relink for an unmatched title: `PATCH /media/{id}` with `tmdb_id`
+### Manual relink for an unmatched title: `PATCH /media/{id}` with `title_id`
 
 An entry can end up with `tmdb_id = None` (no poster, no episode tracking)
 when an import's TMDB lookup fails at the time — see `TODO.md`'s
 "Transient TMDB failures permanently degrade an entry". `PATCH /media/{id}`
-accepts an optional `tmdb_id` to fix this by hand: `_relink_tmdb` in
-`routers/media.py` upgrades the entry's `Title` row in place via the
-existing `backfill_title_tmdb_id` (same helper the import reconcile path
-uses), fetching fresh TMDB details for the poster/runtime/episode-count
-fields. The frontend surfaces this as a "Link to catalog" search dialog
+accepts an optional `title_id` to fix this by hand: `_relink_catalog` in
+`routers/media.py` moves the entry onto the catalog title the user picked
+(one that holds a TMDB id, or a book's Open Library work), locked against
+the title cleanup (a title gone meanwhile is a 404), and refreshes that
+title's details best-effort. A relinked book that names no edition gets an
+edition guess, as a book added by its catalog title does. An entry already
+linked to a catalog title answers 422. The frontend surfaces this as a "Link to catalog" search dialog
 (`views/title/relink_dialog.py`) on the title page's empty episodes
 section.
 
@@ -305,8 +689,8 @@ gets re-imported) stays stuck forever with no way to fix it from the UI.
 already belongs to a `Title` the user has a *different* `LibraryEntry` for
 (the classic duplicate-on-reimport case), relinking would violate
 `uq_user_title`. Rather than silently merging watch history, ratings, and
-rewatch counts across two entries, `_relink_tmdb` returns 409 naming the
-existing entry and leaves the user to remove the duplicate themselves —
+rewatch counts across two entries, `_relink_catalog` returns 409 ("You
+already have this title tracked") and leaves the user to remove the duplicate themselves —
 merging those tables correctly (which one's progress wins, whether
 `EpisodeWatch` rows dedupe cleanly) is unimplemented and out of scope here.
 
@@ -367,10 +751,11 @@ vs. the grade for the whole show).
 Two more `titles` columns are registered here, both deliberate:
 `titles.title_key` is a second identity, the normalized title that
 `uq_title_key` enforces for rows with no TMDB id (manual or unmatched
-titles); it is null for every matched title, so it is an alternate key, not
+titles), cut to the column's 300 characters (`title_key_of`, since
+casefolding can lengthen a title); it is null for every matched title, so it is an alternate key, not
 a copy of `title`. `titles.year` is a partial dependency on
 `titles.release_date`: `tmdb/tmdb_store.py` fills it from the TMDB date, but
-manual entries and imports (`catalog/titles.py`, `users/renar_import.py`)
+manual entries and imports (`catalog/titles.py`, `users/renar_import_library.py`)
 set it on their own when no full date is known, so it is an independent fact
 that happens to equal the date's year for matched titles. It stays stored
 rather than derived at read time for that reason.
@@ -683,7 +1068,11 @@ Replies are ordinary `comments` rows with a self-referential `parent_id`
 (arbitrary nesting depth). `GET /comments` returns only top-level rows
 with replies nested under `replies` (loaded via the ORM relationship,
 which walks `parent_id` alone — never the scope columns), chronologically.
-Deleting a comment (owner or admin) deletes its entire reply subtree.
+Deleting a comment (owner or admin) deletes its entire reply subtree. A
+moderator's deletion records a decision for each removed reply and sends its
+author a statement of reasons (reason `parent_removed`) and its reporters the
+outcome, in the same transaction; what an account's own deletion does to other
+people's replies is TODO item 90.
 
 **Why:** an adjacency list is the simplest tree encoding that supports
 "reply to a reply, and so on" without a depth cap, and thread sizes here
@@ -1252,7 +1641,7 @@ the account's. An account session's `sub` is `acct:<id>` and its `cred`
 covers its role, authenticator version, password hash and the server's
 secret key, so a revoke, role change, re-enrolment or password change ends it
 on the next request. An account's used code step is stored
-(`totp_last_step`, under a row lock), so it holds across restarts and two
+(`user_authenticators.last_step`, under a row lock), so it holds across restarts and two
 sign-ins with one code can't both pass. Signing in takes two
 steps: the password first, then (for an account with an authenticator) a
 `code` session that lives ten minutes and opens only the code page, where an
@@ -1263,9 +1652,10 @@ recovery codes out. The two steps tell someone who has the password that it
 is right, which the TOTP still guards, and the strikes cap the guesses. An
 account without an authenticator signs in with its password alone into an
 `enrol` session that opens only the enrolment page, so no admin reaches the
-panel without one; the new secret rides in that cookie sealed for the
-account until a code confirms it, so an abandoned set-up leaves nothing
-stored. `require_admin` still returns the username (what every page logs and
+panel without one; the new secret is kept sealed as the account's pending
+one (`user_authenticators.pending_secret_enc`) until a code confirms it. (It
+first rode in the cookie, so an abandoned set-up left nothing stored; it moved
+to the table when the app got the same set-up, which has no cookie.) `require_admin` still returns the username (what every page logs and
 stores) and leaves the whole `AdminUser` on `request.state.admin` for the
 pages that need the role.
 
@@ -1404,13 +1794,42 @@ server that doesn't answer is restarting and isn't touched again, since a
 second reload would only delay it; the rollback's own health wait gets the
 same.
 
-### Self-update: git checkouts fast-forward, everything else installs release tarballs
+### Self-update: git checkouts fast-forward to a release's tag, everything else installs release tarballs
 
 The source is picked by the project directory: with `.git` it fast-forwards
-to `origin/master`, otherwise it installs the latest release's
+to the latest release's tag, otherwise it installs the latest release's
 `renar_backend-<version>.tar.gz` (the sdist every release ships). Git mode
-refuses a branch other than `master`, uncommitted changes, or local
-commits not on `origin/master`. Tarball mode refuses a release without a
+refuses a branch other than `master`, uncommitted changes, or commits the
+release doesn't contain.
+
+**Git mode moves only to signed code (changed 2026-12-10):** it used to
+fast-forward to `origin/master` with no signature and no checksum, so a
+compromised or hijacked remote became code the server ran; that was
+recorded here as deliberate, and is reversed. Now `prepare()` downloads the
+release tarball and checks it exactly as a tarball install does (the
+`.minisig` by a built-in key states the version, file and BLAKE3 sum; the
+bytes match both), then `git_release_check.py` compares it with
+`git archive <tag>`: every tarball file (but the build's `PKG-INFO`) must be
+in the tag with the same bytes, and every file of the tag under one of the
+tarball's top-level paths (`src/`, `alembic/`, `pyproject.toml`, `uv.lock`,
+… what the server runs) must be in the tarball. A mismatch refuses the
+update with "Blocked at verify-source" before a file moves; the helper then
+fast-forwards to the tag's commit. Files outside those paths (CI settings,
+`BACKLOG.md`) aren't in a release and aren't run by the server, so they move
+with the tag unchecked. Checked against the real 0.28.2 release on
+2026-12-10: its tarball matches `git archive v0.28.2` file for file.
+`master` commits after the last release wait for the next release, so the
+dev PC no longer follows `master` through the button.
+
+**Two forges:** both modes read the latest release from every URL in
+`UPDATE_FEEDS` (`release_feeds.py`: GitHub's and GitLab's by default). A
+forge that can't be reached or answers nonsense is left out with a WARNING
+naming it; with none left the check fails and can be retried; when two name
+different newest tags nothing is offered ("the forges disagree … try again
+later"). GitHub's release JSON names no commit, so the forges are compared by
+tag; what the tag holds is checked against the signed tarball anyway. While
+the GitLab project is private its feed answers 404 to the server, so GitHub
+decides alone and every check logs that warning. Tarball mode refuses a release without a
 `.tar.gz.minisig` signed by a built-in release key (see "Release tarballs
 are signed" below), and a tarball that
 doesn't match the `.tar.gz.b3` BLAKE3 sum published with it, doesn't hold
@@ -1425,8 +1844,9 @@ restored.
 
 **Why:** prod is deployed from tarballs and has no checkout, and anyone
 else running the server gets release assets, not repository access; a
-release is also a tested, tagged version. The dev PC is a checkout, where
-following `master` is the point. Git mode's rollback is `git reset --hard
+release is also a tested, tagged version. The dev PC is a checkout; it
+updates through the button only to releases (above), and by `git pull` for
+anything newer. Git mode's rollback is `git reset --hard
 <old commit>`, which would silently destroy uncommitted work (a second
 editor often has some in a checkout), and an update must never create a
 merge commit, hence its preconditions. Picking by `.git` instead of a
@@ -2001,7 +2421,18 @@ per-proxy cache directory (`tmdb_cache/`) is gone.
 **Why:** one storage system instead of three, DB-visible sizes/dedup, and
 the immutable upstream paths make "cache forever, never revalidate" safe.
 
-### Frontend disk cache keys: SHA-256 of the URL, not the server's blake3 hash
+What clients may cache: `/images/{hash}` (content-addressed) and
+`/images/artwork/{id}` are `immutable` for a year. The id-keyed routes
+(`/images/titles/{id}/poster`, backdrops, people, editions, stills, covers)
+are `max-age=3600`: the picture behind an id changes after a catalog refresh
+or a title merge. A download is read in pieces and stopped past 6 MB
+(`http_body.IMAGE_MAX_BYTES`), so an oversized upstream picture is never held
+whole in memory; it is answered as missing and remembered for an hour.
+
+### Frontend disk cache keys: SHA-256 of the URL, not the server's blake3 hash (superseded)
+
+*Superseded by item 85 (2026-12-10): `/tmdb/image/...` and `routers/tmdb.py`
+are gone; every picture is served from `/images/...`. Kept for the reasoning.*
 
 Every file in the backend's content-addressed store *is* named by its
 blake3 hash (both custom overrides and TMDB-proxied images, see above), but
@@ -2095,6 +2526,13 @@ another title's `tvdb_id` just keeps the existing value instead of failing
 the whole details sync. Both this path and the TV Time import fallback can
 therefore freely write the same column; whichever runs last wins, and a
 collision never surfaces as an error.
+
+A TMDB match on a show that only has a TVDB id (an earlier TVDB-fallback
+import made the `Title`) takes that `Title` over in `find_or_create_title`
+(`_adopt_tvdb_only_title`, `catalog/titles.py`): its `tvdb_id` is the one the
+insert collided on, so the TMDB id is attached to it as `backfill_title_tmdb_id`
+does. A `Title` that already has a different `tmdb_id` is no match, and the
+collision stands: the row is an error, not a merge.
 
 **Why no unique index:** two `Title` rows legitimately sharing an
 `imdb_id`/`wikidata_id` isn't a data-integrity problem the way it would be
@@ -2252,14 +2690,19 @@ its own image file.
 
 ### Premium users see their custom poster in Explore/Search/Trending
 
-The TMDB search, trending, and popular endpoints (`/tmdb/search`,
-`/tmdb/trending`, `/tmdb/popular`) previously served TMDB's own
-`poster_path` for every result, so a premium user's custom poster only
-showed up in their library and detail views — never in Explore. Now each
-of those endpoints calls `_poster_overrides(db, user, media_type, tmdb_ids)`
-to look up any custom poster for titles in the result set that the
-requesting user also has in their library, and splices the override URL in
-where available.
+The catalog search, trending and popular answers (`routers/_catalog_answers.py`)
+call `poster_overrides(db, user, kind, keys=...)` to look up any custom
+poster for titles in the result that the requesting user also has in their
+library, and splice the override URL in where available. The title's detail
+page (`GET /catalog/{id}`) applies the same override to films and series, so
+search, local fallback and details agree. (Before item 85 these were the
+`/tmdb/search`, `/tmdb/trending` and `/tmdb/popular` routes.)
+
+**Where the shared poster stays:** a book's adaptations (`GET
+/catalog/{id}/adaptations`) and the items of a list (`/lists`) show the
+title's shared poster. Adaptations are a view of the catalog's links, not of
+anyone's library, and a list can be read by others, who must never see one
+user's override.
 
 ### Upcoming also serves the entry's own poster, not the title's shared one
 
@@ -2307,10 +2750,13 @@ its own cached copy of the same image.
 
 ### A client can't choose where a shared poster is loaded from
 
-`POST /media` keeps `poster_url` only when it points at TMDB's or TheTVDB's
-image server; any other address is dropped and the catalog's own poster is
-used. The value lands on the shared `titles` row, so an arbitrary address
-would be loaded by the app of every user who has that title.
+`POST /media` keeps `poster_url` only when it points at TMDB's, TheTVDB's or
+Open Library's image server; any other address is dropped and the catalog's
+own poster is used. The value lands on the shared `titles` row, so an
+arbitrary address would be loaded by the app of every user who has that title.
+A TheTVDB address is stored whole and is its key in the image store
+(`external_images.key`, 255 characters), so one longer than 255 characters is
+refused with a 422 instead of being stored and breaking the picture for everyone.
 
 ## API design
 
@@ -2607,7 +3053,7 @@ table it references, not just the nearest one — silent, uncorrelated SQL
 produces no error and no wrong-looking query when inspected casually
 (`str(query)` still looks plausible), only a wrong row count.
 
-### `update_media` rejects TV-only fields on a film
+### Library entries refuse fields of another media type
 
 `PATCH /media/{id}` blanket-`setattr`s whatever fields the caller sends
 (see `LibraryEntryUpdate`) — nothing in the schema knows which item it's
@@ -2634,6 +3080,13 @@ wrong caller sends a type-inapplicable field — from silently corrupting
 data again, including once more media types (e.g. books) exist and bring
 their own type-only fields.
 
+Since books came back (item 72) the rule is one table,
+`_TYPE_ONLY_FIELDS` in `routers/_media_fields.py`, applied on create and on
+update: the episode fields only on a show, `pages_read`, `edition_pages`,
+`openlibrary_work_id`, `page_count` and `authors` only on a book, and
+`tmdb_id` never on a book. The message stays "`<fields>` not applicable to
+a <film | TV show | book>".
+
 The episode endpoints follow the same rule: marking an episode (single or
 bulk) or setting its still answers 422 on a film, and a negative season or
 episode is 422 everywhere. Unmarking stays open on a film, so rows written
@@ -2645,14 +3098,40 @@ The episode endpoints lock the library entry's row (`_lock_entry`) before
 they read its watches, after the TMDB sync (which commits). Two requests at
 once (a double tap, two quick toggles) used to insert the same watch twice
 (a 500), or each count the watches without the other's. An entry deleted
-meanwhile answers 404.
+meanwhile answers 404. A PATCH takes the lock after its relink (a book's guessed edition commits),
+before it reads the watches; a rewatch and a season grade take it before
+their reads too, so a concurrent unmark or delete waits for them or is seen as gone.
+
+### A row deleted by a concurrent request answers 404, never 500
+
+Two requests on one row (a double tap, two tabs) can race: one deletes the
+row between the other's read and its write. SQLAlchemy raises
+`StaleDataError` when an UPDATE matches no row, and `main.py` answers it with
+404 `{"detail": "Not found"}`, logged at INFO. That is the answer the same
+request gets had the row been gone before it read it, so the app needs no
+new case. An update of a list, a notification, a review or a season grade
+that lost the race answers 404.
+
+A DELETE that loses the race is not raised: no version column is mapped, so
+SQLAlchemy only warns when a delete matches no row, and the route answers
+204 as it always did. "Already gone" is the success of an idempotent delete
+such as unfollow, which never looked the row up first. Routes that look the
+row up first (a comment, a review, a notification) answer 404 when it is
+already gone, and 204 when it goes during the request. A saved season grade
+that races a clear answers 404 too; the client's retry inserts it afresh.
+
+A row deleted between a write's commit and the re-read of the row it returns answers 404 as well. SQLAlchemy 2
+raises a plain `InvalidRequestError` (not `ObjectDeletedError`) for that, so `routers/_row_refresh.py`'s
+`refresh_or_404` looks the row up to tell a deleted row from any other failure, which is re-raised. A
+foreign key refusing a row whose target was deleted meanwhile (a follow of a user deleted in between) is
+404 too, by `is_foreign_key_violation`: the same answer as a target gone before the request read it.
 
 ### `GET /diary`: one dated row per watched episode or film, built at read time
 
-The diary is a union of two things that already exist: `episode_watches`
-rows (one per watched episode, dated by `watched_at`) and completed films
+The diary is a union of what already exists: `episode_watches` rows (one
+per watched episode, dated by `watched_at`) and finished films and books
 (dated by `last_watched_at`). It is paged (`page`, `page_size` up to 100),
-filterable by `type` (`film` or `episode`) and by a day range (`from` and
+filterable by `type` (`film`, `episode` or `book`) and by a day range (`from` and
 `to`, inclusive), newest first.
 
 **The day range follows the caller's clock.** `from`/`to` are UTC days by
@@ -2730,12 +3209,13 @@ season.
 
 Explore's result grid (renar-frontend) needs a Renar community rating per
 card, up to a page's worth of titles (~20-40) at once — calling the
-existing `GET /media/ratings?tmdb_id=...` once per card would mean that
-many round trips on every grid paint. The batch endpoint takes one
-`media_type` + a list of `tmdb_ids` (`RatingsBatchRequest`, capped at 100)
-and returns `{tmdb_id: {average, count}}` for every id that has at least
-one rating, via a single grouped query (`GROUP BY Title.tmdb_id`) instead
-of N separate lookups.
+existing single-title `GET /media/ratings` once per card would mean that
+many round trips on every grid paint. The batch endpoint takes a list of
+Renar `title_ids` (`RatingsBatchRequest`, capped at 100) and returns
+`{title_id: {average, count}}` for every id that has at least one rating,
+read from the trigger-maintained `Title.rating_sum`/`rating_count` columns
+in one query instead of N separate lookups. A merged title's old id
+answers under the id it was asked by.
 
 **Why not replace the single-title endpoint:** the title detail page only
 ever needs one title's rating (and sometimes resolves by `title` text, not
@@ -2927,13 +3407,56 @@ The export is one JSON file per area (profile, library, comments, social,
 lists, reviews, activity) plus the uploaded images' bytes, and no secret.
 The re-import reads only the files it can restore.
 
+**File lifetime (decided 2026-12-15):** a failed build removes its file at
+once (`export_queue._record_failure`), whether it failed before writing, after
+writing, or as a re-request after an expired export. The purge removes failed
+jobs too, one window after they were queued (the window a ready export is kept
+for), with their files. A download opens the file in its handler and
+streams that handle (`routers/export.py`), so a purge after the readiness check
+answers 404; `FileResponse` is not used because it opens the path again later.
+Downloads therefore do not support HTTP range requests.
+
+### Export format 2: titles by neutral source and ref, older exports refused (decided 2026-12-10)
+
+A Renar title id only means something on the server that issued it, and the
+prod database is wiped at 1.0, so an export naming titles by Renar id could
+never be imported again. The export names titles by a neutral pair instead,
+so no supplier's name is needed to read it.
+
+- Every title reference in every export file is `{"source", "ref", "title",
+  "year"}`. `source` is `films`, `series` or `books`; `ref` is the supplier's
+  id as text (TMDB id for films and series, Open Library work id for books),
+  or `null` for a manual title, which the importer matches by name. Episode
+  comments add `season` and `episode`. Editions are `{"source": "editions",
+  "ref": <Open Library edition id>, "isbn_13"}`; authors are `{"source":
+  "authors", "ref", "name"}`. A book entry's chosen-by value is the top-level
+  `edition_source`.
+- `manifest.json` opens the archive: `{"format": "renar-export", "version": 2,
+  "exported_at": "<ISO time>"}`.
+- The importer reads only that format. An archive without the manifest, or
+  with another version (1, 3, a text or a float version), is refused: the
+  upload answers 422 with "This export is from an older version of Renar and
+  can't be imported" (`routers/imports.py` asks the importer's `refusal`), and
+  a run started anyway fails with the same text. There is no reader for old
+  exports at all: no users exist before 1.0.
+- A row whose `source` is unknown is dropped and counted as before; a `ref`
+  that isn't an id of its kind is ignored and the title is matched by name.
+  Only the archive-level manifest refuses a whole file.
+- The TV Time export and importer keep their own format.
+- Still names a supplier: an uploaded image picked from TMDB's alternates is
+  written with its source address (`image.source_url`), which holds the
+  supplier's host. That is the image's own address, not a title reference.
+
 ### Finished import progress leaves memory after 10 minutes
 
 Each importer keeps `{user_id: progress}` in memory so a status poll during
 a run needs no database read. `users/import_progress.py` stamps an entry
 when its run finishes and drops it once it is 10 minutes old, the next time
-any import starts. `GET /import/status` then answers from the durable
-`ImportJob` row with the same outcome.
+that importer starts a run: the Renar importer (`users/renar_import.py`) prunes
+its own dict in `start_job`, and the TV Time importer prunes its own. A finished
+entry therefore stays in memory until its own importer starts again, and an
+import of the other kind does not drop it. `GET /import/status` then answers
+from the durable `ImportJob` row with the same outcome.
 
 **Why prune on job start, not on a timer:** the dict only grows when a job
 starts, so that is the one moment pruning is needed; no background task to
@@ -3634,7 +4157,8 @@ it either way.
 
 ### `endpoint_stats` and `request_days` use `INSERT … ON CONFLICT DO UPDATE`, not UPDATE-or-INSERT
 
-`UsageTrackingMiddleware._record` previously did a server-side UPDATE then,
+(Since 2026-12-10 the upsert runs in batches, see "Request counts are kept in
+memory" above.) `UsageTrackingMiddleware._record` previously did a server-side UPDATE then,
 if no rows were affected, an INSERT. Under concurrent load (e.g. 10 threads
 marking episodes simultaneously), all threads can see `updated == 0`
 simultaneously (the row doesn't exist yet) and race to INSERT, producing a
@@ -3656,6 +4180,66 @@ UPDATE-or-INSERT left in `users/usage.py`.
 (user_id, day) both gained upserts. The self-delete guard (a user deleting
 their account between request dispatch and middleware post-processing) is now
 checked once per `_record` call rather than duplicated in both helpers.
+
+### Request handlers run under Postgres time limits (2026-12-10)
+
+`get_db()` (every request handler's session) and the few request paths that
+open their own session use `RequestSessionLocal`; each of its transactions
+starts with `set_config(..., is_local => true)` for `statement_timeout`
+(`DB_STATEMENT_TIMEOUT_S`, 30 s) and `idle_in_transaction_session_timeout`
+(`DB_IDLE_TRANSACTION_TIMEOUT_S`, 10 minutes). Before, a runaway query or a
+transaction a bug left open held a pooled connection, and its locks, until
+the server restarted.
+
+- **Why per transaction, on the same pool:** `SET LOCAL` semantics end the
+  limits with the transaction, so a pooled connection handed next to a
+  background job carries none of them; one pool instead of two keeps the
+  connection count where it was.
+- **Who has no limit:** `SessionLocal` keeps its old behaviour and is what
+  the jobs that legitimately run long use: imports, exports, the account
+  purge and the other periodic tasks, title merges, the server commands.
+  Alembic has its own engine.
+- **The answer:** a cancelled statement (SQLSTATE 57014) answers 503 "The
+  server is busy, please try again" and logs an ERROR naming the route. A
+  transaction ended for idling reaches the client as a closed connection
+  with no SQLSTATE, which can't be told from a database restart; both are
+  retryable, so any connection SQLAlchemy marks `connection_invalidated`
+  answers the same 503. Other `OperationalError`s go on to the older
+  `DBAPIError` handler.
+- **Measured:** the slowest statement in a full test run (3600+ tests, two
+  workers, every SQL statement timed, DDL and `pg_sleep` left out) took
+  1.09 s, and those were lock waits in race tests; ordinary request
+  statements stay well under 0.1 s. 30 s is over 25 times the slowest. The
+  idle limit is longer because a request can hold its transaction open
+  while it waits on TMDB (15 s per call, sometimes several in a row between
+  two statements); it is there for the bug that never closes one.
+
+### Request counts are kept in memory and written every 5 seconds (2026-12-10)
+
+`UsageTrackingMiddleware` used to open its own pooled session after every
+tracked response and upsert the `endpoint_stats` row (and, signed in, the
+`request_days` row). Every anonymous call to one route shares one row, so a
+burst of anonymous traffic queued on that row's lock while each waiting
+request held a connection and a worker thread. Now the middleware only adds
+1 to a counter in memory (`users/usage_counts.py`, keyed by method, route
+template, user and day, under a lock); `run_flusher()`, started by the
+lifespan, writes all pending counters every 5 seconds in one transaction (one
+multi-row upsert per table, `count = count + n`, `last_at` the latest), and
+the lifespan's shutdown flushes once more after the periodic tasks stop.
+
+- **Cost:** the usage pages and the data export run up to 5 seconds behind;
+  a hard crash loses at most the last 5 seconds of counts.
+- **Failures:** a failed write is an ERROR naming the hits it held, and the
+  batch is tried again with the next one. On the third failure in a row the
+  oldest kept batch is dropped with an ERROR naming its size, so memory stays
+  bounded through a long outage.
+- **Deleted users:** hits of a user deleted before the write go to no one and
+  make no per-day row, as before.
+- **Measured** on the isolated test server (`_test_server`, abuse guard off),
+  500 anonymous `GET /auth/registration-status`, 50 at a time, three runs
+  each: before, 1.72-1.77 s in all, p50 167-171 ms, p95 284-302 ms; after,
+  1.17-1.24 s, p50 102-113 ms, p95 186-230 ms. Every request answered 200
+  both times.
 
 ### `strike_and_maybe_ban` uses `with_for_update()` on the Strike row
 
@@ -3719,7 +4303,8 @@ really built (the composite `ix_users_total_watch_minutes` index and
 `review_whitelist`'s named unique constraint plus plain index), so
 `alembic check` is clean on real databases too. Downgrading to base is not
 supported or tested: `a3f8c1e97b52` (remove book and youtube media types)
-is irreversible by design. `alembic/env.py` doubles `%` in the database URL,
+is irreversible by design. Books came back later through a new revision,
+`7a1b1bf45f01`, which does downgrade (deleting every book). `alembic/env.py` doubles `%` in the database URL,
 because configparser treats it as interpolation and a URL-encoded option
 (`options=-csearch_path%3D...`) would otherwise be rejected.
 
@@ -3791,7 +4376,9 @@ unbounded queues. Each signed-in device holds one stream.
 
 `renar_import` tracks each imported comment's depth and drops replies (and
 their subtrees) at `MAX_REPLY_DEPTH`, now in `constants.py` and shared with
-`routers/comments.py`.
+`routers/comments.py`. The TV Time import applies the same cap
+(`users/tvtime_import.py`, `_settle_reply`) and counts the replies it leaves
+out, as the Renar import does.
 
 **Why:** a posted reply can't go that deep, and a deeper imported one would
 be stored but never shown.
@@ -3879,6 +4466,35 @@ Marking the address bypassed keeps the panel honest that nobody proved it;
 recording no Terms acceptance keeps the record true, since nobody ticked the
 box.
 
+### Every panel action has a server command, and both call one function (decided 2026-12-10)
+
+Every write the admin panel can make has a `uv run <command>` (README, "Server commands"): `user-*`, `comment-*`,
+`review-*`, `profile-dismiss`, `decision-resend`, `invite-*`, `site-*`, `legal-notices-send`, `app-release-*`, beside
+the older `admin-*` and `user-create`. The route and the command call the same service function, which lives outside
+the routers (`users/account_admin.py`, `users/account_edit.py`, `moderation/account_measures.py`,
+`moderation/content_measures.py`, `moderation/resend.py`, `users/ip_bans.py`, `invite_codes.py`,
+`site_settings_edit.py`, `task_runs.switch`/`change_interval`, `users/premium.switch_feature`). A service refuses with
+`refusal.ActionRefused` (an HTTP status and a one-line reason): the route turns it into the same `HTTPException` it
+always answered (`routers/admin/_refusal.py`), the command prints it on stderr and exits 1 (`cli_support.py`). The
+caller writes the action's log line, naming the admin or `shell`, so the panel's log lines kept their wording and
+their logger names.
+
+A command has no request, so it passes `cli_support.RunNow` where the route passes FastAPI's `BackgroundTasks`: a
+moderation decision's e-mails are sent before the command exits. `decision-resend` refuses a statement still pending
+and younger than the send claim (15 minutes), because another process can't see the server's sends in progress.
+Destructive commands ask for the name, code or id again on a terminal and take `--yes` for scripts; a password is
+never an argument.
+
+Two panel actions have none, on purpose: the sign-in limit reset (the backoff lives only in the server's memory,
+which a command can't reach; a restart clears it), and the admin's own session flows (sign-in, authenticator,
+recovery codes, phones; `admin-reset-totp` covers a lost phone). The self-update and the APK upload have their own
+tools (`deploy-prod`, renar-frontend's `--publish`). `tests/test_panel_commands.py` maps every panel POST route to its
+command or its reason, so a new route with neither fails the build.
+
+**Why:** the owner asked for "commands for everything" (2026-12-06), so prod can be run over SSH alone: a fresh prod
+with no admin yet, a broken panel, a script. One function per action keeps the shell and the panel from drifting
+apart on what an action checks and writes.
+
 ### The shared .env admin login is gone
 
 Only renar accounts granted a role sign in to the panel. `ADMIN_USERNAME`,
@@ -3917,7 +4533,9 @@ authenticator (`xxxx-xxxx-xxxx`, 60 random bits each), shown once and stored
 as BLAKE3 hashes. The sign-in's code page takes either kind. A code is spent
 with `UPDATE … WHERE used_at IS NULL`, so two sign-ins can't share one; new
 codes (behind a current authenticator code) replace them all, and an
-authenticator reset or a revoke deletes them.
+authenticator reset deletes them. Since every account may have an
+authenticator (see "One authenticator per account" below), the codes belong to
+it, not to the role: a revoke keeps them.
 
 **Why:** without them a lost phone means someone with SSH access running
 `admin-reset-totp`. A slow password hash is for secrets people choose; a
@@ -4055,8 +4673,11 @@ making recovery codes still need the password and a code. A new password, a
 ban or a revoke removes every phone; a new phone shows on the dashboard for
 a week, or until its admin presses "It was me" (`admin_devices.acknowledged_at`).
 Only a strong session gets that button and may send it, so a phone paired by
-someone else can't hide its own notice. Pairing codes and challenges live in memory (one worker), bounded in
-number.
+someone else can't hide its own notice. A phone holds its newest five challenges
+(an older one is dropped), so asking again can't cancel the one in use. An id with
+no usable phone gets the same `200 {"challenge": …}` as a real phone, a random
+challenge that is never held, so the route doesn't reveal which ids are paired.
+Pairing codes and challenges live in memory (one worker), bounded in number.
 
 **Why:** keeping the panel signed in on a phone otherwise means saving the
 password there. A key in secure hardware can't be copied off the phone, a
@@ -4157,8 +4778,9 @@ said) and, only with `streaming`, `provider_id` naming a `streaming_providers` r
 show, because people change services halfway; marking an episode or a rewatch copies the place of the entry's newest
 watch that has one, so a run of episodes on one service takes one edit. A film's first watch starts empty. A check keeps
 the two columns consistent. Services come from TMDB's movie and TV lists (merged by id, kept 24 hours in memory); a
-service an import names that the server doesn't know is added with the file's name when TMDB lists its id, else the
-watch goes to `other` and the import counts it. A service picked from `GET /streaming/providers` is stored, with TMDB's
+service an import names that the server doesn't know is added under TMDB's own name when TMDB lists its id (never the
+file's), else the watch goes to `other` and the import counts why: TMDB doesn't list the id, or TMDB could not be asked
+(`store_provider` raises `ProviderListUnavailable` only then). A service picked from `GET /streaming/providers` is stored, with TMDB's
 name, the first time a watch names it (`ensure_listed_provider`), checked against the same cached list the route
 serves: listing every service on each read would write rows nobody uses, and an id TMDB doesn't list is still refused
 (422), so no caller can add rows of its own. The insert is `ON CONFLICT DO NOTHING`, so two first uses at once store one
@@ -4181,6 +4803,139 @@ offset and origin; an event is the same when entry, season, episode and `watched
 n-th row with one key is added only when the entry has fewer than n. So the same file twice adds nothing, and two watches
 of one moment both survive (TV Time stamps a rewatch that has no date of its own with the first watch's; a real library
 lost 4 of 828 events when such pairs counted as one). Each import is capped at `MAX_IMPORT_REWATCHES`.
+
+### Usernames compare by a key (decided 2026-12-08)
+
+A username was unique only by its exact spelling, so `Alice`, `alice`, `alice ` and `аlice` (Cyrillic `а`) could be
+four accounts, and anyone could take a name that looks exactly like someone else's and comment or share as them.
+`users.username_key` (`users/username_key.py`) is what two names share when they count as the same: NFKC, invisible
+characters removed, trimmed, case folded, and every look-alike replaced by its prototype from Unicode's confusables
+table (the UTS #39 skeleton), repeated until it stops changing. It is unique in the database, so a race between two
+signups is settled by the index (`ix_users_username_key`, answered as 409). Each account keeps the spelling its owner
+typed for display. `released_usernames.username_key` makes the cooldown cover every spelling. Sign-in, the admin
+sign-in, the admin commands, the Renar import and the password budgets all look names up by the key.
+
+Case is folded before the skeleton, as UTS #39 does for case-insensitive identifiers: the other order would make `i`
+and `l` the same letter (capital `I` maps to `l`), so `alice` and `allce` would clash. The price is that `biII` (two
+capital i) and `bill` stay distinct.
+
+A new name is also refused when it has control or invisible characters, or mixes alphabets beyond UTS #39's "highly
+restrictive" level (one script, or Latin with Japanese, Chinese with Bopomofo, or Korean). Names from before keep
+working, as with `@`.
+
+The tables are Unicode's own `confusables.txt` and `Scripts.txt` (18.0.0), kept verbatim in
+`users/unicode/18.0.0/`. No Python library fits: `confusable_homoglyphs` and `confusables` don't compute the
+skeleton, and PyICU needs ICU built for each platform. Python's own `unicodedata` (16.0) does the normalization. The
+migration that fills the keys (872c8f8d95b8) holds a frozen copy of the rule, like every migration, but reads the
+table from `users/unicode/18.0.0/`, which is too large to copy; so a version folder is never changed or removed. A
+newer Unicode version goes in a folder of its own, with a migration that recomputes both key columns.
+`tests/test_username_key.py` checks that the frozen copy and today's rule agree.
+
+The key is a function of the username, so `released_usernames.username_key` depends on a non-key column: a
+deliberate BCNF exception (in `users` both columns are unique, so both are keys and nothing is broken). It is stored
+because the comparison has to be an index lookup and the rule (the confusables table) can't run inside Postgres; it
+can't drift, since the models' username validators are its only writer and set it whenever the username is set.
+
+### One authenticator per account, required for a role (decided 2026-12-07)
+
+Any account may turn on an authenticator in the app; once it has one, the app's sign-in asks for its code (or one
+recovery code) after the password. It is one authenticator per account, in `user_authenticators` (one row per
+account; the secret in use, one being set up, the version and the replay guard), shared by the app and the admin
+panel: setting it up in either place covers both, and `admin-reset-totp` clears it for both, for any account (an
+ordinary user loses a phone too). A row is only cleared, never deleted, so its version only goes up and a panel
+session signed under an older secret can never become valid again. The secrets stay sealed as before, with the same
+associated data (`renar-admin-totp:<id>`), so the migration copied every admin's secret as it was.
+
+An account with a role must have one: its app sign-in without one gets `authenticator_required` and a challenge that
+opens only the set-up, which finishes the sign-in. Granting a role never waits for it; the next sign-in, panel or app,
+asks for the set-up. An account with a role can't turn it off.
+
+The password alone signs nothing in on such an account, anywhere: `/auth/login` answers with a ten-minute challenge
+(its own JWT audience, `users/login_challenge.py`) instead of a token, and only the last step cancels a pending deletion
+or records the login. `change_password` and the web account-deletion page ask for a current code too; the deletion
+page asks only once the password is right, so it never tells who has one.
+
+A wrong code on a route used while signed in (set-up, new recovery codes, turning it off, `change_password`) is 400,
+not 401: the app reads any 401 as an ended session and signs out, which a typo must not do. Only the sign-in's own
+code step answers 401.
+
+**Why:** the owner asked for it ("otp is asked to those that have it setup or required for admins"). Before, an
+admin's password alone couldn't open the panel but did open the same account in the app, where changing its e-mail or
+password takes the account, role included, away from its owner. One authenticator per account rather than one per
+place means one phone entry, one set of recovery codes and one reset, and no way for the weaker of two to undo the
+stronger.
+
+### Free text a user stores has a ceiling: library notes 10,000 characters (2026-12-15 sweep)
+
+Every free-text field the API stores had a `max_length` but a library entry's
+private `notes`, which only the 20 MB body cap bounded. `LIBRARY_NOTES_MAX`
+(`constants.py`, 10,000, five times a comment) caps them on `POST /media` and
+`PATCH /media/{id}` (422 past it), and a Renar import cuts imported notes to the
+same length (`import_limits.notes_text`) instead of refusing the file, as it
+does for comments.
+
+### The password alone never rewrites an address the authenticator guards (2026-12-15 sweep)
+
+`POST /auth/change-unconfirmed-email` signs in with the username and password,
+so for an account that turned an authenticator on (possible inside the
+confirmation grace period) the password alone could point the account at
+another address. It now takes an optional `code` and asks for it when the
+account has an authenticator (401 "Wrong authenticator code", counted against
+the account's code budget), the way the web account-deletion form does. The
+signed-in `-session` route needs no code: its token was only issued after one.
+
+### An upstream answer of the wrong shape: skip the field when storing, 502 when serving (2026-12-15 sweep)
+
+TMDB, Open Library and Wikidata answers are JSON, so any field may come back
+with the wrong type (a list where an object belongs, a number where text
+belongs). Two rules:
+
+- Storing (a title's sync, an episode list): each field goes through a typed
+  reader (`upstream_fields.py`: `text_of`, `count_of`, `fits`, `dict_of`,
+  `dicts_of`, `items_of`); a field of the wrong type, or too long for its column,
+  is skipped and the rest of the row is kept, so one bad field never loses a
+  title or an episode list.
+- Serving (catalog details, seasons, search, trending, popular): an answer that
+  isn't an object, or a field the response model can't take, is answered 502
+  "The film catalog is unavailable", like an unreachable catalog, never 500.
+
+The stored copy of such an answer is kept until it goes stale, so the 502
+repeats until then (BACKLOG B40).
+
+### An import is finished only once a new upload would be taken (2026-12-15 sweep)
+
+The import worker marks its progress finished at the end of the run, then frees
+the user's one-import claim in its `finally`. A client that uploaded again the
+moment `GET /import/status` said finished could land in between and get 409
+"An import is already running". The status now says `finished: false` while the
+claim is still held (`routers/imports.py`, `_claimed`), so finished means a new
+upload is taken.
+
+### The test suite waits for the export worker before dropping tables
+
+`export_queue` builds exports on one daemon thread. A test that requested an
+export and ended at once left the build reading tables the next test's
+`_fresh_db` was dropping, and Postgres broke the deadlock by failing the drop.
+`export_queue.drain(timeout)` drops what is still queued and waits for the build
+in progress (`_building`, changed under the queue's lock); `tests/conftest.py`
+calls it before every drop.
+
+### A forge's release answer is believed only for https addresses, read within caps (2026-12-15 sweep)
+
+The update check shows the release page as a link in the admin panel and
+downloads the files the feed names. `release_feeds` keeps a page or file address
+only when it is `https://` with a host: a hijacked or broken feed can't put a
+`javascript:` link in the panel or point the download at plain http. The `.b3`
+(4 KiB, `MAX_CHECKSUM_BYTES`) and `.minisig` (`MAX_SIGNATURE_BYTES`) files are
+streamed and refused past their cap, as the tarball already was, instead of
+being held whole before the size check.
+
+### A periodic task's row is written with one upsert (2026-12-15 sweep)
+
+`task_runs` writes `periodic_task_runs` rows from the admin panel (switch,
+interval) and from every task loop (`record_run`). Read-then-insert let two
+first writes of one row both insert it and one fail on the key; every write is
+now one `INSERT ... ON CONFLICT (task_key) DO UPDATE` of just its own columns.
 
 ## Clean-code limits in tests
 

@@ -2,13 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 09:40:00.000000
-Revised: 2026/12/01 10:28:37.509777
+Revised: 2026/12/10 00:20:03.730802
 
 Per-endpoint usage tracking middleware and the admin usage dashboard, its
 per-endpoint drill-down, and the per-user library drill-down.
 """
-
-import asyncio
 
 from conftest import hard_delete, register
 from fastapi import FastAPI
@@ -16,11 +14,12 @@ from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import EndpointStat, RequestDay
-from renar_backend.users import usage
+from renar_backend.models import EndpointStat, RequestDay, utcnow
+from renar_backend.users import usage, usage_counts
 
 
 def _stats():
+    usage_counts.flush()
     db = SessionLocal()
     try:
         return db.query(EndpointStat).all()
@@ -29,6 +28,7 @@ def _stats():
 
 
 def _count(method, path, user_id=...):
+    usage_counts.flush()
     db = SessionLocal()
     try:
         q = db.query(EndpointStat).filter(EndpointStat.method == method, EndpointStat.path == path)
@@ -81,7 +81,9 @@ def test_root_and_health_not_tracked(client):
 
 
 def test_admin_pages_not_tracked(client, admin_enabled):
+    usage_counts.flush()
     client.get("/admin", headers=admin_enabled)
+    usage_counts.flush()
     client.get("/admin/usage", headers=admin_enabled)
     assert not any(s.path.startswith("/admin") for s in _stats())
 
@@ -96,6 +98,7 @@ def test_usage_page_requires_auth(client, admin_enabled):
 def test_usage_overview_shows_endpoint(client, admin_enabled, alice):
     _, headers = alice
     client.get("/auth/me", headers=headers)
+    usage_counts.flush()
     r = client.get("/admin/usage", headers=admin_enabled)
     assert r.status_code == 200
     assert "Requests by endpoint" in r.text
@@ -108,6 +111,7 @@ def test_usage_overview_shows_endpoint(client, admin_enabled, alice):
 
 
 def test_usage_appears_in_dashboard(client, admin_enabled):
+    usage_counts.flush()
     r = client.get("/admin", headers=admin_enabled)
     assert 'href="/admin/usage"' in r.text
 
@@ -124,6 +128,7 @@ def test_endpoint_detail_requires_auth(client, admin_enabled):
 def test_endpoint_detail_lists_callers(client, admin_enabled, alice):
     user, headers = alice
     client.post("/media", json={"media_type": "film", "title": "Heat"}, headers=headers)
+    usage_counts.flush()
     r = client.get("/admin/usage/endpoint?method=POST&path=/media", headers=admin_enabled)
     assert r.status_code == 200
     assert user["username"] in r.text
@@ -137,6 +142,7 @@ def test_user_library_filters_by_type(client, admin_enabled, alice):
     user, headers = alice
     client.post("/media", json={"media_type": "film", "title": "Heat"}, headers=headers)
     client.post("/media", json={"media_type": "tv_show", "title": "Dune: Prophecy"}, headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}/library?media_type=film", headers=admin_enabled)
     assert r.status_code == 200
     assert "Heat" in r.text
@@ -147,6 +153,7 @@ def test_user_library_filters_by_status(client, admin_enabled, alice):
     user, headers = alice
     client.post("/media", json={"media_type": "film", "title": "Heat", "status": "completed"}, headers=headers)
     client.post("/media", json={"media_type": "film", "title": "Dark", "status": "watching"}, headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}/library?status=completed", headers=admin_enabled)
     assert r.status_code == 200
     assert "Heat" in r.text
@@ -160,6 +167,7 @@ def test_user_library_unknown_user_not_found(client, admin_enabled):
 def test_user_detail_links_to_library(client, admin_enabled, alice):
     user, headers = alice
     client.post("/media", json={"media_type": "film", "title": "Heat"}, headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}", headers=admin_enabled)
     assert f"/admin/users/{user['id']}/library?media_type=film" in r.text
 
@@ -171,6 +179,7 @@ def test_user_detail_shows_requests_per_day_chart(client, admin_enabled, alice):
     user, headers = alice
     for _ in range(3):
         client.get("/auth/me", headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}", headers=admin_enabled)
     assert r.status_code == 200
     assert "Requests per day" in r.text
@@ -181,6 +190,7 @@ def test_authenticated_request_records_request_day(client, alice):
     user, headers = alice
     client.get("/auth/me", headers=headers)
     client.get("/auth/me", headers=headers)
+    usage_counts.flush()
     db = SessionLocal()
     try:
         rows = db.query(RequestDay).filter(RequestDay.user_id == user["id"]).all()
@@ -193,6 +203,7 @@ def test_authenticated_request_records_request_day(client, alice):
 def test_anonymous_request_records_no_request_day(client):
     register(client, "alice")
     client.post("/auth/login", data={"username": "alice", "password": "password123"})
+    usage_counts.flush()
     db = SessionLocal()
     try:
         assert db.query(RequestDay).count() == 0  # only authenticated requests count
@@ -205,6 +216,7 @@ def test_user_endpoints_full_page_lists_all(client, admin_enabled, alice):
     client.get("/auth/me", headers=headers)
     item = client.post("/media", json={"media_type": "film", "title": "Heat"}, headers=headers).json()
     client.get(f"/media/{item['id']}", headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}/endpoints", headers=admin_enabled)
     assert r.status_code == 200
     assert ">/auth/me<" in r.text
@@ -225,6 +237,7 @@ def test_user_endpoints_unknown_user_not_found(client, admin_enabled):
 def test_chart_bars_expose_hover_value(client, admin_enabled, alice):
     user, headers = alice
     client.get("/auth/me", headers=headers)
+    usage_counts.flush()
     r = client.get(f"/admin/users/{user['id']}", headers=admin_enabled).text
     # bars carry the value in data-tip, and the floating tooltip is wired up
     assert 'data-tip="' in r
@@ -257,6 +270,7 @@ def test_self_delete_removes_usage_rows(client, alice):
     user, headers = alice
     client.get("/auth/me", headers=headers)
     hard_delete(user["id"])
+    usage_counts.flush()  # the hits counted before the delete are written after it
 
     db = SessionLocal()
     try:
@@ -268,32 +282,27 @@ def test_self_delete_removes_usage_rows(client, alice):
         db.close()
 
 
-# ---------- where the recording runs ----------
+# ---------- counted in memory, written by a flush ----------
 
 
-def _on_event_loop() -> bool:
+def test_a_request_writes_nothing_until_a_flush(client, alice):
+    user, headers = alice
+    client.get("/auth/me", headers=headers)
+    db = SessionLocal()
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return False
-    return True
+        assert db.query(EndpointStat).filter(EndpointStat.path == "/auth/me").count() == 0
+    finally:
+        db.close()
+    assert _count("GET", "/auth/me", user["id"]) == 1  # _count flushes first
 
 
-def test_recording_never_runs_on_the_event_loop(client, monkeypatch):
-    seen = []
-    monkeypatch.setattr(usage, "_record", lambda *args: seen.append((args[1], _on_event_loop())))
-    client.get("/auth/registration-status")
-    assert seen == [("/auth/registration-status", False)]
-
-
-def test_recording_starts_after_the_request_gave_its_connection_back(client, alice, monkeypatch):
-    """Otherwise as many requests as the pool has connections, each holding
-    one and waiting for a second, would wait for each other."""
+def test_counting_holds_no_connection(client, alice, monkeypatch):
+    """The request's own connection is the only one it ever takes."""
     from renar_backend.database import engine
 
     _, headers = alice
     held = []
-    monkeypatch.setattr(usage, "_record", lambda *args: held.append(engine.pool.checkedout()))
+    monkeypatch.setattr(usage_counts, "count", lambda *args: held.append(engine.pool.checkedout()))
     client.get("/auth/me", headers=headers)
     assert held == [0]
 
@@ -302,7 +311,7 @@ def test_event_streams_are_recorded_while_they_run(monkeypatch):
     app = FastAPI()
     app.add_middleware(usage.UsageTrackingMiddleware)
     order = []
-    monkeypatch.setattr(usage, "_record", lambda *args: order.append("recorded"))
+    monkeypatch.setattr(usage_counts, "count", lambda *args: order.append("recorded"))
 
     async def _stream():
         order.append("streamed")
@@ -316,21 +325,13 @@ def test_event_streams_are_recorded_while_they_run(monkeypatch):
     assert sorted(order) == ["recorded", "streamed"]
 
 
-def test_failed_recording_is_logged_and_the_request_still_answers(client, monkeypatch, caplog):
-    def _boom(*args):
-        raise RuntimeError("no database")
-
-    monkeypatch.setattr(usage, "_record", _boom)
-    assert client.get("/auth/registration-status").status_code == 200
-    assert "usage tracking failed for GET /auth/registration-status" in caplog.text
-
-
 # ---------- anonymous rows: one per route, never split ----------
 
 
 def test_anonymous_calls_merge_into_one_row_per_route():
-    usage._record("GET", "/anon-merge", None)
-    usage._record("GET", "/anon-merge", None)
+    usage_counts.count("GET", "/anon-merge", None)
+    usage_counts.flush()
+    usage_counts.count("GET", "/anon-merge", None)
     rows = [s for s in _stats() if s.path == "/anon-merge"]
     assert len(rows) == 1
     assert rows[0].user_id is None
@@ -338,7 +339,7 @@ def test_anonymous_calls_merge_into_one_row_per_route():
 
 
 def test_a_request_from_a_deleted_user_is_attributed_to_no_one():
-    usage._record("GET", "/deleted-user", 999_999)  # no such user: the self-delete race
+    usage_counts.count("GET", "/deleted-user", 999_999)  # no such user: the self-delete race
     rows = [s for s in _stats() if s.path == "/deleted-user"]
     assert [(r.user_id, r.count) for r in rows] == [(None, 1)]
 
@@ -350,9 +351,9 @@ def test_the_database_keeps_one_anonymous_row_per_route():
 
     db = SessionLocal()
     try:
-        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=usage.utcnow()))
+        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=utcnow()))
         db.commit()
-        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=usage.utcnow()))
+        db.add(EndpointStat(method="GET", path="/dup-anon", user_id=None, count=1, last_at=utcnow()))
         with pytest.raises(IntegrityError):
             db.commit()
     finally:

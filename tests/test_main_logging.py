@@ -2,14 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/20 20:52:18.198510
-Revised: 2026/12/01 10:28:34.343415
+Revised: 2026/12/14 03:00:18.593840
 
 Tests for __main__.py's _QUIET_PATHS: which access-log lines get dropped
 from the console (the file handler always keeps every request, filter-free)
 because the frontend polls them on a timer and logging every hit drowns out
 real traffic.
 
-Also covers main.py: backend_version() fallbacks and
+Also covers backend_version.py's fallbacks and
 _ShutdownCancellationSilencer's error handling.
 """
 
@@ -42,7 +42,7 @@ def test_turnstile_session_creation_is_not_quieted():
 
 
 def test_other_known_quiet_paths_still_quieted():
-    for path in ("/import/tvtime/status", "/auth/me", "/tmdb/image/abc"):
+    for path in ("/import/tvtime/status", "/auth/me", "/images/titles/1/poster"):
         msg = f'127.0.0.1:1234 - "GET {path} HTTP/1.1" 200 OK'
         assert _QuietPollingFilter().filter(_record(msg)) is False
 
@@ -82,43 +82,43 @@ def test_unrelated_paths_are_not_quieted():
     assert _QuietPollingFilter().filter(_record(msg)) is True
 
 
-# ---------- backend_version() fallbacks (main.py lines 63-71) ----------
+# ---------- backend_version() fallbacks (backend_version.py) ----------
 
 
 def test_backend_version_fallback_to_pyproject(tmp_path):
     """When the installed package has no dist metadata, backend_version() reads
-    the version from pyproject.toml (lines 63-68 in main.py)."""
-    from renar_backend import main
+    the version from pyproject.toml."""
+    from renar_backend.backend_version import backend_version
 
     pyproject = tmp_path / "pyproject.toml"
     pyproject.write_text('[project]\nversion = "9.8.7"\n')
 
     with (
-        patch("renar_backend.main._pkg_version", side_effect=PackageNotFoundError),
-        patch("renar_backend.main.Path") as mock_path,
+        patch("renar_backend.backend_version._pkg_version", side_effect=PackageNotFoundError),
+        patch("renar_backend.backend_version.Path") as mock_path,
     ):
         # Make Path(__file__).resolve().parents[2] / "pyproject.toml" → our tmp file.
         mock_parents = mock_path.return_value.resolve.return_value.parents
         mock_parents.__getitem__.return_value.__truediv__.return_value = pyproject
-        result = main.backend_version()
+        result = backend_version()
 
     assert result == "9.8.7"
 
 
 def test_backend_version_fallback_to_unknown(tmp_path):
     """When both the dist metadata and pyproject.toml are unavailable,
-    backend_version() returns 'unknown' (lines 69-71 in main.py)."""
-    from renar_backend import main
+    backend_version() returns 'unknown'."""
+    from renar_backend.backend_version import backend_version
 
     with (
-        patch("renar_backend.main._pkg_version", side_effect=PackageNotFoundError),
-        patch("renar_backend.main.Path") as mock_path,
+        patch("renar_backend.backend_version._pkg_version", side_effect=PackageNotFoundError),
+        patch("renar_backend.backend_version.Path") as mock_path,
     ):
         # Make the pyproject.toml open fail with OSError.
         broken = MagicMock()
         broken.open.side_effect = OSError("not found")
         mock_path.return_value.resolve.return_value.parents.__getitem__.return_value.__truediv__.return_value = broken
-        result = main.backend_version()
+        result = backend_version()
 
     assert result == "unknown"
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/09 00:38:11.144063
+Revised: 2026/12/15 15:49:34.212549
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -47,7 +47,7 @@ import logging
 import re
 import threading
 import zipfile
-from collections import Counter
+from collections import Counter, deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
@@ -55,7 +55,7 @@ from datetime import UTC, datetime
 from typing import NamedTuple
 
 from sqlalchemy import inspect
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 
 from ..catalog.progress import caught_up_status, regular_episode_count
@@ -67,9 +67,11 @@ from ..catalog.titles import (
     backfill_title_tvdb_id,
     find_or_create_title,
     find_title,
+    title_key_of,
 )
 from ..catalog.watch_dates import refresh_last_watched
 from ..catalog.watch_next import restamp_last_watched
+from ..constants import MAX_REPLY_DEPTH
 from ..database import SessionLocal
 from ..list_locks import lock_list_for_add
 from ..models import (
@@ -83,17 +85,18 @@ from ..models import (
     Title,
     WatchEvent,
     WatchStatus,
-    normalize_title_key,
 )
 from ..schemas.lists import MAX_ITEMS_PER_LIST
 from ..tmdb.tmdb_http import POSTER_BASE, tmdb_get
 from ..tvdb.tvdb_store import (
     fetch_series_episodes,
     fetch_series_extended,
+    series_id_text,
     series_names,
     series_summary,
     sync_tvdb_episodes,
 )
+from ..upstream_fields import SEASONS_MAX, count_of, dicts_of, text_of
 from . import import_jobs, import_progress
 from .import_limits import (
     MAX_EPISODE_REWATCHES,
@@ -101,13 +104,25 @@ from .import_limits import (
     ImportRefusedError,
     comment_text,
     episode_cell,
+    list_name,
     log_dropped,
     number_cell,
     open_zip,
+    plain_text,
+    runtime_minutes,
+    runtime_seconds_cell,
+    season_cell,
+    title_name,
 )
+from .import_readers import bounded_repr
 from .tvtime_export import open_export, read_csv
 
 _log = logging.getLogger(__name__)
+
+# The column each show-keyed file is read by: a file without it is damaged.
+_ID = ("tv_show_id",)
+# Why a reply cut at the depth cap is counted as left out (the Renar importer's wording).
+_TOO_DEEP = "replies nested deeper than a thread shows"
 
 KIND = "tvtime"
 LABEL = "TV Time"
@@ -140,6 +155,8 @@ def detect(data: bytes) -> bool:
         names = open_zip(data).namelist()
     except zipfile.BadZipFile:
         return False
+    except ImportRefusedError:
+        raise  # a zip too large or packed in a way that can't be read: its own refusal
     except Exception:
         # zipfile raises more than BadZipFile (NotImplementedError, ...) for
         # a damaged or hostile archive
@@ -189,7 +206,9 @@ def start_job(user_id: int) -> None:
     # every new run is the moment to forget long-finished ones (see
     # import_progress.py): no timer needed, and the dict stays small
     import_progress.prune_finished(_progress)
-    _progress[user_id] = {"stage": "Starting", "done": 0, "total": 0, "finished": False, "error": None, "summary": None}
+    import_progress.start(
+        _progress, user_id, stage="Starting", done=0, total=0, finished=False, error=None, summary=None
+    )
     _mark_job_started(user_id)
 
 
@@ -214,21 +233,29 @@ def _mark_job_finished(user_id: int, error: str | None, summary: dict) -> None:
 
 
 def _parse_dt(value: str | None) -> datetime | None:
+    """A TV Time moment ("YYYY-MM-DD HH:MM:SS", UTC) as aware UTC; None when it is
+    missing or not one, the latter logged (the caller falls back to its own default)."""
     if not value:
         return None
     try:
         return datetime.strptime(value.strip(), "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
     except ValueError:
+        _log.info("TV Time date not read, the import's own time is used: %s", bounded_repr(value))
         return None
+
+
+def _results(data: dict, key: str = "results") -> list[dict]:
+    """The usable results of a TMDB answer: objects with a whole-number id. A malformed
+    entry is left out, so it can't fail the row, or the whole import, further on."""
+    return [result for result in dicts_of(data.get(key)) if count_of(result.get("id")) is not None]
 
 
 def _find_tv_by_tvdb(tvdb_id: str) -> dict | None:
     try:
-        data = tmdb_get(f"/find/{tvdb_id}", {"external_source": "tvdb_id"})
-        results = data.get("tv_results") or []
+        results = _results(tmdb_get(f"/find/{tvdb_id}", {"external_source": "tvdb_id"}), "tv_results")
         return results[0] if results else None
-    except Exception:
-        _log.warning("TMDB /find lookup failed for tvdb_id=%s", tvdb_id, exc_info=True)
+    except Exception as exc:
+        import_jobs.log_failure(_log, exc, "TMDB /find lookup failed for tvdb_id=%s", bounded_repr(tvdb_id))
         return None
 
 
@@ -291,10 +318,10 @@ def _fuzzy_candidates(name: str, kind: str) -> dict[int, dict]:
             break
         try:
             data = tmdb_get(f"/search/{kind}", {"query": query, "include_adult": "false"})
-        except Exception:
-            _log.warning("TMDB fuzzy %s search failed for %r", kind, query, exc_info=True)
+        except Exception as exc:  # no traceback: the request's URL carries the name
+            _log.warning("TMDB fuzzy %s search failed for %s: %s", kind, bounded_repr(query), type(exc).__name__)
             continue
-        for r in data.get("results") or []:
+        for r in _results(data):
             candidates[r["id"]] = r
     return candidates
 
@@ -316,8 +343,8 @@ def _search_tv(name: str) -> dict | None:
         if results:
             return results[0]
         return _fuzzy_search(name, "tv")
-    except Exception:
-        _log.warning("TMDB tv search failed for %r", name, exc_info=True)
+    except Exception as exc:  # no traceback: the request's URL carries the name
+        _log.warning("TMDB tv search failed for %s: %s", bounded_repr(name), type(exc).__name__)
         return None
 
 
@@ -337,7 +364,7 @@ def _tv_search_results(name: str, base_name: str, year: str | None) -> list[dict
     if stripped:
         attempts.append({"query": stripped, "include_adult": "false"})
     for params in attempts:
-        results = tmdb_get("/search/tv", params).get("results") or []
+        results = _results(tmdb_get("/search/tv", params))
         if results:
             return results
     return []
@@ -419,12 +446,12 @@ def _movie_search_results(name: str, year: str | None) -> list[dict]:
     params: dict = {"query": name, "include_adult": "false"}
     if year:
         params["primary_release_year"] = year
-    results = tmdb_get("/search/movie", params).get("results") or []
+    results = _results(tmdb_get("/search/movie", params))
     if not results and year:  # retry without the year constraint
-        results = tmdb_get("/search/movie", {"query": name, "include_adult": "false"}).get("results") or []
+        results = _results(tmdb_get("/search/movie", {"query": name, "include_adult": "false"}))
     stripped = _cjk_space_stripped(name)
     if not results and stripped:
-        results = tmdb_get("/search/movie", {"query": stripped, "include_adult": "false"}).get("results") or []
+        results = _results(tmdb_get("/search/movie", {"query": stripped, "include_adult": "false"}))
     return results
 
 
@@ -438,8 +465,8 @@ def _search_movie(name: str, year: str | None) -> tuple[dict | None, bool]:
     """
     try:
         results = _movie_search_results(name, year)
-    except Exception:
-        _log.warning("TMDB movie search failed for %r", name, exc_info=True)
+    except Exception as exc:  # no traceback: the request's URL carries the name
+        _log.warning("TMDB movie search failed for %s: %s", bounded_repr(name), type(exc).__name__)
         return None, False
     if results:
         return results[0], False
@@ -488,8 +515,8 @@ def _show_episode_pool(tmdb_id: int) -> list[dict]:
     except Exception:
         _log.warning("TMDB show fetch failed for tmdb_id=%s", tmdb_id, exc_info=True)
         return episodes
-    for s in show.get("seasons") or []:
-        season_number = s.get("season_number")
+    for s in dicts_of(show.get("seasons"))[:SEASONS_MAX]:
+        season_number = count_of(s.get("season_number"), SEASONS_MAX)
         if season_number is None:
             continue
         try:
@@ -497,17 +524,21 @@ def _show_episode_pool(tmdb_id: int) -> list[dict]:
         except Exception:
             _log.warning("TMDB season fetch failed for tmdb_id=%s season=%s", tmdb_id, season_number, exc_info=True)
             continue
-        for ep in season.get("episodes") or []:
+        for ep in dicts_of(season.get("episodes")):
             episodes.append({
                 "season": season_number,
-                "episode": ep.get("episode_number"),
-                "name": ep.get("name") or "",
+                "episode": count_of(ep.get("episode_number")),
+                "name": text_of(ep.get("name")) or "",
             })
     return episodes
 
 
 _EPISODE_DECORATION_RE = re.compile(r"[(（][^)）]*[)）]|[前後]編\s*$")
 _EPISODE_THRESHOLD = 0.75
+# A core this long (8 characters) may be contained in the other name and score 0.9. A shorter
+# one ("Pilot", "Part 2", "Finale") sits inside many other episode names, so it matches only
+# when equal (1.0): a short name in a longer text would misfile a special.
+_MIN_CONTAINED_CORE = 8
 
 
 def _episode_core(name: str) -> str:
@@ -531,10 +562,19 @@ def _episode_similarity(episode_part: str, candidate_name: str) -> float:
     a, b = episode_part.strip().casefold(), candidate_name.strip().casefold()
     if not a or not b:
         return 0.0
+    if a == b:
+        return 1.0
     core_a, core_b = _episode_core(a), _episode_core(b)
-    if (core_a and core_a in b) or (core_b and core_b in a):
+    if core_a and core_a == core_b:  # the same name once a part number is stripped: "Finale (2)" and "Finale"
+        return 0.95
+    if _long_core_in(core_a, b) or _long_core_in(core_b, a):
         return 0.9
     return difflib.SequenceMatcher(None, a, b).ratio()
+
+
+def _long_core_in(core: str, text: str) -> bool:
+    """Whether ``core`` is long enough to be a name of its own and sits inside ``text``."""
+    return len(core) >= _MIN_CONTAINED_CORE and core in text
 
 
 def _match_episode_in_pool(episode_part: str, pool: list[dict]) -> dict | None:
@@ -598,7 +638,8 @@ class _EntryRequest:
     tvdb_episodes: list[dict] | None = None
 
 
-_NOTHING = (None, False, False, False, False)
+# The outcome of a row that could not be written: no entry, and an error.
+_FAILED = (None, False, False, True, False)
 
 
 def _upsert_library_entry(req: _EntryRequest) -> tuple[int | None, bool, bool, bool, bool]:
@@ -635,21 +676,43 @@ def _upsert_library_entry(req: _EntryRequest) -> tuple[int | None, bool, bool, b
     try:
         if is_new:
             return _insert_entry(db, req)
-        entry = db.get(LibraryEntry, item_id, with_for_update=True)
-        if entry is None:
-            return _NOTHING
-        _backfill(db, req, entry.title_ref)  # title_id is a NOT NULL foreign key
-        changed = req.reconcile(entry, req.entry_fields)
-        if changed:
-            date_latest_status(db, item_id, None)  # an import's status change has no known moment
-        db.commit()
-        return item_id, False, changed, False, False
-    except Exception:
+        return _reconcile_existing(db, req, item_id)
+    except Exception as exc:
         db.rollback()
-        _log.warning("Upsert failed for %r (user_id=%s)", req.title, req.user_id, exc_info=True)
+        import_jobs.log_failure(_log, exc, "Upsert failed for %s (user_id=%s)", bounded_repr(req.title), req.user_id)
         return None, is_new, False, True, False
     finally:
         db.close()
+
+
+def _reconcile_existing(db: Session, req: _EntryRequest, item_id: int) -> tuple[int | None, bool, bool, bool, bool]:
+    """Reconcile the tracked entry `item_id` with the row, and commit. A backfill can merge the entry's
+    own title into a title this user also tracks, which drops this entry: that surviving entry takes the row."""
+    entry = db.get(LibraryEntry, item_id, with_for_update=True)
+    if entry is None:
+        db.rollback()
+        _log.warning("Entry %s of user_id=%s is gone; its row is left out", item_id, req.user_id)
+        return _FAILED
+    _backfill(db, req, entry.title_ref)  # title_id is a NOT NULL foreign key
+    if inspect(entry).deleted:
+        entry = _surviving_entry(db, req)
+        if entry is None:
+            db.rollback()
+            _log.warning(
+                "Entry %s of user_id=%s was merged away and none survives; its row is left out", item_id, req.user_id
+            )
+            return _FAILED
+        item_id = entry.id
+    changed = req.reconcile(entry, req.entry_fields)
+    if changed:
+        date_latest_status(db, item_id, None)  # an import's status change has no known moment
+    db.commit()
+    return item_id, False, changed, False, False
+
+
+# existing_map's key prefix for a tracked title's name whatever ids it has:
+# only a film row that matched no catalog id looks there (_existing_item_id).
+_ANY_NAME = "any_name"
 
 
 def _existing_item_id(req: _EntryRequest) -> int | None:
@@ -658,6 +721,12 @@ def _existing_item_id(req: _EntryRequest) -> int | None:
         item_id = req.existing_map.get(req.tvdb_key)
     if item_id is None:
         item_id = req.existing_map.get(req.title_key)
+    if item_id is None and not req.tmdb_key and not req.tvdb_key:
+        # A film row no catalog matched carries no id that could tell it apart
+        # from a tracked title of the same name, so it joins that entry instead
+        # of becoming a second, id-less one. A show row always has a TVDB key
+        # (its tv_show_id), so it never reaches this line.
+        item_id = req.existing_map.get((_ANY_NAME, *req.title_key))
     return item_id
 
 
@@ -672,13 +741,20 @@ def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bo
         db.flush()
         date_latest_status(db, entry.id, None)  # the status it starts with has no known moment
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
+        if not _is_title_race(exc):  # any other constraint is a failed row, not a race
+            raise
         return _recover_from_race(db, req)
     db.refresh(entry)
     if req.tvdb_episodes and db_title.tmdb_id is None:
         sync_tvdb_episodes(db, db_title, req.tvdb_episodes)
         db.commit()
     return entry.id, True, False, False, False
+
+
+def _is_title_race(error: IntegrityError) -> bool:
+    """Whether the refused insert lost the same-title race (a duplicate on uq_user_title)."""
+    return getattr(getattr(error.orig, "diag", None), "constraint_name", None) == "uq_user_title"
 
 
 def _recover_from_race(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bool, bool, bool]:
@@ -691,13 +767,25 @@ def _recover_from_race(db: Session, req: _EntryRequest) -> tuple[int | None, boo
         else None
     )
     if winner is None:
-        return _NOTHING
+        _log.warning(
+            "A same-title race for user_id=%s left no entry to reconcile into; the row is left out", req.user_id
+        )
+        return _FAILED
     _backfill(db, req, winner_title)  # winner was found through winner_title
     changed = req.reconcile(winner, req.entry_fields)
     if changed:
         date_latest_status(db, winner.id, None)
     db.commit()
     return winner.id, False, changed, False, True
+
+
+def _surviving_entry(db: Session, req: _EntryRequest) -> LibraryEntry | None:
+    """The user's entry on the title `req` now resolves to, once a backfill merged the entry's own
+    title into a title the user also tracks (the merge drops the duplicate entry and keeps this one)."""
+    title_row = find_title(db, TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id))
+    if title_row is None:
+        return None
+    return db.query(LibraryEntry).filter_by(user_id=req.user_id, title_id=title_row.id).with_for_update().first()
 
 
 def _backfill(db: Session, req: _EntryRequest, title_row: Title) -> None:
@@ -763,9 +851,9 @@ def _show_watch_status(tvdb_id: str, f: dict, for_later: set) -> WatchStatus:
 
 def _show_final_title(found: dict | None, tvdb_fallback: dict | None, name: str) -> str:
     if found:
-        return found["name"].strip()
+        return title_name(found["name"])
     if tvdb_fallback:
-        return (tvdb_fallback.get("name") or name).strip()
+        return title_name(tvdb_fallback.get("name") or name)
     return name
 
 
@@ -796,11 +884,15 @@ def _show_keys(tvdb_id: str, name: str, tmdb_id: int | None) -> _ShowKeys:
     created by an earlier unmatched import used title_key from `name`, and a
     later run that now resolves TMDB's (translated) title must still find it.
     """
-    resolved_tvdb_id = int(tvdb_id) if tvdb_id.isdecimal() else None
-    title_key = ("tv_show", normalize_title_key(name))
+    resolved_tvdb_id = int(tvdb_id) if series_id_text(tvdb_id) is not None else None
+    title_key = ("tv_show", title_key_of(name))
     tmdb_key = ("tv_show", tmdb_id) if tmdb_id else None
     tvdb_key = ("tv_show_tvdb", resolved_tvdb_id) if resolved_tvdb_id else None
     return _ShowKeys(resolved_tvdb_id, title_key, tmdb_key, tvdb_key)
+
+
+# The outcome of a show row that is unreadable (no name, or no TheTVDB id): counted as skipped.
+_UNREADABLE_SHOW_ROW = ("", None, None, False, False, False, False)
 
 
 def _process_show(
@@ -809,12 +901,14 @@ def _process_show(
     lookups: _ShowLookups,
     *,
     existing_map: dict,
-) -> tuple[str, int | None, str | None, bool, bool, bool, bool] | None:
+) -> tuple[str, int | None, str | None, bool, bool, bool, bool]:
     """Match one show row against TMDB and insert it. Runs in a worker thread."""
-    tvdb_id = row.get("tv_show_id") or ""
-    name = (row.get("tv_show_name") or "").strip()
+    name = title_name(row.get("tv_show_name"))
     if not name:
-        return None
+        return _UNREADABLE_SHOW_ROW
+    tvdb_id = series_id_text(row.get("tv_show_id"))
+    if tvdb_id is None:  # the id reaches a request's URL: an id that is no TheTVDB id is not looked up
+        return _UNREADABLE_SHOW_ROW
 
     found, details, tvdb_fallback = _match_show(tvdb_id, name)
     tmdb_id = found["id"] if found else None
@@ -865,7 +959,7 @@ def _release_of(found: dict | None, media_type: MediaType) -> str:
 def _movie_final_title(found: dict | None, name: str, media_type: MediaType) -> str:
     # A TV fallback match uses "name" instead of the movie "title" field.
     field = "name" if media_type == MediaType.tv_show else "title"
-    return ((found or {}).get(field) or name).strip()
+    return title_name((found or {}).get(field) or name)
 
 
 def _process_movie(
@@ -890,15 +984,26 @@ def _process_movie(
         title=_movie_final_title(found, name, media_type),
         title_meta=_movie_title_meta(found, _release_of(found, media_type), m),
         entry_fields={"status": WatchStatus.completed if m["watched"] else WatchStatus.want_to_watch},
-        title_key=(media_type.value, normalize_title_key(name)),
+        title_key=(media_type.value, title_key_of(name)),
         tmdb_key=(media_type.value, tmdb_id) if tmdb_id else None,
         existing_map=existing_map,
         reconcile=_reconcile_movie_entry,
     )
-    item_id, *outcome = _upsert_library_entry(request)
-    if item_id is not None and m["watched"]:
-        _stamp_film_watch(item_id, *_dated(m["watched_at"]))
+    item_id, *outcome = _upsert_library_entry(request)  # outcome: is_new, changed, error, duplicate_in_run
+    if item_id is not None and m["watched"] and not _date_film(item_id, m["watched_at"]):
+        # the entry is written, so it is counted and mapped; the unread date is an error on top
+        outcome[2] = True
     return item_id, unmatched, *outcome
+
+
+def _date_film(item_id: int, parsed: datetime | None) -> bool:
+    """Stamps a film's first watch; False (logged) when the film could not be dated."""
+    try:
+        _stamp_film_watch(item_id, *_dated(parsed))
+    except Exception as exc:
+        import_jobs.log_failure(_log, exc, "Could not date the watch of film %s", item_id)
+        return False
+    return True
 
 
 # -------- list-object parsing and title resolution --------
@@ -949,15 +1054,18 @@ def _resolve_list_series(tvdb_id: str, db) -> int | None:
     tmdb_found = _find_tv_by_tvdb(tvdb_id)
     if tmdb_found:
         tmdb_id = tmdb_found["id"]
-        name = (tmdb_found.get("name") or "").strip() or f"Show {tvdb_id}"
-        title_row = find_or_create_title(db, TitleSpec(MediaType.tv_show, tmdb_id=tmdb_id, title=name))
+        name = title_name(tmdb_found.get("name")) or f"Show {tvdb_id}"
+        # the TVDB id too: a TVDB-only title this series already has is taken over, not duplicated
+        title_row = find_or_create_title(
+            db, TitleSpec(MediaType.tv_show, tmdb_id=tmdb_id, title=name, tvdb_id=int(tvdb_id))
+        )
         return title_row.id
     extended = fetch_series_extended(tvdb_id)
     if extended:
         smry = series_summary(tvdb_id, extended)
-        fallback_name = (smry.get("name") or "").strip()
+        fallback_name = title_name(smry.get("name"))
         if fallback_name:
-            resolved_tvdb_id = int(tvdb_id) if tvdb_id.isdecimal() else None
+            resolved_tvdb_id = int(tvdb_id)
             title_row = find_or_create_title(
                 db, TitleSpec(MediaType.tv_show, title=fallback_name, tvdb_id=resolved_tvdb_id)
             )
@@ -978,7 +1086,7 @@ def _resolve_list_movie(name: str, year: str | None, db) -> int | None:
     found, is_tv = _search_movie(name, year)
     if found:
         tmdb_id = found["id"]
-        final_name = (found.get("title" if not is_tv else "name") or name).strip()
+        final_name = title_name(found.get("title" if not is_tv else "name") or name)
         media_type = MediaType.tv_show if is_tv else MediaType.film
     else:
         tmdb_id = None
@@ -1007,9 +1115,11 @@ class _RewatchImport:
         self._summary = summary
         self._events: dict[tuple[int, int, int], int] = {}
         self._added = 0
+        self.over_limit = False  # a rewatch was left out for MAX_IMPORT_REWATCHES
+        self.touched: set[int] = set()  # entries that gained an EpisodeWatch row (their counters need a sync)
 
     def add(self, item_id: int | None, row: dict) -> None:
-        season, episode = episode_cell(row.get("episode_season_number")), episode_cell(row.get("episode_number"))
+        season, episode = season_cell(row.get("episode_season_number")), episode_cell(row.get("episode_number"))
         count = _rewatch_count(row.get("cpt"))
         tracked = item_id is not None and self._db.get(LibraryEntry, item_id) is not None
         if not tracked or season is None or episode is None or not count:
@@ -1022,10 +1132,17 @@ class _RewatchImport:
         where = {"media_item_id": item_id, "season": season, "episode": episode}
         watched_at, origin = _dated(_parse_dt(row.get("updated_at")) or _parse_dt(row.get("created_at")))
         if key not in self._events:
-            self._events[key] = self._db.query(WatchEvent).filter_by(**where).count()
+            # the export's count is of rewatches: the first watch (is_initial) is not one of them
+            rewatches_held = self._db.query(WatchEvent).filter_by(**where).filter(WatchEvent.is_initial.is_not(True))
+            self._events[key] = rewatches_held.count()
             if self._db.query(EpisodeWatch).filter_by(**where).first() is None:
                 self._db.add(EpisodeWatch(**where, watched_at=watched_at, date_origin=origin))
-        missing = min(count - self._events[key], MAX_IMPORT_REWATCHES - self._added)
+                self.touched.add(item_id)
+        wanted = count - self._events[key]
+        missing = min(wanted, MAX_IMPORT_REWATCHES - self._added)
+        if wanted > missing:  # past the import's limit: counted, and logged once by the caller
+            self._summary["rewatches_skipped"] += wanted - max(missing, 0)
+            self.over_limit = True
         if missing <= 0:
             return
         self._db.add_all(WatchEvent(**where, watched_at=watched_at, date_origin=origin) for _ in range(missing))
@@ -1069,7 +1186,7 @@ def _movies_from_events(movie_events: list[dict]) -> dict[str, dict]:
     """Per movie name: whether it was watched, its runtime, year and first watch time."""
     movies: dict[str, dict] = {}
     for ev in movie_events:
-        name = (ev.get("movie_name") or "").strip()
+        name = title_name(ev.get("movie_name"))
         if name:
             fresh = {"watched": False, "runtime": None, "year": None, "watched_at": None}
             _fold_movie_event(movies.setdefault(name, fresh), ev)
@@ -1112,8 +1229,7 @@ def _stamp_film_watch(item_id: int, watched_at: datetime, origin: DateOrigin) ->
         db.commit()
     except Exception:
         db.rollback()
-        _log.warning("Could not date the watch of film %s", item_id, exc_info=True)
-        raise
+        raise  # the caller logs it and counts the film as a row error
     finally:
         db.close()
 
@@ -1122,9 +1238,10 @@ def _fold_movie_event(m: dict, ev: dict) -> None:
     if ev.get("type") in ("watch", "rewatch"):
         m["watched"] = True
         m["watched_at"] = m["watched_at"] or _parse_dt(ev.get("created_at"))
-    runtime = number_cell(ev.get("runtime"))
-    if runtime and runtime > 0:
-        m["runtime"] = round(runtime / 60)  # seconds -> minutes
+    seconds = runtime_seconds_cell(ev.get("runtime"))
+    minutes = runtime_minutes(round(seconds / 60)) if seconds is not None else None  # seconds -> minutes
+    if minutes is not None:
+        m["runtime"] = minutes
     release = ev.get("release_date") or ""
     if len(release) >= 4 and release[:4].isdecimal():
         m["year"] = release[:4]
@@ -1137,7 +1254,7 @@ def _movie_uuids(movie_events: list[dict]) -> dict[str, tuple[str, str | None]]:
     uuid_to_movie: dict[str, tuple[str, str | None]] = {}
     for ev in movie_events:
         ev_uuid = (ev.get("uuid") or "").strip()
-        ev_name = (ev.get("movie_name") or "").strip()
+        ev_name = title_name(ev.get("movie_name"))
         if ev_uuid and ev_name:
             release = ev.get("release_date") or ""
             ev_year = release[:4] if len(release) >= 4 and release[:4].isdecimal() else None
@@ -1148,7 +1265,7 @@ def _movie_uuids(movie_events: list[dict]) -> dict[str, tuple[str, str | None]]:
 def _list_name(row: dict) -> str:
     """The list's name: its own name, the label of a built-in favourites list,
     or a date-stamped fallback the user can rename after import."""
-    raw_name = (row.get("name") or "").strip()
+    raw_name = list_name(row.get("name"))
     s_key = (row.get("s_key") or "").strip()
     if raw_name:
         return raw_name
@@ -1161,7 +1278,8 @@ def _list_name(row: dict) -> str:
     if created_at_dt:
         date_str = created_at_dt.strftime("%Y-%m-%d")
     else:
-        date_str = created_at_str[:10] if len(created_at_str) >= 10 else "unknown"
+        date_str = plain_text(created_at_str[:10]) if len(created_at_str) >= 10 else ""
+        date_str = date_str or "unknown"  # the raw text may hold a NUL, which the name column refuses
     return f"Imported list ({date_str})"
 
 
@@ -1194,6 +1312,14 @@ class _CommentTarget:
     text: str
 
 
+def _file_scoped_id(source: str, value: object) -> str:
+    """A TV Time comment id with the file it came from in front. Each comment file numbers
+    its own rows, so the same id in two files is two comments; a reply's parent is looked
+    up within its own file. "" stays "" (no id, or no parent)."""
+    text = value if isinstance(value, str) else ""
+    return f"{source}:{text}" if text else ""
+
+
 @dataclass(frozen=True)
 class _ListCaches:
     """Lookups a lists pass shares: movie uuid -> name, and the title ids
@@ -1222,12 +1348,16 @@ class _Import:
         self.existing_map: dict = {}
         self.items_by_tvdb: dict[str, int] = {}
         self.items_by_movie: dict[str, int] = {}
+        self.unmatched_show_ids: dict[str, str] = {}  # an unmatched show row's name -> its TheTVDB id
         self.show_results: list[tuple[str, int, bool, bool, bool]] = []
         self.name_to_tvdb: dict[str, str] = {}
         self.seen: set[tuple] = set()
         self.touched_items: set[int] = set()
         self._title_comment_cache: dict[int, dict[tuple, int]] = {}
         self._reply_comment_cache: dict[int, dict[str, int]] = {}
+        self._comment_depth: dict[int, int] = {}  # this server's comment id -> its depth (root 0)
+        self._cut_replies: set[str] = set()  # TV Time ids of replies cut at the depth cap, and so their replies
+        self._dropped_replies: Counter[str] = Counter()
 
     def execute(self, zip_bytes: bytes) -> None:
         self.zf = open_export(zip_bytes)
@@ -1246,12 +1376,14 @@ class _Import:
 
     def _read_show_files(self) -> None:
         zf = self.zf
-        self.show_rows = read_csv(zf, "user_tv_show_data.csv")
-        self.followed = {r["tv_show_id"]: r for r in read_csv(zf, "followed_tv_show.csv")}
+        self.show_rows = read_csv(zf, "user_tv_show_data.csv", required=_ID)
+        self.followed = {r["tv_show_id"]: r for r in read_csv(zf, "followed_tv_show.csv", required=_ID)}
         self.for_later = {
-            r["tv_show_id"] for r in read_csv(zf, "user_show_special_status.csv") if r.get("status") == "for_later"
+            r["tv_show_id"]
+            for r in read_csv(zf, "user_show_special_status.csv", required=_ID)
+            if r.get("status") == "for_later"
         }
-        self.rates = {r["tv_show_id"]: r for r in read_csv(zf, "tv_show_rate.csv")}
+        self.rates = {r["tv_show_id"]: r for r in read_csv(zf, "tv_show_rate.csv", required=_ID)}
         self.episode_events = read_csv(zf, "tracking-prod-records-v2.csv")
         self.movie_events = read_csv(zf, "tracking-prod-records.csv")
 
@@ -1262,16 +1394,21 @@ class _Import:
             .filter(LibraryEntry.user_id == self.user_id)
             .all()
         )
-        # Identity (media_type, tmdb_id-or-title_key) -> the user's existing
-        # entry id, for titles already tracked before this import started.
-        # _upsert_library_entry merges into these instead of skipping them,
-        # so e.g. a new season on an already-tracked show still gets imported.
+        # Identity -> the user's existing entry id, for titles already tracked
+        # before this import started. _upsert_library_entry merges into these
+        # instead of skipping them, so e.g. a new season on an already-tracked
+        # show still gets imported. A name key exists only for a title with no
+        # external id (as renar_import_library._LibraryIndex): two titles with
+        # different ids may share a name (a remake), and merging them loses one.
         for entry_id, t in user_rows:
             if t.tmdb_id:
                 self.existing_map[(t.media_type.value, t.tmdb_id)] = entry_id
             if t.tvdb_id:
                 self.existing_map[("tv_show_tvdb", t.tvdb_id)] = entry_id
-            self.existing_map[(t.media_type.value, t.title_key or normalize_title_key(t.title))] = entry_id
+            name = (t.media_type.value, t.title_key or title_key_of(t.title))
+            if not t.tmdb_id and not t.tvdb_id:
+                self.existing_map[name] = entry_id
+            self.existing_map.setdefault((_ANY_NAME, *name), entry_id)  # for rows no catalog matched
 
     def _match_shows(self) -> None:
         # Each row is matched against TMDB and inserted/reconciled (own session)
@@ -1292,9 +1429,7 @@ class _Import:
             for fut in as_completed(futures):
                 done += 1
                 _set(user_id, done=done)
-                result = fut.result()
-                if result is not None:
-                    self._record_show_result(result)
+                self._record_show_result(fut.result())
 
     def _record_show_result(self, result: tuple) -> None:
         tvdb_id, item_id, unmatched, is_new, changed, error, duplicate_in_run = result
@@ -1307,6 +1442,7 @@ class _Import:
             self.summary["skipped"] += 1
         if unmatched:
             self.summary["unmatched"].append(unmatched)
+            self.unmatched_show_ids[unmatched] = tvdb_id
 
     def _import_episode_history(self) -> None:
         # Seed with episodes already on record (whether from a manual mark or
@@ -1325,7 +1461,7 @@ class _Import:
                 _set(user_id, done=n)
                 db.commit()
             item_id = self.items_by_tvdb.get(ev.get("s_id") or "")
-            season, episode = episode_cell(ev.get("s_no")), episode_cell(ev.get("ep_no"))
+            season, episode = season_cell(ev.get("s_no")), episode_cell(ev.get("ep_no"))
             if not item_id or season is None or episode is None:
                 dropped["episode watches of no known show or number"] += 1
                 continue
@@ -1365,7 +1501,9 @@ class _Import:
             watches = self.db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item_id).all()
             if not watches:
                 continue
-            item = self.db.get(LibraryEntry, item_id)
+            item = self.db.get(LibraryEntry, item_id, with_for_update=True)
+            if item is None:  # gone since its watches were read: nothing to sync
+                continue
             _sync_progress(item, watches)
         self.db.commit()
 
@@ -1379,10 +1517,12 @@ class _Import:
                 # A movie already tracked under this exact name that TV Time
                 # doesn't report as watched has nothing to reconcile (only
                 # "watched" ever changes an existing entry) — skip the TMDB
-                # search entirely rather than re-matching every re-run.
-                existing_id = self.existing_map.get(("film", normalize_title_key(name)))
+                # search entirely rather than re-matching every re-run. A name
+                # is only a key for a title with no TMDB or TVDB id, so a
+                # film with an id is searched again on each run.
+                existing_id = self.existing_map.get(("film", title_key_of(name)))
                 if not m["watched"] and existing_id is not None:
-                    self.items_by_movie[normalize_title_key(name)] = existing_id
+                    self.items_by_movie[title_key_of(name)] = existing_id
                     done += 1
                     self.summary["skipped"] += 1
                     _set(self.user_id, done=done)
@@ -1397,15 +1537,15 @@ class _Import:
         item_id, unmatched, is_new, changed, error, duplicate_in_run = result
         summary = self.summary
         if item_id is not None:
-            self.items_by_movie[normalize_title_key(name)] = item_id
+            self.items_by_movie[title_key_of(name)] = item_id
             if is_new:
                 summary["movies"] += 1
             elif not duplicate_in_run:  # a duplicate was already counted by the sibling that won the insert race
                 summary["updated" if changed else "skipped"] += 1
-        elif error:
-            summary["errors"] += 1
-        else:
+        elif not error:
             summary["skipped"] += 1
+        if error:  # an entry written with its date unread is both counted and an error
+            summary["errors"] += 1
         if unmatched:
             summary["unmatched"].append(unmatched)
 
@@ -1419,12 +1559,20 @@ class _Import:
         season_cache: dict[int, list[dict]] = {}
         touched_by_fallback: set[int] = set()
         movies = _movies_from_events(self.movie_events)
+        shows_with_episodes = {
+            ev.get("s_id")
+            for ev in self.episode_events
+            if season_cell(ev.get("s_no")) is not None and episode_cell(ev.get("ep_no")) is not None
+        }
         for name in self.summary["unmatched"]:
+            if not self._may_be_special(name, movies, shows_with_episodes):
+                still_unmatched.append(name)
+                continue
             match = _find_special_episode(name, season_cache)
             if match is None:
                 still_unmatched.append(name)
-                continue
-            self._attach_special_episode(match, touched_by_fallback, movies.get(name, {}).get("watched_at"))
+            else:
+                self._attach_special_episode(match, touched_by_fallback, movies.get(name, {}).get("watched_at"))
         self.summary["unmatched"] = still_unmatched
         self.db.commit()
         # same counters/auto-status sync as the main show loop above, scoped
@@ -1452,26 +1600,50 @@ class _Import:
             date_latest_status(db, entry.id, None)
         return entry
 
+    def _may_be_special(self, name: str, movies: dict[str, dict], shows_with_episodes: set) -> bool:
+        """Whether an unmatched name may be a watch of a special episode. A movie counts only
+        when TV Time reports it watched; a show row only with episode evidence, that is, watches
+        of its episodes in the export. Anything else stays unmatched."""
+        if movies.get(name, {}).get("watched"):
+            return True
+        tvdb_id = self.unmatched_show_ids.get(name)
+        return tvdb_id is not None and tvdb_id in shows_with_episodes
+
+    def _is_watched(self, item_id: int, season: int, episode: int) -> bool:
+        if (item_id, season, episode) in self.seen:
+            return True
+        where = {"media_item_id": item_id, "season": season, "episode": episode}
+        return self.db.query(EpisodeWatch.id).filter_by(**where).first() is not None
+
     def _attach_special_episode(
         self, match: tuple[dict, dict, str], touched: set[int], parsed: datetime | None
     ) -> None:
+        """Record the special's watch on its show's entry. The entry and the watch are one savepoint,
+        so a failure (a constraint, a concurrent insert) undoes only this name: it is counted as a
+        row error and the run goes on. An episode already watched is left as it is."""
         found, episode, show_part = match
-        entry = self._special_show_entry(found, show_part)
-        key = (entry.id, episode["season"], episode["episode"])
-        if key not in self.seen:
-            self.seen.add(key)
-            watched_at, origin = _dated(parsed)
-            self.db.add(
-                EpisodeWatch(
-                    media_item_id=entry.id,
-                    season=episode["season"],
-                    episode=episode["episode"],
-                    watched_at=watched_at,
-                    date_origin=origin,
+        season, number = episode["season"], episode["episode"]
+        watched_at, origin = _dated(parsed)
+        try:
+            with self.db.begin_nested():
+                entry = self._special_show_entry(found, show_part)
+                if self._is_watched(entry.id, season, number):
+                    return
+                self.db.add(
+                    EpisodeWatch(
+                        media_item_id=entry.id, season=season, episode=number, watched_at=watched_at, date_origin=origin
+                    )
                 )
+                self.db.flush()
+        except SQLAlchemyError as exc:
+            self.summary["errors"] += 1
+            import_jobs.log_failure(
+                _log, exc, "Could not attach special episode %r of user_id=%s", show_part, self.user_id
             )
-            self.summary["episodes"] += 1
-            touched.add(entry.id)
+            return
+        self.seen.add((entry.id, season, number))
+        touched.add(entry.id)
+        self.summary["episodes"] += 1
 
     def _import_lists(self) -> None:
         # lists-prod-lists.csv has one meaningful row per user-created list
@@ -1502,18 +1674,42 @@ class _Import:
         # Reconcile by (user_id, name): re-import merges items into the
         # existing list rather than creating a second one with the same name.
         lst = self._get_or_create_list(_list_name(row))
-        lock_list_for_add(db, lst)  # the same lock the app's add takes: the cap check below sees every committed add
-        existing_items = lst.items
-        existing_title_ids: set[int] = {item.title_id for item in existing_items}
-        next_pos = max((item.position for item in existing_items), default=-1) + 1
+        # The titles are resolved first, with no lock held: resolving one can wait on
+        # TMDB or TVDB, and the user's own add to this list must not queue behind that.
+        title_ids = self._resolve_list_titles(row, caches)
+        # the same lock the app's add takes: the cap check below sees every committed add
+        if not lock_list_for_add(db, lst):  # the user deleted the list in the app meanwhile
+            _log.warning(
+                "List %s of user_id=%s was deleted during the import; its items are left out", lst.id, self.user_id
+            )
+            summary["errors"] += 1
+            return
+        self._add_list_items(lst, title_ids)
+        db.commit()
+
+    def _resolve_list_titles(self, row: dict, caches: _ListCaches) -> list[int]:
+        """The Title ids of a list row's objects, in file order. An object with no title
+        is counted as skipped and left out. Holds no lock: it may call TMDB or TVDB."""
+        title_ids: list[int] = []
         for obj in _parse_list_objects((row.get("objects") or "").strip()):
             # Each list row's `objects` column is a Go fmt.Sprintf("%v", ...) array
             # of maps — one entry per item in the list. Series items carry a TVDB
             # id; movie items carry only a uuid that caches.uuid_to_movie resolves.
             title_id = self._list_object_title(obj, caches)
             if title_id is None:
-                summary["list_items_skipped"] += 1
-                continue
+                self.summary["list_items_skipped"] += 1
+            else:
+                title_ids.append(title_id)
+        return title_ids
+
+    def _add_list_items(self, lst: List, title_ids: list[int]) -> None:
+        """Add the titles the list lacks, under its lock: a title already in the list, or
+        one past the cap, is counted as skipped. No commit."""
+        db, summary = self.db, self.summary
+        existing_items = lst.items
+        existing_title_ids: set[int] = {item.title_id for item in existing_items}
+        next_pos = max((item.position for item in existing_items), default=-1) + 1
+        for title_id in title_ids:
             if title_id in existing_title_ids:
                 # Item already present in this list (from a prior import
                 # run or an earlier object in the same pass); skip silently.
@@ -1528,7 +1724,6 @@ class _Import:
             db.add(ListItem(list_id=lst.id, title_id=title_id, position=next_pos))
             next_pos += 1
             summary["list_items"] += 1
-        db.commit()
 
     def _get_or_create_list(self, list_name: str) -> List:
         db, user_id, summary = self.db, self.user_id, self.summary
@@ -1543,16 +1738,22 @@ class _Import:
         return lst
 
     def _list_object_title(self, obj: dict, caches: _ListCaches) -> int | None:
+        """The Title of one list object, None when it has none. A title whose identity collides
+        twice is a row error: the item is left out, counted, and the list goes on."""
         obj_type = (obj.get("type") or "").strip()
-        if obj_type == "series":
-            return self._series_title_id(obj, caches.tvdb_titles)
-        if obj_type == "movie":
-            return self._movie_title_id(obj, caches)
+        try:
+            if obj_type == "series":
+                return self._series_title_id(obj, caches.tvdb_titles)
+            if obj_type == "movie":
+                return self._movie_title_id(obj, caches)
+        except IntegrityError as exc:
+            self.summary["errors"] += 1
+            import_jobs.log_failure(_log, exc, "Could not resolve a list item of user_id=%s", self.user_id)
         return None
 
     def _series_title_id(self, obj: dict, cache: dict[str, int | None]) -> int | None:
-        tvdb_id_str = (obj.get("id") or "").strip()
-        if not tvdb_id_str:
+        tvdb_id_str = series_id_text(obj.get("id"))
+        if tvdb_id_str is None:  # not a TheTVDB id: not looked up, and the item is skipped
             return None
         if tvdb_id_str in cache:
             return cache[tvdb_id_str]
@@ -1573,7 +1774,7 @@ class _Import:
             # Dead uuid: no matching row in tracking-prod-records.csv
             return None
         m_name, m_year = movie_info
-        m_key = normalize_title_key(m_name)
+        m_key = title_key_of(m_name)
         if m_key in caches.movie_titles:
             return caches.movie_titles[m_key]
         if m_key in self.items_by_movie:
@@ -1617,15 +1818,30 @@ class _Import:
 
     def _comment_jobs(self, show_rows: list[dict], episode_rows: list[dict], movie_rows: list[dict]) -> list[tuple]:
         jobs = [
-            (row.get("id") or "", row.get("parent_comment_id") or "", *self._show_comment_target(row), row)
+            (
+                _file_scoped_id("show", row.get("id")),
+                _file_scoped_id("show", row.get("parent_comment_id")),
+                *self._show_comment_target(row),
+                row,
+            )
             for row in show_rows
         ]
         jobs += [
-            (row.get("id") or "", row.get("parent_comment_id") or "", *self._episode_comment_target(row), row)
+            (
+                _file_scoped_id("episode", row.get("id")),
+                _file_scoped_id("episode", row.get("parent_comment_id")),
+                *self._episode_comment_target(row),
+                row,
+            )
             for row in episode_rows
         ]
         jobs += [
-            (row.get("uuid") or "", row.get("parent_uuid") or "", *self._movie_comment_target(row), row)
+            (
+                _file_scoped_id("movie", row.get("uuid")),
+                _file_scoped_id("movie", row.get("parent_uuid")),
+                *self._movie_comment_target(row),
+                row,
+            )
             for row in movie_rows
         ]
         return jobs
@@ -1638,22 +1854,25 @@ class _Import:
         tvdb_id = self.name_to_tvdb.get(row.get("tv_show_name") or "")
         item_id = self.items_by_tvdb.get(tvdb_id or "")
         text = comment_text(row.get("comment"))
-        season = episode_cell(row.get("episode_season_number"))
+        season = season_cell(row.get("episode_season_number"))
         episode = episode_cell(row.get("episode_number"))
         if item_id and (season is None or episode is None):
             item_id = None  # matched show, but episode numbers didn't parse — treat as unmatched
         return item_id, season, episode, text
 
     def _movie_comment_target(self, row: dict) -> tuple[int | None, None, None, str]:
-        item_id = self.items_by_movie.get(normalize_title_key(row.get("movie_name") or ""))
+        item_id = self.items_by_movie.get(title_key_of(row.get("movie_name") or ""))
         return item_id, None, None, comment_text(row.get("text"))
 
     def _write_comments(self, jobs: list[tuple]) -> None:
         # tvtime_id_to_comment_id tracks TV Time's own `id` column -> the
         # resulting Renar Comment.id for every comment resolved so far, so a
-        # reply can look up its parent even across an arbitrarily deep
-        # self-reply chain, in any row order.
+        # reply can look up its parent across a self-reply chain, in any row
+        # order. The depth, cut and drop state belongs to this call alone.
         summary, user_id = self.summary, self.user_id
+        self._comment_depth.clear()
+        self._cut_replies.clear()
+        self._dropped_replies.clear()
         tvtime_id_to_comment_id: dict[str, int] = {}
         pending: list[tuple[str, str, str, datetime]] = []
         for done, (tvtime_id, parent_tvtime_id, item_id, season, episode, text, row) in enumerate(jobs, 1):
@@ -1667,6 +1886,7 @@ class _Import:
             if comment_id is None:
                 summary["comments_skipped"] += 1
                 continue
+            self._comment_depth[comment_id] = 0
             if tvtime_id:
                 tvtime_id_to_comment_id[tvtime_id] = comment_id
             if is_new:
@@ -1675,32 +1895,54 @@ class _Import:
         self.db.commit()
 
     def _resolve_pending_replies(self, pending: list[tuple], tvtime_id_to_comment_id: dict[str, int]) -> None:
-        # Retry pending replies until a full pass makes no progress, so a
-        # multi-level self-reply chain resolves regardless of row order.
-        summary = self.summary
-        progress_made = True
-        while pending and progress_made:
-            progress_made = False
-            still_pending = []
-            for tvtime_id, parent_tvtime_id, text, created_at in pending:
-                parent_comment_id = tvtime_id_to_comment_id.get(parent_tvtime_id)
-                if parent_comment_id is None:
-                    still_pending.append((tvtime_id, parent_tvtime_id, text, created_at))
-                    continue
-                comment_id, is_new = self._create_reply(parent_comment_id, text, created_at)
-                if comment_id is None:
-                    summary["comments_skipped"] += 1
-                    continue
-                if tvtime_id:
-                    tvtime_id_to_comment_id[tvtime_id] = comment_id
-                if is_new:
-                    summary["comments"] += 1
-                progress_made = True
-            pending = still_pending
+        # Replies are grouped by parent once; each comment placed (or cut) then
+        # releases its own replies, so a self-reply chain of any depth and row
+        # order resolves in one step per reply.
+        waiting: dict[str, list[tuple]] = {}
+        for reply in pending:
+            waiting.setdefault(reply[1], []).append(reply)
+        ready = deque(parent for parent in waiting if self._is_settled(parent, tvtime_id_to_comment_id))
+        while ready:
+            for reply in waiting.pop(ready.popleft(), []):
+                self._settle_reply(reply, tvtime_id_to_comment_id)
+                if self._is_settled(reply[0], tvtime_id_to_comment_id):
+                    ready.append(reply[0])
         # Whatever's left replies to a comment that isn't this user's own —
         # can't be attached anywhere without misrepresenting it, so it's
         # dropped rather than filed as a fake root comment.
-        summary["comments_skipped"] += len(pending)
+        self.summary["comments_skipped"] += sum(len(rows) for rows in waiting.values())
+        log_dropped(self.user_id, "comments", self._dropped_replies)
+
+    def _is_settled(self, tvtime_id: str, tvtime_id_to_comment_id: dict[str, int]) -> bool:
+        """Whether a TV Time comment id is imported or cut, so its replies can be placed or cut."""
+        return tvtime_id in tvtime_id_to_comment_id or tvtime_id in self._cut_replies
+
+    def _settle_reply(self, row: tuple, tvtime_id_to_comment_id: dict[str, int]) -> None:
+        """Place, cut or skip one reply whose parent is settled. A reply nested as deep as a
+        posted one may go (MAX_REPLY_DEPTH) is cut with its own replies, as the Renar importer
+        cuts them: they would never be shown."""
+        tvtime_id, parent_tvtime_id, text, created_at = row
+        if parent_tvtime_id in self._cut_replies:
+            self._cut_too_deep(tvtime_id)
+            return
+        parent_comment_id = tvtime_id_to_comment_id[parent_tvtime_id]
+        if text and self._comment_depth[parent_comment_id] + 1 >= MAX_REPLY_DEPTH:
+            self._cut_too_deep(tvtime_id)
+            return
+        comment_id, is_new = self._create_reply(parent_comment_id, text, created_at)
+        if comment_id is None:
+            self.summary["comments_skipped"] += 1
+            return
+        self._comment_depth[comment_id] = self._comment_depth[parent_comment_id] + 1
+        if tvtime_id:
+            tvtime_id_to_comment_id[tvtime_id] = comment_id
+        if is_new:
+            self.summary["comments"] += 1
+
+    def _cut_too_deep(self, tvtime_id: str) -> None:
+        self._cut_replies.add(tvtime_id)
+        self._dropped_replies[_TOO_DEEP] += 1
+        self.summary["comments_skipped"] += 1
 
     def _existing_root(self, title_id: int, key: tuple[int | None, int | None, str]) -> int | None:
         if title_id not in self._title_comment_cache:
@@ -1780,7 +2022,17 @@ class _Import:
             if done % 100 == 0:
                 _set(self.user_id, done=done)
             rewatches.add(self.items_by_tvdb.get(self.name_to_tvdb.get(row.get("tv_show_name") or "") or ""), row)
+        if rewatches.over_limit:
+            _log.warning(
+                "rewatches of user_id=%s left out: the import is limited to %s",
+                self.user_id,
+                MAX_IMPORT_REWATCHES,
+            )
         self.db.flush()
+        # nothing maintains episodes_watched or the current position from the
+        # episode rows (db_triggers.py does not), so the entries that gained
+        # one are synced here, after the rows are written
+        self._sync_progress_for(rewatches.touched)
         # Home orders by last_watched_at, which the rows above don't set
         restamp_last_watched(self.db, self.user_id)
         self.db.commit()
@@ -1815,12 +2067,13 @@ def run(user_id: int, zip_bytes: bytes) -> None:
     except ImportRefusedError as exc:
         _log.warning("TV Time import refused for user_id=%s: %s", user_id, exc)
         _finish_failed(user_id, str(exc), summary)
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        _log.exception("TV Time import failed for user_id=%s", user_id)
         # The real exception (which can include file paths, driver internals,
         # or DB error text) goes to the server log above only — callers only
-        # ever see a generic message via GET /import/status.
+        # ever see a generic message via GET /import/status. A database error
+        # is logged as its summary alone (import_jobs.log_run_failure).
+        import_jobs.log_run_failure(_log, "TV Time import", user_id, error=exc)
         _finish_failed(user_id, "Import failed due to an internal error. Please try again or contact support.", summary)
     finally:
         db.close()

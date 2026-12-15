@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.215537
-Revised: 2026/12/07 15:39:18.124051
+Revised: 2026/12/14 23:41:42.380246
 
 Degraded paths of the cached settings/task-state readers and the TMDB/TVDB
 stores: a failed settings or task-state load (fall back, keep the last good
@@ -136,7 +136,7 @@ def test_task_state_failed_load_is_not_retried_within_the_failure_ttl(client, mo
     monkeypatch.setattr(task_runs, "SessionLocal", _counting_broken_session)
 
     for _ in range(50):
-        assert task_runs.is_enabled(key) is True  # defaults while the table is unreachable
+        assert task_runs.is_enabled(key) is False  # nothing runs while the state never loaded
     assert len(attempts) == 1
 
 

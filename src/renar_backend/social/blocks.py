@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:53.243082
-Revised: 2026/12/09 00:20:14.244478
+Revised: 2026/12/14 04:46:11.324165
 
 User blocks. A block is stored one-way (who blocked whom, because only the
 blocker may undo it) but its effect is symmetric: neither side sees the
@@ -19,7 +19,9 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..database import constraint_failure, is_foreign_key_violation, is_unique_violation
 from ..models import Follow, User, UserBlock
+from .errors import TargetGone
 
 _log = logging.getLogger(__name__)
 
@@ -83,14 +85,25 @@ def block_user(db: Session, blocker_id: int, blocked_id: int) -> bool:
     ).delete(synchronize_session=False)
     try:
         db.commit()
-    except IntegrityError:
-        # the same user's concurrent request made the block first, and its
-        # transaction removed the follows: nothing left to do
+    except IntegrityError as exc:
         db.rollback()
-        _log.info("concurrent block of user %s by user %s: kept the first", blocked_id, blocker_id)
-        return False
+        return _refused_block(exc, blocker_id, blocked_id)
     _log.info("user %s blocked user %s", blocker_id, blocked_id)
     return True
+
+
+def _refused_block(error: IntegrityError, blocker_id: int, blocked_id: int) -> bool:
+    """Why a block's insert was refused. A duplicate on the pair's constraint:
+    the same user's concurrent request made the block first, and its transaction
+    removed the follows, so nothing is left to do (False). The blocked user
+    deleted meanwhile: TargetGone. Any other constraint failure is logged and raised."""
+    if is_unique_violation(error, "uq_user_block_pair"):
+        _log.info("concurrent block of user %s by user %s: kept the first", blocked_id, blocker_id)
+        return False
+    if is_foreign_key_violation(error):
+        raise TargetGone(f"user {blocked_id} was deleted") from error
+    _log.error("block failed on a constraint that is not a duplicate: %s", constraint_failure(error))
+    raise error
 
 
 def unblock_user(db: Session, blocker_id: int, blocked_id: int) -> bool:

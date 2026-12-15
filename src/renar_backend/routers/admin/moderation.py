@@ -2,9 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/07 15:39:10.728607
+Revised: 2026/12/10 02:51:24.322779
 
-Admin moderation: comment review/deletion and banned-IP management.
+Admin moderation: comment review/deletion and banned-IP management. The
+decisions themselves are in moderation/content_measures.py and the unban in
+users/ip_bans.py, shared with the server's commands.
 """
 
 import html
@@ -17,13 +19,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from ...database import get_db
-from ...models import BannedIP, Comment, CommentLike, CommentReport, ModerationAction, Strike, Title, User
-from ...moderation.decisions import Measure, comment_reporters, record_and_notify
+from ...models import BannedIP, Comment, CommentLike, CommentReport, Title, User
+from ...moderation import content_measures
 from ...social.comment_threads import root_scopes
-from ...users import security as _security
+from ...users import ip_bans
 from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, admin_document, avatar_letter, confirm_attr
-from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields, parse_reason
+from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields
+from ._refusal import http_refusals
 from .reports import count_cell, latest_reasons, reasons_cell
 
 router = APIRouter()
@@ -284,23 +287,12 @@ def delete_comment(
     decision: _CommentDecision = Depends(_comment_decision),
     db: Session = Depends(get_db),
 ):
-    admin_user = decision.form.admin_user
     comment = _comment_or_404(db, comment_id)
-    action = ModerationAction.comment_removed
-    measure = Measure(
-        action=action,
-        reason=parse_reason(action, decision.form.reason),
-        moderator=admin_user,
-        user=comment.author,
-        details=decision.form.details,
-        target_id=comment.id,
-        content=comment.text,
-        reporters=comment_reporters(db, comment.id),
-    )
-    record_and_notify(db, measure, background_tasks)
-    db.delete(comment)  # ORM delete cascades the comment's likes, reports and reply subtree
-    db.commit()
-    _log.info("admin=%s deleted comment id=%s author id=%s", admin_user, comment_id, measure.user.id)
+    with http_refusals():
+        author_id = content_measures.delete_comment(
+            db, comment, decision.form.ruling, background_tasks=background_tasks
+        )
+    _log.info("admin=%s deleted comment id=%s author id=%s", decision.form.admin_user, comment_id, author_id)
     return _back_to_comments(decision.user_id)
 
 
@@ -313,26 +305,12 @@ def dismiss_comment_reports(
 ):
     """Keep the comment, clear its reports, and tell each reporter no rule
     was broken (DSA art. 16(5))."""
-    admin_user = decision.form.admin_user
     comment = _comment_or_404(db, comment_id)
-    reporters = comment_reporters(db, comment.id)
-    if not reporters:
-        raise HTTPException(status_code=404, detail="This comment has no reports")
-    action = ModerationAction.comment_report_dismissed
-    measure = Measure(
-        action=action,
-        reason=parse_reason(action, decision.form.reason),
-        moderator=admin_user,
-        user=comment.author,
-        details=decision.form.details,
-        target_id=comment.id,
-        content=comment.text,
-        reporters=reporters,
-    )
-    record_and_notify(db, measure, background_tasks)
-    db.query(CommentReport).filter(CommentReport.comment_id == comment.id).delete(synchronize_session=False)
-    db.commit()
-    _log.info("admin=%s dismissed %d report(s) on comment id=%s", admin_user, len(reporters), comment_id)
+    with http_refusals():
+        told = content_measures.dismiss_comment_reports(
+            db, comment, decision.form.ruling, background_tasks=background_tasks
+        )
+    _log.info("admin=%s dismissed %d report(s) on comment id=%s", decision.form.admin_user, told, comment_id)
     return _back_to_comments(decision.user_id)
 
 
@@ -353,11 +331,7 @@ def unban_ip(
     ban = db.get(BannedIP, ban_id)
     if not ban:
         raise HTTPException(status_code=404, detail="Ban not found")
-    _security.lift_permaban(ban.ip)
-    # The strikes go too: left at the threshold, the next offense would
-    # turn straight into another permanent ban.
-    db.query(Strike).filter(Strike.ip == ban.ip).delete(synchronize_session=False)
-    db.delete(ban)
-    db.commit()
-    _log.info("admin=%s unbanned ip=%s (was: %s)", admin_user, ban.ip, ban.reason)
+    ip, reason = ban.ip, ban.reason
+    ip_bans.lift(db, ip)
+    _log.info("admin=%s unbanned ip=%s (was: %s)", admin_user, ip, reason)
     return RedirectResponse(f"{_P}/bans", status_code=303)

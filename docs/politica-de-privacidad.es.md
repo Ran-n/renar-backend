@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/01 10:28:48.597743
++ Revised: 	2026/12/15 08:07:25.117034
 -->
 
 # Política de privacidad — Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 23 de noviembre de 2026_
+_Última actualización: 13 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -44,6 +44,13 @@ de perfil y una imagen de fondo que subas. Toda imagen subida se recodifica en n
 servidor, lo que elimina los metadatos incrustados, como los datos de la cámara o la
 ubicación.
 
+**Autenticador.** Si activas un autenticador (obligatorio en las cuentas con rol de
+moderador o administrador), guardamos su secreto cifrado (AES-256-GCM, con una clave
+guardada fuera de la base de datos), el intervalo del último código que usaste (para que el
+mismo código no pueda usarse dos veces) y tus diez códigos de recuperación solo como hashes,
+cada uno marcado en cuanto se usa. Desactivar el autenticador, o eliminar tu cuenta, los
+borra.
+
 **Datos de la biblioteca.** Los títulos que sigues, su estado de visionado y cuándo cambió cada estado, tus valoraciones
 (incluidas las valoraciones por temporada y por episodio), notas, un enlace opcional que
 asocies a una entrada, favoritos, el progreso por episodio, y tu historial de visionados y
@@ -51,6 +58,11 @@ de re-visionados con sus fechas, el desfase horario (respecto a UTC) de tu dispo
 personalizados (una función premium), esa imagen también se almacena. También tus listas y
 las notificaciones dentro de la aplicación que creamos sobre nuevos episodios y estrenos de
 los títulos que sigues.
+
+En los libros: las páginas que has leído, el número de páginas de tu ejemplar si lo indicas,
+qué edición tienes (si la eliges, escribes o escaneas su ISBN, o la deducimos nosotros) y tus
+relecturas. Los datos de una edición (ISBN, editorial, año, idioma, número de páginas) vienen
+de Open Library y los comparten todos los que tienen esa edición.
 
 **Importaciones.** Si importas una exportación de TV Time o de Renar, leemos el archivo para
 crear tus entradas de biblioteca, listas y comentarios, y no conservamos el archivo en sí.
@@ -95,6 +107,10 @@ guarda en tu dispositivo tu token de inicio de sesión y algunos ajustes para qu
 sesión iniciada; esto es estrictamente necesario para el servicio que solicitaste. Cloudflare
 puede establecer cookies de seguridad estrictamente necesarias.
 
+**Cámara.** En Android, la aplicación puede usar tu cámara para escanear el código de barras
+de un libro, solo cuando se lo pides. El código se lee en tu teléfono: no se guarda ni se
+envía ninguna foto, solo el ISBN leído, que luego se busca como uno escrito.
+
 ## Por qué tratamos estos datos y con qué base jurídica
 
 - **Para prestar el servicio** (tu cuenta, la confirmación del correo electrónico, la biblioteca, las listas, las funciones sociales, las importaciones, las exportaciones, las notificaciones, las funciones premium y las preferencias): es necesario para ejecutar el contrato que tenemos contigo (artículo 6, apartado 1, letra b), del RGPD).
@@ -130,16 +146,26 @@ obliga a compartirlos. No vendemos tus datos ni los compartimos con nadie más.
 
 ## Servicios de terceros que usamos para obtener metadatos de contenido
 
-Para mostrar pósteres, títulos, listas de episodios y otros metadatos de las películas y series
-que sigues, nuestro servidor consulta:
+Para mostrar pósteres, títulos, listas de episodios y otros metadatos de las películas, series y
+libros que sigues, nuestro servidor consulta:
 
 - **The Movie Database (TMDB)**
 - **TheTVDB**: se usa solo como alternativa para identificar títulos que TMDB no puede hacer coincidir, sobre todo durante las importaciones de TV Time
+- **Open Library** (del Internet Archive): para los libros, el texto que escribes al buscar un libro, el ISBN que escribes o escaneas y los identificadores de los libros, ediciones y portadas que abres
+- **Wikidata** (de la Fundación Wikimedia): para saber qué películas y series se basan en qué libros, solo con los identificadores de esos títulos
 
 Estas consultas se hacen por título o identificador, no por tu información personal de la cuenta:
 no enviamos tu correo electrónico, tu nombre de usuario ni tu contraseña a estos servicios, y las
 imágenes las descarga nuestro servidor, de modo que tu dispositivo no contacta con ellos. Las
 políticas de privacidad de estos servicios rigen cómo tratan las peticiones que les enviamos.
+
+**Comprobación de actualizaciones desde tu dispositivo.** La aplicación de escritorio
+(Windows, Linux y macOS) comprueba si hay una versión más reciente preguntando directamente a
+GitHub (api.github.com) y GitLab (gitlab.com), no a nuestro servidor, y descarga de ahí la
+actualización. Esas peticiones llevan tu dirección IP y la versión de la aplicación (como
+`User-Agent: Renar/<versión>`), nunca los datos de tu cuenta. La aplicación de Android
+pregunta a nuestro servidor. Las políticas de privacidad de GitHub y GitLab rigen esas
+peticiones.
 
 ## Cuánto tiempo los conservamos
 
@@ -151,7 +177,7 @@ políticas de privacidad de estos servicios rigen cómo tratan las peticiones qu
 - **Registros de abuso relativos a direcciones IP:** los contadores de infracciones se eliminan 30 días después de la última infracción; los bloqueos permanentes duran hasta que los levantemos.
 - **Archivos de registro del servidor:** se crea un archivo nuevo cada día y se elimina a los 30 días.
 - **Copias de seguridad:** las copias diarias de la base de datos se conservan 14 días, en el servidor y en una copia bajo nuestro control en la UE, de modo que los datos eliminados desaparecen de ellas en un plazo de 14 días.
-- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta.
+- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta, salvo las decisiones de moderación que le afecten, durante el plazo indicado arriba.
 
 ## Tus derechos
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/12/09 00:20:14.335767
+Revised: 2026/12/14 22:43:31.549641
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -17,16 +17,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
-from ..catalog.titles import TitleSpec, find_or_create_title, find_title
-from ..database import get_db
+from ..database import constraint_failure, get_db, is_unique_violation
 from ..models import Review, ReviewLike, ReviewReport, ReviewWhitelist, User
 from ..schemas import ReportCreate, ReviewCreate, ReviewOut, ReviewUpdate
 from ..social.blocks import hidden_filter, is_hidden
+from ..social.errors import TargetGone
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
-from .title_query import TitleQuery
+from .title_query import TitleQuery, find_named_title, find_or_create_named_title
 
 router = APIRouter(prefix="/media", tags=["reviews"])
 _log = logging.getLogger(__name__)
@@ -48,14 +48,6 @@ def reviewer_ids(db: Session, user_ids: Iterable[int]) -> set[int]:
     return {r[0] for r in rows}
 
 
-def _require_target(tmdb_id: int | None, title: str | None) -> None:
-    if tmdb_id is None and not title:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Provide tmdb_id or title",
-        )
-
-
 def _review_out(review: Review, me: User, reviewer_user_ids: set[int]) -> dict:
     return {
         "id": review.id,
@@ -74,17 +66,24 @@ def _review_out(review: Review, me: User, reviewer_user_ids: set[int]) -> dict:
     }
 
 
-def _resolve_target(db: Session, where: TitleQuery):
-    _require_target(where.tmdb_id, where.title)
-    if where.tmdb_id is not None and not where.title:
-        target = find_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id))
-        if target is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Provide title for a tmdb_id not seen before",
-            )
-        return target
-    return find_or_create_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id, title=where.title))
+def _with_relations(query):
+    """The review query with what _review_out reads, loaded for the whole list at once:
+    the author, the likes and each liker (for the banned check), and the reports. One
+    query each, not one per review or per like."""
+    return query.options(
+        selectinload(Review.author),
+        selectinload(Review.likes).selectinload(ReviewLike.user),
+        selectinload(Review.reports),
+    )
+
+
+def _loaded_review(db: Session, review_id: int) -> Review:
+    """One review with what _review_out reads, re-read after a write expired it.
+    404 when it was deleted right after that write's commit."""
+    review = _with_relations(db.query(Review)).filter(Review.id == review_id).one_or_none()
+    if review is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return review
 
 
 @router.get("/reviews", response_model=list[ReviewOut])
@@ -93,21 +92,10 @@ def list_reviews(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    _require_target(where.tmdb_id, where.title)
-    target = find_title(db, TitleSpec(where.media_type, tmdb_id=where.tmdb_id, title=where.title))
+    target = find_named_title(db, where)
     if target is None:  # nobody has tracked or reviewed this title yet
         return []
-    query = (
-        db.query(Review)
-        # likes and reports too: one extra query each for the whole list,
-        # not one per review
-        .options(
-            selectinload(Review.author),
-            selectinload(Review.likes).selectinload(ReviewLike.user),
-            selectinload(Review.reports),
-        )
-        .filter(Review.title_id == target.id)
-    )
+    query = _with_relations(db.query(Review)).filter(Review.title_id == target.id)
     query = query.filter(hidden_filter(db, me.id, Review.user_id))
     # Not paged on purpose: one review per user and title (uq_review_user_title),
     # and only admin-whitelisted reviewers write them, so a title has at most as
@@ -126,7 +114,7 @@ def create_review(
 ):
     if not is_whitelisted_reviewer(me.id, db):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not on the reviewer whitelist")
-    target = _resolve_target(db, where)
+    target = find_or_create_named_title(db, where)
     existing = db.query(Review).filter(Review.user_id == me.id, Review.title_id == target.id).first()
     if existing is not None:
         raise HTTPException(
@@ -137,17 +125,19 @@ def create_review(
     db.add(review)
     try:
         db.commit()
-    except IntegrityError:
+    except IntegrityError as exc:
         db.rollback()
+        if not is_unique_violation(exc, "uq_review_user_title"):
+            _log.error("writing a review failed on a constraint that is not a duplicate: %s", constraint_failure(exc))
+            raise
         # Two simultaneous submissions from the same reviewer raced past the
         # SELECT check above — surface the same 409 as the pre-commit path.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="You already reviewed this title — edit your existing review instead",
         ) from None
-    db.refresh(review)
-    # already checked above — no second query needed for this single-user case
-    return _review_out(review, me, {review.user_id})
+    # the duplicate was checked above; one re-read loads the saved review with the relations _review_out reads
+    return _review_out(_loaded_review(db, review.id), me, {review.user_id})
 
 
 @router.patch("/reviews/{review_id}", response_model=ReviewOut)
@@ -167,7 +157,7 @@ def update_review(
     review.text = data.text
     review.rating = data.rating
     db.commit()
-    db.refresh(review)
+    review = _loaded_review(db, review_id)
     return _review_out(review, me, {review.user_id})
 
 
@@ -192,7 +182,11 @@ def _set_reaction(db: Session, review_id: int, me: User, *, value: int) -> None:
     review = db.get(Review, review_id)
     if review is None or is_hidden(db, me.id, review.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    set_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=value)
+    target = ReactionTarget(ReviewLike, ReviewLike.review_id, review_id, "uq_review_like")
+    try:
+        set_reaction(db, target, me.id, value=value)
+    except TargetGone:  # the review was deleted between the check above and the write
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
 
 
 @router.post("/reviews/{review_id}/like", status_code=status.HTTP_204_NO_CONTENT)
@@ -210,7 +204,7 @@ def unlike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=LIKE)
+    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id, "uq_review_like"), me.id, value=LIKE)
 
 
 @router.post("/reviews/{review_id}/dislike", status_code=status.HTTP_204_NO_CONTENT)
@@ -228,7 +222,9 @@ def undislike_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    clear_reaction(db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id), me.id, value=DISLIKE)
+    clear_reaction(
+        db, ReactionTarget(ReviewLike, ReviewLike.review_id, review_id, "uq_review_like"), me.id, value=DISLIKE
+    )
 
 
 @router.post("/reviews/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -245,12 +241,11 @@ def report_review(
     if review.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own review")
     reason = data.reason if data else ""
-    add_report(
-        db,
-        ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id),
-        me.id,
-        reason=reason,
-    )
+    target = ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id, "uq_review_report")
+    try:
+        add_report(db, target, me.id, reason=reason)
+    except TargetGone:  # the review was deleted between the check above and the write
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
 
 
 @router.delete("/reviews/{review_id}/report", status_code=status.HTTP_204_NO_CONTENT)
@@ -259,4 +254,8 @@ def unreport_review(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    remove_report(db, ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id), me.id)
+    remove_report(
+        db,
+        ReportTarget(ReviewReport, ReviewReport.review_id, review_id, ReviewReport.reporter_id, "uq_review_report"),
+        me.id,
+    )

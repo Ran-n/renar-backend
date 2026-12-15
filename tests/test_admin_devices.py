@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/09 10:41:11.085641
+Revised: 2026/12/13 21:54:03.451167
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -162,3 +162,18 @@ def test_signing_in_again_with_the_password_still_works(client, enrolled, clock)
     client.cookies.clear()
     clock.tick()
     assert sign_in(client, code=enrolled.at(clock.now)).status_code == 303
+
+
+def test_confirming_a_phone_that_is_not_there_changes_nothing(client, enrolled, clock, issued, pairing):
+    r = client.post("/admin/devices/999999/acknowledge", follow_redirects=False)
+    assert (r.status_code, r.headers["location"]) == (303, "/admin/")
+
+
+def test_a_full_pairing_store_is_a_page_saying_so_not_a_500(client, enrolled, clock, monkeypatch):
+    def full(user_id: int) -> str:
+        raise admin_devices.DeviceRefused("too many pending codes")
+
+    monkeypatch.setattr(admin_devices, "new_pairing_code", full)
+    clock.tick()
+    r = client.post("/admin/devices/pair-code", data={"code": enrolled.at(clock.now)})
+    assert r.status_code == 503 and "Too many pairings are waiting" in r.text

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 18:02:59.879081
-Revised: 2026/12/08 18:02:59.879081
+Revised: 2026/12/14 04:36:22.574984
 
 Migration 95aea857ab64: stored e-mail addresses become lower-case and trimmed
 (the form sign-in looks for), a clash between two accounts stops the
@@ -56,3 +56,15 @@ def test_two_accounts_that_would_share_an_address_stop_the_migration(scratch):
         scratch.migrate("upgrade", _AFTER)
 
     assert sorted(scratch.scalars("SELECT email FROM users")) == ["Same@Example.com", "same@example.com"]
+
+
+def test_the_downgrade_keeps_the_lowercased_addresses(scratch):
+    """The downgrade drops the CHECKs so an older release can write addresses again;
+    the lower-casing stays (it can't be undone, and no older code needs capitals back)."""
+    scratch.migrate("upgrade", _BEFORE)
+    scratch.insert("users", username="old", email=" Old.Account@Example.COM ", password_hash="x")
+    scratch.migrate("upgrade", _AFTER)
+
+    scratch.migrate("downgrade", _BEFORE)
+
+    assert scratch.scalars("SELECT email FROM users WHERE username = 'old'") == ["old.account@example.com"]

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:19.074462
-Revised: 2026/12/07 15:39:18.827932
+Revised: 2026/12/15 08:07:44.457012
 
 update_check in tarball mode (a project without .git): every state the
 Server Update page can show against a fake release feed, prepare()'s
@@ -40,7 +40,7 @@ def forge(tmp_path, monkeypatch):
     forge = FakeForge(tmp_path)
     trust_test_key(monkeypatch)
     monkeypatch.setattr(update_check, "_http", forge.client)
-    monkeypatch.setattr(update_check.settings, "update_release_url", FEED_URL)
+    monkeypatch.setattr(update_check.settings, "update_feeds", [FEED_URL])
     return forge
 
 
@@ -142,10 +142,10 @@ def test_unparseable_running_version_blocks(project):
 def test_feed_http_error_blocks_with_retry(project, forge, caplog):
     forge.feed_status = 503
     st = update_check.check("0.1.0")
-    assert st.blocked_reason.startswith("Couldn't check for updates:")
+    assert st.blocked_reason.startswith("Couldn't check for updates (forge.test:")
     assert st.retryable
     assert not st.available
-    assert "release lookup" in caplog.text
+    assert "release feed forge.test is unusable" in caplog.text
 
 
 def test_feed_unreachable_blocks_with_retry(project, monkeypatch):
@@ -163,9 +163,8 @@ def test_feed_unreachable_blocks_with_retry(project, monkeypatch):
 @pytest.mark.parametrize(
     ("feed", "reason"),
     [
-        ({"message": "Not Found"}, "without a tag_name"),
-        ([], "without a tag_name"),
         ({"tag_name": "nightly", "assets": []}, "not a release version"),
+        ({"tag_name": "v0.\u00b2.0", "assets": []}, "not a release version"),  # a digit to isdigit, not to int
         ({"tag_name": "v0.2.0", "assets": []}, "has no renar_backend-0.2.0.tar.gz"),
     ],
 )
@@ -174,6 +173,14 @@ def test_unusable_release_blocks(project, forge, feed, reason):
     st = update_check.check("0.1.0")
     assert reason in st.blocked_reason
     assert not st.retryable
+
+
+@pytest.mark.parametrize("feed", [{"message": "Not Found"}, []])
+def test_a_feed_without_a_tag_counts_as_a_forge_that_failed(project, forge, feed):
+    forge.feed = feed
+    st = update_check.check("0.1.0")
+    assert "the answer has no tag_name" in st.blocked_reason
+    assert st.retryable
 
 
 def test_release_without_checksum_blocks(project, forge):
@@ -420,3 +427,11 @@ def test_mark_result_seen_logs_when_missing(tmp_path, monkeypatch, caplog):
     monkeypatch.setattr(update_check, "REPO", tmp_path)
     update_check.mark_result_seen()
     assert "could not mark" in caplog.text
+
+
+def test_the_old_single_feed_setting_is_ignored_with_a_warning(project, forge, monkeypatch, caplog):
+    monkeypatch.setattr(update_check.settings, "update_release_url", "https://elsewhere.test/latest")
+    st = update_check.check("0.1.0")
+    assert st.latest_version == "0.2.0"  # read from UPDATE_FEEDS, not the old URL
+    assert "UPDATE_RELEASE_URL is ignored" in caplog.text
+    assert not [url for url in forge.requests if "elsewhere" in url]

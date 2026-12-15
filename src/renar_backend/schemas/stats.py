@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:53.854209
-Revised: 2026/11/30 00:50:20.603189
+Revised: 2026/12/10 05:47:32.956516
 
 Stats and ranking response schemas.
 """
@@ -43,6 +43,11 @@ class StatsOut(BaseModel):
     shows_watching: int
     total_items: int
     favorites: int
+    # books (item 74): finished readings (rereads included), books being
+    # read, and pages read (every book's pages_read, plus each reread's pages)
+    books_read: int = 0
+    books_reading: int = 0
+    pages_read: int = 0
     avg_rating: int | None = None
     rating_distribution: dict[str, int]
     episodes_last_7_days: int

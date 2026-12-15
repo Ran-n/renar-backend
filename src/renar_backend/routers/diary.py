@@ -2,13 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.482192
-Revised: 2026/12/07 15:39:11.251787
+Revised: 2026/12/15 10:24:28.440121
 
-Diary: the caller's watch log, newest first — every watched episode and
-every watched film, each with the date it was watched and its rating.
+Diary: the caller's watch log, newest first — every watched episode, every
+watched film and every finished book, each with its date and its rating.
 
-One row per watched episode (`episode_watches`) and one per watched film
-(`media_items.last_watched_at`). A rewatch never adds a second one: a film
+One row per watched episode (`episode_watches`), one per watched film and
+one per finished book (`media_items.last_watched_at`). A rewatch never adds a second one: a film
 moves to its latest date, an episode keeps the date it was first watched. A
 show as a whole has no entry of its own: finishing it is already the entry
 of its last episode.
@@ -26,7 +26,8 @@ from sqlalchemy.orm import Session, joinedload
 from ..constants import MAX_UTC_OFFSET_MINUTES
 from ..database import get_db
 from ..models import Episode, EpisodeWatch, LibraryEntry, MediaType, Title, User, WatchEvent, WatchStatus
-from ..schemas import DiaryEntryOut
+from ..schemas import PG_INT32_MAX, DiaryEntryOut
+from ..schemas.media import APP_LANGUAGE
 from ..tmdb.tmdb_store import localized_titles, warm_title_translations
 from ..users.auth import get_current_user
 
@@ -35,6 +36,9 @@ _log = logging.getLogger(__name__)
 
 EPISODE = "episode"
 FILM = "film"
+BOOK = "book"
+# The kinds watched (read) as a whole: one diary row per finished title (item 74).
+_WHOLE_ITEM_KINDS = {FILM: MediaType.film, BOOK: MediaType.book}
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 100
 # how many not-yet-translated titles one request may queue for background
@@ -91,7 +95,8 @@ def _episode_watches(user_id: int):
     )
 
 
-def _film_watches(user_id: int):
+def _whole_item_watches(user_id: int, kind: str):
+    """A finished film's or book's one diary row (``kind`` FILM or BOOK)."""
     # a film's clock is that of its newest whole-film watch event (item 59)
     newest_event = (
         select(WatchEvent.utc_offset_minutes)
@@ -109,7 +114,7 @@ def _film_watches(user_id: int):
     newest_event_provider = newest_event.with_only_columns(WatchEvent.provider_id).scalar_subquery()
     return (
         select(
-            literal(FILM, String).label("kind"),
+            literal(kind, String).label("kind"),
             LibraryEntry.id.label("item_id"),
             cast(null(), Integer).label("season"),
             cast(null(), Integer).label("episode"),
@@ -124,9 +129,9 @@ def _film_watches(user_id: int):
         .join(Title, Title.id == LibraryEntry.title_id)
         .where(
             LibraryEntry.user_id == user_id,
-            Title.media_type == MediaType.film,
-            # last_watched_at is also stamped when a film is merely started
-            # ("watching"); only a completed film counts as watched
+            Title.media_type == _WHOLE_ITEM_KINDS[kind],
+            # last_watched_at is also stamped when a film or book is merely
+            # started ("watching"); only a completed one counts as watched
             LibraryEntry.status == WatchStatus.completed,
             LibraryEntry.last_watched_at.is_not(None),
         )
@@ -134,11 +139,11 @@ def _film_watches(user_id: int):
 
 
 def _watch_rows(user_id: int, kind: str | None, window: _Window):
-    """One SELECT over both sources, as (kind, item_id, season, episode,
+    """One SELECT over every source, as (kind, item_id, season, episode,
     watched_at, rating, row_id) rows, limited to `window`."""
     since, until, utc_offset_minutes = window.since, window.until, window.utc_offset
     end_utc_offset_minutes = window.utc_offset if window.end_utc_offset is None else window.end_utc_offset
-    sources = {EPISODE: _episode_watches(user_id), FILM: _film_watches(user_id)}
+    sources = {EPISODE: _episode_watches(user_id), **{k: _whole_item_watches(user_id, k) for k in _WHOLE_ITEM_KINDS}}
     rows = union_all(*([sources[kind]] if kind else sources.values())).subquery("watches")
     query = select(rows)
     if since is not None:
@@ -172,7 +177,7 @@ class _DiaryQuery:
 
 
 def _paging(
-    page: int = Query(default=1, ge=1),
+    page: int = Query(default=1, ge=1, le=PG_INT32_MAX),  # the OFFSET it makes must fit a bigint
     page_size: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
 ) -> _Paging:
     return _Paging(page, page_size)
@@ -190,8 +195,8 @@ def _diary_window(
 def _diary_query(
     paging: _Paging = Depends(_paging),
     window: _Window = Depends(_diary_window),
-    kind: Literal["film", "episode"] | None = Query(default=None, alias="type"),
-    lang: str | None = Query(default=None, max_length=10),
+    kind: Literal["film", "episode", "book"] | None = Query(default=None, alias="type"),
+    lang: str | None = Query(default=None, pattern=APP_LANGUAGE),
 ) -> _DiaryQuery:
     return _DiaryQuery(paging, window, kind, lang)
 
@@ -210,7 +215,10 @@ def _diary_entries(db: Session, rows) -> dict[int, LibraryEntry]:
 
 
 def _diary_episode_names(db: Session, rows, entries: dict[int, LibraryEntry]) -> dict:
-    episode_keys = {(entries[r.item_id].title_id, r.season, r.episode) for r in rows if r.kind == EPISODE}
+    # An entry deleted between the two reads of list_diary is missing from `entries`: its row is left out.
+    episode_keys = {
+        (entries[r.item_id].title_id, r.season, r.episode) for r in rows if r.kind == EPISODE and r.item_id in entries
+    }
     if not episode_keys:
         return {}
     return {
@@ -230,7 +238,8 @@ def _diary_translations(
         return {}
     title_ids = sorted({e.title_id for e in entries.values()})
     translations = localized_titles(db, title_ids, lang)
-    missing = [tid for tid in title_ids if tid not in translations]
+    translatable = {e.title_id for e in entries.values() if e.title_ref.tmdb_id is not None}  # TMDB titles only
+    missing = [tid for tid in title_ids if tid not in translations and tid in translatable]
     if missing:
         background_tasks.add_task(warm_title_translations, missing[:_MAX_WARMUP_PER_REQUEST], lang)
     return translations
@@ -242,7 +251,6 @@ def _diary_item(row, entry: LibraryEntry, translations: dict[int, str], *, episo
         "type": row.kind,
         "item_id": entry.id,
         "title_id": title.id,
-        "tmdb_id": title.tmdb_id,
         "media_type": title.media_type,
         "title": translations.get(title.id) or title.title,
         "poster_url": entry.poster_url,
@@ -265,9 +273,9 @@ def list_diary(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """The caller's watched episodes and films, newest first.
+    """The caller's watched episodes and films and finished books, newest first.
 
-    `type` keeps only films or only episodes; `from`/`to` keep only watches
+    `type` keeps only films, only episodes or only books; `from`/`to` keep only watches
     on those days (both included). A watch's day is the local day of its own
     offset (`utc_offset_minutes`, null when unknown); a watch without one
     uses `utc_offset`. Without offsets, the days are UTC days unless `utc_offset`
@@ -291,4 +299,9 @@ def list_diary(
     entries = _diary_entries(db, rows)
     episode_names = _diary_episode_names(db, rows, entries)
     translations = _diary_translations(db, background_tasks, entries, lang=query.lang)
-    return [_diary_item(row, entries[row.item_id], translations, episode_names=episode_names) for row in rows]
+    # an entry deleted between the two reads has no row to show: it is left out
+    return [
+        _diary_item(row, entries[row.item_id], translations, episode_names=episode_names)
+        for row in rows
+        if row.item_id in entries
+    ]

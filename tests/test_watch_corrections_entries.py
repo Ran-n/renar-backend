@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:44:26.514127
-Revised: 2026/12/07 15:39:19.108629
+Revised: 2026/12/14 04:46:11.702010
 
 Item 63, per scenario: relinks, merges, deletes and accounts. After each change, the trigger-kept
-total equals the from-scratch total (_total_watch_minutes_by_user)."""
+total equals the from-scratch total (total_watch_minutes_by_user)."""
 
 import pytest
 from _correction_helpers import assert_agrees, make_entry, make_show, make_user, make_watches

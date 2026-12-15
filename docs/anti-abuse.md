@@ -1,12 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/09 09:52:24.088164
++ Revised: 	2026/12/15 08:33:53.631181
 -->
 
 # Anti-abuse system
 
-Implemented in `src/renar_backend/security.py`, wired in as middleware in
+Implemented in `src/renar_backend/users/security.py`, wired in as middleware in
 `main.py`. This exists because the API is exposed to the open internet and
 attracts constant scanner/bot traffic, while still needing to never punish a
 real user. Everything below is tuned around one rule: **many legitimate users
@@ -15,9 +15,10 @@ response to too much traffic is always a throttle, not a ban. Bans are
 reserved for behavior no legitimate client can produce by accident.
 
 State is all in-memory (a single dict/deque per tracker), which matches a
-single-process deployment — restarting clears temporary bans, and a scanner
-re-earns them within seconds. Permanent bans are the exception: they're
-persisted in the `banned_ips` table so they survive a restart. If this ever
+single-process deployment — restarting clears the counters and the probe and
+flood windows. Bans are not: permanent ones are persisted in the
+`banned_ips` table, and an active temporary ban is reloaded from the
+`strikes` table (layer 5), so both survive a restart. If this ever
 scales to multiple workers/processes, this state needs to move to Redis or
 similar so all workers see the same counters.
 
@@ -32,8 +33,10 @@ these is a scanner fingerprinting the server. One hit permabans the IP
 (`permaban()`), persisted to the `banned_ips` table, and returns a plain
 `404` so the scanner doesn't learn it hit a trap. The one exception: a
 request a browser marks `Sec-Fetch-Site: cross-site` (an image or link on
-another site's page) gets the same `404` but no ban, or any web page could
-ban its visitors from the API.
+another site's page) gets the same `404` and is neither banned nor counted
+as a probe, or any web page could ban its visitors from the API (an image per
+trap path is enough). The header is the client's to set, so a scanner that
+sends it skips this trap; the throttle and the flood ban still apply to it.
 Review or lift these bans at `<ADMIN_PATH>/bans`.
 
 `robots.txt` advertises `Disallow: /internal/` specifically as bait: well-
@@ -75,12 +78,23 @@ window:
 
 Every endpoint that takes a password or a code (`_AUTH_PATHS`: login,
 register, both confirm-email endpoints, resend-confirmation,
-change-unconfirmed-email, change_password and the web account-deletion form)
+change-unconfirmed-email, change_password, the web account-deletion form, the
+login's code step and the authenticator's confirm, recovery-codes and disable)
 gets an additional, tighter per-IP budget (`AUTH_RATE_LIMIT_PER_MINUTE`,
 default 30/min) since each request there is a credential guess or account
 creation. Registration also has an hourly cap
 per IP (`REGISTER_PER_HOUR_PER_IP`, default 20/hour) to blunt bulk
 signups.
+
+The signup's live username check (`GET /auth/username-available`, asked as
+the name is typed) has a per-IP budget of its own
+(`USERNAME_CHECK_PER_MINUTE`, default 60/min), refused with 429 and
+`Retry-After` and logged once per burst. It is kept apart from the auth
+budget on purpose: a person typing a name makes several checks, and those
+must never use up the attempts the **Create account** button needs. It is
+not a password step, so it never strikes or bans. The answer for a taken
+name and for one still in its cooldown is the same, so the check doesn't
+reveal which names were just released.
 
 Temporary bans escalate: the duration is `BAN_MINUTES * 2^(offense count - 1)`,
 capped at 24 hours, and the offense count resets if the IP has behaved for
@@ -108,7 +122,7 @@ budget never refuses: a wrong password over it waits
 owner out from elsewhere. The wait holds no database connection, and at most
 4 waits run at once per process (`_MAX_PENALTY_WAITS`); a wrong password past
 that cap gets the same `401` at once, without the delay. The two guesses that run only after the password was
-proven (the admin code step, and `/auth/change_password`) keep the account-wide
+proven (an authenticator code, and `/auth/change_password`) keep the account-wide
 refusal, since a stranger can't reach them.
 
 The 4-wait cap matters only for distributed guessing. One address is admitted
@@ -128,18 +142,27 @@ independent trackers:
   address, by a fixed delay: blunts distributed credential stuffing (many IPs,
   one target account), while a right password always signs in, so a griefer
   spraying failures can't lock the owner out. Refusal at this layer applies
-  only to the admin code step and `/auth/change_password`.
+  only to authenticator codes and `/auth/change_password`.
 
 A successful login clears both trackers for that account immediately; so
 does "Reset sign-in rate limit" in the admin panel, for every budget of the account.
 
-The admin sign-in's code step (`POST <ADMIN_PATH>/login/code`) has a budget
-of its own, keyed by the account's id, through the same two trackers. Only
-someone who already passed the password step reaches it, so this budget is
-what stops them from spreading authenticator or recovery-code guesses over
-many addresses (each address also gets a strike, layer 5). Out of budget,
-the code page answers `429` and asks to wait, without checking the code; a
-right code clears the budget.
+Authenticator codes have a budget of their own per account
+(`authenticator_code_subject`, keyed by the account's id), through the same two
+trackers, shared by every place that takes one: the app's code step
+(`POST /auth/login/code`), the admin sign-in's (`POST <ADMIN_PATH>/login/code`),
+the set-up's confirming code, and the codes asked for while signed in (new
+recovery codes, turning it off, `change_password`, the account-deletion page,
+the panel's Phones and Security pages). They all guess at one secret, so
+spreading guesses over the app and the panel buys nothing. Only someone who
+already passed the password step reaches them, so both trackers refuse
+(`reserve_guess`): out of budget the answer is `429` ("Too many failed sign-in
+attempts. Please try again later." in the app) without checking the code. A
+wrong code also goes through `note_login_failure`, like a wrong password. A
+right code clears the budget; a right code whose 30-second step was already
+used is refused but costs nothing (`refund_guess`), since typing it proves the
+secret. The admin sign-in's code step also strikes the address (layer 5); the
+app's doesn't, like the app's wrong password.
 
 ### 5. Repeat-offender strikes — persisted escalation to a permaban
 
@@ -150,9 +173,9 @@ with no new offense resets that IP's streak back to a count of 1.
 
 Because strikes are persisted (not in-memory like the counters above), an
 offender who waits out a restart doesn't get a clean slate — `count` and
-the active `banned_until` are reloaded from the DB on startup. Once `count`
-reaches `STRIKE_BAN_THRESHOLD` (default 5), the next offense converts the
-temporary ban into a permanent one (same mechanism as the honeypot bans in
+the active `banned_until` are reloaded from the DB on startup. The offense
+that brings `count` to `STRIKE_BAN_THRESHOLD` (the 5th by default) is a
+permanent ban instead of a temporary one (same mechanism as the honeypot bans in
 layer 1). Rows untouched for 30 days are pruned automatically so the table
 doesn't grow unbounded from one-off offenders. Manage strikes/permabans
 from `<ADMIN_PATH>/bans`; lifting a ban there also deletes the IP's strikes,
@@ -175,7 +198,11 @@ typed into Pair a phone, banned the admin's address for an hour. An IP in Exempt
 never gets one, so keep the operator's own IP there, but only a fixed IP of
 the operator's own: a VPN or Cloudflare WARP exit address is shared with
 strangers, who would then be exempt too (an operator IP added in December
-2026 was taken out again for that reason). Locked out anyway (an
+2026 was taken out again for that reason). A browser's built-in VPN can
+change the address a request comes from without the rest of the machine
+noticing; `https://www.cloudflare.com/cdn-cgi/trace` shows `warp=on` and the
+exit address for the browser or device it's opened in.
+Locked out anyway (an
 IP that changed, say)? `uv run admin-unban <ip>` on the server host deletes
 the IP's `banned_ips` and `strikes` rows; then restart the server, which
 holds a copy of active bans in memory.
@@ -190,10 +217,10 @@ holds a copy of active bans in memory.
   Turnstile widget page and the web account-deletion page
   (`/auth/account-deletion`: its own inline style and a form posting to
   itself, no scripts) each get their own narrow policy.
-- **TMDB image proxy budget** (`media/fetch_budget.py`) — `/tmdb/image/...`
-  is public and stores every image it fetches, so each IP may make it fetch
+- **Picture budget** (`media/fetch_budget.py`) — `/images/...` (the catalog's
+  pictures) is public and stores every image it fetches, so each IP may make it fetch
   at most 2000 images it doesn't have yet per hour (`IMAGE_FETCHES_PER_HOUR`
-  in `routers/tmdb.py`; cached images are free, exempt IPs unlimited), and a
+  in `routers/catalog_images.py`; cached images are free, exempt IPs unlimited), and a
   name TMDB answers 404 for is not asked again for an hour. Over budget the
   proxy answers 429 with `Retry-After: 600`.
 - **`OriginCheckMiddleware`** — rejects cross-site browser requests (mismatched
@@ -232,8 +259,11 @@ Service Auth) lets through. The server hands it to the phone inside the
 pairing QR code (`CF_ACCESS_PHONE_CLIENT_ID` / `_SECRET`). It only opens
 Cloudflare's door: the phone still signs a one-use challenge with its own
 key, and every refused pairing or phone sign-in (`/devices/pair`,
-`/devices/challenge`, `/devices/session`) answers one
-`401 {"detail": "Refused"}` and counts as a strike, like a failed sign-in.
+`/devices/session`) answers one `401 {"detail": "Refused"}` and counts as a
+strike, like a failed sign-in. `/devices/challenge` answers no id differently:
+a refusal there (an unknown or banned device id, or no room for its challenge)
+gets `200 {"challenge": …}` with a random challenge that never verifies, and
+the same strike, so the route can't be used to find which device ids are paired.
 
 **Rotating the service token:** it expires a year after it was made, and
 `--publish` then stops with "Cloudflare Access blocked the upload". Create a

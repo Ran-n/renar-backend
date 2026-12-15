@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.927158
-Revised: 2026/12/07 15:39:15.584191
+Revised: 2026/12/13 21:56:42.790054
 
 GET /diary: the caller's watched episodes and films, newest first, with
 type and date filters and paging.
@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
@@ -97,8 +98,8 @@ def test_diary_lists_episodes_and_films_newest_first(client, alice):
     """Episodes and films share one list ordered by watch date, each with
     its own rating and the fields the client needs to open the title."""
     _, headers = alice
-    show = _show(client, headers, tmdb_id=70523)
-    film = _film(client, headers, tmdb_id=949)
+    show = _show(client, headers, title_id=catalog_title_id("tv_show", 70523, "Dark"))
+    film = _film(client, headers, title_id=catalog_title_id("film", 949, "Heat"))
     _watch(client, headers, _EpisodeRef(show["id"], 1, 1), rating=80)
     _watch(client, headers, _EpisodeRef(show["id"], 1, 2))
     client.patch(f"/media/{film['id']}", json={"rating": 95}, headers=headers)
@@ -112,7 +113,7 @@ def test_diary_lists_episodes_and_films_newest_first(client, alice):
     assert newest["rating"] is None
     assert oldest["rating"] == 80
     assert oldest["item_id"] == show["id"]
-    assert oldest["tmdb_id"] == 70523
+    assert oldest["title_id"] == catalog_title_id("tv_show", 70523)
     assert oldest["media_type"] == "tv_show"
     assert film_entry["rating"] == 95
     assert film_entry["item_id"] == film["id"]
@@ -304,7 +305,7 @@ def test_diary_poster_is_the_titles_or_the_premium_override(client, alice):
     db = SessionLocal()
     try:
         entry = db.get(LibraryEntry, film["id"])
-        entry.title_ref.poster_url = "/tmdb/heat.jpg"
+        entry.title_ref.poster_url = "https://image.tmdb.org/t/p/w500/heat.jpg"
         image = Image(hash="abc123", size_bytes=1)
         db.add(image)
         db.flush()
@@ -312,7 +313,7 @@ def test_diary_poster_is_the_titles_or_the_premium_override(client, alice):
         db.commit()
     finally:
         db.close()
-    assert _diary(client, headers)[0]["poster_url"] == "/tmdb/heat.jpg"
+    assert _diary(client, headers)[0]["poster_url"] == f"/images/titles/{film['title_id']}/poster?size=w342"
     db = SessionLocal()
     try:
         db.get(User, user["id"]).premium_until = utcnow() + timedelta(days=30)
@@ -329,7 +330,9 @@ def test_diary_localizes_titles_from_cache_and_warms_the_rest(client, alice, mon
 
     _, headers = alice
     heat = _film(client, headers)
-    other = _film(client, headers, title="Collateral")
+    # a catalog title, the only kind with translations to warm (TMDB's)
+    other = _film(client, headers, title="Collateral", title_id=catalog_title_id("film", 1538, "Collateral"))
+    _film(client, headers, title="A home video")  # typed in: never queued
     db = SessionLocal()
     try:
         heat_title = db.get(LibraryEntry, heat["id"]).title_id
@@ -340,10 +343,10 @@ def test_diary_localizes_titles_from_cache_and_warms_the_rest(client, alice, mon
     warmed = []
     monkeypatch.setattr(diary, "warm_title_translations", lambda ids, lang: warmed.append((ids, lang)))
     titles = {e["title"] for e in _diary(client, headers, lang="es")}
-    assert titles == {"Fuego contra fuego", "Collateral"}
+    assert titles == {"Fuego contra fuego", "Collateral", "A home video"}
     assert warmed == [([other_title], "es")]
     warmed.clear()
-    assert {e["title"] for e in _diary(client, headers, lang="en")} == {"Heat", "Collateral"}
+    assert {e["title"] for e in _diary(client, headers, lang="en")} == {"Heat", "Collateral", "A home video"}
     assert warmed == []
 
 

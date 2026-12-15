@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:34:00.323570
-Revised: 2026/12/07 15:39:20.325955
+Revised: 2026/12/10 03:56:46.717317
 
 The own-account pages built on _panel_ui.py: the recovery codes page (copy,
 download, print, a tick before "I saved them"), the Security page's meter
@@ -14,7 +14,7 @@ import pytest
 from _admin_account_helpers import enrol
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import AdminRecoveryCode
+from renar_backend.models import AuthenticatorRecoveryCode
 from renar_backend.routers.admin import _panel_ui
 from renar_backend.routers.admin.security import codes_page
 
@@ -44,7 +44,7 @@ def test_the_security_page_shows_a_full_meter_then_warns_when_codes_run_low(clie
     assert "running low" not in page
     assert "uv run admin-reset-totp ada" in page
     with SessionLocal() as db:
-        for row in db.query(AdminRecoveryCode).limit(8):
+        for row in db.query(AuthenticatorRecoveryCode).limit(8):
             db.delete(row)
         db.commit()
     low = client.get("/admin/security").text

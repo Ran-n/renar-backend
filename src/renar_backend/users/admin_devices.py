@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.479870
-Revised: 2026/12/09 10:41:10.935999
+Revised: 2026/12/14 18:46:30.996554
 
 Phones paired with admin accounts: a phone proves it is the paired one by
 signing a fresh challenge with its own P-256 key, made inside its secure
@@ -44,6 +44,7 @@ _log = logging.getLogger(__name__)
 MAX_DEVICES = 5
 PAIRING_SECONDS = 5 * 60
 CHALLENGE_SECONDS = 60
+CHALLENGES_PER_PHONE = 5  # the newest pending ones a phone may hold; older ones are dropped
 NAME_MAX = 60
 _MAX_PENDING = 1000  # codes or challenges held at once, so a flood can't grow memory
 _SIGNED_PREFIX = b"renar-admin-phone"
@@ -53,10 +54,22 @@ class DeviceRefused(Exception):
     """A pairing or phone sign-in that didn't pass; the reason is logged, never answered."""
 
 
+class UnknownPhone(DeviceRefused):
+    """No usable phone has the id: it is unknown, or its account can't sign in."""
+
+
 @dataclass(frozen=True)
 class _Pending:
     owner: int  # the account (pairing code) or the device (challenge)
     expires: float
+
+
+def _drop_oldest(items: dict[str, _Pending], owner: int, keep: int) -> None:
+    """Drop ``owner``'s oldest tokens (dict order is issue order) until it holds
+    at most ``keep``."""
+    mine = [token for token, pending in items.items() if pending.owner == owner]
+    for token in mine[: max(0, len(mine) - keep)]:
+        del items[token]
 
 
 class _OneUseStore:
@@ -67,13 +80,18 @@ class _OneUseStore:
         self._items: dict[str, _Pending] = {}
         self._lock = threading.Lock()
 
-    def issue(self, owner: int, token: str) -> str:
+    def issue(self, owner: int, token: str, *, keep: int | None = None) -> str:
+        """Hold ``token`` for ``owner``. ``keep`` caps how many tokens the owner
+        holds, the newest ones: the oldest beyond it are dropped."""
         now = time.monotonic()
         with self._lock:
-            self._items = {k: v for k, v in self._items.items() if v.expires > now}
-            if len(self._items) >= _MAX_PENDING:
+            live = {k: v for k, v in self._items.items() if v.expires > now}
+            if keep is not None:
+                _drop_oldest(live, owner, keep - 1)  # room for the new token
+            if len(live) >= _MAX_PENDING:
                 raise DeviceRefused("too many pending codes")
-            self._items[token] = _Pending(owner, now + self._lifetime)
+            live[token] = _Pending(owner, now + self._lifetime)
+            self._items = live
         return token
 
     def take(self, token: str) -> int:
@@ -158,16 +176,30 @@ def _usable_device(db: Session, device_id: int) -> AdminDevice:
         select(AdminDevice, User).join(User, User.id == AdminDevice.user_id).where(AdminDevice.id == device_id)
     ).first()
     if row is None:
-        raise DeviceRefused(f"no device id={device_id}")
+        raise UnknownPhone(f"no device id={device_id}")
     device, user = row
     if user.banned or user.deletion_requested_at is not None:
-        raise DeviceRefused(f"device id={device_id}: its account can't sign in")
+        raise UnknownPhone(f"device id={device_id}: its account can't sign in")
     return device
 
 
+def _new_token() -> str:
+    return _b64(secrets.token_bytes(32))
+
+
 def new_challenge(db: Session, device_id: int) -> str:
+    """A challenge for ``device_id``. A phone holds its newest
+    ``CHALLENGES_PER_PHONE``, so asking again doesn't cancel the one it is
+    using. Raises UnknownPhone for an id with no usable phone."""
     _usable_device(db, device_id)
-    return _challenges.issue(device_id, _b64(secrets.token_bytes(32)))
+    return _challenges.issue(device_id, _new_token(), keep=CHALLENGES_PER_PHONE)
+
+
+def decoy_challenge() -> str:
+    """A random challenge for an id with no usable phone. It is never held, so
+    it can never verify; the route answers it like a real one, so ids can't be
+    told apart."""
+    return _new_token()
 
 
 def signed_message(host: str, device_id: int, challenge: str) -> bytes:

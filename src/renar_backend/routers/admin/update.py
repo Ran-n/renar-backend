@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.560391
-Revised: 2026/12/07 15:39:11.001366
+Revised: 2026/12/14 03:00:17.473081
 
 Admin Server Update: shows the running version and what's newer (the
 incoming commits on origin/master for a git checkout, the latest release
@@ -22,6 +22,7 @@ from fastapi import APIRouter, Depends, status
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ... import update_check
+from ...backend_version import backend_version
 from ...users.auth import require_admin as _require_admin
 from ._html import _BASE_CSS, _FAVICON, _P, _PAGE_CSS, _RESPONSIVE_CSS, _logout_button
 
@@ -149,8 +150,6 @@ _UPDATE_JS = """
 
 
 def _running_version() -> str:
-    from ...main import backend_version  # main imports this router: resolve at call time
-
     return backend_version()
 
 

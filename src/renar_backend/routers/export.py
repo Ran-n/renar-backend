@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/12/01 10:28:26.778073
+Revised: 2026/12/15 01:15:20.175815
 
 Personal-data export (GDPR Art. 20): request a build, poll its status,
 download the result once ready. Available to every authenticated user
@@ -11,14 +11,17 @@ why premium only affects queue order, never whether the export exists.
 """
 
 import logging
+import os
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import BinaryIO
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ..database import SessionLocal, get_db
+from ..database import RequestSessionLocal, constraint_failure, get_db, is_unique_violation
 from ..models import ExportJob, User, utcnow
 from ..schemas import ExportRequestedOut, ExportStatusOut
 from ..users import export_queue
@@ -27,6 +30,7 @@ from ..users.export import export_expiry_days, export_is_ready, export_path
 
 router = APIRouter(prefix="/export", tags=["export"])
 _log = logging.getLogger(__name__)
+_CHUNK_BYTES = 64 * 1024
 
 
 def _format_retry_at(retry_at: datetime) -> str:
@@ -72,8 +76,12 @@ def request_export(user: User = Depends(get_current_user_even_banned), db: Sessi
     job.queued_at = utcnow()
     try:
         db.commit()
-    except IntegrityError:
-        db.rollback()  # a concurrent request created the row first
+    except IntegrityError as exc:
+        db.rollback()
+        if not is_unique_violation(exc, "export_jobs_pkey"):
+            _log.error("queueing an export failed on a constraint that is not a duplicate: %s", constraint_failure(exc))
+            raise
+        # a concurrent request created the row first
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export is already in progress") from None
     export_queue.enqueue(user.id, export_queue.priority_for(user))
     return {"status": "queued"}
@@ -92,7 +100,7 @@ def export_status(user: User = Depends(get_current_user_even_banned)):
     # keep reporting ready long past this account's expiry window. A
     # missing/None job (never requested) or a genuine server-restart
     # interruption still need the same DB fallback as before.
-    db = SessionLocal()
+    db = RequestSessionLocal()
     try:
         job = db.get(ExportJob, user.id)
     finally:
@@ -115,11 +123,30 @@ def export_status(user: User = Depends(get_current_user_even_banned)):
 @router.get("/data/download")
 def download_export(user: User = Depends(get_current_user_even_banned), db: Session = Depends(get_db)):
     job = db.get(ExportJob, user.id)
+    not_ready = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No export ready for this account")
     if not export_is_ready(job, user):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No export ready for this account")
-    path = export_path(user.id)
+        raise not_ready
+    # The file is opened here, once, and the open handle is streamed: a path
+    # handed to FileResponse would be stat-ed and opened again later, and a
+    # purge in between would fail that second open as a 500. A purge may delete
+    # the file after the check above: that is the same answer as no export.
+    try:
+        handle = export_path(user.id).open("rb")
+    except FileNotFoundError as exc:
+        raise not_ready from exc
+    stat = os.fstat(handle.fileno())
     # mtime is when build_export finished writing this file — the export's
     # own timestamp, not the moment it happens to be downloaded.
-    built_at = datetime.fromtimestamp(path.stat().st_mtime, UTC).strftime("%Y%m%d-%H%M%S")
-    filename = f"renar-export-{built_at}.7z"
-    return FileResponse(path, media_type="application/x-7z-compressed", filename=filename)
+    built_at = datetime.fromtimestamp(stat.st_mtime, UTC).strftime("%Y%m%d-%H%M%S")
+    headers = {
+        "content-length": str(stat.st_size),
+        "content-disposition": f'attachment; filename="renar-export-{built_at}.7z"',
+    }
+    return StreamingResponse(_stream_export(handle), media_type="application/x-7z-compressed", headers=headers)
+
+
+def _stream_export(handle: BinaryIO) -> Iterator[bytes]:
+    """The open export, in chunks; the handle closes when the body ends or is dropped."""
+    with handle:
+        while chunk := handle.read(_CHUNK_BYTES):
+            yield chunk

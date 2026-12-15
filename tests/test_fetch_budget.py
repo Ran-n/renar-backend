@@ -2,20 +2,26 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 15:41:51.857642
-Revised: 2026/12/02 18:48:58.837016
+Revised: 2026/12/14 03:18:59.345025
 
 media/fetch_budget.py and its use by the public TMDB image proxy: a caller
 can't make the server fetch and keep unlimited new images, and a name TMDB
 404s is asked once, not on every request.
 """
 
+from contextlib import contextmanager
 from types import SimpleNamespace
 
 import pytest
 
+from renar_backend.image_urls import artwork_id_for
 from renar_backend.media.fetch_budget import FetchBudget, MissCache
-from renar_backend.routers import tmdb as tmdb_router
-from renar_backend.tmdb import tmdb_http
+from renar_backend.routers import _picture_sources, catalog_images
+
+
+def _image(name: str) -> str:
+    """The catalog picture a file name stands for, at the w342 size."""
+    return f"/images/artwork/{artwork_id_for('/' + name)}?size=w342"
 
 
 def test_a_budget_refuses_past_its_limit_and_refills_with_time():
@@ -52,6 +58,19 @@ class _Answer:
     def __init__(self, status_code: int, content: bytes = b""):
         self.status_code, self.content = status_code, content
 
+    def iter_bytes(self):
+        yield self.content
+
+
+def _streamed(get):
+    """A client whose streamed GET answers what ``get`` answers."""
+
+    @contextmanager
+    def stream(method, url, **kwargs):
+        yield get(url, **kwargs)
+
+    return SimpleNamespace(stream=stream)
+
 
 @pytest.fixture
 def tmdb_calls(monkeypatch):
@@ -61,31 +80,31 @@ def tmdb_calls(monkeypatch):
         calls.append(url)
         return _Answer(404) if "missing" in url else _Answer(200, b"\x89PNG fake")
 
-    monkeypatch.setattr(tmdb_http.image_http_client, "get", fake_get)
+    monkeypatch.setattr(_picture_sources, "image_http_client", _streamed(fake_get))
     return calls
 
 
 def test_tmdb_is_asked_once_about_a_missing_image(client, tmdb_calls):
     for _ in range(3):
-        assert client.get("/tmdb/image/w342/missing.jpg").status_code == 404
+        assert client.get(_image("missing.jpg")).status_code == 404
     assert len(tmdb_calls) == 1
 
 
 def test_new_images_past_the_budget_are_refused_cached_ones_still_served(client, tmdb_calls, monkeypatch):
-    monkeypatch.setattr(tmdb_router, "_image_fetches", FetchBudget(limit=2, window=3600))
-    assert client.get("/tmdb/image/w342/a.png").status_code == 200
-    assert client.get("/tmdb/image/w342/b.png").status_code == 200
-    refused = client.get("/tmdb/image/w342/c.png")
+    monkeypatch.setattr(catalog_images, "_fetches", FetchBudget(limit=2, window=3600))
+    assert client.get(_image("a.png")).status_code == 200
+    assert client.get(_image("b.png")).status_code == 200
+    refused = client.get(_image("c.png"))
     assert refused.status_code == 429 and refused.headers["Retry-After"] == "600"
-    assert client.get("/tmdb/image/w342/a.png").status_code == 200  # from the store: free
+    assert client.get(_image("a.png")).status_code == 200  # from the store: free
     assert len(tmdb_calls) == 2
 
 
 def test_exempt_ips_have_no_image_budget(client, tmdb_calls, monkeypatch):
-    monkeypatch.setattr(tmdb_router, "_image_fetches", FetchBudget(limit=0, window=3600))
+    monkeypatch.setattr(catalog_images, "_fetches", FetchBudget(limit=0, window=3600))
     exempt = SimpleNamespace(exempt_ips=["testclient"], trust_proxy_headers=False)
-    monkeypatch.setattr(tmdb_router.site_settings, "snapshot", lambda: exempt)
-    assert client.get("/tmdb/image/w342/a.png").status_code == 200
+    monkeypatch.setattr(catalog_images.site_settings, "snapshot", lambda: exempt)
+    assert client.get(_image("a.png")).status_code == 200
 
 
 def test_a_tmdb_server_error_is_not_remembered_as_missing(client, monkeypatch):
@@ -95,7 +114,7 @@ def test_a_tmdb_server_error_is_not_remembered_as_missing(client, monkeypatch):
         calls.append(url)
         return _Answer(500)
 
-    monkeypatch.setattr(tmdb_http.image_http_client, "get", failing)
+    monkeypatch.setattr(_picture_sources, "image_http_client", _streamed(failing))
     for _ in range(2):
-        assert client.get("/tmdb/image/w342/flaky.jpg").status_code == 404
+        assert client.get(_image("flaky.jpg")).status_code == 404
     assert len(calls) == 2  # asked again: only a 404 means the name doesn't exist

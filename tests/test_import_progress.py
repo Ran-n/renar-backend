@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:44.039976
-Revised: 2026/12/01 10:28:33.960642
+Revised: 2026/12/14 17:45:20.035680
 
 The importers' in-memory progress dicts no longer grow for the life of the
 process: a finished run's entry is dropped once it is older than the TTL,
@@ -15,13 +15,13 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from renar_backend.users import import_progress, renar_import, tvtime_import
-from renar_backend.users.import_progress import FINISHED_TTL_S, prune_finished, update
+from renar_backend.users.import_progress import FINISHED_TTL_S, UPDATED_AT, prune_finished, update
 
 
 def test_update_merges_and_stamps_only_a_finished_run():
     progress: dict[int, dict] = {}
     update(progress, 1, stage="Importing", done=3)
-    assert progress == {1: {"stage": "Importing", "done": 3}}
+    assert progress == {1: {"stage": "Importing", "done": 3, UPDATED_AT: progress[1][UPDATED_AT]}}
     update(progress, 1, stage="Done", finished=True)
     assert progress[1]["stage"] == "Done"
     assert progress[1]["done"] == 3

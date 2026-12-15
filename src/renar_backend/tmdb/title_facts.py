@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:46:29.017547
-Revised: 2026/12/07 15:39:12.081705
+Revised: 2026/12/10 05:50:17.581149
 
 Item 64: a title's countries, original language, studios and networks.
 
@@ -68,12 +68,15 @@ def _language(data: dict) -> str | None:
 
 def _country_codes(media_type: MediaType, data: dict) -> list[str]:
     """Films list production_countries (objects); shows list origin_country (codes)."""
-    if media_type == MediaType.film:
-        raw = data.get("production_countries")
-        codes = [item.get("iso_3166_1") for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
-    else:
-        raw = data.get("origin_country")
-        codes = raw if isinstance(raw, list) else []
+    match media_type:
+        case MediaType.film:
+            raw = data.get("production_countries")
+            codes = [item.get("iso_3166_1") for item in raw if isinstance(item, dict)] if isinstance(raw, list) else []
+        case MediaType.tv_show:
+            raw = data.get("origin_country")
+            codes = raw if isinstance(raw, list) else []
+        case _:  # a book never reaches TMDB's facts (item 74)
+            raise ValueError(f"no TMDB countries for media type {media_type!r}")
     valid: list[str] = []
     for code in codes:
         if isinstance(code, str) and len(code) == COUNTRY_CODE_LENGTH and code.isalpha():

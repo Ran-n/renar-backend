@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:44:26.420478
-Revised: 2026/12/07 15:39:19.288950
+Revised: 2026/12/14 04:46:11.744595
 
 Item 63, per scenario: watches and runtimes. After each change, the trigger-kept total equals
-the from-scratch total (_total_watch_minutes_by_user)."""
+the from-scratch total (total_watch_minutes_by_user)."""
 
 import pytest
 from _correction_helpers import assert_agrees, make_entry, make_show, make_user, make_watches

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/12/08 22:21:53.752286
+Revised: 2026/12/14 23:41:42.347086
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -18,7 +18,7 @@ from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, in
 from conftest import PASSWORD
 from sqlalchemy.exc import IntegrityError
 
-from renar_backend.database import SessionLocal
+from renar_backend.database import RequestSessionLocal, SessionLocal
 from renar_backend.models import (
     Comment,
     CommentLike,
@@ -398,6 +398,7 @@ def test_admin_settings_post_updates_and_persists(client, admin_enabled):
         "flood_ban_per_minute": "1800",
         "auth_rate_limit_per_minute": "25",
         "register_per_hour_per_ip": "15",
+        "username_check_per_minute": "60",
         "login_backoff_threshold": "4",
         "login_backoff_account_threshold": "20",
         "login_backoff_minutes": "10",
@@ -438,6 +439,7 @@ def test_admin_settings_page_renders_exempt_ip_pills(client, admin_enabled):
         "flood_ban_per_minute": "1800",
         "auth_rate_limit_per_minute": "25",
         "register_per_hour_per_ip": "15",
+        "username_check_per_minute": "60",
         "login_backoff_threshold": "4",
         "login_backoff_account_threshold": "20",
         "login_backoff_minutes": "10",
@@ -473,6 +475,7 @@ def test_admin_settings_invite_only_toggle(client, admin_enabled):
         "flood_ban_per_minute": "2000",
         "auth_rate_limit_per_minute": "30",
         "register_per_hour_per_ip": "20",
+        "username_check_per_minute": "60",
         "login_backoff_threshold": "5",
         "login_backoff_account_threshold": "30",
         "login_backoff_minutes": "15",
@@ -734,9 +737,9 @@ def test_task_runs_list_runs_raises_when_the_table_cant_be_read(admin_enabled, m
         task_runs.list_runs()
 
 
-def test_task_runs_state_falls_back_to_defaults_on_load_error(admin_enabled, monkeypatch):
-    """_state() logs and uses defaults when _load_state() raises and the
-    cache is empty — covers task_runs.py lines 155-158."""
+def test_task_runs_state_is_disabled_when_it_never_loaded(admin_enabled, monkeypatch):
+    """_state() logs and reports the task disabled when _load_state() raises
+    and no state ever loaded: a task the DB disabled never starts blind."""
     import renar_backend.task_runs as tr_mod
 
     # Expire the cache so _load_state() will be called
@@ -747,9 +750,9 @@ def test_task_runs_state_falls_back_to_defaults_on_load_error(admin_enabled, mon
         raise RuntimeError("db is down")
 
     monkeypatch.setattr(tr_mod, "_load_state", _failing_load)
-    # Should not raise; falls back to defaults
+    # Should not raise; the task waits until its state can be read
     result = tr_mod._state("episode_check")
-    assert result.enabled is True  # default
+    assert result.enabled is False
 
 
 # ---------- invite codes ----------
@@ -1093,6 +1096,7 @@ _INVITE_ONLY_SETTINGS = {
     "flood_ban_per_minute": "2000",
     "auth_rate_limit_per_minute": "30",
     "register_per_hour_per_ip": "20",
+    "username_check_per_minute": "60",
     "login_backoff_threshold": "5",
     "login_backoff_account_threshold": "30",
     "login_backoff_minutes": "15",
@@ -1276,7 +1280,7 @@ def test_whitelist_race_with_the_same_user_counts_as_done(client, admin_enabled,
     the same redirect."""
     user, _ = alice
     commit_elsewhere(ReviewWhitelist(user_id=user["id"]))
-    stop_hiding = hide_selects(SessionLocal, ReviewWhitelist, times=1)
+    stop_hiding = hide_selects(RequestSessionLocal, ReviewWhitelist, times=1)
     try:
         r = client.post(f"/admin/users/{user['id']}/whitelist-review", headers=admin_enabled, follow_redirects=False)
     finally:

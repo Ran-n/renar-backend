@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/01 10:28:37.132933
+Revised: 2026/12/10 20:06:42.964298
 
 retry_unmatched_titles is the periodic counterpart to tmdb_get's retry/
 backoff and the raw-name-keyed import reconciliation: it's what heals a
@@ -11,6 +11,8 @@ user to ever re-import or manually relink (see TODO.md).
 """
 
 import time as _time
+
+from _catalog_helpers import catalog_title_id
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import MediaType, Title
@@ -23,6 +25,12 @@ def _add_unmatched(client, headers, **kwargs) -> dict:
     r = client.post("/media", json=payload, headers=headers)
     assert r.status_code == 201, r.text
     return r.json()
+
+
+def _catalog_key(title_id: int) -> int | None:
+    """The catalog (TMDB) id behind a title, None while it is unmatched."""
+    with SessionLocal() as db:
+        return db.get(Title, title_id).tmdb_id
 
 
 def test_retry_fixes_unmatched_film(client, alice):
@@ -44,9 +52,9 @@ def test_retry_fixes_unmatched_film(client, alice):
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=headers).json()
-    assert out["tmdb_id"] == 429
+    assert out["title_id"] == catalog_title_id("film", 429)
     assert out["title"] == "The Good, the Bad and the Ugly"
-    assert out["poster_url"].endswith("/p.jpg")
+    assert out["poster_url"] == f"/images/titles/{out['title_id']}/poster?size=w342"
 
 
 def test_retry_fixes_unmatched_show(client, alice):
@@ -66,7 +74,7 @@ def test_retry_fixes_unmatched_show(client, alice):
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=headers).json()
-    assert out["tmdb_id"] == 501
+    assert out["title_id"] == catalog_title_id("tv_show", 501)
     assert out["title"] == "No One Could Live Here"
 
 
@@ -82,7 +90,7 @@ def test_retry_leaves_entry_alone_when_still_no_match(client, alice):
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=headers).json()
-    assert out["tmdb_id"] is None
+    assert _catalog_key(out["title_id"]) is None
     assert out["title"] == "Something Truly Obscure"
 
 
@@ -104,7 +112,7 @@ def test_retry_skips_movie_that_now_resolves_as_a_show(client, alice):
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=headers).json()
-    assert out["tmdb_id"] is None
+    assert _catalog_key(out["title_id"]) is None
 
 
 def test_retry_survives_search_failure(client, alice):
@@ -124,7 +132,11 @@ def test_retry_survives_search_failure(client, alice):
 
 def test_retry_ignores_already_matched_titles(client, alice):
     _, headers = alice
-    client.post("/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 949}, headers=headers)
+    client.post(
+        "/media",
+        json={"media_type": "film", "title": "Heat", "title_id": catalog_title_id("film", 949, "Heat")},
+        headers=headers,
+    )
 
     def fail_if_called(name, year):
         raise AssertionError("should not search an already-matched title")
@@ -159,7 +171,7 @@ def test_retry_survives_details_fetch_failure_but_keeps_the_match(client, alice)
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=headers).json()
-    assert out["tmdb_id"] == 111
+    assert out["title_id"] == catalog_title_id("film", 111)
     assert out["title"] == "Resolved Name"
 
 
@@ -193,7 +205,11 @@ def test_retry_merges_into_a_concurrently_claimed_tmdb_id(client, alice, bob):
     and TODO.md's "unmergeable Title row" entry)."""
     _, alice_headers = alice
     _, bob_headers = bob
-    client.post("/media", json={"media_type": "film", "title": "Other Title", "tmdb_id": 777}, headers=bob_headers)
+    client.post(
+        "/media",
+        json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Other Title")},
+        headers=bob_headers,
+    )
     item = _add_unmatched(client, alice_headers, media_type="film", title="Raw Name")
 
     db = SessionLocal()
@@ -208,7 +224,7 @@ def test_retry_merges_into_a_concurrently_claimed_tmdb_id(client, alice, bob):
         db.close()
 
     out = client.get(f"/media/{item['id']}", headers=alice_headers).json()
-    assert out["tmdb_id"] == 777
+    assert out["title_id"] == catalog_title_id("film", 777)
     # winner's own title (already the canonical resolved identity) wins over
     # the loser's — same "winner's copy wins on collision" rule merge_titles
     # applies to every other field, not just genres/episodes/cache.
@@ -246,7 +262,7 @@ def test_retry_recovers_from_details_that_cannot_be_stored(client, alice, monkey
         )
     assert n == 2
     for item, name in ((first, "Raw One"), (second, "Raw Two")):
-        assert client.get(f"/media/{item['id']}", headers=headers).json()["tmdb_id"] == ids[name]
+        assert _catalog_key(client.get(f"/media/{item['id']}", headers=headers).json()["title_id"]) == ids[name]
 
 
 def test_retry_goes_on_after_a_failing_match(client, alice):

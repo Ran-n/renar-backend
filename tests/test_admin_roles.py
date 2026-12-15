@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:25:00.317298
-Revised: 2026/12/09 10:53:36.974314
+Revised: 2026/12/15 15:38:55.790523
 
 What each admin role may open (routers/admin/_roles.py, enforced by
 _guard.py): every route under ADMIN_PATH is in the table below, so a new
@@ -169,6 +169,22 @@ def test_a_moderator_cannot_act_on_an_account_with_a_role(client, moderator, mak
     r = client.post(f"/admin/users/{user['id']}/ban", data={}, follow_redirects=False)
 
     assert r.status_code == 403
+
+
+def test_a_moderator_asking_with_a_superscript_id_gets_a_refusal_not_a_crash(client, moderator):
+    """Regression: '²' passes str.isdigit() but int() refuses it, so the role check itself raised (a 500)."""
+    r = client.post("/admin/users/%C2%B2/ban", data={}, follow_redirects=False)
+
+    assert r.status_code == 422
+
+
+def test_a_moderator_cannot_reach_a_role_holder_with_fullwidth_digits(client, moderator):
+    """int() reads fullwidth digits, so the role check must too, or a role holder's id slips past it."""
+    fullwidth = str(moderator["id"]).translate(str.maketrans("0123456789", "０１２３４５６７８９"))
+    r = client.post(f"/admin/users/{fullwidth}/ban", data={}, follow_redirects=False)
+
+    assert r.status_code in (403, 422)
+    assert r.status_code != 303
 
 
 def test_a_moderator_sees_only_its_tiles(client, moderator):

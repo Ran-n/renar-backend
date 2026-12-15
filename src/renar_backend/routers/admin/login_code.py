@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:16:43.717531
-Revised: 2026/12/09 09:52:23.880166
+Revised: 2026/12/14 03:52:47.790947
 
 Admin sign-in, second step: the authenticator code (or one recovery code) of
 an account that passed the password step (login.py) and has an authenticator.
@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ...users import admin_login, admin_session, security
+from ...users import admin_login, admin_session, authenticator, security
 from ._html import _BASE_CSS, _FAVICON, _P, _RESPONSIVE_CSS
 from .login import LOGIN_CSS, WRONG_CODE, require_configured, safe_next, session_for, set_session_cookie, strike, topbar
 
@@ -95,18 +95,20 @@ def code_submit(request: Request, code: str = Form(""), next: str = Form(""), db
     ip = security.client_ip(request)
     target = safe_next(next)
     # Per account as well as per IP: whoever has the password can't spread code guesses over many addresses.
-    subject = security.admin_code_subject(admin.user_id)
-    if not security.reserve_guess(subject, ip):
+    subject = security.authenticator_code_subject(admin.user_id)
+    guess = security.reserve_guess(subject, ip)
+    if guess is None:
         _log.warning("admin %s: code step under backoff ip=%s", admin.username, ip)
         return HTMLResponse(_page(admin.username, target, error=TOO_MANY_CODES), status_code=429)
     sign_in = admin_login.check_code(db, admin.user_id, code)
-    if sign_in is admin_login.CodeCheck.REUSED:
+    if sign_in is authenticator.CodeCheck.REUSED:
         # Right but already used (a second sign-in within the same 30 s): it proves the secret, so no strike.
         _log.warning("admin %s: sign-in code reused ip=%s", admin.username, ip)
-        security.refund_guess(subject, ip)
+        security.refund_guess(guess)
         return HTMLResponse(_page(admin.username, target, error=JUST_USED), status_code=401)
-    if sign_in is admin_login.CodeCheck.WRONG:
+    if sign_in is authenticator.CodeCheck.WRONG:
         _log.warning("admin %s: sign-in code refused ip=%s", admin.username, ip)
+        security.note_login_failure(subject, db)
         strike(ip)
         return HTMLResponse(_page(admin.username, target, error=WRONG_CODE), status_code=401)
     security.note_login_success(subject, ip)

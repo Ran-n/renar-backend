@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/27 11:17:50.226741
-Revised: 2026/12/07 16:47:22.327304
+Revised: 2026/12/10 19:52:09.264408
 
 Covers social/notifier.py's eight periodic-task loops (`_episode_check_loop`,
 `_episode_history_sync_loop`, ...) — previously untested, per TODO.md's
@@ -23,6 +23,7 @@ import threading
 from contextlib import suppress
 
 import pytest
+from _catalog_helpers import catalog_title_id
 
 from renar_backend import task_runs
 from renar_backend.social import notifier
@@ -134,11 +135,11 @@ def test_loop_keeps_task_state_reads_off_the_event_loop(monkeypatch, loop_fn, ta
     assert all(off_loop)
 
 
-def test_start_periodic_tasks_launches_all_eight_loops(monkeypatch):
+def test_start_periodic_tasks_launches_every_loop(monkeypatch):
     async def _drive():
         tasks = notifier.start_periodic_tasks()
         try:
-            assert len(tasks) == 8
+            assert len(tasks) == len(task_runs.TASKS) - 1  # strike_cleanup runs in AbuseGuardMiddleware
             assert all(isinstance(t, asyncio.Task) for t in tasks)
         finally:
             for t in tasks:
@@ -220,7 +221,7 @@ def test_sync_episode_history_calls_sync_show_episodes_per_tracked_show(client, 
     _, headers = alice
     client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 70523, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark"), "status": "watching"},
         headers=headers,
     )
 
@@ -243,7 +244,7 @@ def test_sync_episode_history_catches_exception_and_returns_count(client, alice,
     _, headers = alice
     client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 70523, "status": "watching"},
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark"), "status": "watching"},
         headers=headers,
     )
 
@@ -269,7 +270,11 @@ def test_sync_episode_history_failed_title_does_not_break_the_next(client, alice
     the title after it must still sync."""
     _, headers = alice
     for tmdb_id in (70523, 70524):
-        body = {"media_type": "tv_show", "title": f"Show {tmdb_id}", "tmdb_id": tmdb_id, "status": "watching"}
+        body = {
+            "media_type": "tv_show",
+            "title_id": catalog_title_id("tv_show", tmdb_id, f"Show {tmdb_id}"),
+            "status": "watching",
+        }
         client.post("/media", json=body, headers=headers)
 
     from renar_backend.database import SessionLocal

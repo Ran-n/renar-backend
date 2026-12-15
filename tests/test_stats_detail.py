@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:00:36.004449
-Revised: 2026/12/01 10:28:35.757797
+Revised: 2026/12/14 04:46:11.616679
 
 GET /stats aggregation details (favourites, completed shows, streaks, time
 windows, most-watched) and the ranking endpoints' less-travelled paths.
@@ -11,11 +11,12 @@ windows, most-watched) and the ranking endpoints' less-travelled paths.
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from _watch_minutes import total_watch_minutes_by_user
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import DateOrigin, EpisodeWatch, LibraryEntry, User, utcnow
 from renar_backend.routers import stats
-from renar_backend.routers.stats import _as_utc, _streaks, _total_watch_minutes_by_user
+from renar_backend.routers.stats import _as_utc, _streaks
 
 
 def _set_premium(user_id: int) -> None:
@@ -164,7 +165,7 @@ def test_stats_time_windows_and_weekday(client, alice):
 
 
 # ---------------------------------------------------------------------------
-# _total_watch_minutes_by_user (trigger cross-check helper)
+# total_watch_minutes_by_user (trigger cross-check helper)
 # ---------------------------------------------------------------------------
 
 
@@ -184,7 +185,7 @@ def test_total_watch_minutes_for_every_user(client, alice, bob):
     )
     db = SessionLocal()
     try:
-        totals = _total_watch_minutes_by_user(db)
+        totals = total_watch_minutes_by_user(db)
         rows = db.query(LibraryEntry).count()
     finally:
         db.close()

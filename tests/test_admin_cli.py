@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.920913
-Revised: 2026/12/01 10:28:31.884222
+Revised: 2026/12/15 01:14:21.162247
 
 The server-side ``admin-unban`` command (lift every ban on an IP), on the
 real Postgres test schema. The role commands are in test_admin_accounts.py.
@@ -55,3 +55,24 @@ def test_unban_requires_argument():
     with pytest.raises(SystemExit) as exc:
         admin_cli.unban_main([])
     assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    ("command", "argv", "target"),
+    [
+        (admin_cli.unban_main, ["192.0.2.5"], "renar_backend.users.ip_bans.lift"),
+        (admin_cli.list_main, [], "renar_backend.users.admin_accounts.listing"),
+        (admin_cli.revoke_main, ["nobody"], "renar_backend.users.admin_accounts.revoke"),
+    ],
+)
+def test_a_database_error_is_one_line_not_a_traceback(command, argv, target, monkeypatch, capsys):
+    """Regression: these commands bypassed cli_support.run, so a database error printed a traceback."""
+    from sqlalchemy.exc import OperationalError
+
+    def _down(*args, **kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("server closed the connection"))
+
+    monkeypatch.setattr(target, _down)
+    assert command(argv) == 1
+    err = capsys.readouterr().err
+    assert "the database refused it" in err and "Traceback" not in err

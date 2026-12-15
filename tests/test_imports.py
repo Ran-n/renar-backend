@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/09 00:20:14.657992
+Revised: 2026/12/15 02:17:34.001872
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -16,6 +16,7 @@ import logging
 import time
 
 import pytest
+from _catalog_helpers import catalog_title_id
 from _gdpr_zip import build_gdpr_zip, make_list_row
 
 import renar_backend.users.renar_import as renar_mod
@@ -44,6 +45,12 @@ def _csv_bytes(rows: list[dict], fieldnames: list[str]) -> bytes:
 
 
 _build_zip = build_gdpr_zip
+
+
+def _title_id_of(tmdb_id: int) -> int:
+    """The Renar id of the catalog title with this TMDB id (one the import made)."""
+    with SessionLocal() as db:
+        return db.query(Title).filter(Title.tmdb_id == tmdb_id).one().id
 
 
 def _title_id_for_entry(item_id: int) -> int:
@@ -144,7 +151,9 @@ def _same_show_zip(tvdb_ids: list[str]) -> bytes:
 def test_import_adds_new_season_episodes_to_already_tracked_show(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "total_episodes": 99}, headers=headers
+        "/media",
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "total_episodes": 99},
+        headers=headers,
     ).json()
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True}, headers=headers)
     assert _episode_keys(show["id"]) == {(1, 1)}
@@ -169,7 +178,7 @@ def test_import_adds_new_season_episodes_to_already_tracked_show(client, alice, 
 def test_import_does_not_duplicate_or_error_on_already_watched_episode(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True}, headers=headers)
 
@@ -188,7 +197,12 @@ def test_import_does_not_overwrite_favorite_or_rating_already_set(client, alice,
     user, headers = alice
     show = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "is_favorite": True, "rating": 7},
+        json={
+            "media_type": "tv_show",
+            "title_id": catalog_title_id("tv_show", 555, "Dark"),
+            "is_favorite": True,
+            "rating": 7,
+        },
         headers=headers,
     ).json()
 
@@ -206,7 +220,7 @@ def test_import_does_not_overwrite_favorite_or_rating_already_set(client, alice,
 def test_import_fills_favorite_and_rating_when_unset(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
@@ -225,7 +239,9 @@ def test_import_fills_favorite_and_rating_when_unset(client, alice, monkeypatch)
 def test_import_does_not_change_manually_set_show_status(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "status": "dropped"}, headers=headers
+        "/media",
+        json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark"), "status": "dropped"},
+        headers=headers,
     ).json()
 
     # archived=0, not for_later -> TV Time's guess would be "watching"
@@ -241,7 +257,12 @@ def test_import_does_not_auto_complete_dropped_show_even_when_all_episodes_watch
     user, headers = alice
     show = client.post(
         "/media",
-        json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555, "total_episodes": 1, "status": "dropped"},
+        json={
+            "media_type": "tv_show",
+            "title_id": catalog_title_id("tv_show", 555, "Dark"),
+            "total_episodes": 1,
+            "status": "dropped",
+        },
         headers=headers,
     ).json()
 
@@ -264,7 +285,7 @@ def test_import_upgrades_want_to_watch_film_to_completed_when_watched(client, al
     user, headers = alice
     movie = client.post(
         "/media",
-        json={"media_type": "film", "title": "Heat", "tmdb_id": 777, "status": "want_to_watch"},
+        json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat"), "status": "want_to_watch"},
         headers=headers,
     ).json()
 
@@ -283,7 +304,9 @@ def test_import_upgrades_want_to_watch_film_to_completed_when_watched(client, al
 def test_import_does_not_downgrade_completed_film(client, alice, monkeypatch):
     user, headers = alice
     movie = client.post(
-        "/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777, "status": "completed"}, headers=headers
+        "/media",
+        json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat"), "status": "completed"},
+        headers=headers,
     ).json()
 
     # not watched on TV Time (only "towatch"/follow events, no "watch")
@@ -305,16 +328,21 @@ def test_import_does_not_downgrade_completed_film(client, alice, monkeypatch):
     assert item["status"] == "completed"
 
 
-def test_import_skips_tmdb_search_for_unwatched_already_tracked_movie(client, alice, monkeypatch):
-    """An already-tracked movie TV Time doesn't report as watched has nothing
-    to reconcile, so the (network-costly) TMDB search should be skipped."""
+def test_an_unwatched_movie_already_tracked_by_its_tmdb_id_is_searched_then_skipped(client, alice, monkeypatch):
+    """A name reaches only a title with no id, so the import searches for this unwatched "Heat" rather
+    than matching it by name. The search resolves to the tracked film's TMDB id 777, so the row is that
+    entry, skipped, and no second entry is made."""
     user, headers = alice
-    client.post("/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777}, headers=headers)
+    client.post(
+        "/media", json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat")}, headers=headers
+    )
+    searched = []
 
-    def _fail_search(name, year):
-        raise AssertionError("TMDB search should have been skipped for an unwatched, already-tracked movie")
+    def _search(name, year):
+        searched.append(name)
+        return {"id": 777, "title": "Heat"}, False
 
-    monkeypatch.setattr(imports_mod, "_search_movie", _fail_search)
+    monkeypatch.setattr(imports_mod, "_search_movie", _search)
     zip_bytes = _build_zip(
         movie_events=[
             {
@@ -329,7 +357,13 @@ def test_import_skips_tmdb_search_for_unwatched_already_tracked_movie(client, al
     summary = _run(user["id"], zip_bytes)
 
     assert summary.get("error") is None
+    assert searched == ["Heat"]
     assert summary["skipped"] == 1
+    db = SessionLocal()
+    try:
+        assert db.query(LibraryEntry).filter_by(user_id=user["id"]).count() == 1
+    finally:
+        db.close()
 
 
 # ---------- comments ----------
@@ -338,7 +372,7 @@ def test_import_skips_tmdb_search_for_unwatched_already_tracked_movie(client, al
 def test_import_adds_show_and_episode_comments(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
@@ -391,7 +425,7 @@ def test_import_skips_comments_on_unmatched_shows(client, alice, monkeypatch):
 def test_reimport_does_not_duplicate_comments(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
@@ -412,7 +446,9 @@ def test_import_links_reply_to_own_earlier_comment(client, alice, monkeypatch):
     land as a real reply (Comment.parent_id set, no title/season/episode of
     its own), not a second root comment."""
     user, headers = alice
-    client.post("/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers)
+    client.post(
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
+    )
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
     zip_bytes = _dark_show_zip(
@@ -447,7 +483,9 @@ def test_import_drops_reply_to_another_users_comment(client, alice, monkeypatch)
     """A reply whose parent isn't in this user's own export (i.e. a reply to
     someone else's comment) must not be filed as a fake root comment."""
     user, headers = alice
-    client.post("/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers)
+    client.post(
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
+    )
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
     zip_bytes = _dark_show_zip(
@@ -492,7 +530,9 @@ _HEAT_WATCH_2023 = {
 
 def test_import_adds_movie_comment_and_reply(client, alice, monkeypatch):
     user, headers = alice
-    movie = client.post("/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777}, headers=headers).json()
+    movie = client.post(
+        "/media", json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat")}, headers=headers
+    ).json()
 
     _patch_tmdb(monkeypatch, movie_match={"id": 777, "title": "Heat", "release_date": "1995-12-15"})
     zip_bytes = _build_zip(
@@ -536,7 +576,9 @@ def test_import_ignores_movie_like_and_report_rows(client, alice, monkeypatch):
     """comments-prod-comments.csv mixes likes/reports into the same file via
     its `type` column — only comment/reply rows are real commentary."""
     user, headers = alice
-    client.post("/media", json={"media_type": "film", "title": "Heat", "tmdb_id": 777}, headers=headers)
+    client.post(
+        "/media", json={"media_type": "film", "title_id": catalog_title_id("film", 777, "Heat")}, headers=headers
+    )
 
     _patch_tmdb(monkeypatch, movie_match={"id": 777, "title": "Heat", "release_date": "1995-12-15"})
     zip_bytes = _build_zip(
@@ -580,7 +622,7 @@ def test_import_skips_comments_on_unmatched_movies(client, alice, monkeypatch):
 def test_import_adds_rewatch_events_and_backfills_episode_watch(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
     # not previously marked watched — a rewatch record implies at least one watch
     assert _episode_keys(show["id"]) == set()
@@ -601,7 +643,7 @@ def test_import_adds_rewatch_events_and_backfills_episode_watch(client, alice, m
 def test_reimport_tops_up_rewatch_count_without_duplicating(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
@@ -723,7 +765,9 @@ def test_concurrent_collision_losers_keep_their_episode_data(client, alice, monk
 
 def test_concurrent_reconcile_of_already_tracked_show_never_duplicates(client, alice, monkeypatch):
     user, headers = alice
-    client.post("/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers)
+    client.post(
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
+    )
 
     tvdb_ids = [str(i) for i in range(1, 13)]
     _patch_tmdb(monkeypatch, show_matches={t: ({"id": 555, "name": "Dark"}, {}) for t in tvdb_ids})
@@ -743,7 +787,7 @@ def test_concurrent_reconcile_of_already_tracked_show_never_duplicates(client, a
 def test_reimport_is_idempotent(client, alice, monkeypatch):
     user, headers = alice
     show = client.post(
-        "/media", json={"media_type": "tv_show", "title": "Dark", "tmdb_id": 555}, headers=headers
+        "/media", json={"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 555, "Dark")}, headers=headers
     ).json()
 
     _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
@@ -776,7 +820,7 @@ def test_reimport_reconciles_show_that_was_unmatched_then_resolves(client, alice
 
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1
-    assert entries[0]["tmdb_id"] is None
+    assert client.get(f"/catalog/{entries[0]['title_id']}", headers=headers).status_code == 404
     assert entries[0]["title"] == "Aqui no hay quien viva"
 
     _patch_tmdb(monkeypatch, show_matches={"200": ({"id": 501, "name": "No One Could Live Here"}, {})})
@@ -785,7 +829,7 @@ def test_reimport_reconciles_show_that_was_unmatched_then_resolves(client, alice
     assert summary.get("error") is None
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1  # no duplicate
-    assert entries[0]["tmdb_id"] == 501
+    assert entries[0]["title_id"] == _title_id_of(501)
     assert entries[0]["title"] == "No One Could Live Here"
 
 
@@ -808,7 +852,7 @@ def test_reimport_reconciles_movie_that_was_unmatched_then_resolves(client, alic
 
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1
-    assert entries[0]["tmdb_id"] is None
+    assert client.get(f"/catalog/{entries[0]['title_id']}", headers=headers).status_code == 404
 
     monkeypatch.setattr(
         imports_mod,
@@ -820,7 +864,7 @@ def test_reimport_reconciles_movie_that_was_unmatched_then_resolves(client, alic
     assert summary.get("error") is None
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1  # no duplicate
-    assert entries[0]["tmdb_id"] == 429
+    assert entries[0]["title_id"] == _title_id_of(429)
     assert entries[0]["title"] == "The Good, the Bad and the Ugly"
 
 
@@ -857,9 +901,9 @@ def test_import_uses_tvdb_fallback_when_tmdb_has_no_match(client, alice, monkeyp
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1
     item = entries[0]
-    assert item["tmdb_id"] is None
+    assert client.get(f"/catalog/{item['title_id']}", headers=headers).status_code == 404
     assert item["title"] == "No One Could Live Here"
-    assert item["poster_url"] == "https://artworks.thetvdb.com/banners/posters/200.jpg"
+    assert item["poster_url"] == f"/images/titles/{item['title_id']}/poster?size=w342"  # the stored TheTVDB poster
 
     db = SessionLocal()
     try:
@@ -907,7 +951,7 @@ def test_reimport_upgrades_tvdb_fallback_entry_once_tmdb_resolves(client, alice,
     entries = client.get("/media", headers=headers).json()
     assert len(entries) == 1  # still the same entry, not a duplicate
     assert entries[0]["id"] == first["id"]
-    assert entries[0]["tmdb_id"] == 501
+    assert entries[0]["title_id"] == _title_id_of(501)
 
 
 def test_tvdb_fallback_entry_still_gets_comments_and_rewatches(client, alice, monkeypatch):

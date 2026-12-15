@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.254130
-Revised: 2026/12/09 00:20:14.393943
+Revised: 2026/12/15 02:31:19.066541
 
 User list and social feed schemas.
 """
@@ -12,7 +12,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from ..models import MediaType
-from .common import PG_INT32_MAX, SafeStr, TrimmedStr
+from .common import PG_INT32_MAX, TrimmedStr
 
 # The most titles one list holds: adding past it answers 409 with this number, and a
 # reorder names at most this many items.
@@ -30,11 +30,11 @@ class ListUpdate(BaseModel):
 
 
 class ListItemCreate(BaseModel):
-    # same target-resolution shape as CommentCreate below — the frontend
-    # knows a title by (media_type, tmdb_id), never the internal title_id
+    # same target-resolution shape as CommentCreate: a catalog title by its
+    # Renar title_id, or a title the catalog doesn't know by its name
     media_type: MediaType
-    tmdb_id: int | None = Field(default=None, le=PG_INT32_MAX)
-    title: SafeStr | None = Field(default=None, max_length=300)
+    title_id: int | None = Field(default=None, ge=1, le=PG_INT32_MAX)
+    title: TrimmedStr | None = Field(default=None, min_length=1, max_length=300)
 
 
 class ListItemReorder(BaseModel):
@@ -51,7 +51,6 @@ class ListItemOut(BaseModel):
     id: int
     title_id: int
     media_type: MediaType
-    tmdb_id: int | None = None
     title: str
     poster_url: str | None = None
     position: int
@@ -120,13 +119,17 @@ class FeedEntryOut(BaseModel):
     background: str | None = None
     is_reviewer: bool = False
     item_id: int
+    title_id: int
     media_type: str
     title: str
     year: int | None = None
     poster_url: str | None = None
     status: str
     rating: int | None = None
-    tmdb_id: int | None = None
-    episodes_watched: int = 0
+    episodes_watched: int = 0  # a show's only
     total_episodes: int | None = None
+    # a book's (item 74): pages read and the page total of the
+    # reader's copy (their own count, else the book's)
+    pages_read: int = 0
+    page_count: int | None = None
     updated_at: datetime

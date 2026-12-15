@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 09:55:31.503656
-Revised: 2026/12/08 18:06:44.050855
+Revised: 2026/12/14 04:46:11.573421
 
 Watch-time leaderboard (/stats/ranking): the users.total_watch_minutes
 column maintained by a Postgres trigger (migration a7c2e9f4b816, mirrored
@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 import pytest
+from _catalog_helpers import catalog_title_id
+from _watch_minutes import total_watch_minutes_by_user
 from conftest import hard_delete
 from sqlalchemy.exc import IntegrityError
 
@@ -33,7 +35,6 @@ from renar_backend.models import (
     WatchStatus,
     utcnow,
 )
-from renar_backend.routers.stats import _total_watch_minutes_by_user
 
 
 def _set_premium(user_id: int, days: int = 30) -> None:
@@ -131,8 +132,7 @@ def test_trigger_cascades_on_shared_title_runtime_change(client, alice, bob):
             "/media",
             json={
                 "media_type": "film",
-                "title": "Heat",
-                "tmdb_id": 949,
+                "title_id": catalog_title_id("film", 949, "Heat"),
                 "status": "completed",
                 "runtime_minutes": 170,
             },
@@ -155,7 +155,7 @@ def test_trigger_cascades_on_shared_title_runtime_change(client, alice, bob):
 
 def test_column_matches_independent_computation(client, alice):
     """Cross-check the trigger-maintained column against
-    _total_watch_minutes_by_user, an independent from-scratch computation."""
+    total_watch_minutes_by_user, an independent from-scratch computation."""
     user, headers = alice
     _set_premium(user["id"])
     client.post(
@@ -172,7 +172,7 @@ def test_column_matches_independent_computation(client, alice):
 
     db = SessionLocal()
     try:
-        expected = _total_watch_minutes_by_user(db, user["id"]).get(user["id"], 0)
+        expected = total_watch_minutes_by_user(db, user["id"]).get(user["id"], 0)
         actual = db.get(User, user["id"]).total_watch_minutes
         assert actual == expected
     finally:
@@ -275,7 +275,7 @@ def test_explicit_zero_runtime_not_replaced_by_default(client, alice):
 
     db = SessionLocal()
     try:
-        expected = _total_watch_minutes_by_user(db, user["id"]).get(user["id"], 0)
+        expected = total_watch_minutes_by_user(db, user["id"]).get(user["id"], 0)
     finally:
         db.close()
     assert expected == 0  # /stats and /stats/ranking must agree
@@ -556,7 +556,7 @@ def _episode_totals(db) -> dict[int, tuple[int, int]]:
     return {r.title_id: (r.rating_sum, r.rating_count) for r in rows}
 
 
-# PATCH /media/{id} with tmdb_id and a title merge both repoint an entry at
+# PATCH /media/{id} with title_id and a title merge both repoint an entry at
 # another title, touching none of status/episodes_watched/rating. The triggers
 # must still move its minutes and its ratings, and deleting the entry
 # afterwards must leave nothing behind (it left negative counts).

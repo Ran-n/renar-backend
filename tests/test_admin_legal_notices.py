@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:51.236018
-Revised: 2026/12/07 16:47:22.298998
+Revised: 2026/12/14 03:00:18.349443
 
 The admin panel's Legal notices page: counts and a preview in every
 language, a send that needs the confirmation box and then runs after the
@@ -21,7 +21,7 @@ import pytest
 from conftest import _PG_BASE_URL, register
 from sqlalchemy import create_engine, text
 
-from renar_backend import legal_notice_texts, legal_notices
+from renar_backend import _test_leftovers, legal_notice_texts, legal_notices
 from renar_backend.database import SessionLocal
 from renar_backend.models import LegalNotice, MailStatus, User
 
@@ -84,19 +84,20 @@ def _alembic(schema: str, *args: str) -> None:
 @pytest.mark.regression
 def test_the_migration_goes_down_and_up_again():
     schema = f"renar_mig_{uuid.uuid4().hex[:8]}"
-    engine = create_engine(_PG_BASE_URL)
-    exists = text("SELECT to_regclass(:t) IS NOT NULL")
-    try:
-        with engine.begin() as conn:
-            conn.execute(text(f'CREATE SCHEMA "{schema}"'))
-        _alembic(schema, "upgrade", "d467456a3a72")
-        _alembic(schema, "downgrade", "bdf88cc997c5")
-        with engine.connect() as conn:
-            assert not conn.execute(exists, {"t": f'"{schema}".legal_notices'}).scalar()
-        _alembic(schema, "upgrade", "d467456a3a72")
-        with engine.connect() as conn:
-            assert conn.execute(exists, {"t": f'"{schema}".legal_notices'}).scalar()
-    finally:
-        with engine.begin() as conn:
-            conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
-        engine.dispose()
+    with _test_leftovers.owned(_PG_BASE_URL, schema):  # owned before it exists: a sweep can't take it
+        engine = create_engine(_PG_BASE_URL)
+        exists = text("SELECT to_regclass(:t) IS NOT NULL")
+        try:
+            with engine.begin() as conn:
+                conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+            _alembic(schema, "upgrade", "d467456a3a72")
+            _alembic(schema, "downgrade", "bdf88cc997c5")
+            with engine.connect() as conn:
+                assert not conn.execute(exists, {"t": f'"{schema}".legal_notices'}).scalar()
+            _alembic(schema, "upgrade", "d467456a3a72")
+            with engine.connect() as conn:
+                assert conn.execute(exists, {"t": f'"{schema}".legal_notices'}).scalar()
+        finally:
+            with engine.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA IF EXISTS "{schema}" CASCADE'))
+            engine.dispose()

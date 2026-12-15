@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.357680
-Revised: 2026/12/08 21:39:40.134467
+Revised: 2026/12/15 10:20:12.516413
 
 HTTP layer for TMDB: pooled client, auth, and the short-lived in-memory
 cache. Lives below the router so the notifier and tmdb_store can call TMDB
@@ -22,6 +22,7 @@ import httpx
 from fastapi import HTTPException, status
 
 from ..config import settings
+from ..constants import FILM_CATALOG_NOT_CONFIGURED, FILM_CATALOG_UNAVAILABLE
 from ..media.http_cache import TTLCache
 from ..upstream_retry import send_with_retries
 
@@ -45,8 +46,8 @@ http_client = httpx.Client(
     limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
 )
 
-# Separate, much larger pool for image traffic: image_proxy and the custom
-# poster download (routers/tmdb.py). A single
+# Separate, much larger pool for image traffic: the /images/ routes and the
+# custom poster download (routers/_picture_sources.py). A single
 # Explore/home screen render can fire off dozens of poster/backdrop/still
 # fetches at once (a grid, several carousels, a cast row). Sharing
 # http_client's 20-connection limit meant that burst alone could exhaust the
@@ -63,7 +64,7 @@ image_http_client = httpx.Client(
 
 def _unreachable(exc: httpx.HTTPError) -> HTTPException:
     _log.warning("TMDB unreachable: %s", exc)
-    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="Could not reach TMDB")
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=FILM_CATALOG_UNAVAILABLE)
 
 
 def _get(path: str, params: dict, headers: dict) -> httpx.Response:
@@ -83,10 +84,8 @@ def _get(path: str, params: dict, headers: dict) -> httpx.Response:
 
 def _require_api_key() -> None:
     if not settings.tmdb_api_key:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="TMDB is not configured — set TMDB_API_KEY in the backend .env",
-        )
+        _log.error("the film catalog has no API key: set TMDB_API_KEY in the backend .env")
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=FILM_CATALOG_NOT_CONFIGURED)
 
 
 def _fetch_json(path: str, params: dict) -> dict:
@@ -101,20 +100,23 @@ def _fetch_json(path: str, params: dict) -> dict:
 
     resp = _get(path, params, headers)
     if resp.status_code == 401:
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB rejected the API key")
+        _log.error("the film catalog rejected the API key (HTTP 401 for %s)", path)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=FILM_CATALOG_UNAVAILABLE)
     if resp.status_code == 404:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found on TMDB")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     if resp.status_code != 200:
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"TMDB error {resp.status_code}",
-        )
+        _log.warning("the film catalog answered HTTP %s for %s", resp.status_code, path)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=FILM_CATALOG_UNAVAILABLE)
 
     try:
-        return resp.json()
+        body = resp.json()
     except ValueError as exc:  # a 200 whose body isn't JSON is still an upstream failure
         _log.warning("TMDB sent a non-JSON body for %s", path)
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="TMDB sent an invalid response") from exc
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=FILM_CATALOG_UNAVAILABLE) from exc
+    if not isinstance(body, dict):  # every TMDB answer is an object; a list or a null is a broken one
+        _log.warning("TMDB sent a JSON %s, not an object, for %s", type(body).__name__, path)
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=FILM_CATALOG_UNAVAILABLE)
+    return body
 
 
 def tmdb_get(path: str, params: dict | None = None) -> dict:

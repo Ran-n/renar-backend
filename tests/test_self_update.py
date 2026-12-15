@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:36:18.910309
-Revised: 2026/12/08 23:52:54.730026
+Revised: 2026/12/14 04:36:22.613864
 
 The self-update helper (self_update.py) in tarball mode, end to end: a real release tarball
 unpacked by update_check.prepare() into a real project directory, with
@@ -39,7 +39,7 @@ def setup(tmp_path, monkeypatch):
     forge = FakeForge(tmp_path)
     trust_test_key(monkeypatch)
     monkeypatch.setattr(update_check, "_http", forge.client)
-    monkeypatch.setattr(update_check.settings, "update_release_url", FEED_URL)
+    monkeypatch.setattr(update_check.settings, "update_feeds", [FEED_URL])
     project = make_project(tmp_path)
     write_be_pid(project)
     stage = update_check.prepare(update_check.check("0.1.0", project), project)
@@ -177,7 +177,9 @@ def test_sync_failure_restores_the_old_files(setup, monkeypatch):
     assert not setup["stage"].exists()
 
 
-def test_migrate_failure_rolls_back_without_downgrade(setup, monkeypatch):
+def test_migrate_failure_rolls_back_with_a_downgrade(setup, monkeypatch):
+    """A failed upgrade may have committed the revisions before an autocommit
+    block, so the rollback downgrades to the revision it started from."""
     monkeypatch.setenv("FAKE_UV_FAIL", "migrate")
     with FakeReloadingServer(setup["project"]) as server:
         assert self_update.main(argv(setup, server.base_url)) == 1
@@ -185,7 +187,7 @@ def test_migrate_failure_rolls_back_without_downgrade(setup, monkeypatch):
     assert st["status"] == "rolled_back"
     assert st["failed_step"] == "migrate"
     assert_old_release(setup["project"])
-    assert not any("downgrade" in call for call in uv_calls(setup["tmp"]))  # nothing was migrated
+    assert ["run", "--no-sync", "alembic", "downgrade", "abc123def456"] in uv_calls(setup["tmp"])
     assert not (setup["project"] / "logs" / self_update.LOCK_FILE).exists()
 
 
@@ -345,3 +347,26 @@ def test_helper_imports_only_stdlib():
             assert node.level == 0, "relative import: the helper runs as a plain script"
             modules.add(node.module.split(".")[0])
     assert modules <= set(sys.stdlib_module_names), modules - set(sys.stdlib_module_names)
+
+
+def test_an_unexpected_error_mid_swap_rolls_back_like_a_failed_step(setup, monkeypatch):
+    """Regression: update() caught only StepFailed, so a PermissionError escaping
+    the swap (here raised after the first entry moved in) skipped the rollback
+    and left the project half-swapped."""
+    first = sorted((setup["stage"] / self_update.CODE_DIR).iterdir())[0].name
+
+    def _swap_then_denied(self):
+        self.move_in(f"{self_update.CODE_DIR}/{first}", "swap")
+        raise PermissionError(13, "Access is denied", str(self.repo))
+
+    monkeypatch.setattr(self_update.TarballSource, "swap", _swap_then_denied)
+    with FakeReloadingServer(setup["project"]) as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+
+    st = status(setup)
+    assert st["status"] == "rolled_back"
+    assert st["failed_step"] == "helper"
+    assert "PermissionError" in st["error"]
+    assert_old_release(setup["project"])
+    assert not (setup["project"] / "logs" / self_update.LOCK_FILE).exists()
+    assert ["sync", "--locked"] in uv_calls(setup["tmp"])  # the rollback synced the old dependencies

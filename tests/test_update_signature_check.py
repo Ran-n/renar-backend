@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:21:49.762596
-Revised: 2026/12/07 15:39:19.029427
+Revised: 2026/12/15 15:47:32.871996
 
 The one-click update installs only releases signed with a built-in release
 key: a release without a ``.minisig`` is blocked at the check, and a bad
@@ -32,7 +32,7 @@ def forge(tmp_path, monkeypatch):
     forge = FakeForge(tmp_path)
     trust_test_key(monkeypatch)
     monkeypatch.setattr(update_check, "_http", forge.client)
-    monkeypatch.setattr(update_check.settings, "update_release_url", FEED_URL)
+    monkeypatch.setattr(update_check.settings, "update_feeds", [FEED_URL])
     project = make_project(tmp_path)
     write_be_pid(project)
     monkeypatch.setattr(update_check, "REPO", project)
@@ -86,6 +86,11 @@ def test_an_unreadable_signature_is_refused(forge):
 def test_an_oversized_signature_is_refused(forge):
     forge.signature = "x" * (release_signature.MAX_SIGNATURE_BYTES + 1)
     _refused(forge, "is over")
+
+
+def test_an_oversized_checksum_file_is_refused_before_it_is_read_whole(forge):
+    forge.checksum = forge.checksum + "x" * update_check.MAX_CHECKSUM_BYTES
+    _refused(forge, ".b3 is over")
 
 
 def test_bytes_the_signature_doesnt_cover_are_refused_after_the_download(forge):

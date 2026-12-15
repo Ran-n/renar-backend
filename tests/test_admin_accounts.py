@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:49:38.276483
-Revised: 2026/12/01 10:28:43.413129
+Revised: 2026/12/10 03:56:46.550784
 
 Admin roles on renar accounts (users/admin_accounts.py and the admin-grant,
 admin-revoke and admin-list commands): each change and each refusal, the
@@ -18,7 +18,7 @@ from conftest import PASSWORD, hard_delete
 from renar_backend import admin_cli
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
-from renar_backend.models import AdminAccount, AdminRole, User, utcnow
+from renar_backend.models import AdminAccount, AdminRole, User, UserAuthenticator, utcnow
 from renar_backend.users import admin_accounts, admin_crypto
 from renar_backend.users.admin_accounts import AdminAccountError
 
@@ -242,7 +242,7 @@ def test_a_lost_key_with_sealed_secrets_is_an_error(alice, tmp_path, monkeypatch
     user, _ = alice
     _grant("alice", AdminRole.admin)
     with SessionLocal() as db:
-        db.get(AdminAccount, user["id"]).totp_secret_enc = b"sealed"
+        db.add(UserAuthenticator(user_id=user["id"], secret_enc=b"sealed"))
         db.commit()
     monkeypatch.setattr(admin_accounts.settings, "admin_key_file", str(tmp_path / "gone.key"))
 

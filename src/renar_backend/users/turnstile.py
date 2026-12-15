@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/19 00:00:00.000000
-Revised: 2026/12/08 22:21:53.667319
+Revised: 2026/12/13 21:54:47.489146
 
 Cloudflare Turnstile verification for /auth/register. See tmdb/tmdb_http.py
 for the same pooled-client pattern this mirrors.
@@ -77,6 +77,9 @@ def verify_turnstile(token: str, remote_ip: str | None, *, secret_key: str | Non
         _log.warning("Cloudflare Turnstile siteverify answered something that isn't JSON", exc_info=True)
         return False
 
+    if not isinstance(result, dict):
+        _log.warning("Cloudflare Turnstile siteverify answered JSON that isn't an object: %.200r", result)
+        return False
     if not result.get("success"):
         _log.info("turnstile verification failed: %s", result.get("error-codes"))
     return bool(result.get("success"))

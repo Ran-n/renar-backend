@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:42:31.539562
-Revised: 2026/12/07 15:39:16.082350
+Revised: 2026/12/14 03:52:47.841309
 
 Fuzz tests (hypothesis): throw a wide range of malformed/random input at a
 few request-parsing endpoints and assert the server never 500s — a 4xx
@@ -27,6 +27,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from renar_backend.database import SessionLocal
+from renar_backend.image_urls import artwork_id_for
 from renar_backend.models import ReviewWhitelist, User, utcnow
 from renar_backend.routers.admin.users import PREMIUM_FOREVER
 
@@ -68,7 +69,7 @@ def test_login_never_500s_on_malformed_input(client, username, password):
 @_fuzz_settings
 @given(
     payload=st.dictionaries(
-        st.sampled_from(["media_type", "title", "status", "rating", "notes", "year", "tmdb_id"]),
+        st.sampled_from(["media_type", "title", "status", "rating", "notes", "year", "title_id"]),
         # No NaN/Infinity: httpx's own JSON encoder rejects them before a
         # request is even sent (Python's json.dumps is not JSON-compliant
         # for either), so they'd fuzz the test's own transport, not the
@@ -99,7 +100,7 @@ def test_confirm_email_never_500s_on_malformed_code(client, alice, code):
 @_fuzz_settings
 @given(
     payload=st.dictionaries(
-        st.sampled_from(["media_type", "tmdb_id", "title", "season", "episode", "parent_id", "text"]),
+        st.sampled_from(["media_type", "title_id", "title", "season", "episode", "parent_id", "text"]),
         st.one_of(
             st.none(), st.booleans(), st.integers(), st.floats(allow_nan=False, allow_infinity=False), _fuzzy_text
         ),
@@ -296,20 +297,20 @@ def test_patch_list_never_500s_on_arbitrary_name(client, alice, name):
 
 
 # POST /lists/{list_id}/items body is ListItemCreate:
-#   media_type (MediaType enum), tmdb_id (int|None), title (str|None, max=300).
-#   _require_target raises 422 if both tmdb_id and title are absent/falsy —
+#   media_type (MediaType enum), title_id (int|None), title (str|None, max=300).
+#   _require_target raises 422 if both title_id and title are absent/falsy —
 #   same target-resolution shape as CommentCreate/ReviewCreate.  Strategy
 #   mirrors the review test: one arm anchors a valid target (media_type +
-#   title) and fuzzes tmdb_id plus wrong extra keys so _require_target is
+#   title) and fuzzes title_id plus wrong extra keys so _require_target is
 #   bypassed and the title-resolution/DB path is actually reached.  A second
 #   arm sends valid-enum media_type with fuzzed title (including empty/long).
 #   A third arm sends fully arbitrary dicts to exercise early-rejection paths.
 _fuzz_list_item_body = st.one_of(
-    # valid target anchor: fuzz tmdb_id around the media_type+title happy path
+    # valid target anchor: fuzz title_id around the media_type+title happy path
     st.fixed_dictionaries({
         "media_type": st.just("film"),
         "title": st.just("Fuzz Item Movie"),
-        "tmdb_id": st.one_of(
+        "title_id": st.one_of(
             st.none(),
             st.integers(min_value=-(10**9), max_value=10**9),
             _fuzzy_text,
@@ -322,7 +323,7 @@ _fuzz_list_item_body = st.one_of(
     }),
     # fully arbitrary dict — missing/wrong target hits _require_target or pydantic early
     st.dictionaries(
-        st.sampled_from(["media_type", "tmdb_id", "title"]),
+        st.sampled_from(["media_type", "title_id", "title"]),
         st.one_of(st.none(), st.booleans(), st.integers(), _fuzzy_text),
         max_size=3,
     ),
@@ -685,7 +686,7 @@ def test_update_review_never_500s_on_arbitrary_inputs(client, alice, payload):
 # ---------- media.py – PATCH /media/{item_id} (LibraryEntryUpdate) ----------
 
 # LibraryEntryUpdate: status (WatchStatus|None), rating (int|None, ge=1, le=100),
-# notes (SafeStr|None), tmdb_id (int|None, ge=1), current_season/current_episode/
+# notes (SafeStr|None), title_id (int|None, ge=1), current_season/current_episode/
 # episodes_watched (int|None, ge=0), is_favorite (bool|None).
 # Interesting cases:
 #   - rating boundary values (0, 1, 100, 101, large negative)
@@ -750,19 +751,19 @@ def test_patch_media_never_500s_on_arbitrary_json(client, alice, payload):
 
 # ---------- media.py – POST /media/ratings/batch (RatingsBatchRequest) ----------
 
-# RatingsBatchRequest: media_type (MediaType enum), tmdb_ids (list[int], min_length=1,
+# RatingsBatchRequest: media_type (MediaType enum), title_ids (list[int], min_length=1,
 # max_length=100).  No library entry is needed — this is a read-only catalog lookup
 # that doesn't touch the caller's own library at all.
 # Strategy covers:
-#   - valid enum media_type with fuzzed tmdb_ids (empty list, huge list, wrong element types)
+#   - valid enum media_type with fuzzed title_ids (empty list, huge list, wrong element types)
 #   - non-enum media_type strings → 422
-#   - tmdb_ids as scalar, None, or list of non-integers
+#   - title_ids as scalar, None, or list of non-integers
 #   - fully arbitrary dicts (missing required fields)
 _fuzz_ratings_batch_payload = st.one_of(
-    # valid media_type, fuzz the tmdb_ids list shape and element types
+    # valid media_type, fuzz the title_ids list shape and element types
     st.fixed_dictionaries({
         "media_type": st.one_of(st.just("film"), st.just("tv_show")),
-        "tmdb_ids": st.one_of(
+        "title_ids": st.one_of(
             st.lists(st.integers(min_value=-(10**9), max_value=10**9), min_size=0, max_size=200),
             st.lists(st.one_of(st.none(), _fuzzy_text, st.booleans()), min_size=0, max_size=10),
             st.just([]),
@@ -773,11 +774,11 @@ _fuzz_ratings_batch_payload = st.one_of(
     # non-enum media_type — every value must produce 422, not 500
     st.fixed_dictionaries({
         "media_type": st.one_of(_fuzzy_text, st.none(), st.integers(), st.booleans()),
-        "tmdb_ids": st.lists(st.integers(min_value=1, max_value=10**6), min_size=1, max_size=10),
+        "title_ids": st.lists(st.integers(min_value=1, max_value=10**6), min_size=1, max_size=10),
     }),
     # fully arbitrary dict — may omit required fields entirely
     st.dictionaries(
-        st.sampled_from(["media_type", "tmdb_ids"]),
+        st.sampled_from(["media_type", "title_ids"]),
         st.one_of(st.none(), st.booleans(), st.integers(), _fuzzy_text),
         max_size=2,
     ),
@@ -1114,7 +1115,7 @@ def test_bulk_episodes_duplicate_entries_deduped_not_500(client, alice):
 
 # PUT /media/{item_id}/poster, PUT /media/{item_id}/backdrop and
 # PUT /media/{item_id}/episodes/{s}/{e}/still all take the same CustomPosterSet
-# body: image_b64 XOR tmdb_url, enforced by a model validator. Their fuzz space
+# body: image_b64 XOR artwork_id, enforced by a model validator. Their fuzz space
 # is binary image *content*, not field types — arbitrary bytes travelling
 # through decode_b64_image() → normalize_jpeg() (media/image_utils.py) → PIL,
 # where a malformed/truncated/oversized payload must come back as a clean 422,
@@ -1127,14 +1128,14 @@ def test_bulk_episodes_duplicate_entries_deduped_not_500(client, alice):
 #     so decode_b64_image's own error path is exercised too)
 #   - a real, tiny PNG so the success path runs among the failures and the
 #     image store/GC path is genuinely exercised, not just the reject path
-#   - fuzzed tmdb_url strings, with and without the required TMDB prefix
+#   - fuzzed artwork_id strings, bare and as encoded catalog picture paths
 #   - fully arbitrary dicts (both sources, neither, wrong types)
 #
-# fetch_poster_bytes is stubbed for the duration of each example: the tmdb_url
+# download_artwork is stubbed for the duration of each example: the artwork_id
 # arm would otherwise make a real network call to image.tmdb.org for every
-# prefix-valid string hypothesis generates. Stubbing it with valid image bytes
-# is also what makes the tmdb_url arm *useful* — the fuzzed URL then reaches
-# the DB as the image row's source_url instead of dying on a connection error.
+# path-valid id hypothesis generates. Stubbing it with valid image bytes is
+# also what makes the artwork_id arm *useful* — the fuzzed id then reaches the
+# DB as the image row's source instead of dying on a connection error.
 
 
 def _png_bytes(size: tuple[int, int] = (4, 4)) -> bytes:
@@ -1155,16 +1156,16 @@ _fuzz_poster_body = st.one_of(
     st.binary(min_size=0, max_size=512).map(lambda b: {"image_b64": b.decode("latin-1")}),
     # the one payload that must actually succeed
     st.just({"image_b64": _VALID_PNG_B64}),
-    # fuzzed tmdb_url — bare, and with the required prefix prepended
+    # fuzzed artwork_id — bare, and as a picture path encoded the way a picker sends it
     st.fixed_dictionaries({
-        "tmdb_url": st.one_of(
+        "artwork_id": st.one_of(
             _fuzzy_text,
-            _fuzzy_text.map(lambda s: f"https://image.tmdb.org/t/p/original/{s}.jpg"),
+            _fuzzy_text.map(lambda s: artwork_id_for(f"/{s}.jpg") or "x"),
         )
     }),
     # arbitrary dict: both sources at once, neither, or wrong types
     st.dictionaries(
-        st.sampled_from(["image_b64", "tmdb_url"]),
+        st.sampled_from(["image_b64", "artwork_id"]),
         st.one_of(st.none(), st.booleans(), st.integers(), _fuzzy_text),
         max_size=2,
     ),
@@ -1172,17 +1173,23 @@ _fuzz_poster_body = st.one_of(
 
 
 @contextmanager
-def _stubbed_tmdb_fetch():
-    """Replace routers/media.py's fetch_poster_bytes with a stub returning a
-    real PNG, so no fuzz example reaches the network."""
-    from renar_backend.routers import media as media_router
+def _stubbed_artwork_fetch():
+    """Serve every picture from the image host as a real PNG, so no fuzz
+    example reaches the network. The artwork id still goes through
+    download_artwork's own check, which is what the fuzz exercises."""
+    import httpx
 
-    original = media_router.fetch_poster_bytes
-    media_router.fetch_poster_bytes = lambda url: _png_bytes()
+    from renar_backend.routers import _picture_sources
+
+    png = _png_bytes()
+    stub = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=png)))
+    original = _picture_sources.image_http_client
+    _picture_sources.image_http_client = stub
     try:
         yield
     finally:
-        media_router.fetch_poster_bytes = original
+        _picture_sources.image_http_client = original
+        stub.close()
 
 
 @_fuzz_settings
@@ -1194,7 +1201,7 @@ def test_set_custom_poster_never_500s_on_arbitrary_image_content(client, alice, 
     assume(setup.status_code == 201)
     item_id = setup.json()["id"]
     try:
-        with _stubbed_tmdb_fetch():
+        with _stubbed_artwork_fetch():
             r = client.put(f"/media/{item_id}/poster", json=payload, headers=headers)
         assert r.status_code < 500, f"500 on item_id={item_id} payload keys={sorted(payload)}:\n{r.text}"
     finally:
@@ -1210,7 +1217,7 @@ def test_set_custom_backdrop_never_500s_on_arbitrary_image_content(client, alice
     assume(setup.status_code == 201)
     item_id = setup.json()["id"]
     try:
-        with _stubbed_tmdb_fetch():
+        with _stubbed_artwork_fetch():
             r = client.put(f"/media/{item_id}/backdrop", json=payload, headers=headers)
         assert r.status_code < 500, f"500 on item_id={item_id} payload keys={sorted(payload)}:\n{r.text}"
     finally:
@@ -1230,7 +1237,7 @@ def test_set_custom_episode_still_never_500s_on_arbitrary_image_content(client, 
     assume(setup.status_code == 201)
     item_id = setup.json()["id"]
     try:
-        with _stubbed_tmdb_fetch():
+        with _stubbed_artwork_fetch():
             r = client.put(f"/media/{item_id}/episodes/{season}/{episode}/still", json=payload, headers=headers)
         assert r.status_code < 500, (
             f"500 on item_id={item_id} s={season} e={episode} payload keys={sorted(payload)}:\n{r.text}"
@@ -1264,21 +1271,20 @@ def test_empty_image_b64_returns_422_not_500(client, alice):
         client.delete(f"/media/{item_id}", headers=headers)
 
 
-def test_control_character_in_tmdb_url_returns_422_not_500(client, alice):
-    """Was: a tmdb_url carrying a non-printable ASCII character but still
-    starting with the required https://image.tmdb.org/t/p/ prefix passed the
-    schema, then made httpx raise InvalidURL — which does NOT subclass
-    httpx.HTTPError, so fetch_poster_bytes' except clause missed it and it
-    escaped as an unhandled 500. Now: CustomPosterSet rejects control
-    characters up front (and fetch_poster_bytes catches InvalidURL as a
-    second line of defence for any other caller)."""
+def test_control_character_in_artwork_id_returns_422_not_500(client, alice):
+    """Was: a TMDB picture URL carrying a non-printable ASCII character passed
+    the schema, then made httpx raise InvalidURL — which does NOT subclass
+    httpx.HTTPError, so the download's except clause missed it and it escaped
+    as an unhandled 500. Now: an artwork id that isn't a plain catalog picture
+    path is refused with 422 before any download starts."""
     user, headers = alice
     _grant_premium(user["id"])
     setup = client.post("/media", json={"media_type": "film", "title": "Control Char URL Regression"}, headers=headers)
     item_id = setup.json()["id"]
     try:
-        for bad in ("https://image.tmdb.org/t/p/a\x00b.jpg", "https://image.tmdb.org/t/p/a\nb.jpg"):
-            r = client.put(f"/media/{item_id}/poster", json={"tmdb_url": bad}, headers=headers)
+        for bad in ("/a\x00b.jpg", "/a\nb.jpg"):
+            artwork_id = base64.urlsafe_b64encode(bad.encode()).rstrip(b"=").decode()
+            r = client.put(f"/media/{item_id}/poster", json={"artwork_id": artwork_id}, headers=headers)
             assert r.status_code == 422, f"expected 422 for {bad!r}, got {r.status_code}:\n{r.text}"
     finally:
         client.delete(f"/media/{item_id}", headers=headers)
@@ -1350,6 +1356,7 @@ _ADMIN_SETTINGS_FORM = {
     "flood_ban_per_minute": "2000",
     "auth_rate_limit_per_minute": "30",
     "register_per_hour_per_ip": "20",
+    "username_check_per_minute": "60",
     "login_backoff_threshold": "5",
     "login_backoff_account_threshold": "30",
     "login_backoff_minutes": "15",
@@ -1528,15 +1535,15 @@ def test_admin_int_path_params_never_500(client, admin_enabled, route, ident):
 @given(
     page=st.one_of(st.integers(min_value=-(2**33), max_value=2**33), st.sampled_from([0, 1, 2**31, 2**62])),
     user_id=st.one_of(st.integers(min_value=-(2**33), max_value=2**33), st.sampled_from([0, 1, 2**31, 2**62])),
-    generated=_fuzzy_text,
+    shown=_fuzzy_text,
 )
-def test_admin_listing_query_params_never_500(client, admin_enabled, page, user_id, generated):
+def test_admin_listing_query_params_never_500(client, admin_enabled, page, user_id, shown):
     r = client.get("/admin/users", params={"page": page}, headers=admin_enabled)
     assert r.status_code < 500, f"500 on page={page}:\n{r.text[:400]}"
     r = client.get("/admin/comments", params={"user_id": user_id}, headers=admin_enabled)
     assert r.status_code < 500, f"500 on user_id={user_id}:\n{r.text[:400]}"
-    r = client.get("/admin/invites", params={"generated": generated}, headers=admin_enabled)
-    assert r.status_code < 500, f"500 on generated={generated!r}:\n{r.text[:400]}"
+    r = client.get("/admin/invites", params={"shown": shown}, headers=admin_enabled)
+    assert r.status_code < 500, f"500 on shown={shown!r}:\n{r.text[:400]}"
 
 
 # ---------- regression tests for bugs the admin fuzz pass found ----------

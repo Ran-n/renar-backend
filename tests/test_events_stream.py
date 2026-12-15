@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 15:31:52.763003
-Revised: 2026/12/01 10:28:44.634400
+Revised: 2026/12/15 08:30:57.355144
 
 routers/events.py's GET /events: the auth gate through the test client,
 and the stream generator itself driven with asyncio.run() and a fake
@@ -211,6 +211,36 @@ def test_a_stream_ends_once_its_account_is_banned(client, alice, monkeypatch):
 
     chunks = asyncio.run(run())
     assert len(chunks) == 1  # one heartbeat while still valid, then the stream ends
+    assert events.subscriber_count(user["id"]) == 0
+
+
+def test_a_stream_busy_with_events_still_ends_once_its_account_is_banned(client, alice, monkeypatch):
+    """Regression: the session was re-checked only on a quiet heartbeat, so a stream that
+    kept receiving events stayed open after the ban."""
+    import renar_backend.routers.events as events_router
+    from renar_backend.database import SessionLocal
+    from renar_backend.models import User
+
+    monkeypatch.setattr(events_router, "_HEARTBEAT_SECONDS", 5.0)  # no heartbeat in this test
+    monkeypatch.setattr(events_router, "_REVALIDATE_SECONDS", 0.0)
+    user, headers = alice
+    token = headers["Authorization"].split(" ", 1)[1]
+
+    async def run():
+        resp = await events_router.stream(_make_fake_request(token))
+        events.publish(user["id"], "library_changed")
+        chunks = []
+        async for chunk in resp.body_iterator:
+            chunks.append(chunk)
+            with SessionLocal() as db:
+                db.get(User, user["id"]).banned = True
+                db.commit()
+            events.publish(user["id"], "library_changed")  # keeps the stream busy
+            if len(chunks) > 3:
+                break
+        return chunks
+
+    assert asyncio.run(run()) == ["event: library_changed\ndata: {}\n\n"]
     assert events.subscriber_count(user["id"]) == 0
 
 

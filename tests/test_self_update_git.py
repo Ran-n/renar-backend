@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/10 13:53:25.110297
-Revised: 2026/12/07 15:39:17.937251
+Revised: 2026/12/14 18:36:52.889425
 
 The self-update helper (self_update.py) in git mode, end to end on a real
 git repo pair, with ``uv`` replaced by a fake executable that records its
@@ -120,7 +120,8 @@ def test_migrate_failure_rolls_back_to_from_sha(setup, monkeypatch):
     assert st["failed_step"] == "migrate"
     assert git(setup["clone"], "rev-parse", "HEAD") == setup["from_sha"]
     assert git(setup["clone"], "status", "--porcelain") == ""
-    assert not any("downgrade" in call for call in uv_calls(setup["tmp"]))  # nothing was migrated
+    # a failed upgrade may have committed part of the schema
+    assert ["run", "--no-sync", "alembic", "downgrade", "abc123def456"] in uv_calls(setup["tmp"])
     assert not (setup["clone"] / "logs" / self_update.LOCK_FILE).exists()
 
 
@@ -148,6 +149,46 @@ def test_rollback_failure_reports_failed(setup, monkeypatch):
     assert st["failed_step"] == "sync"
     assert "rollback-sync" in st["error"]
     assert not (setup["clone"] / "logs" / self_update.LOCK_FILE).exists()
+
+
+def _during_migrate(monkeypatch, act) -> None:
+    """Run ``act`` while the update migrates (which then fails: FAKE_UV_FAIL=migrate)."""
+    original = self_update.Updater.migrate
+
+    def spy(updater):
+        act()
+        original(updater)
+
+    monkeypatch.setattr(self_update.Updater, "migrate", spy)
+
+
+def test_an_edit_made_during_the_update_is_not_reset_away(setup, monkeypatch):
+    """Regression: the rollback ran git reset --hard whatever the checkout held by then."""
+    monkeypatch.setenv("FAKE_UV_FAIL", "migrate")
+    edited = setup["clone"] / "src" / "renar_backend" / "__init__.py"
+    _during_migrate(monkeypatch, lambda: edited.write_text("# someone's edit\n", encoding="utf-8"))
+    with FakeReloadingServer(setup["clone"]) as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+    assert edited.read_text(encoding="utf-8") == "# someone's edit\n"
+    st = status(setup)
+    assert st["status"] == "failed" and "nothing was reset" in st["error"]
+
+
+def test_a_commit_made_during_the_update_is_not_reset_away(setup, monkeypatch):
+    monkeypatch.setenv("FAKE_UV_FAIL", "migrate")
+    clone = setup["clone"]
+
+    def commit():
+        git(clone, "stash")  # the staged files, so the commit holds only the person's change
+        (clone / "NOTES.txt").write_text("kept\n", encoding="utf-8")
+        git(clone, "add", "NOTES.txt")
+        git(clone, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-m", "local note")
+
+    _during_migrate(monkeypatch, commit)
+    with FakeReloadingServer(clone) as server:
+        assert self_update.main(argv(setup, server.base_url)) == 1
+    assert git(clone, "log", "-1", "--format=%s") == "local note"
+    assert "HEAD moved" in status(setup)["error"]
 
 
 def test_every_step_output_is_in_log(setup, monkeypatch):

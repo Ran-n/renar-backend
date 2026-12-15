@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:56.798621
-Revised: 2026/12/01 10:28:43.060418
+Revised: 2026/12/10 11:31:16.621163
 
 Shared fixtures for the item-66 place transfer tests.
 """
@@ -68,9 +68,9 @@ def import_rows(client, headers, rows: list[dict]) -> None:
 
 def show_row(watches: list[dict]) -> dict:
     return {
-        "media_type": "tv_show",
+        "source": "series",
         "title": "Place Import",
-        "tmdb_id": 9601,
+        "ref": "9601",
         "status": "watching",
         "total_episodes": 3,
         "episode_watches": watches,

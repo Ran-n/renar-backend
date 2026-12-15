@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.299709
-Revised: 2026/12/09 09:52:24.058926
+Revised: 2026/12/10 03:56:46.745348
 
-Recovery codes for admin accounts (users/admin_recovery.py and the Security
+Recovery codes for admin accounts (users/recovery_codes.py and the Security
 page): ten shown once at the end of the authenticator set-up, each signing
 in once in place of an authenticator code, replaced together from the
 Security page, and gone after an authenticator reset or a revoke.
@@ -16,8 +16,9 @@ from _admin_account_helpers import enrol, grant, recovery_codes, sign_in, strike
 
 from renar_backend import admin_cli
 from renar_backend.database import SessionLocal
-from renar_backend.models import AdminRecoveryCode
-from renar_backend.users import admin_accounts, admin_login, admin_recovery
+from renar_backend.models import AuthenticatorRecoveryCode
+from renar_backend.users import admin_accounts, admin_login
+from renar_backend.users import recovery_codes as codes_store
 
 
 def _fresh(client):
@@ -29,7 +30,7 @@ def test_set_up_ends_with_ten_distinct_codes(client, ada, clock):
 
     assert len(codes) == 10 == len(set(codes))
     with SessionLocal() as db:
-        stored = [row.code_hash for row in db.query(AdminRecoveryCode)]
+        stored = [row.code_hash for row in db.query(AuthenticatorRecoveryCode)]
     assert len(stored) == 10 and not set(codes) & set(stored)  # only hashes are kept
 
 
@@ -108,23 +109,24 @@ def test_resetting_the_authenticator_deletes_the_codes(client, ada, clock):
     assert admin_cli.reset_totp_main(["ada"]) == 0
 
     with SessionLocal() as db:
-        assert admin_recovery.codes_left(db, ada["id"]) == 0
+        assert codes_store.codes_left(db, ada["id"]) == 0
     _fresh(client)
     assert sign_in(client, code=codes[0]).headers["location"] == "/admin/enrol"  # password alone: enrol again
 
 
-def test_revoking_the_role_deletes_the_codes(client, ada, clock, make_user):
+def test_revoking_the_role_keeps_the_authenticator_and_its_codes(client, ada, clock, make_user):
+    # one authenticator per account: it goes on guarding the app's sign-in
     make_user("bob")
     grant("bob")
     enrol(client, clock)
 
     with SessionLocal() as db:
         admin_accounts.revoke(db, "ada")
-        assert db.query(AdminRecoveryCode).count() == 0
+        assert codes_store.codes_left(db, ada["id"]) == codes_store.CODES_PER_ACCOUNT
 
 
 def test_codes_are_recognised_by_shape():
-    assert admin_recovery.looks_like_recovery_code("abcd-efgh-jkmn")
-    assert admin_recovery.looks_like_recovery_code("ABCD EFGH JKMN")
-    assert not admin_recovery.looks_like_recovery_code("123456")
-    assert not admin_recovery.looks_like_recovery_code("abcd-efgh")
+    assert codes_store.looks_like_recovery_code("abcd-efgh-jkmn")
+    assert codes_store.looks_like_recovery_code("ABCD EFGH JKMN")
+    assert not codes_store.looks_like_recovery_code("123456")
+    assert not codes_store.looks_like_recovery_code("abcd-efgh")

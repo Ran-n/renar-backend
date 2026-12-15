@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:28:08.025461
-Revised: 2026/12/07 15:39:19.348606
+Revised: 2026/12/11 13:39:59.921439
 
 Item 63: the cost of the correction triggers on a bulk mark of 500 episodes, the
 measure the item names: `POST /media/{id}/episodes/bulk` with 500 episodes, timed with the
@@ -26,7 +26,7 @@ from renar_backend.models import Episode, LibraryEntry
 
 _log = logging.getLogger("tests.watch_corrections_timing")
 
-pytestmark = pytest.mark.regression
+pytestmark = [pytest.mark.regression, pytest.mark.timing]
 
 BULK = 500
 WARM_UP_RUNS = 2

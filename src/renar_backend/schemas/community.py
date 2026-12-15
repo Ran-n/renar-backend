@@ -2,14 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.884450
-Revised: 2026/11/30 00:50:16.435798
+Revised: 2026/12/15 02:31:19.034111
 
 Review, comment, report and notification schemas.
 """
 
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from ..constants import COMMENT_TEXT_MAX
 from ..models import MediaType
@@ -62,12 +62,23 @@ class ReviewOut(BaseModel):
 
 class CommentCreate(BaseModel):
     media_type: MediaType
-    tmdb_id: int | None = Field(default=None, le=PG_INT32_MAX)
-    title: SafeStr | None = Field(default=None, max_length=300)
+    title_id: int | None = Field(default=None, ge=1, le=PG_INT32_MAX)  # a catalog title, by its Renar id
+    title: TrimmedStr | None = Field(default=None, min_length=1, max_length=300)  # a title the catalog doesn't know
     season: int | None = Field(default=None, ge=0, le=MAX_SEASON_NUMBER)
     episode: int | None = Field(default=None, ge=0, le=MAX_EPISODE_NUMBER)
     parent_id: int | None = Field(default=None, ge=1)  # reply target; must be in the same thread
     text: TrimmedStr = Field(min_length=1, max_length=COMMENT_TEXT_MAX)
+
+    @model_validator(mode="after")
+    def _scope_fits_the_type(self):
+        # A thread is the whole title, or one episode of a show named by its
+        # season AND episode: a film or book has no episodes, and a season
+        # alone or an episode alone names no thread.
+        if self.media_type != MediaType.tv_show and (self.season is not None or self.episode is not None):
+            raise ValueError("a film or book thread has no season or episode")
+        if (self.season is None) != (self.episode is None):
+            raise ValueError("season and episode must be given together")
+        return self
 
 
 class ReportCreate(BaseModel):

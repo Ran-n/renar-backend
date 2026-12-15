@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/01 10:28:48.299753
++ Revised: 	2026/12/13 21:25:57.006955
 -->
 
 # Data Safety Audit
@@ -12,7 +12,8 @@ Play's Data Safety form and Apple's Privacy Nutrition Label at store
 submission time — see `TODO.md`'s Publishing section.
 
 Scope: `src/renar_backend/models.py`'s user-linked tables only. TMDB/TheTVDB
-catalog data (titles, episodes, genres) isn't user data and is out of scope.
+and Open Library catalog data (titles, episodes, genres, authors, page counts)
+isn't user data and is out of scope.
 
 ## Account (`User`)
 
@@ -35,6 +36,8 @@ catalog data (titles, episodes, genres) isn't user data and is out of scope.
 | Table | Purpose | Retention |
 |---|---|---|
 | `LibraryEntry` | Tracked titles, status, rating, notes, custom poster/backdrop/episode-still uploads | Until the user removes the item or deletes their account |
+| `LibraryEntry.pages_read`, `LibraryEntry.edition_pages` | A book's reading progress and the page count of the reader's own copy | Same as above |
+| `LibraryEntry.edition_id`, `LibraryEntry.edition_source` | The reader's edition of a book and how it was chosen (guessed, picked, scanned ISBN) | Same as above; the `editions` rows themselves are Open Library catalogue data, shared and not personal |
 | `EpisodeWatch`, `WatchEvent` | Per-episode/per-watch-through watch history, ratings | Same as above; deleted with the owning `LibraryEntry` |
 | `EpisodeCustomStill` | User-uploaded per-episode images | Same as above |
 | `EpisodeWatch.date_origin`, `WatchEvent.date_origin` | How each watch date came about (marked, bulk, edited, imported, assumed), NULL when unknown | Same as above |
@@ -91,8 +94,9 @@ deletion can be cancelled by logging back in before then.
 
 ## Third parties data is shared with
 
-- **TMDB / TheTVDB**: outbound lookups by title/tmdb_id only — no user PII is
-  sent, only catalog queries.
+- **TMDB / TheTVDB / Open Library / Wikidata**: outbound catalog lookups by
+  title, ISBN or the supplier's own id only — no user PII is sent, only
+  catalog queries.
 - **Brevo** (transactional email): recipient email address + confirmation
   code, for account-related email only (see
   `users/email_confirmation.py`).

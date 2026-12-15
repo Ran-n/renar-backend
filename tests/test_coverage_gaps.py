@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 13:01:13.954898
-Revised: 2026/12/01 13:01:13.954898
+Revised: 2026/12/14 03:43:41.598477
 
 Branches the clean-code split of the admin, media and update modules left without a test.
 
@@ -13,7 +13,7 @@ gaps stay visible in one place until those files are split (BACKLOG B39).
 from datetime import timedelta
 from types import SimpleNamespace
 
-from renar_backend import task_runs, update_check
+from renar_backend import site_settings, task_runs, update_check
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.media.image_service import image_row_for
@@ -48,7 +48,14 @@ def test_turnstile_warning_is_empty_once_both_keys_are_set(monkeypatch):
 
 def test_brevo_warning_is_empty_once_the_key_is_set(monkeypatch):
     monkeypatch.setattr(settings, "brevo_api_key", "key")
-    assert admin_settings._registration_brevo_warning() == ""
+    assert admin_settings._brevo_key_warning() == ""
+
+
+def test_brevo_warning_shows_in_both_e_mail_sections_while_the_key_is_unset(monkeypatch):
+    monkeypatch.setattr(settings, "brevo_api_key", "")
+    ss = site_settings.current()
+    for section in (admin_settings._registration_section(ss), admin_settings._email_section(ss)):
+        assert section.count("BREVO_API_KEY is not set") == 1
 
 
 def test_custom_stills_are_withheld_once_the_owner_is_not_premium():

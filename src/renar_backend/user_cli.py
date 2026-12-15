@@ -2,71 +2,153 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.860921
-Revised: 2026/12/07 15:39:12.407952
+Revised: 2026/12/10 02:51:24.707033
 
 Account command-line tools for the server's operator, run on the server host
-(over SSH on prod).
+(over SSH on prod). Each calls the function the admin panel's button calls.
 
 ``uv run user-create <username> <email>`` makes an account, with the
 register form's rules but none of a stranger's gates (human check, invite,
-closed registration, emailed code). It asks for the password twice on a
-terminal, reads one line from stdin otherwise, or makes a random one with
-``--generate-password`` and prints it once. A taken name or address, or a
-detail the form would refuse, exits 1 with the reason.
+closed registration, emailed code). ``user-password <username>`` sets a new
+one. Both ask for the password twice on a terminal, read one line from stdin
+otherwise, or make a random one with ``--generate-password`` and print it
+once. ``user-edit <username> [--username …] [--email …]`` renames or
+readdresses an account (``--reason`` makes a rename a moderation measure),
+``user-delete <username>`` deletes it and all its data after the username is
+typed again (``--yes`` for scripts), ``user-cancel-deletion`` stops a
+pending self-deletion and ``user-reset-onboarding`` shows the welcome
+screens again. A refusal (an unknown name, a detail the form would refuse,
+the last admin) exits 1 with the reason.
 
 Output goes through ``sys.stdout.write``: it is the command's result, not a
 log line. A refusal is one line on stderr.
 """
 
-import argparse
-import getpass
 import logging
-import secrets
-import sys
 
-_GENERATED_PASSWORD_BYTES = 18  # 24 URL-safe characters
+from sqlalchemy.orm import Session
 
+from . import cli_support as cli
+from .refusal import ActionRefused
 
-class _PasswordMismatch(Exception):
-    pass
-
-
-def _read_password() -> str:
-    """The password typed twice on a terminal, or one line from stdin (scripts)."""
-    if not sys.stdin.isatty():
-        return sys.stdin.readline().rstrip("\r\n")
-    password = getpass.getpass("Password: ")
-    if getpass.getpass("Password again: ") != password:
-        raise _PasswordMismatch
-    return password
+_log = logging.getLogger(__name__)
 
 
 def create_main(argv: list[str] | None = None) -> int:
-    from .database import SessionLocal
     from .users.registration import AccountRefused, create_for_operator
 
-    parser = argparse.ArgumentParser(prog="user-create", description="Make an account, as the server's operator.")
+    parser = cli.parser("user-create", "Make an account, as the server's operator.")
     parser.add_argument("username")
     parser.add_argument("email")
-    parser.add_argument("--generate-password", action="store_true", help="make a random password and print it once")
+    cli.add_password_args(parser)
     args = parser.parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    try:
-        password = secrets.token_urlsafe(_GENERATED_PASSWORD_BYTES) if args.generate_password else _read_password()
-    except _PasswordMismatch:
-        sys.stderr.write("user-create: the two passwords differ\n")
-        return 1
-    with SessionLocal() as db:
+
+    def act(db: Session) -> str:
+        password = cli.read_password(args)
         try:
             user = create_for_operator(db, args.username, args.email, password=password)
         except AccountRefused as exc:
-            sys.stderr.write(f"user-create: {exc}\n")
-            return 1
-    sys.stdout.write(f"Created account {user.username!r} (id {user.id}).\n")
-    if args.generate_password:
-        sys.stdout.write(f"Password: {password}\nSave it now: it is not shown again.\n")
-    return 0
+            raise ActionRefused(422, str(exc)) from exc
+        return f"Created account {user.username!r} (id {user.id})." + cli.generated_note(args, password)
+
+    return cli.run("user-create", act)
 
 
-def create() -> None:
-    raise SystemExit(create_main())
+def password_main(argv: list[str] | None = None) -> int:
+    from .users import account_admin
+
+    parser = cli.parser("user-password", "Set a new password for an account.")
+    parser.add_argument("username")
+    cli.add_password_args(parser)
+    args = parser.parse_args(argv)
+
+    def act(db: Session) -> str:
+        user = cli.user_named(db, args.username)
+        password = cli.read_password(args)
+        account_admin.set_password(db, user, password)
+        _log.info("admin=%s reset password for user id=%s", cli.SHELL, user.id)
+        return f"Set a new password for {user.username!r} (id {user.id})." + cli.generated_note(args, password)
+
+    return cli.run("user-password", act)
+
+
+def edit_main(argv: list[str] | None = None) -> int:
+    from .users import account_edit
+
+    parser = cli.parser("user-edit", "Change an account's username or e-mail address.")
+    parser.add_argument("username")
+    parser.add_argument("--username", dest="new_username", help="the new username")
+    parser.add_argument("--email", dest="new_email", help="the new e-mail address")
+    cli.add_optional_measure_args(parser)
+    args = parser.parse_args(argv)
+    if args.new_username is None and args.new_email is None:
+        parser.error("give --username, --email or both")
+
+    def act(db: Session) -> str:
+        user = cli.user_named(db, args.username)
+        change = account_edit.AccountEdit(args.new_username, args.new_email, cli.ruling(args))
+        account_edit.edit(db, user, change, background_tasks=cli.RunNow())
+        _log.info("admin=%s edited user id=%s (username/email)", cli.SHELL, user.id)
+        return f"Account id {user.id} is now {user.username!r} <{user.email}>."
+
+    return cli.run("user-edit", act)
+
+
+def delete_main(argv: list[str] | None = None) -> int:
+    from .moderation import account_measures
+
+    parser = cli.parser("user-delete", "Delete an account and all its data.")
+    parser.add_argument("username")
+    cli.add_optional_measure_args(parser)
+    cli.add_yes(parser)
+    args = parser.parse_args(argv)
+
+    def act(db: Session) -> str:
+        user = cli.user_named(db, args.username)
+        user_id, name = user.id, user.username
+        cli.confirm(name, what="username", yes=args.yes)
+        account_measures.delete_account(db, user, cli.ruling(args), background_tasks=cli.RunNow())
+        _log.info("admin=%s deleted user id=%s", cli.SHELL, user_id)
+        return f"Deleted account {name!r} (id {user_id}) and all its data."
+
+    return cli.run("user-delete", act)
+
+
+def cancel_deletion_main(argv: list[str] | None = None) -> int:
+    from .users import accounts
+
+    parser = cli.parser("user-cancel-deletion", "Stop an account's pending deletion.")
+    parser.add_argument("username")
+    args = parser.parse_args(argv)
+
+    def act(db: Session) -> str:
+        user = cli.user_named(db, args.username)
+        accounts.cancel_deletion(user, db)
+        _log.info("admin=%s cancelled pending deletion for user id=%s", cli.SHELL, user.id)
+        return f"{user.username!r} (id {user.id}) is no longer to be deleted."
+
+    return cli.run("user-cancel-deletion", act)
+
+
+def reset_onboarding_main(argv: list[str] | None = None) -> int:
+    from .users import account_admin
+
+    parser = cli.parser("user-reset-onboarding", "Show an account the welcome screens again.")
+    parser.add_argument("username")
+    args = parser.parse_args(argv)
+
+    def act(db: Session) -> str:
+        user = cli.user_named(db, args.username)
+        account_admin.reset_onboarding(db, user)
+        _log.info("admin=%s reset onboarding for user id=%s", cli.SHELL, user.id)
+        return f"{user.username!r} (id {user.id}) sees the welcome screens at the next start."
+
+    return cli.run("user-reset-onboarding", act)
+
+
+create = cli.entry(create_main)
+password = cli.entry(password_main)
+edit = cli.entry(edit_main)
+delete = cli.entry(delete_main)
+cancel_deletion = cli.entry(cancel_deletion_main)
+reset_onboarding = cli.entry(reset_onboarding_main)

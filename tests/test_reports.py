@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:53.369566
-Revised: 2026/12/07 15:39:17.799986
+Revised: 2026/12/14 17:32:56.178354
 
 Reporting reviews and profiles to the moderators: report/unreport,
 `reported_by_me`, cleanup on review and account deletion, and the two admin
@@ -12,6 +12,8 @@ pages that list the reports.
 import logging
 
 import pytest
+from _catalog_helpers import catalog_title_id
+from _race_helpers import fail_commit_adding, foreign_key_violation, integrity_error, unique_violation
 from conftest import hard_delete
 from sqlalchemy.exc import IntegrityError
 
@@ -19,7 +21,11 @@ from renar_backend.database import SessionLocal
 from renar_backend.models import ReviewReport, ReviewWhitelist, UserReport
 from renar_backend.social import reports
 
-FILM = {"media_type": "film", "tmdb_id": 949}
+
+def _film() -> dict:
+    return {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")}
+
+
 SECRET_REASON = "spoilers and insults"
 
 
@@ -34,7 +40,7 @@ def _review(client, user: dict, headers) -> dict:
         db.commit()
     r = client.post(
         "/media/reviews",
-        params={**FILM, "title": "Heat"},
+        params=_film(),
         json={"text": "A genuine masterpiece.", "rating": 95},
         headers=headers,
     )
@@ -43,7 +49,7 @@ def _review(client, user: dict, headers) -> dict:
 
 
 def _listed_review(client, headers) -> dict:
-    return client.get("/media/reviews", params=FILM, headers=headers).json()[0]
+    return client.get("/media/reviews", params=_film(), headers=headers).json()[0]
 
 
 def _count(model) -> int:
@@ -219,18 +225,43 @@ def test_concurrent_report_keeps_the_first(alice, bob, monkeypatch, caplog):
     with SessionLocal() as db:
 
         def _lose_the_race():
-            raise IntegrityError("insert", {}, Exception("uq_user_report"))
+            raise unique_violation("uq_user_report")
 
         monkeypatch.setattr(db, "commit", _lose_the_race)
         with caplog.at_level(logging.INFO, logger="renar_backend.social.reports"):
             stored = reports.add_report(
                 db,
-                reports.ReportTarget(UserReport, UserReport.reported_user_id, bob_user["id"], UserReport.reporter_id),
+                reports.ReportTarget(
+                    UserReport, UserReport.reported_user_id, bob_user["id"], UserReport.reporter_id, "uq_user_report"
+                ),
                 alice_user["id"],
                 reason="",
             )
     assert stored is False
     assert "kept the first" in caplog.text
+
+
+def test_a_report_on_a_profile_deleted_meanwhile_answers_404(client, alice, bob):
+    """Regression: every refused insert counted as a duplicate, so a report whose
+    target was deleted between the check and the write answered 204."""
+    alice_user, _ = alice
+    _, bob_headers = bob
+    with fail_commit_adding(UserReport, foreign_key_violation("user_reports_reported_user_id_fkey")):
+        r = client.post(f"/users/{alice_user['id']}/report", headers=bob_headers)
+    assert r.status_code == 404
+
+
+def test_a_report_refused_for_another_reason_is_logged_and_raised(alice, bob, monkeypatch, caplog):
+    alice_user, _ = alice
+    bob_user, _ = bob
+    target = reports.ReportTarget(
+        UserReport, UserReport.reported_user_id, bob_user["id"], UserReport.reporter_id, "uq_user_report"
+    )
+    with SessionLocal() as db:
+        monkeypatch.setattr(db, "commit", lambda: (_ for _ in ()).throw(integrity_error()))
+        with caplog.at_level(logging.ERROR, logger="renar_backend.social.reports"), pytest.raises(IntegrityError):
+            reports.add_report(db, target, alice_user["id"], reason="")
+    assert "not a duplicate" in caplog.text
 
 
 # ---------- admin pages ----------
@@ -258,7 +289,7 @@ def test_admin_reported_reviews_page_shows_count_reasons_and_delete(client, admi
     )
     assert r.status_code == 303
     assert _count(ReviewReport) == 0
-    assert client.get("/media/reviews", params=FILM, headers=headers).json() == []
+    assert client.get("/media/reviews", params=_film(), headers=headers).json() == []
     assert "No reported reviews" in client.get("/admin/reported-reviews", headers=admin_enabled).text
     missing = client.post(f"/admin/reported-reviews/{review['id']}/delete", headers=admin_enabled)
     assert missing.status_code == 404

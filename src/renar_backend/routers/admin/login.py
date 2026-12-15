@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/09 00:06:38.275555
+Revised: 2026/12/15 08:03:30.759174
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -50,6 +50,11 @@ LOGIN_CSS = """
 """
 
 
+def _has_control_character(text: str) -> bool:
+    """A CR or LF (or any control character) can't go into a Location header."""
+    return any(ord(c) < 32 or ord(c) == 127 for c in text)
+
+
 def safe_next(target: str | None) -> str:
     """Only paths inside the admin panel; anything else (``//evil.com``,
     ``https://…``, a ``..`` segment, also percent-encoded as ``.%2e``) lands on
@@ -58,7 +63,7 @@ def safe_next(target: str | None) -> str:
         return _P
     # Browsers resolve encoded dot segments too, so check the decoded path as well.
     for form in (target, unquote(target.split("?", 1)[0])):
-        if "\\" in form or "/../" in f"{form}/" or "//" in form:
+        if "\\" in form or "/../" in f"{form}/" or "//" in form or _has_control_character(form):
             return _P
     return target
 
@@ -145,7 +150,7 @@ def set_session_cookie(response: Response, request: Request, token: str) -> None
         path=_P,
         httponly=True,
         samesite="strict",
-        secure=request.url.scheme == "https",
+        secure=security.request_scheme(request) == "https",
     )
 
 
@@ -165,7 +170,7 @@ def strike(ip: str) -> None:
         return
     count, until = security.strike_and_maybe_ban(ip, "admin login failed")
     if until is None:
-        security.permaban(ip, f"{count} repeated offenses: admin login failed")
+        security.permaban_in_memory_at_least(ip, f"{count} repeated offenses: admin login failed")
     else:
         security.note_temp_ban(ip, until)
         _log.warning("BANNED %s until %d (offense #%d): admin login failed", ip, until, count)
@@ -218,7 +223,11 @@ def login_submit(request: Request, form: _LoginForm = Depends(_login_form), db: 
 def logout(request: Request):
     response = RedirectResponse(f"{_P}/login", status_code=303)
     response.delete_cookie(
-        admin_session.COOKIE_NAME, path=_P, httponly=True, samesite="strict", secure=request.url.scheme == "https"
+        admin_session.COOKIE_NAME,
+        path=_P,
+        httponly=True,
+        samesite="strict",
+        secure=security.request_scheme(request) == "https",
     )
     return response
 

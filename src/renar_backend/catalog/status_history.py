@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:46:06.291285
-Revised: 2026/12/07 15:39:09.051409
+Revised: 2026/12/15 02:31:42.035227
 
 Reading and dating a library entry's status history (status_changes, item 58).
 
@@ -45,7 +45,11 @@ def date_latest_status(db: Session, item_id: int, when: datetime | None) -> None
     transaction wrote for the entry loses its date: an import can set one
     status several times in one flush (insert, then a status change), and
     each of those is a guess. Rows written by earlier transactions keep
-    their dates. No commit.
+    their dates. The rows are picked by time (the trigger stamps them with
+    clock_timestamp()), so a status the owner sets on that same entry while
+    this transaction is open loses its date too: accepted, as it takes the
+    owner editing the entry the import is writing, and only the date goes.
+    No commit.
     """
     if when is None:
         db.flush()  # the trigger's rows for this transaction must exist before they are dated

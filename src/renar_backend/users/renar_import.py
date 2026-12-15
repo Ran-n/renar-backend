@@ -2,24 +2,39 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/08 20:49:58.380803
+Revised: 2026/12/14 19:05:57.478036
 
 Import a Renar-native export (users/export.py's .7z of profile/library/
-comments/social JSON) back into an account — the write side of GDPR Art.
-20's data portability, so an account restored after loss (or moved to a
-fresh install pointed at an empty database) gets everything back, not just
-a document to look at. One of several importers registered in
+comments/social JSON) back into an account: the write side of GDPR Art.
+20's data portability. One of several importers registered in
 routers/imports.py's dispatch table (see that module's docstring).
 
-Unlike routers/imports.py's TV Time import, every library row already
-carries its own tmdb_id — there is no fuzzy title matching here, so this
-runs synchronously per row on one thread rather than fanning out TMDB
-lookups across a worker pool.
+What comes back: the profile settings (those the profile and style endpoints
+accept now; a premium choice from a lapsed subscription is skipped); the
+library, each entry with its status, rating, notes, favourite flag, status
+history, episode watches, rewatches (watch events) and season grades, and for
+a book its authors, pages, own page count and edition (users/renar_import_books.py);
+the comments with their reply threads (users/renar_import_comments.py); the
+following list and the block list (users/renar_import_social.py).
+
+What does not (TODO.md item 89 decides it): reviews, lists, custom images, the
+avatar and profile background, each library entry's link and the date it was
+added, an edition's ISBN while Open Library is down, and when a block was made.
+The export's activity and reactions are not read back either.
+
+Catalog titles are shared. A film's or series' Title has its details asked of
+TMDB, once per title per run, and a book's of Open Library (its work, authors
+and pages); while either is down, the file's own names stand, as for a title
+added by hand. Every row carries its own TMDB id, so there is no fuzzy matching
+and no worker pool: rows run one after another on one thread.
 
 Merge semantics mirror the TV Time importer throughout: an existing row
 never gets clobbered, only filled in where it was empty or extended with
 new episode/comment/follow data — so re-running an import (or importing
-into an account that already has data) is always safe.
+into an account that already has data) is always safe. One status is
+corrected rather than kept: a completed show that is still airing becomes
+watching, as the app itself settles it (catalog/progress.py); the rule
+applies to every entry an import touches (renar_import_library.py).
 
 Comment reply threads: this account's own export only contains its own
 comments (see export.py), so a reply's parent is only reconstructible when
@@ -29,62 +44,31 @@ rather than guessed at — attaching it to an unrelated row by unverifiable
 id coincidence would misrepresent it, and cross-instance ids aren't
 comparable at all. Same documented limitation as the TV Time importer.
 
-The export's lists, reviews, rewatches, activity and images are not read back
-(users/export.py); of the social side, only `following` and `blocked_users` are:
-`followers` records other accounts' choice to follow this one, which isn't
-this account's to recreate. Blocks go first, so a follow across a block
-(restored or already standing) is skipped instead of undoing it.
+Blocks go first, so a follow across a block (restored or already standing)
+is skipped instead of undoing it. The export's followers are not restored:
+they record other accounts' choice to follow this one.
 """
-
-# File-size reason: one cohesive unit for now; splitting it is tracked as B29.
 
 import logging
 import threading
 from collections import Counter
-from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from ..catalog.progress import caught_up_status, regular_episode_count, show_is_airing
-from ..catalog.status_history import date_latest_status, replace_history
-from ..catalog.titles import TitleSpec, find_or_create_title, normalize_title_key
 from ..catalog.watch_next import restamp_last_watched
-from ..constants import MAX_REPLY_DEPTH, MAX_UTC_OFFSET_MINUTES
 from ..database import SessionLocal
-from ..models import (
-    Comment,
-    DateOrigin,
-    EpisodeWatch,
-    Follow,
-    LibraryEntry,
-    MediaType,
-    SeasonRating,
-    Title,
-    User,
-    WatchEvent,
-    WatchPlace,
-    WatchStatus,
-)
+from ..models import User
 from ..schemas import PremiumStyleUpdate, ProfileUpdate
-from ..social.blocks import block_user, blocked_pair_ids
-from ..tmdb.tmdb_store import refresh_title_details
-from ..tmdb.watch_providers import ensure_provider
-from . import archive_reader, import_jobs, import_progress
-from .import_limits import (
-    MAX_IMPORT_REWATCHES,
-    ImportRefusedError,
-    comment_text,
-    episode_number,
-    load_json,
-    log_dropped,
-    plain_text,
-    title_name,
-    tmdb_id_value,
-    valid_rating,
-    year_value,
-)
+from . import archive_reader, import_jobs, import_progress, renar_import_refs
+from .export_format import MANIFEST
+from .import_limits import MAX_IMPORT_REWATCHES, ImportRefusedError, ImportTooLargeError, load_json, log_dropped
+from .import_readers import json_objects
+from .premium import premium_active, profile_choice_allowed
+from .renar_import_comments import import_comments
+from .renar_import_library import import_library
+from .renar_import_run import ImportRun
+from .renar_import_social import import_social
 
 _log = logging.getLogger(__name__)
 
@@ -109,11 +93,22 @@ _active_users: set[int] = set()
 def detect(data: bytes) -> bool:
     """A Renar export is a 7z archive containing profile.json (see
     users/export.py) — distinctive enough that no other importer could
-    plausibly produce a file matching this."""
+    plausibly produce a file matching this. A file that holds it but is too
+    large or damaged raises its refusal (ImportRefusedError) rather than
+    reading as some other kind of file."""
+    return archive_reader.holds(data, "profile.json")
+
+
+def refusal(data: bytes) -> str | None:
+    """Why an upload this importer recognises is still not read (its manifest
+    names no current format), or None. routers/imports.py answers 422 with it."""
     try:
-        return archive_reader.holds(data, "profile.json")
-    except ImportRefusedError:
-        return False
+        renar_import_refs.check_manifest(archive_reader.read(data, (MANIFEST,)))
+    except ImportTooLargeError:
+        raise  # answered 413 by the router, not as a refusal text
+    except ImportRefusedError as exc:
+        return str(exc)
+    return None
 
 
 def acquire_slot() -> bool:
@@ -187,7 +182,9 @@ def start_job(user_id: int) -> None:
     # every new run is the moment to forget long-finished ones (see
     # import_progress.py): no timer needed, and the dict stays small
     import_progress.prune_finished(_progress)
-    _progress[user_id] = {"stage": "Starting", "done": 0, "total": 0, "finished": False, "error": None, "summary": None}
+    import_progress.start(
+        _progress, user_id, stage="Starting", done=0, total=0, finished=False, error=None, summary=None
+    )
     _mark_job_started(user_id)
 
 
@@ -203,17 +200,8 @@ def _mark_job_finished(user_id: int, error: str | None, summary: dict | None) ->
     import_jobs.write_job(KIND, user_id, finished=True, error=error, summary=summary)
 
 
-def _parse_iso(value: object) -> datetime | None:
-    if not value:
-        return None
-    try:
-        return datetime.fromisoformat(value)
-    except TypeError, ValueError:
-        return None
-
-
 # The only archive members read; everything else is left packed.
-_MEMBERS = ("profile.json", "library.json", "comments.json", "social.json")
+_MEMBERS = (MANIFEST, "profile.json", "library.json", "comments.json", "social.json")
 
 
 def _valid_setting(field: str, value: object) -> object:
@@ -230,604 +218,29 @@ def _valid_setting(field: str, value: object) -> object:
     return checked
 
 
+def _allowed_now(user: User, field: str, value: object) -> bool:
+    """Whether the account may hold ``value`` today: a premium choice from an
+    export made while subscribed is skipped once the subscription has lapsed,
+    as PATCH /auth/profile and /premium/style would refuse it."""
+    if field in PremiumStyleUpdate.model_fields and not premium_active(user, "style"):
+        return False
+    return profile_choice_allowed(user, field, value)
+
+
 def _apply_profile(user: User, profile: dict) -> None:
     for field in _PROFILE_FIELDS:
         value = _valid_setting(field, profile.get(field))
-        if value is not None:
+        if value is None:
+            continue
+        if _allowed_now(user, field, value):
             setattr(user, field, value)
-
-
-def _rating(row: dict, dropped: Counter[str]) -> int | None:
-    """The row's rating. It comes straight from a file, not a validated API
-    request: a corrupted, hand-edited or foreign-version export could carry
-    anything."""
-    rating = valid_rating(row.get("rating"))
-    if rating is None and row.get("rating") is not None:
-        dropped["ratings outside 1-100"] += 1
-    return rating
-
-
-def _reconcile_library_entry(entry: LibraryEntry, incoming: dict) -> bool:
-    """Fill gaps on an already-tracked entry; never overwrite what's there."""
-    changed = False
-    if incoming.get("is_favorite") and not entry.is_favorite:
-        entry.is_favorite = True
-        changed = True
-    rating, notes = valid_rating(incoming.get("rating")), plain_text(incoming.get("notes"))
-    if entry.rating is None and rating is not None:
-        entry.rating = rating
-        changed = True
-    if not entry.notes and notes:
-        entry.notes = notes
-        changed = True
-    return changed
-
-
-def _sync_progress(item: LibraryEntry, db: Session) -> None:
-    if item.status == WatchStatus.completed and show_is_airing(item.title_ref):
-        # an export from before airing shows stopped auto-completing (see
-        # catalog/progress.py) — an airing show is in progress, not finished
-        item.status = WatchStatus.watching
-    watches = db.query(EpisodeWatch).filter(EpisodeWatch.media_item_id == item.id).all()
-    if not watches:
-        return
-    item.episodes_watched = len(watches)
-    last = max(watches, key=lambda w: (w.season, w.episode))
-    item.current_season, item.current_episode = last.season, last.episode
-    if (
-        item.total_episodes
-        and regular_episode_count(watches) >= item.total_episodes
-        and item.status not in (WatchStatus.dropped, WatchStatus.paused)
-    ):
-        item.status = caught_up_status(item)
-
-
-# A file's status history is read as far as this many rows; the export writes
-# one row per status change, so a real library stays far below it.
-MAX_STATUS_HISTORY_ROWS = 500
-
-
-def _status_history_rows(row: dict, status: WatchStatus) -> list[tuple[WatchStatus, datetime | None]]:
-    """The status rows to store for a new entry, oldest first. The export
-    writes them newest first, dateless row last; a file without the key gets
-    one dateless row for the entry's status. Unknown statuses are skipped and
-    logged; an unreadable date keeps its row, dateless, and is logged."""
-    history = row.get("status_history")
-    if not isinstance(history, list) or not history:
-        return [(status, None)]
-    rows: list[tuple[WatchStatus, datetime | None]] = []
-    for raw in history[:MAX_STATUS_HISTORY_ROWS]:
-        try:
-            row_status = WatchStatus(raw["status"])
-        except (KeyError, TypeError, ValueError):
-            _log.info("status history row with an unknown status skipped: %r", raw)
-            continue
-        changed_at = _parse_iso(raw.get("changed_at")) if isinstance(raw, dict) else None
-        if changed_at is not None and changed_at.tzinfo is None:
-            changed_at = changed_at.replace(tzinfo=UTC)
-        if raw.get("changed_at") and changed_at is None:
-            _log.info("status history row with an unreadable date kept without one: %r", raw)
-        rows.append((row_status, changed_at))
-    return list(reversed(rows)) or [(status, None)]
-
-
-def _utc_offset(value: object) -> int | None:
-    """A watch's offset from UTC from the file, or None when it is missing or
-    outside -840..840 (the same range the server accepts, item 59)."""
-    if isinstance(value, bool) or not isinstance(value, int):
-        return None
-    return value if -MAX_UTC_OFFSET_MINUTES <= value <= MAX_UTC_OFFSET_MINUTES else None
-
-
-def _origin(value: object) -> DateOrigin | None:
-    """A watch's date origin from the file; None when unknown or not one of ours."""
-    try:
-        return DateOrigin(value)
-    except ValueError, TypeError:
-        return None
-
-
-def _place(value: object) -> WatchPlace | None:
-    try:
-        return WatchPlace(value)
-    except (ValueError, TypeError):
-        return None
-
-
-def _place_and_service(db: Session, row: dict, dropped: Counter[str]) -> tuple[WatchPlace | None, int | None]:
-    """A watch's place and streaming service from the file (item 66). A service the
-    server doesn't know is added with the file's name when TMDB lists its id; when TMDB
-    doesn't (or can't be asked), the watch's place becomes "other" and the count says so."""
-    if row.get("place") is None:
-        return None, None
-    place = _place(row.get("place"))
-    if place is None:
-        dropped["watch places not understood"] += 1
-        return None, None
-    if place != WatchPlace.streaming:
-        return place, None
-    provider_id = row.get("provider_id")
-    if isinstance(provider_id, bool) or not isinstance(provider_id, int) or provider_id < 1:
-        dropped["streaming watches without a usable service"] += 1
-        return WatchPlace.other, None
-    name = row.get("provider_name") if isinstance(row.get("provider_name"), str) else ""
-    if ensure_provider(db, provider_id, name) is None:
-        dropped["watches on a service TMDB does not list"] += 1
-        return WatchPlace.other, None
-    return place, provider_id
-
-
-def _import_watch_events(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> int:
-    """Add the export's watch events the entry doesn't have yet and return how
-    many. An event is the same when entry, season, episode and watched_at are,
-    counted as a multiset: the n-th file row with one key is added only when the
-    entry has fewer than n events with it. So importing the same file twice adds
-    nothing, and two watches the file holds at the same moment (TV Time stamps a
-    rewatch without its own date with the first watch's) both survive. A film's
-    event has no season or episode. At most MAX_IMPORT_REWATCHES are added per
-    import. No commit."""
-    existing = Counter(
-        tuple(row)
-        for row in db.query(WatchEvent.season, WatchEvent.episode, WatchEvent.watched_at).filter(
-            WatchEvent.media_item_id == item_id
-        )
-    )
-    in_file: Counter[tuple] = Counter()
-    added = 0
-    for row in _dicts(rows):
-        if added >= MAX_IMPORT_REWATCHES:
-            dropped["watch events over the import limit"] += 1
-            break
-        key = _event_key(row, dropped)
-        if key is None:
-            continue
-        in_file[key] += 1
-        if in_file[key] <= existing[key]:
-            continue
-        db.add(WatchEvent(media_item_id=item_id, **_event_fields(db, row, key, dropped=dropped)))
-        added += 1
-    return added
-
-
-def _event_key(row: dict, dropped: Counter[str]) -> tuple | None:
-    """(season, episode, watched_at) of an exported watch event, both numbers
-    None for a film's; None (and counted in ``dropped``) when a number or the
-    date is unusable. A date without a time zone is UTC."""
-    season, episode = row.get("season"), row.get("episode")
-    if season is None and episode is None:
-        season_no = episode_no = None
-    else:
-        season_no, episode_no = episode_number(season), episode_number(episode)
-        if season_no is None or episode_no is None:
-            dropped["watch events without a usable number"] += 1
-            return None
-    watched_at = _parse_iso(row.get("watched_at"))
-    if watched_at is None:
-        dropped["watch events without a date"] += 1
-        return None
-    if watched_at.tzinfo is None:
-        watched_at = watched_at.replace(tzinfo=UTC)
-    return season_no, episode_no, watched_at
-
-
-def _event_fields(db: Session, row: dict, key: tuple, *, dropped: Counter[str]) -> dict:
-    """The columns of the WatchEvent an exported row makes, beside its entry."""
-    season_no, episode_no, watched_at = key
-    place, provider_id = _place_and_service(db, row, dropped)
-    return {
-        "season": season_no,
-        "episode": episode_no,
-        "watched_at": watched_at,
-        "rating": _rating(row, dropped),
-        "is_initial": True if row.get("is_first_watch") is True else None,
-        "utc_offset_minutes": _utc_offset(row.get("utc_offset_minutes")),
-        "date_origin": _origin(row.get("date_origin")),
-        "place": place,
-        "provider_id": provider_id,
-    }
-
-
-def _import_episode_watches(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> int:
-    """Add the export's episode watches the entry doesn't have yet and return
-    how many. No commit."""
-    seen = {
-        (season, episode)
-        for season, episode in db.query(EpisodeWatch.season, EpisodeWatch.episode).filter(
-            EpisodeWatch.media_item_id == item_id
-        )
-    }
-    before = len(seen)
-    for row in _dicts(rows):
-        key = (episode_number(row.get("season")), episode_number(row.get("episode")))
-        if None in key:
-            dropped["episode watches without a usable number"] += 1
-            continue
-        if key in seen:
-            continue
-        seen.add(key)
-        place, provider_id = _place_and_service(db, row, dropped)
-        db.add(
-            EpisodeWatch(
-                media_item_id=item_id,
-                season=key[0],
-                episode=key[1],
-                rating=_rating(row, dropped),
-                watched_at=_parse_iso(row.get("watched_at")) or datetime.now(UTC),
-                utc_offset_minutes=_utc_offset(row.get("utc_offset_minutes")),
-                date_origin=_origin(row.get("date_origin")),
-                place=place,
-                provider_id=provider_id,
-            )
-        )
-    return len(seen) - before
-
-
-def _import_season_ratings(db: Session, item_id: int, rows: list, *, dropped: Counter[str]) -> None:
-    """Add the export's season grades the account doesn't have yet. An
-    existing grade wins (same "never overwrite" rule as the entry's own
-    rating); a malformed row is skipped. No commit."""
-    seen = {s for (s,) in db.query(SeasonRating.season).filter(SeasonRating.media_item_id == item_id)}
-    for row in _dicts(rows):
-        season, rating = episode_number(row.get("season")), valid_rating(row.get("rating"))
-        if season is None or rating is None:
-            dropped["season ratings without a usable season or rating"] += 1
-            continue
-        if season in seen:
-            continue
-        seen.add(season)
-        db.add(SeasonRating(media_item_id=item_id, season=season, rating=rating))
-
-
-class _LibraryIndex:
-    """The user's entries by TMDB id and by name, to find the one an export
-    row belongs to. A name alone only decides when one side has no TMDB id:
-    two titles with different ids may share a name (a remake), and merging
-    them would lose one."""
-
-    def __init__(self, db: Session, user_id: int):
-        self._by_tmdb: dict[tuple[str, int], int] = {}
-        self._by_name: dict[tuple[str, str], int] = {}
-        self._unmatched_by_name: dict[tuple[str, str], int] = {}
-        rows = (
-            db.query(LibraryEntry.id, Title)
-            .join(Title, LibraryEntry.title_id == Title.id)
-            .filter(LibraryEntry.user_id == user_id)
-        )
-        for entry_id, title in rows:
-            self.add(entry_id, title)
-
-    def add(self, entry_id: int, title: Title) -> None:
-        kind = title.media_type.value
-        name = (kind, title.title_key or normalize_title_key(title.title))
-        self._by_name[name] = entry_id
-        if title.tmdb_id:
-            self._by_tmdb[kind, title.tmdb_id] = entry_id
         else:
-            self._unmatched_by_name[name] = entry_id
-
-    def find(self, kind: MediaType, tmdb_id: int | None, name: str) -> int | None:
-        key = (kind.value, normalize_title_key(name))
-        if not tmdb_id:
-            return self._by_name.get(key)
-        return self._by_tmdb.get((kind.value, tmdb_id)) or self._unmatched_by_name.get(key)
-
-
-def _dicts(rows: object) -> list[dict]:
-    """`rows` with anything that isn't an object turned into an empty one,
-    which no reader finds a usable value in (so it is counted as dropped)."""
-    return [row if isinstance(row, dict) else {} for row in rows] if isinstance(rows, list) else []
-
-
-def _row_kind(row: object) -> tuple[MediaType, WatchStatus] | None:
-    """The row's media type and status, None when either is missing or unknown."""
-    try:
-        return MediaType(row["media_type"]), WatchStatus(row["status"])
-    except KeyError, TypeError, ValueError:
-        return None
-
-
-@dataclass(frozen=True)
-class _LibraryRow:
-    """One library row of the export, read into the values its entry needs."""
-
-    row: dict
-    media_type: MediaType
-    status: WatchStatus
-    name: str | None
-    tmdb_id: int | None
-    rating: int | None
-
-
-class _LibraryImport:
-    """The state of one library import pass: the index of entries the user
-    already tracks, and what the pass has touched."""
-
-    def __init__(self, db: Session, user_id: int, summary: dict) -> None:
-        self.db = db
-        self.user_id = user_id
-        self.summary = summary
-        self.index = _LibraryIndex(db, user_id)
-        self.touched_items: set[int] = set()
-        self.dropped: Counter[str] = Counter()
-
-    def run(self, rows: list[dict]) -> None:
-        for n, row in enumerate(rows, 1):
-            if n % 50 == 0:
-                _set(self.user_id, done=n)
-            self._import_row(row)
-        log_dropped(self.user_id, "library", self.dropped)
-        self._sync_touched()
-
-    def _import_row(self, row: dict) -> None:
-        kind = _row_kind(row)
-        if kind is None:
-            self.dropped["rows without a known media type and status"] += 1
-            self.summary["library_skipped"] += 1
-            return
-        media_type, status = kind
-        name, tmdb_id = title_name(row.get("title")), tmdb_id_value(row.get("tmdb_id"))
-        item_id = self.index.find(media_type, tmdb_id, name)
-        library_row = _LibraryRow(row, media_type, status, name, tmdb_id, _rating(row, self.dropped))
-        if item_id is None:
-            item_id = self._add_entry(library_row)
-        elif not self._reconcile_existing(item_id, row):
-            return
-        added = _import_episode_watches(self.db, item_id, row.get("episode_watches"), dropped=self.dropped)
-        if added:
-            self.touched_items.add(item_id)
-            self.summary["episodes"] += added
-        _import_watch_events(self.db, item_id, row.get("watch_events"), dropped=self.dropped)
-        _import_season_ratings(self.db, item_id, row.get("season_ratings"), dropped=self.dropped)
-        self.db.commit()
-
-    def _add_entry(self, item: _LibraryRow) -> int:
-        title = find_or_create_title(
-            self.db,
-            TitleSpec(item.media_type, tmdb_id=item.tmdb_id, title=item.name, year=year_value(item.row.get("year"))),
-        )
-        refresh_title_details(self.db, title)
-        entry = LibraryEntry(
-            user_id=self.user_id,
-            title_id=title.id,
-            status=item.status,
-            rating=item.rating,
-            notes=plain_text(item.row.get("notes")) or None,
-            is_favorite=bool(item.row.get("is_favorite")),
-        )
-        self.db.add(entry)
-        self.db.flush()
-        replace_history(self.db, entry.id, _status_history_rows(item.row, item.status))
-        self.index.add(entry.id, title)
-        self.summary["library_entries"] += 1
-        return entry.id
-
-    def _reconcile_existing(self, item_id: int, row: dict) -> bool:
-        """Merge the row into an entry the user already has. False when the
-        entry was deleted since the index was built: nothing is left to fill
-        in, and its watches would point at no entry."""
-        entry = self.db.get(LibraryEntry, item_id, with_for_update=True)
-        if entry is None:
-            _log.info("library entry id=%s deleted during import; skipping its row", item_id)
-            self.summary["library_skipped"] += 1
-            return False
-        if _reconcile_library_entry(entry, row):
-            self.summary["library_updated"] += 1
-            self.touched_items.add(item_id)
-        else:
-            self.summary["library_skipped"] += 1
-        return True
-
-    def _sync_touched(self) -> None:
-        for item_id in self.touched_items:
-            item = self.db.get(LibraryEntry, item_id, with_for_update=True)
-            if item is not None:
-                before = item.status
-                _sync_progress(item, self.db)
-                if item.status != before:
-                    date_latest_status(self.db, item.id, None)  # a status the sync set has no known moment
-            self.db.commit()
-
-
-def _import_library(db: Session, user_id: int, rows: list[dict], *, summary: dict) -> None:
-    """Each existing row is locked (`with_for_update`) and committed
-    individually rather than batched into one transaction spanning the whole
-    file. Every row already carries a full field snapshot read from this
-    same `entry` object just before mutating it, so without a row lock, two
-    concurrent reconciles of the same entry (e.g. this import racing the TV
-    Time importer, or a second run of this same import) would each read the
-    pre-change row, compute their own merge, and whichever commits last
-    would silently discard the other's already-committed fields — a lost
-    update, not just a "which one wins" tie. Locking serializes the two
-    reconciles so the second one reads the first's committed result before
-    merging on top of it. Mirrors `tvtime_import.py`'s `_upsert_library_entry`.
-    """
-    _set(user_id, stage="Importing library", done=0, total=len(rows))
-    _LibraryImport(db, user_id, summary).run(rows)
-
-
-def _comment_media_type(row: dict) -> MediaType | None:
-    """The root comment's media type, None when it is unknown or the episode
-    it names isn't one: the comment would land on the wrong thread."""
-    for field in ("season", "episode"):
-        if row.get(field) is not None and episode_number(row[field]) is None:
-            return None
-    try:
-        return MediaType(row.get("media_type"))
-    except ValueError:
-        return None
-
-
-class _CommentImport:
-    """One export's comments into ``user_id``'s account: roots first, then
-    replies in as many passes as their nesting needs. Each comment's depth is
-    tracked so an imported thread stops where a posted one would
-    (MAX_REPLY_DEPTH): deeper replies would never be shown."""
-
-    def __init__(self, db: Session, user_id: int, summary: dict):
-        self.db, self.user_id, self.summary = db, user_id, summary
-        self.dropped: Counter[str] = Counter()
-        self.new_id: dict[object, int] = {}  # the export's comment id -> this server's
-        self.depth: dict[int, int] = {}  # this server's comment id -> its depth (root 0)
-        self.too_deep: set[object] = set()  # export ids cut at the depth cap, with their replies
-        self.skipped: set[object] = set()  # export ids dropped for their own content, with their replies
-        self.done = 0
-
-    def tick(self) -> None:
-        self.done += 1
-        if self.done % 100 == 0:
-            _set(self.user_id, done=self.done)
-
-    def skip(self, reason: str, count: int = 1) -> None:
-        self.dropped[reason] += count
-        self.summary["comments_skipped"] += count
-
-    def _existing(self, *conditions) -> int | None:
-        # limit 1: the same text may have been posted twice
-        return self.db.query(Comment.id).filter(Comment.user_id == self.user_id, *conditions).limit(1).scalar()
-
-    def _add(self, row: dict, depth: int, **fields) -> None:
-        comment = Comment(
-            user_id=self.user_id, created_at=_parse_iso(row.get("created_at")) or datetime.now(UTC), **fields
-        )
-        self.db.add(comment)
-        self.db.flush()
-        self.keep(row, comment.id, depth)
-        self.summary["comments"] += 1
-
-    def keep(self, row: dict, comment_id: int, depth: int) -> None:
-        self.new_id[row.get("id")] = comment_id
-        self.depth[comment_id] = depth
-
-    def root(self, row: dict) -> None:
-        media_type, text, name = _comment_media_type(row), comment_text(row.get("text")), title_name(row.get("title"))
-        if media_type is None or not name or not text:
-            self.skip_content(row, "comments without a usable title, text or episode")
-            return
-        title = find_or_create_title(
-            self.db, TitleSpec(media_type, tmdb_id=tmdb_id_value(row.get("tmdb_id")), title=name)
-        )
-        season, episode = episode_number(row.get("season")), episode_number(row.get("episode"))
-        same = (Comment.title_id == title.id, Comment.season == season, Comment.episode == episode)
-        existing = self._existing(*same, Comment.text == text)
-        if existing is not None:
-            self.keep(row, existing, 0)
-            return
-        self._add(row, 0, title_id=title.id, season=season, episode=episode, text=text)
-
-    def reply(self, row: dict, parent_id: int) -> None:
-        text = comment_text(row.get("text"))
-        depth = self.depth[parent_id] + 1
-        if not text:
-            self.skip_content(row, "replies without text")
-        elif depth >= MAX_REPLY_DEPTH:
-            self.cut_too_deep(row)
-        elif (existing := self._existing(Comment.parent_id == parent_id, Comment.text == text)) is not None:
-            self.keep(row, existing, depth)
-        else:
-            self._add(row, depth, title_id=None, parent_id=parent_id, season=None, episode=None, text=text)
-
-    def skip_content(self, row: dict, reason: str) -> None:
-        """Drop a comment for its own content; its replies are dropped with it."""
-        self.skipped.add(row.get("id"))
-        self.skip(reason)
-
-    def cut_too_deep(self, row: dict) -> None:
-        self.too_deep.add(row.get("id"))
-        self.skip("replies nested deeper than a thread shows")
-
-    def replies(self, pending: list[dict]) -> list[dict]:
-        """Attach every reply whose parent is in; the rest wait for the next
-        pass. Returns the replies no pass could place: those whose parent was
-        never imported, since a parent dropped on purpose drops them with it."""
-        while pending:
-            waiting = []
-            for row in pending:
-                self.tick()
-                if not self._place_reply(row):
-                    waiting.append(row)
-            if len(waiting) == len(pending):
-                return waiting
-            pending = waiting
-        return []
-
-    def _place_reply(self, row: dict) -> bool:
-        """Place one reply. False when its parent isn't imported yet."""
-        parent_id = self.new_id.get(row["parent_id"])
-        if row["parent_id"] in self.too_deep:
-            self.cut_too_deep(row)
-        elif parent_id is None and row["parent_id"] in self.skipped:
-            # only a parent that was never imported: an export id shared with a kept comment is placed
-            self.skip_content(row, "replies to a comment that was skipped")
-        elif parent_id is None:
-            return False
-        else:
-            self.reply(row, parent_id)
-        return True
-
-
-def _import_comments(db: Session, user_id: int, rows: list[dict], *, summary: dict) -> None:
-    _set(user_id, stage="Importing comments", done=0, total=len(rows))
-    rows = _dicts(rows)
-    job = _CommentImport(db, user_id, summary)
-    for row in rows:
-        if row.get("parent_id") is None:
-            job.tick()
-            job.root(row)
-    # What no pass placed replies to a comment outside this export (someone
-    # else's): it can't be attached without misrepresenting it.
-    if orphans := job.replies([row for row in rows if row.get("parent_id") is not None]):
-        job.skip("replies to a comment outside the export", len(orphans))
-    log_dropped(user_id, "comments", job.dropped)
-    db.commit()
-
-
-def _account_id(db: Session, username: object) -> int | None:
-    name = plain_text(username)
-    return db.query(User.id).filter(User.username == name).scalar() if name else None
-
-
-def _import_blocks(db: Session, user_id: int, social: dict, *, summary: dict) -> None:
-    """Re-apply the export's block list. Losing it would quietly put blocked
-    people back in view, so it is restored like any other own decision."""
-    dropped: Counter[str] = Counter()
-    for entry in _dicts(social.get("blocked_users")):
-        target = _account_id(db, entry.get("username"))
-        if target is None or target == user_id:
-            dropped["blocks of an account that is gone, renamed or the user's own"] += 1
-            continue
-        if block_user(db, user_id, target):
-            summary["blocks"] += 1
-    log_dropped(user_id, "block list", dropped)
-
-
-def _import_social(db: Session, user_id: int, social: dict, *, summary: dict) -> None:
-    _import_blocks(db, user_id, social, summary=summary)
-    blocked = blocked_pair_ids(db, user_id)
-    following = social.get("following")
-    following = following if isinstance(following, list) else []
-    followed = {i for (i,) in db.query(Follow.followed_id).filter(Follow.follower_id == user_id)}
-    dropped: Counter[str] = Counter()
-    _set(user_id, stage="Restoring follows", done=0, total=len(following))
-    for n, username in enumerate(following, 1):
-        if n % 50 == 0:
-            _set(user_id, done=n)
-        target = _account_id(db, username)
-        if target is None or target == user_id or target in blocked:
-            dropped["follows of an account that is gone, renamed, blocked or the user's own"] += 1
-            summary["follows_skipped"] += 1
-            continue
-        if target in followed:
-            summary["follows_skipped"] += 1
-            continue
-        followed.add(target)
-        db.add(Follow(follower_id=user_id, followed_id=target))
-        summary["follows"] += 1
-    log_dropped(user_id, "follows", dropped)
-    db.commit()
+            _log.info("import: profile setting %s skipped, it needs premium", field)
 
 
 def _finish_failed(user_id: int, error: str, summary: dict) -> None:
-    _set(user_id, stage="Failed", finished=True, error=error, summary=summary)
+    # done/total too: a run refused before its first stage (an old or unreadable archive) still answers the status poll
+    _set(user_id, stage="Failed", finished=True, error=error, summary=summary, done=0, total=0)
     _mark_job_finished(user_id, error, summary)
 
 
@@ -851,24 +264,50 @@ def _empty_summary() -> dict:
     }
 
 
+def _member(members: dict[str, bytes], name: str, want: type, *, dropped: Counter[str]):
+    """The named member's JSON when it is a `want` (a list or an object); a
+    member of another type is counted in `dropped` and read as empty, and a
+    member the archive lacks is empty without a count."""
+    if name not in members:
+        return want()
+    value = load_json(members, name)
+    if isinstance(value, want):
+        return value
+    _log.info("%s holds a JSON %s, not a %s: left out", name, type(value).__name__, want.__name__)
+    dropped[f"{name} of the wrong type"] += 1
+    return want()
+
+
 def _import_archive(db: Session, user_id: int, archive_bytes: bytes, *, summary: dict) -> None:
     members = archive_reader.read(archive_bytes, _MEMBERS)
-    profile = load_json(members, "profile.json") or {}
-    library = load_json(members, "library.json") or []
-    comments = load_json(members, "comments.json") or []
-    social = load_json(members, "social.json") or {}
+    renar_import_refs.check_manifest(members)
+    # A hand-edited file may hold any JSON: a member of the wrong shape reads as empty, and is counted.
+    dropped: Counter[str] = Counter()
+    profile = _member(members, "profile.json", dict, dropped=dropped)
+    library = json_objects(_member(members, "library.json", list, dropped=dropped))
+    comments = json_objects(_member(members, "comments.json", list, dropped=dropped))
+    social = _member(members, "social.json", dict, dropped=dropped)
+    log_dropped(user_id, "export", dropped)
 
     _set(user_id, stage="Restoring profile settings", done=0, total=0)
     user = db.get(User, user_id)
+    if user is None:
+        raise ImportRefusedError("This account no longer exists.")
     _apply_profile(user, profile)
     db.commit()
 
-    _import_library(db, user_id, library, summary=summary)
+    import_run = ImportRun(
+        user_id=user_id,
+        summary=summary,
+        report=lambda **fields: _set(user_id, **fields),
+        rewatches_left=MAX_IMPORT_REWATCHES,
+    )
+    import_library(db, library, run=import_run)
     # Home orders by last_watched_at, which the library rows don't carry
     restamp_last_watched(db, user_id)
     db.commit()
-    _import_comments(db, user_id, comments, summary=summary)
-    _import_social(db, user_id, social, summary=summary)
+    import_comments(db, comments, import_run)
+    import_social(db, import_run, social)
 
 
 def _log_finished(user_id: int, summary: dict) -> None:
@@ -893,9 +332,9 @@ def run(user_id: int, archive_bytes: bytes) -> None:
     except ImportRefusedError as exc:
         _log.warning("Renar-export import refused for user_id=%s: %s", user_id, exc)
         _finish_failed(user_id, str(exc), summary)
-    except Exception:
+    except Exception as exc:
         db.rollback()
-        _log.exception("Renar-export import failed for user_id=%s", user_id)
+        import_jobs.log_run_failure(_log, "Renar-export import", user_id, error=exc)
         _finish_failed(user_id, "Import failed due to an internal error. Please try again or contact support.", summary)
     finally:
         db.close()

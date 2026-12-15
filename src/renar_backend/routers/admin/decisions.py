@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/22 01:51:03.152510
-Revised: 2026/12/07 15:57:13.282483
+Revised: 2026/12/10 02:51:24.292289
 
 Admin Decisions page: every recorded moderation decision, newest first,
 with whether its statement of reasons reached the user. A failed, unsent or
@@ -12,22 +12,24 @@ lost statement can be sent again while the account still exists.
 import html
 import logging
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from ...database import get_db
-from ...models import MailStatus, ModerationDecision, User
-from ...moderation.decisions import Recipient, claim_send, send_statements, sending
+from ...models import MailStatus, ModerationDecision
 from ...moderation.reasons import ACTION_LABELS, REASON_LABELS
+from ...moderation.resend import lost as _lost
+from ...moderation.resend import resend
+from ...moderation.resend import resendable as _resendable
 from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, _usage_page
+from ._refusal import http_refusals
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
 
 _PAGE_LIMIT = 500
-_RESENDABLE = frozenset({MailStatus.failed, MailStatus.not_configured})
 _MAIL_LABELS = {
     MailStatus.pending: ("Sending", "var(--accent)"),
     MailStatus.sent: ("Sent", "var(--green)"),
@@ -44,16 +46,6 @@ _ICON = (
 
 
 _LOST_LABEL = ("Not confirmed", "var(--red)")
-
-
-def _lost(d: ModerationDecision) -> bool:
-    """Still pending, but nothing in this process is sending it: a restart
-    or a crash took the e-mail with it."""
-    return d.email_status is MailStatus.pending and not sending(d.id)
-
-
-def _resendable(d: ModerationDecision) -> bool:
-    return d.user_id is not None and (d.email_status in _RESENDABLE or _lost(d))
 
 
 def _user_cell(d: ModerationDecision) -> str:
@@ -148,14 +140,7 @@ def resend_statement(
 ):
     """Send a failed, unsent or lost statement of reasons again, to the
     user's current address. Reporters aren't e-mailed twice."""
-    decision = db.get(ModerationDecision, decision_id)
-    if decision is None:
-        raise HTTPException(status_code=404, detail="Decision not found")
-    if not _resendable(decision) or not claim_send(decision.id):
-        raise HTTPException(status_code=409, detail="This statement can't be sent again")
-    user = db.get(User, decision.user_id)
-    decision.email_status = MailStatus.pending
-    db.commit()
-    background_tasks.add_task(send_statements, decision.id, Recipient.of(user), (), new_username=user.username)
+    with http_refusals():
+        resend(db, decision_id, background_tasks)
     _log.info("admin=%s resent the statement of decision id=%s", admin_user, decision_id)
     return RedirectResponse(f"{_P}/decisions", status_code=303)

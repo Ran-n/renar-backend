@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.055036
-Revised: 2026/12/08 23:52:54.395944
+Revised: 2026/12/14 22:54:58.401332
 
 Deploy a release tag to the prod VPS by hand: ``uv run deploy-prod v1.2.3``.
 
@@ -28,7 +28,8 @@ The order makes neither possible again:
 5. stop      ``systemctl stop``: nothing is replaced while it runs
 6. swap      each top-level entry of the release replaces the old one
 7. sync      ``uv sync --no-dev --locked``
-8. migrate   ``alembic upgrade head`` (one transaction)
+8. migrate   ``alembic upgrade head`` (one transaction, but a revision's
+             autocommit block commits what ran before it)
 9. start     ``systemctl start``, then ``GET /`` must report the new
              version within 2 minutes
 
@@ -148,7 +149,10 @@ class Deployer:
         self.step("stop", cmd.systemctl("stop"))
         self.step("swap", cmd.swap(self.stage, self.release.entries))
         self.step("sync", cmd.sync(), cmd.COPY_SECONDS)
-        self.migrated = True  # a failed upgrade is one transaction: downgrading it is a no-op
+        # A failed upgrade is one transaction, except that an autocommit block (ALTER TYPE ... ADD
+        # VALUE) commits the revisions before it: the downgrade to old_revision undoes those, and is
+        # a no-op when nothing was committed.
+        self.migrated = True
         self.step("migrate", cmd.alembic("upgrade", "head"), cmd.COPY_SECONDS)
         self.start(self.release.version)
 
@@ -190,9 +194,10 @@ class Deployer:
     def refused_downgrade_message(self, reason: str) -> str:
         """What to do by hand when the schema can't go back (a migration refuses
         to narrow a total that no longer fits INT32, or has no way back at all).
-        The rollback finishes by restoring the old code and starting it on the newer
-        schema, with the database left where it is; for an irreversible revision the
-        operator checks that the old code still works with that schema."""
+        The rollback stops there with prod down (exit EXIT_DOWN): the operator
+        restores the old code and starts it on the newer schema by hand, with the
+        database left where it is; for an irreversible revision they first check
+        that the old code still works with that schema."""
         restore = f"{cmd.restore(self.code_backup, self.release.entries)} && {cmd.sync()}"
         dump = cmd.dump_path(self.release.version, self.stamp)
         return (

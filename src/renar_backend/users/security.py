@@ -2,14 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/09 09:52:23.941774
+Revised: 2026/12/15 08:33:53.521835
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
 
 - Honeypot paths (/.env, /wp-login.php, ...) that no real client ever
-  requests: one hit = long ban, except for a browser sent there by another
-  site's page.
+  requests: one hit = permanent ban, except for a browser sent there by
+  another site's page.
 - Probe detection: only requests for paths that match NO registered route
   count (a real client hitting a 404 on an existing endpoint — deleted
   item, stale link — never counts).
@@ -44,6 +44,7 @@ import logging
 import threading
 import time
 from collections import defaultdict, deque
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import anyio
@@ -58,19 +59,27 @@ from starlette.routing import Match
 
 from .. import site_settings, task_runs
 from ..config import settings
-from ..database import SessionLocal
+from ..database import SessionLocal, is_unique_violation
 from ..models import BannedIP, Strike, utcnow
 from .proxy_networks import is_trusted_proxy, note_untrusted_forwarding, parse_forwarded_client
+from .username_key import username_key
 
 _log = logging.getLogger(__name__)
 
 _MINUTE = 60.0
 _HOUR = 3600.0
 
+# The signup's live username check: limited on its own (_username_check_refusal).
+_USERNAME_CHECK_PATH = "/auth/username-available"
+
 # Endpoints where each request is a credential or confirmation-code guess
 # (and costs a bcrypt check).
 _AUTH_PATHS = frozenset({
     "/auth/login",
+    "/auth/login/code",
+    "/auth/authenticator/confirm",
+    "/auth/authenticator/recovery-codes",
+    "/auth/authenticator/disable",
     "/auth/register",
     "/auth/confirm-email",
     "/auth/confirm-email-session",
@@ -186,6 +195,17 @@ def permaban(ip: str, reason: str) -> None:
     _log.warning("PERMABANNED %s: %s", ip, reason)
 
 
+def permaban_in_memory_at_least(ip: str, reason: str) -> None:
+    """permaban for a request that must still get its normal answer (a
+    scanner's bait or strike): a failed database write is logged by permaban,
+    with its traceback, and the in-memory ban stands, so it isn't raised again
+    into the request as a 500 that would tell the scanner something."""
+    try:
+        permaban(ip, reason)
+    except Exception:  # permaban logged it; the in-memory ban holds
+        return
+
+
 def _persist_permaban(ip: str, reason: str) -> None:
     with SessionLocal() as db:
         _insert_banned_ip(db, ip, reason)
@@ -196,8 +216,11 @@ def _insert_banned_ip(db: Session, ip: str, reason: str) -> None:
     try:
         with db.begin_nested():
             db.add(BannedIP(ip=ip, reason=reason))
-    except IntegrityError:
-        pass  # concurrent call already persisted the row; in-memory set is authoritative
+    except IntegrityError as exc:
+        if not is_unique_violation(exc, "ix_banned_ips_ip"):
+            raise
+        # a concurrent call already persisted the row; the in-memory set is authoritative
+        _log.info("ban of %s was already stored by a concurrent request", ip)
 
 
 def lift_permaban(ip: str) -> None:
@@ -347,7 +370,7 @@ def _cleanup_old_strikes(now: float) -> None:
 #   - per account across all IPs, with a much higher ceiling. On a password
 #     step it only slows a wrong password (note_login_failure), so distributed
 #     credential stuffing is slowed without letting one griefer lock a victim
-#     out. On a guess at a secret already proven (the admin code step,
+#     out. On a guess at a secret already proven (an authenticator code,
 #     change_password) it refuses, since nothing typed by a stranger reaches it.
 # What is counted against is either what somebody typed (a string, whether or
 # not an account answers to it) or one thing about one existing account (a
@@ -363,25 +386,41 @@ _login_failures_by_account: dict[Subject, deque[float]] = defaultdict(deque)
 _failures_lock = threading.Lock()
 
 
-def admin_code_subject(user_id: int) -> Subject:
-    """The budget of the admin sign-in's code step for one account."""
-    return ("admin-code", user_id)
+def authenticator_code_subject(user_id: int) -> Subject:
+    """The budget of one account's authenticator codes: the code step of the
+    app's sign-in and of the panel's, and every code typed while signed in.
+    One budget, since they all guess at one secret."""
+    return ("authenticator-code", user_id)
 
 
 def admin_password_subject(username: str) -> Subject:
     """The budget of the admin sign-in's password step for one typed username
-    (case and spaces folded by _subject_key), whether or not it exists, so the
-    answer doesn't tell which names are accounts."""
-    return ("admin-password", username.strip().lower())
+    (folded like the sign-in's lookup, by username_key), whether or not it
+    exists, so the answer doesn't tell which names are accounts."""
+    return ("admin-password", username_key(username))
 
 
 def _subject_key(subject: Subject) -> Subject:
-    return subject.strip().lower() if isinstance(subject, str) else subject
+    # Every spelling that opens the same account shares one budget: the
+    # username lookup ignores case, spaces and look-alike letters.
+    return username_key(subject) if isinstance(subject, str) else subject
 
 
-def _reserve(subject: Subject, ip: str, *, account_refuses: bool) -> int:
-    """Count one attempt against both budgets, or refuse it. Returns 0 when the
-    attempt is admitted, else the seconds to wait.
+@dataclass(frozen=True)
+class Guess:
+    """One guess counted against both budgets: what refund_guess takes back.
+    ``stamp`` is the time it was counted, None while the guard is off (nothing
+    was counted then)."""
+
+    subject: Subject
+    ip: str
+    stamp: float | None
+
+
+def _reserve(subject: Subject, ip: str, *, account_refuses: bool) -> tuple[int, float | None]:
+    """Count one attempt against both budgets, or refuse it. Returns (0, the
+    time counted) when the attempt is admitted, else (the seconds to wait,
+    None).
 
     The attempt is counted here, before the password is checked, and the check
     and the count happen in one critical section: concurrent requests can't all
@@ -392,7 +431,7 @@ def _reserve(subject: Subject, ip: str, *, account_refuses: bool) -> int:
     step it only counts, so a correct password is never refused by it.
     """
     if not settings.abuse_guard_enabled:
-        return 0
+        return 0, None
     now = time.time()
     ss = site_settings.current()
     window = ss.login_backoff_minutes * _MINUTE
@@ -407,10 +446,10 @@ def _reserve(subject: Subject, ip: str, *, account_refuses: bool) -> int:
             (per_account, ss.login_backoff_account_threshold, account_refuses),
         ):
             if refuses and len(dq) >= limit:
-                return int(dq[0] + window - now) + 1
+                return int(dq[0] + window - now) + 1, None
         per_ip.append(now)
         per_account.append(now)
-    return 0
+    return 0, now
 
 
 def _raise_if_refused(retry_after: int) -> None:
@@ -426,35 +465,50 @@ def reserve_password_attempt(subject: Subject, ip: str) -> bool:
     """Count one password attempt; False when this (subject, IP) is out of budget,
     and the caller refuses without checking the password. The account-wide count
     never refuses here (see note_login_failure for what it does)."""
-    return _reserve(subject, ip, account_refuses=False) == 0
+    return _reserve(subject, ip, account_refuses=False)[0] == 0
 
 
-def reserve_guess(subject: Subject, ip: str) -> bool:
-    """Count one guess at a secret whose holder has already been proven (the admin
-    code step, change_password): both budgets refuse. False when out of budget."""
-    return _reserve(subject, ip, account_refuses=True) == 0
+def _guess(subject: Subject, ip: str, stamp: float | None) -> Guess:
+    return Guess(subject=_subject_key(subject), ip=ip, stamp=stamp)
 
 
-def refund_guess(subject: Subject, ip: str) -> None:
-    """Give back the guess reserve_guess just counted, for a code that was right
-    but already used: typing it proves the secret, so it costs nothing. Earlier
-    wrong guesses stay counted (unlike note_login_success)."""
-    key = _subject_key(subject)
+def reserve_guess(subject: Subject, ip: str) -> Guess | None:
+    """Count one guess at a secret whose holder has already been proven (an
+    authenticator code, change_password): both budgets refuse. The Guess is
+    what refund_guess takes back; None when out of budget."""
+    retry_after, stamp = _reserve(subject, ip, account_refuses=True)
+    return _guess(subject, ip, stamp) if retry_after == 0 else None
+
+
+def refund_guess(guess: Guess) -> None:
+    """Give back the guess reserve_guess (or check_guess_allowed) counted, for a
+    code that was right but already used: typing it proves the secret, so it
+    costs nothing. Removes that guess's own entry, not the newest one, which may
+    belong to a concurrent request. Earlier wrong guesses stay counted (unlike
+    note_login_success)."""
+    if guess.stamp is None:
+        return
     with _failures_lock:
-        for dq in (_login_failures_by_key.get((key, ip)), _login_failures_by_account.get(key)):
-            if dq:
-                dq.pop()
+        for dq in (
+            _login_failures_by_key.get((guess.subject, guess.ip)),
+            _login_failures_by_account.get(guess.subject),
+        ):
+            if dq is not None and guess.stamp in dq:
+                dq.remove(guess.stamp)
 
 
 def check_password_attempt_allowed(subject: Subject, ip: str) -> None:
     """Count one password attempt, or raise 429 (Retry-After) when this
     (subject, IP) is out of budget."""
-    _raise_if_refused(_reserve(subject, ip, account_refuses=False))
+    _raise_if_refused(_reserve(subject, ip, account_refuses=False)[0])
 
 
-def check_guess_allowed(subject: Subject, ip: str) -> None:
-    """Count one guess, or raise 429 when either budget is spent."""
-    _raise_if_refused(_reserve(subject, ip, account_refuses=True))
+def check_guess_allowed(subject: Subject, ip: str) -> Guess:
+    """Count one guess, or raise 429 when either budget is spent. Returns the
+    Guess for refund_guess."""
+    retry_after, stamp = _reserve(subject, ip, account_refuses=True)
+    _raise_if_refused(retry_after)
+    return _guess(subject, ip, stamp)
 
 
 # How long a wrong password waits once its name is over the account-wide budget.
@@ -480,8 +534,9 @@ def _over_account_ceiling(subject: Subject) -> bool:
 
 
 def note_login_failure(subject: Subject, db: Session) -> None:
-    """Answer a wrong password for a typed name (a password step; guesses at a
-    proven secret don't call this). Once the name is over its account-wide budget,
+    """Answer a wrong password for a typed name (a password step), or a wrong
+    code at a proven secret (sign_in.require_code, sign_in.finish_set_up). Once
+    the name is over its account-wide budget,
     the answer waits _ACCOUNT_CEILING_PENALTY_SECONDS, so a guesser spread over
     many addresses is slowed. The wait depends only on what was typed, which is
     counted whether or not an account answers to it, so it tells nothing about
@@ -558,6 +613,23 @@ def client_ip(request: Request) -> str:
     return client
 
 
+def request_scheme(request: Request) -> str:
+    """The scheme the browser used: "https" or "http". Behind a trusted proxy
+    that terminates TLS, the proxy's X-Forwarded-Proto (its rightmost entry,
+    like client_ip's X-Forwarded-For) is believed under the same rule; otherwise
+    the scheme the server got. Origin checks and the cookies' Secure flag use it,
+    so a proxied https site isn't refused as a cross-origin one."""
+    scheme = request.url.scheme
+    forwarded = request.headers.get("x-forwarded-proto")
+    if not forwarded or not site_settings.snapshot().trust_proxy_headers:
+        return scheme
+    peer = request.client.host if request.client else "unknown"
+    if not is_trusted_proxy(peer):
+        return scheme
+    proto = forwarded.rsplit(",", 1)[-1].strip().lower()
+    return proto if proto in ("http", "https") else scheme
+
+
 def _has_valid_token(request: Request) -> bool:
     """A cryptographically valid session token — unforgeable, so its holder
     is a real (identifiable) user, never an anonymous scanner."""
@@ -567,7 +639,8 @@ def _has_valid_token(request: Request) -> bool:
     try:
         jwt.decode(header[7:], settings.secret_key, algorithms=["HS256"])
         return True
-    except jwt.PyJWTError:
+    except jwt.PyJWTError as exc:
+        _log.debug("bearer token not valid for the scanner check: %s", type(exc).__name__)
         return False
 
 
@@ -598,6 +671,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         self.hits: dict[str, deque[float]] = defaultdict(deque)
         self.auth_hits: dict[str, deque[float]] = defaultdict(deque)
         self.register_hits: dict[str, deque[float]] = defaultdict(deque)
+        self.username_check_hits: dict[str, deque[float]] = defaultdict(deque)
         self.probe_hits: dict[str, deque[float]] = defaultdict(deque)
 
     async def _ban(self, ip: str, reason: str) -> None:
@@ -616,7 +690,7 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
     async def _strike(self, ip: str, reason: str) -> None:
         count, until = await anyio.to_thread.run_sync(strike_and_maybe_ban, ip, reason)
         if until is None:
-            await anyio.to_thread.run_sync(permaban, ip, f"{count} repeated offenses: {reason}")
+            await anyio.to_thread.run_sync(permaban_in_memory_at_least, ip, f"{count} repeated offenses: {reason}")
             return
         self.banned_until[ip] = until
         _log.warning("BANNED %s until %d (offense #%d): %s", ip, until, count, reason)
@@ -627,15 +701,14 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         for tracker, window in (
             (self.hits, _MINUTE),
             (self.auth_hits, _MINUTE),
+            (self.username_check_hits, _MINUTE),
             (self.register_hits, _HOUR),
             (self.probe_hits, ss.probe_window_minutes * _MINUTE),
             (_login_failures_by_key, ss.login_backoff_minutes * _MINUTE),
             (_login_failures_by_account, ss.login_backoff_minutes * _MINUTE),
         ):
             if len(tracker) > 10_000:
-                # Snapshots: endpoint threads also write the login trackers
-                for key in [k for k, dq in list(tracker.items()) if max(tuple(dq), default=0.0) < now - window]:
-                    tracker.pop(key, None)
+                self._forget_idle(tracker, window, now)
         for ip in [ip for ip, until in self.banned_until.items() if until < now]:
             del self.banned_until[ip]
 
@@ -667,6 +740,14 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         del self.banned_until[ip]
         return None
 
+    @staticmethod
+    def _forget_idle(tracker: dict, window: float, now: float) -> None:
+        # The login trackers are written by endpoint threads under _failures_lock: a key
+        # popped without it could take an attempt appended meanwhile, uncounted, with it.
+        with _failures_lock:
+            for key in [k for k, dq in list(tracker.items()) if max(tuple(dq), default=0.0) < now - window]:
+                tracker.pop(key, None)
+
     async def _bait_response(self, request: Request, ip: str) -> Response | None:
         path = request.url.path
         if path == "/robots.txt":
@@ -674,9 +755,13 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
         if not _is_honeypot(path):
             return None
         if _is_cross_site(request):
+            # Neither banned nor counted: another site's page can make its visitors'
+            # browsers request any number of these (an <img> per path), so counting
+            # them would let any page ban its visitors. A scanner that sends this
+            # header skips the trap, and still meets the throttle and the flood ban.
             _log.info("honeypot hit embedded by another site, %s not banned: %s", ip, path)
         else:
-            await anyio.to_thread.run_sync(permaban, ip, f"honeypot hit: {path}")
+            await anyio.to_thread.run_sync(permaban_in_memory_at_least, ip, f"honeypot hit: {path}")
         # look like any other missing path; don't reveal the trap
         return JSONResponse({"detail": "Not Found"}, status_code=404)
 
@@ -703,7 +788,21 @@ class AbuseGuardMiddleware(BaseHTTPMiddleware):
             reg_hits = self.register_hits[ip]
             if _note_hit(reg_hits, now, _HOUR) > ss.register_per_hour_per_ip:
                 return _too_many(retry_after=int(reg_hits[0] + _HOUR - now) + 1)
+        if path == _USERNAME_CHECK_PATH:
+            return self._username_check_refusal(ip, now)
         return None
+
+    def _username_check_refusal(self, ip: str, now: float) -> Response | None:
+        """The signup's live checks have their own budget, so typing a name
+        never uses up the attempts the register button needs (_AUTH_PATHS)."""
+        limit = site_settings.snapshot().username_check_per_minute
+        checks = self.username_check_hits[ip]
+        count = _note_hit(checks, now, _MINUTE)
+        if count <= limit:
+            return None
+        if count == limit + 1:  # once per burst, not once per refused check
+            _log.warning("username checks from %s over %d a minute", ip, limit)
+        return _too_many(retry_after=int(checks[0] + _MINUTE - now) + 1)
 
     async def _note_probe(self, ip: str, path: str, now: float) -> None:
         ss = site_settings.snapshot()
@@ -753,15 +852,17 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     Turnstile widget page (users/turnstile.py's widget_html) is also
     server-rendered HTML — it needs its own inline <style>/<script> plus
     Cloudflare's own https://challenges.cloudflare.com script and iframe —
-    so it gets a third, narrowly-scoped CSP; every other route is JSON-only
-    and gets the strict `default-src 'none'`.
+    so it gets a third, narrowly-scoped CSP; the account-deletion page
+    (routers/auth.py) is server-rendered HTML too and gets a fourth. Every
+    other route is JSON-only and gets the strict `default-src 'none'`.
 
     The admin panel also gets `Referrer-Policy: same-origin` instead of
     `no-referrer`: per the Fetch spec, the Origin header on non-GET
     non-CORS requests follows the page's referrer policy, so under
     `no-referrer` browsers send `Origin: null` on the panel's own form
     POSTs — which OriginCheckMiddleware (rightly) rejects. `same-origin`
-    still keeps the referrer from leaking off-site.
+    still keeps the referrer from leaking off-site. The account-deletion page
+    posts a form back to itself, so it gets `same-origin` for the same reason.
     """
 
     async def dispatch(self, request: Request, call_next):
@@ -786,7 +887,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         elif request.url.path == "/auth/account-deletion":
             # The web deletion page Google Play links to: its own inline
             # <style> and a form that posts back to itself, nothing else.
-            response.headers["Referrer-Policy"] = "no-referrer"
+            # same-origin, not no-referrer: its form POST must carry the page's
+            # Origin, or OriginCheckMiddleware refuses it (see the docstring).
+            response.headers["Referrer-Policy"] = "same-origin"
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"
             )
@@ -829,7 +932,7 @@ class OriginCheckMiddleware(BaseHTTPMiddleware):
         if request.method in _UNSAFE_METHODS:
             origin = request.headers.get("origin")
             if origin:
-                self_origin = f"{request.url.scheme}://{request.headers.get('host', '')}"
+                self_origin = f"{request_scheme(request)}://{request.headers.get('host', '')}"
                 cors_applies = not is_admin_path(request.url.path)
                 allowed = origin == self_origin or (cors_applies and origin in settings.cors_origins)
                 if not allowed:
