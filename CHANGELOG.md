@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/09 11:12:49.595716
++ Revised: 	2026/12/15 18:33:34.726648
 -->
 
 # Changelog
@@ -12,8 +12,227 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-15
+
 ### Added
+- Accounts can turn on an authenticator; the app's login then asks for its code, and admins must have one
 - The dashboard's "New phone paired" notice has an "It was me" button: pressing it hides that phone's notice for good instead of showing it for a week. Only a sign-in with password and code gets the button, so a phone paired by someone else can't hide its own notice
+- `GET /auth/username-available` tells the signup whether a username is free as it is typed, with its own per-address limit (60 a minute, set in the panel's Rate limits) that never uses up the sign-in and registration budget
+- Server commands for every account action of the admin panel, run with `uv run` over SSH: `user-password`, `user-edit`, `user-delete`, `user-cancel-deletion` and `user-reset-onboarding`; the badges with `user-verify`, `user-unverify`, `user-verify-deny` and `user-premium`
+- Server commands for moderation, recorded with `shell` as the moderator and their e-mails sent before they end: `user-ban`, `user-unban`, `user-review-whitelist` and `user-review-unwhitelist`; on reported content `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss` and `decision-resend`
+- Server commands for invite codes: `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-reset-uses`, `invite-restore-expiry` and `invite-delete`
+- Server commands for the site: `site-setting` (list, show or change a setting with the Settings page's bounds), `site-task` and `site-task-interval`, `site-premium`, `legal-notices-send`, and `app-release-list` and `app-release-delete`. `user-delete`, `invite-delete` and `app-release-delete` ask for the name, code or id again (`--yes` for scripts); the README lists every command in one table
+- Books as a media type (`book`), with authors, page count and pages read (plus the reader's own copy's page count, `edition_pages`, with `pages_total` and `progress_percent` in every entry); wrong-type progress fields answer 422
+- `/catalog` endpoints for films, series and books: search (`/catalog/search?type=film|series|book&q=`), trending, popular and details by Renar `title_id`, with `/catalog/{title_id}/credits`, `/seasons/{n}`, `/artwork`, `/adaptations` and `/editions` (a book's editions, 50 at a time), and `/catalog/isbn/{isbn}`; pictures are served under `/images/` and stored once in the image store; adding a book by its catalog title fills its shared title, authors, pages and cover from Open Library
+- Books in stats (`books_read`, `books_reading`, `pages_read`), the diary (`type: "book"`), lists, ratings and comments by `title_id`, `/media/keys`, the feed (`pages_read`, `page_count`) and `GET /media/by-title/{title_id}`; a book named by a film or show's title id, or a film or show by a book's, answers 422; the TMDB background tasks skip books
+- Book ↔ film/series adaptation links from Wikidata: `GET /catalog/{title_id}/adaptations`, stored per pair (`title_adaptations`) and refreshed after 30 days, also by the daily `adaptations_refresh` task
+- Book editions: each library book has the reader's edition (`edition` with `edition_id`, ISBNs, pages, publisher, year, language and `poster_url`, and `edition_source`), guessed in the app language when added (else in English, else none), picked with `edition_id` or named with an `isbn` on `POST /media` and `PATCH /media/{id}`; `GET /catalog/{title_id}/editions` lists them 50 at a time, the reader's language first, and `GET /catalog/isbn/{isbn}` finds a book by an ISBN-10 or ISBN-13; the edition's page count is the progress total unless `edition_pages` is set; books added while Open Library is down get their guess from the daily `book_edition_guess` task; the export carries each book's edition
+
+### Changed
+- On a title's comment thread, a commenter counts as having watched it when their library status is watching or completed (the status everyone can see), not from their private finished date
+- Comments, reviews and list items refuse a title id whose title has another media type than the request's, with the same 422 "That title is of another media type" that `POST /media` answers
+- The API names no suppliers: one `/catalog` router and Renar ids for every title. Clients name a title by its `title_id` (`/catalog/{title_id}`, `/media/by-title/{title_id}`, ratings, comments, lists, feed), and every image is served from `/images/` (`/images/titles/{id}/poster`, `/images/people/{id}`, `/images/artwork/{id}`, `/images/editions/{id}`, and `/images/covers/{id}` for a book search result's cover)
+- Error messages name the catalog, not its supplier: "The film catalog is unavailable", "The book catalog is unavailable", "The image catalog is unavailable", "Adaptations are unavailable right now", "No book with that ISBN" and "Not found" replace the supplier-named texts
+- `admin-reset-totp` clears any account's authenticator, with a role or not, and revoking a role keeps the account's authenticator and recovery codes
+- Usernames that differ only by letter case, surrounding spaces or look-alike letters (a Cyrillic "а" for a Latin "a", "0" for "o") count as the same name: signup and both renames refuse them, the 30-day cooldown of a released name covers them, and sign-in accepts any case. A new name is trimmed, and one with invisible characters or mixed alphabets (Latin with Cyrillic or Greek) is refused. The upgrade stops and lists any existing accounts that already clash, to be renamed in the panel first
+- Request counting no longer writes to the database on every request: the counts are kept in memory and written every 5 seconds in one transaction, and once more at shutdown (500 simultaneous anonymous requests: p95 from about 290 ms to about 210 ms)
+- Git-checkout updates move only to a release, and only once its tag holds exactly the files of the signed release tarball (signature and BLAKE3 checked first); the update check reads GitHub and GitLab, offers nothing while they disagree, and lets one decide when the other is down. `UPDATE_FEEDS` (a list) replaces `UPDATE_RELEASE_URL`, which is now ignored with a warning
+- Database statements of a request are cancelled after 30 seconds and a transaction left idle for 10 minutes is ended (`DB_STATEMENT_TIMEOUT_S`, `DB_IDLE_TRANSACTION_TIMEOUT_S`); the request answers 503 "The server is busy, please try again" instead of holding a connection, and background jobs keep running without a limit
+- Every film, series and book has a Renar id from the moment it appears in search, trending, popular or details; a merged title's old id redirects to the one that replaced it, and stub titles nobody has kept are cleaned up daily after 30 days unseen, as are people no title links and no answer has named for 30 days
+- Streaks count a day with a finished film (or a rewatch), as they count watched episodes and finished books
+- The privacy policy lists Open Library and Wikidata among the services Renar's server asks, and describes the books tracked, the ISBN sent to Open Library, the barcode camera (read on the phone, nothing sent but the ISBN), the desktop app's update checks straight to GitHub and GitLab, and how the authenticator secret and recovery codes are kept (updated 13 December 2026)
+- Exports name titles without a supplier: `{"source": "films"|"series"|"books", "ref", "title", "year"}` (a book's and editions' `ref` is its Open Library id), and every export carries a `manifest.json` of format version 2. Exports can't be read by older versions: an export without that manifest, or of another version, is refused with "This export is from an older version of Renar and can't be imported"
+
+- `GET /lists` and `GET /users/blocked` are paged like the follow lists (`limit` 1-500, default 60, and `offset`)
+- A comment thread page holds at most 1,000 replies, oldest first, after its top-level comments
+- `GET /media/ratings`, `GET /comments` and `GET /media/reviews` answer 422 "That title is of another media type" for a title id of another media type, as the writes do
+- A comment on a film or book takes no season or episode, and a show comment names both or neither (422 otherwise)
+- `PATCH /media/{id}` with `title_id: null` is refused (422) instead of ignored
+- Marking where a watch happened answers 404 for a watch never made before any streaming-service lookup, so an unknown service on an unwatched episode is 404, no longer 422
+- The first view of a film or series creates at most 5 new adaptation titles; titles already in the catalog link at once and the rest are filled in the background right after
+- Pictures served by id (`/images/titles/…`, people, editions, stills, covers) may be cached for an hour instead of a year, so a changed poster shows within the hour; `/images/{hash}` stays cached for good. Picture downloads from the catalogs stop past 6 MB, and stored PNG and WebP pictures are served with their own type
+- A book in the catalog whose Open Library work was merged into another becomes that work's title, with a redirect from the old id, and keeps the library entries
+- The admin panel shows a new invite code once on the page; it is no longer in the page address
+- An app sign-in code challenge can be used once; a second use asks to sign in again
+- Phone sign-in: a phone keeps only its newest 5 pending challenges, so one phone can't fill the store for every other
+- The admin panel, behind a TLS proxy with `TRUST_PROXY_HEADERS` on, takes the scheme from `X-Forwarded-Proto` for its origin check, its cookies and the pairing address
+- Release wheels no longer include the test-only fake services (the signed source release keeps them, so a git update can still check its tag)
+- The test database URL can be set with `RENAR_TEST_DATABASE_URL`; the environment reference lists the operator and test-only variables
+- Moderation decisions record the new name of a username reset (`moderation_decisions.new_username`, migration `d5d8c47c1d0b`)
+- A library entry's private notes hold at most 10,000 characters: longer `notes` on `POST /media` or `PATCH /media/{id}` answer 422, and an import cuts them to that length
+- `POST /auth/change-unconfirmed-email` asks for the authenticator `code` too when the account has one (401 "Wrong authenticator code" without it), so the password alone can't rewrite that account's address
+- `GET /users/search` lists its 20 matches in a stable order, the shortest names first, instead of the database's order
+
+### Removed
+- The supplier-named routes: `/tmdb/*` and `/media/by_tmdb`. No aliases or redirects: the catalog replaces them with `/catalog/*` (search, trending, popular, details, credits, seasons, artwork, stills, adaptations, editions, `/catalog/isbn/{isbn}`), `/images/*` and `/media/by-title/{title_id}`
+- Supplier-named fields in responses and requests (`tmdb_id` and the `*_source_url` fields): ids are Renar ids (`title_id`, `edition_id`, `artwork_id`, `id` in catalog answers)
+
+### Fixed
+- A TV Time import no longer holds a list's lock while it looks up the titles of the list's items, so the user's own add to that list is no longer stuck behind the import and timed out
+- A TV Time list whose name falls back to its creation date no longer fails the whole import when that date text holds a NUL character
+- A TV Time import matches a comment reply to its parent within the same comment file, so a reply is no longer filed under a comment from another file that has the same number
+- A TV Time export whose first header cell starts with a byte-order mark is read with all its columns, instead of being refused as damaged
+- A Renar import keeps one first watch per film or episode: a file's further first watch is stored as a rewatch, so the date of the first watch no longer depends on the order of the file's rows
+- Deleting a list takes the same lock as adding to it, so an add landing at that moment no longer turns the delete into a server error
+- An event stream that keeps receiving events still closes within 5 minutes of its session ending (a ban, a new password, a deleted account); before, only a quiet stream checked
+- The update check reads a GitLab release whose `_links` isn't an object as having no page, instead of failing the Server Update page
+- Deleting a suspended account, or one whose review rights were withdrawn, ends that measure, so its moderation decision is purged 6 months later as the privacy policy says; before, it stayed open for good
+- A release tag or a TheTVDB year written with a non-ASCII digit ("²") is refused or treated as missing, instead of failing the update check or the import row
+- The admin sign-in's permanent ban whose database write fails no longer turns the failed sign-in into a server error (the in-memory ban holds)
+- The sign-in failure counters lose no attempt when the guard trims them under heavy scanning
+- Adding to a list deleted a moment earlier answers 404 instead of a server error, and a TV Time import whose list the user deleted meanwhile counts it as an error and goes on
+- Marking a show completed with a rating takes the entry's lock again before the rating, since syncing its episodes commits: two such requests at once no longer both write the show's first watch
+- Two requests that wait on each other's rows (Postgres ends one, `deadlock detected`) or a serialization failure answer 503 "try again" instead of a server error
+- A Renar import restores each follow as the app's follow does, under the pair's lock: a block made in the app during the import, or a suspended account, is no longer followed across, and an account deleted meanwhile is skipped instead of failing the import
+- A TV Time row whose TMDB match merges its title into one the user also tracks keeps the user's surviving entry: the run no longer ends "internal error" on the entry the merge dropped
+- A TV Time list show whose TheTVDB id a title already holds (TVDB-only, from an earlier import) takes that title over instead of adding a second one for the same show
+- A data export the user re-requests while the purge of the expired one is running keeps its fresh file and job: the purge re-checks the job under its row lock before it deletes anything
+- A follow the user makes in the app during a Renar import no longer fails the whole import on the duplicate follow: the import keeps it and counts it as an existing follow
+- A PATCH that sets an entry watching or completed while another request sets it too, or deletes it, takes the entry's lock before it reads or writes the watch events: no second first-watch event, and a deleted entry answers 404 instead of a 500
+- A rewatch takes the entry's lock before its reads: a concurrent unmark can no longer leave a rewatch on an unwatched episode, and a delete meanwhile answers 404 instead of a 500
+- Unmarking the last watched episode of a show clears its current season and episode instead of keeping the removed episode's position; a position typed in by hand with no episode rows is untouched
+- A completed entry on a still-airing show with nothing counted goes back to watching, not want_to_watch, when a TMDB refresh changes the show's status
+- A season grade takes the entry's lock before its completeness check, so a concurrent unwatch can't grade an incomplete season; an entry deleted meanwhile answers 404 instead of a 500
+- Following a user deleted between the check and the write answers 404 instead of a 500
+- A list rename or item add, and a poster or backdrop set or clear, whose row a concurrent request deleted right before its re-read answer 404 instead of a 500
+- A title the catalog doesn't know is trimmed, and a blank one is refused (422) when adding to the library, a list or a comment thread, instead of every blank name sharing one title
+- A year or runtime from TheTVDB or TMDB past any real one is treated as missing instead of failing on the database column; a season answer of the wrong shape is a missing episode still (404), not a server error
+- The admin login's `next` refuses a target with a line break or other control character, which could not go into the redirect
+- An address a trusted proxy forwards is read in its canonical form, the one bans and exempt addresses are stored in
+- `decision-resend` reports the statement's status after the send, not the copy read before it
+- A TV Time import matches a title by its TMDB or TVDB id only: a remake with the same name ("Dune" 1984 and 2021) is a new entry, not merged into the user's existing one with its watches, rating and episodes. A name matches a title that has no id (an earlier unmatched import, healed when TMDB later resolves it); a film row TMDB can't match joins the tracked title of the same name rather than adding it twice
+- A TV Time import no longer fails when a special episode is already watched on a tracked show: it is not inserted twice. A special that cannot be attached is counted as an error and the run goes on
+- A TV Time movie that is not watched is no longer recorded as a watched episode when its name splits into show and episode; a show row is attached as a special only when the export holds episode watches of that show
+- A TV Time rewatch count ignores the first watch, so a rewatch the export records is imported; a rewatch that adds an episode updates the show's episode count, current position and completion
+- A TV Time show whose TMDB match has the same TVDB id as a title from an earlier TVDB-fallback import takes over that title instead of failing its row
+- A TV Time list item whose title collides twice is counted as an error and the rest of the list is imported
+- A TV Time episode name matches its exact name first; a name shorter than 8 characters is found only when it matches exactly, so "Pilot" no longer picks "Pilot Season"
+- A TV Time show row with no name is counted as skipped, not left out of the summary
+- A Renar-export comment whose season and episode do not fit its title (an episode on a film or book, a season without an episode) is skipped and counted, with its replies, as the live comment API refuses it
+- The data export download streams the file its request opened: a purge that removes the file after the readiness check answers 404 instead of 500. Downloads no longer support HTTP range requests
+- A failed export removes its file at once (a build that wrote its archive and then failed, or a re-request that failed after the old export expired), and the purge removes a failed export job and its file one window after it was queued
+- The web account-deletion page (the one Google Play links to) can be submitted from a browser: it sent `Referrer-Policy: no-referrer`, so its form posted `Origin: null` and was refused with 403
+- Proving a new e-mail address with real codes clears the "confirmation bypassed" mark an account got while confirmation was off
+- `admin-unban`, `admin-list` and the role and authenticator commands print one line and exit 1 on a database error, instead of a traceback
+- A honeypot or repeated-offence ban whose database write fails still answers the request as usual (the in-memory ban holds and the failure is logged), instead of a server error
+- A row deleted by a concurrent request (a double tap, a second tab) no longer answers 500 when another request then updates it: the update answers 404 `{"detail": "Not found"}`, logged at INFO. A delete that loses the same race still answers 204
+- `GET /users/{id}`, `POST`/`DELETE /users/{id}/follow`, `POST`/`DELETE /users/{id}/report`, `GET /users/{id}/following|followers|media` answer 422 for an id outside the integer range (or zero) instead of a 500 from the database
+- A TMDB refresh no longer demotes a user's own completion of an ended show that has no episodes counted yet to "want to watch"; unmarking the last episode still undoes an auto-promotion
+- A TMDB 404 for a title's old id no longer clears the id a relink set during the same scan, so the new match survives
+- `GET /diary` no longer answers 500 when an entry is deleted between its two reads; the entry is left out, with its episodes' names
+- `GET /comments` no longer answers 500 when a top-level comment is deleted while its thread is read; the comment is left out
+- `GET /users/{id}/following|followers` no longer answers 500 when a listed account is deleted while the list is read; the account is left out
+- Clearing the edition of a book with no Open Library work (`PATCH /media/{id}` with `"edition_id": null`) works instead of answering 422 "That edition belongs to another book"
+- A TheTVDB answer of an unexpected shape (a list for the record, text for the status, an episode that isn't a record, a number past the column) is treated as missing data instead of failing the TV Time import's fallback
+- A show matched through TheTVDB keeps its poster only when it comes from TheTVDB's artwork host and fits the stored key, so a poster that could never be served (or a long one that failed a TV Time import) is no longer stored
+- A Renar import whose library row the database refuses on a constraint leaves that row out, counted as skipped, and goes on; before, the whole run failed with an internal error (TV Time's import already did this)
+- A Renar import adds a new entry for a still-airing show marked completed to the completed-to-watching correction, as its existing entries get it
+- A Renar import of a book whose Open Library work is gone and whose title is blank leaves the row out, counted; before, a second such book stopped the run
+- Renar comment imports place replies in one pass, not one pass per level of nesting, so a long reply chain that arrives reversed no longer holds its import slot for hours (the TV Time import too)
+- Locking a catalog title found after a concurrent insert of the same title happens as it does for a title found directly, so the title cleanup can't delete it before the request writes to it
+- A Renar import that rolls back a library row's insert no longer leaves that title marked refreshed, so the next row naming it refreshes it again
+- A TV Time import counts a film whose watch date can't be read as an error and also as the entry it wrote, so the film is counted and mapped for its comments
+- Downloading an export answers 404 when the purge deletes the file after the check, instead of a server error
+- A Renar import names the real cause when TMDB is down while it checks a streaming service: "TMDB could not be asked about" rather than "TMDB does not list"
+- The diary no longer fails when an entry is deleted while it loads; the gone entry is left out
+- Switching a like to a dislike (or back) whose reaction was removed at the same moment saves the new reaction instead of failing
+- Editing a review that is deleted right after the edit answers 404 instead of a server error
+- Rating one watch-through waits for any undo of the same title running at once, so the title's rating can't end up on a removed watch
+- A reply whose parent comment was deleted while it was being posted answers 404 instead of a server error
+- Relinking a library entry to a catalog title that was cleaned up at the same moment answers 404 instead of a server error
+- Two undos of one film's or episode's rewatch sent together each remove one rewatch
+- Home's Watch Next no longer fails when an entry changes or is deleted while the page loads
+- A progress update that repeats the value already saved no longer moves the title up Home
+- Removing a film's last watch, or moving a film back to want to watch, clears its finished date, so the diary no longer lists it
+- A failed git-checkout update no longer resets away a commit or an edit made on the server while it ran: staging and the rollback both refuse, leaving the tree as it is, when HEAD moved or files outside the staged ones changed
+- A Renar import stores a streaming service under the catalog's name, not the one written in the file, which used to rename that service for every account
+- Deleting an app release whose file can't be removed (locked, no permission) still deletes the release and logs the file left behind, instead of failing after the row was gone
+- A one-click update whose database upgrade fails now downgrades the schema to where it started before the old code comes back: an upgrade that adds a value to a database type commits the revisions before it, which the rollback used to leave in place under the old code
+- A tarball update refuses a release that holds the server's own state (`.env`, `media/`, `logs/`, `certs/` and the like) instead of moving it aside; a git-checkout update checks again for uncommitted changes just before it starts, and verifies the very commit its check saw, not the tag as it is by then
+- `backup-pull` no longer hangs on a server with many images: the list of images is sent while the copy already streams
+- Unmarking an episode that wasn't marked keeps the progress typed in for a show with no marked episodes, instead of resetting it to 0
+- Withdrawing an account's review rights a second time, or from an account never whitelisted, answers 409 and records nothing; it used to record a lasting decision and mail the user each time
+- Banning an account and deleting it take the admin rows before the account row, the order every admin change uses, so two of them at once can't deadlock (the loser used to get a 500)
+- A spent sign-in challenge is refused before its code is read, so a recovery code or authenticator code sent with it is no longer used up
+- A reporter whose account was deleted while a decision's outcomes were being sent is skipped, and one failed outcome is logged and no longer stops the others from being sent
+- `POST /admin/devices/challenge` answers `200 {"challenge": …}` for every device id, a random challenge that never verifies for an unknown or banned id, so it no longer tells paired phones apart from made-up ids; a new challenge no longer cancels the phone's earlier one (the newest five are kept), so unauthenticated requests can't keep a real phone from signing in
+- Only a duplicate answers 409 when adding a library entry, writing a review or asking for an export; any other database refusal is logged and is a server error, not "already saved"
+- The community rating of an episode numbered 0 (a pilot) can be read, as it can be written
+- A Renar export made while subscribed no longer gives a lapsed account its premium theme, progress style, label style or colors; the free settings are imported
+- The last admin who can sign in can't be banned (from the panel or `user-ban`), which would leave nobody to run the panel
+- Pair a phone shows "Too many pairings are waiting" when every pending slot is taken, instead of a server error
+- A finished show that a new episode brought back to "watching" stays "completed" when its owner marks it so again; the next check no longer overrules it
+- A Renar export holding a file that isn't JSON is refused as damaged, instead of failing with a server error; Turnstile answering JSON that isn't an object fails the check instead of the request
+- A ban whose database write fails for a reason other than a duplicate is raised and logged, no longer ignored
+- An invite code's maximum uses above 2147483647 is refused with "max_uses must be at most 2147483647" instead of failing with a server error
+- A Renar export whose profile, library or social file holds JSON of the wrong shape imports the rest, instead of failing as an internal error
+- Titles with no TMDB entry (typed-in titles, books) are no longer queued for translation, so they no longer take the places of titles that have one
+- A database refusal that isn't a duplicate is logged by its error code and constraint name only: Postgres' own message quotes the refused value, such as an e-mail, which no longer reaches the log
+- An upload refused while it is read (too many files, or packed in a way that can't be read safely) answers 413 "This file is too large to import." or 422 "This file is damaged and can't be read." instead of "Unrecognized export file" or a server error
+- A Renar export whose comment ids are lists, objects or true/false no longer fails the import: those comments are skipped and counted; dates without a time zone are UTC, and an unreadable one keeps the import time and is counted
+- The rewatches one Renar import adds are capped for the whole import, as documented (they were capped per library entry), and every dropped one is counted
+- A Renar export's library row with neither a title nor a usable id is skipped instead of creating an untitled title; importing again fills an existing book's empty page count and edition, and an entry that only gained episodes counts as updated
+- A Renar import refreshes each title from TMDB once, not once per comment; a book's comments land on the book's title; an import whose account was deleted meanwhile stops with "This account no longer exists."
+- Books in the library can be linked to their catalog match (every book answered "not a catalog match"); a relinked book gets an edition guess as an added book does
+- A finished book's diary date no longer moves when its pages are edited, and a finished film marked finished again keeps its last-watched date
+- Watch Next, the film history, list counts, editing a review and the new-episode check load in a fixed number of queries, not one per entry
+- Setting up an authenticator in the admin panel counts wrong codes against the account's code budget, as every other code step does, and a wrong admin sign-in code counts against the account too
+- Renaming an account in the admin panel refuses a name still on the released-name cooldown, as self-rename does
+- A refunded code guess gives back the guess of its own request, never another one's
+- Moderation tells and clears only the reporters its decision named: a report filed meanwhile on a comment, review or profile, or on a profile being banned, stays open
+- Resending a username-change statement names the username the decision gave; resending one for a deleted account is refused cleanly
+- A busy or crashed legal-notice send shows on the admin page; two admins saving the site settings at once no longer lose one save
+- Exports load each watch's streaming service with the rest, not one query per watch
+- `deploy-prod` stops with a clear message on a broken release preflight or an unreadable release archive; `renar-backend-sign` reads the version of its own checkout from any folder
+- The update lock can't delete a fresh lock taken at the same moment; an unreadable worker marker and a skipped downgrade are logged
+- A failed usage-count write is retried once at shutdown, and hits it still couldn't write are logged as lost
+- Server commands no longer say "nothing was changed" when an earlier step of the action was already saved
+- `backup-pull` stops at once when unpacking fails instead of waiting up to 30 minutes
+- An image cleanup that times out on its lock no longer leaves a pooled database connection with a 5-second lock limit
+- A TVDB caller with a valid token no longer waits behind a login; a malformed TVDB air date is logged; an expired streaming-service list is fetched once however many requests ask
+- The daily adaptations refresh: an ordered Wikidata answer (a cut one is the same every run, and logged), a failing title due again a day later behind the others, also when Wikidata or Open Library is down, and a query waiting too long for a free connection fails as "Adaptations are unavailable right now"
+- An episode still over the picture budget is refused before TMDB is asked
+- Removing a comment as a moderator also records a decision for each reply it takes with it: each reply's author gets a statement of reasons and its reporters the outcome. Decisions keep each reporter's mail status (`moderation_decision_reporters`, migration `3c6a0e8f41b9`), so resending a statement also reaches the reporters whose e-mail failed
+- A moderation measure is one transaction: its e-mails go out only once it is saved, and banning an account already banned is refused (409); a report filed while a comment or review is being removed waits for it and then answers 404
+- A username and an e-mail address share one sign-in password budget per account
+- An invite expiry at the very top of the date range is refused as invalid instead of failing; the authenticator set-up page no longer fails when its pending secret was cleared meanwhile
+- Reporting, liking, disliking or blocking something deleted meanwhile answers 404; only a real duplicate counts as already done, and any other database refusal is logged and is a server error
+- A season grade's duplicate is the only refusal treated as a concurrent save
+- Adding a show as completed marks its aired episodes watched, as setting it completed later does; undoing a rewatch never removes the first watch (404 "No rewatch to undo" when there is no rewatch)
+- `GET /media` and `GET /diary` take only the app's languages in `lang` (422 otherwise); `GET /comments` refuses a season without an episode and an episode scope on a film or book (422); the episode ratings of a title that isn't a show answer 422
+- A film released today is listed under Upcoming; unmarking the last watched episode clears the show's last-watched date; a finished book stays fully read when its page count grows
+- A relink that races an add of the same title answers 409
+- Catalog: a title being added to a library can no longer be removed by the daily cleanup in the same moment; a malformed film catalog answer is a 502, not a server error; a book merge that collides keeps the stub and is logged; an Open Library or Wikidata answer over 8 MB is refused as unavailable; a Wikidata answer cut at its row limit no longer deletes the links past the cut; an adaptation refresh that never ran frees its place after 15 minutes; a picture of an unsupported size costs no fetch budget
+- Imports: a damaged or deeply nested file is refused instead of failing; one import per account at a time, whatever its kind (409); a file too large is 413 on every path; a reader that can't start is 503; the status shows a running import before a finished one
+- TV Time import: list and title names longer than their columns are cut to fit; a film whose watch can't be dated, a vanished entry or a lost race counts as a row error instead of stopping the import or a silent skip; a show file without its id column is refused as damaged; rewatches over the import limit are counted; ids from the file are checked before any lookup
+- Renar import: only the JSON value true marks a favourite; a member of the wrong shape is counted as dropped; a block whose account is deleted meanwhile is dropped and counted
+- Self-update: an unexpected error mid-update rolls back like a failed step; a full disk while downloading leaves no partial file; periodic tasks don't run while their settings can't be read
+- A database error is logged by its code and first line only (the rest can quote row values); a constraint failure while caching a title's TVDB id or an image is logged and raised instead of ignored
+- The README lists every route the app publishes in its API docs (lists, reviews, data export, e-mail confirmation, account-deletion cancel, `/media/keys`, one episode's rating, `/health`), and says that deleting an account starts the grace period instead of purging at once
+- A premium user's own poster shows on a title's detail page (`GET /catalog/{id}`), as it already did in search and the local fallback
+- A TheTVDB poster address longer than 255 characters is refused with a 422 on `POST /media` instead of being stored, where its picture could never be kept and broke for everyone; a stored one of that length is a 404
+- A title deleted by the title cleanup while its TMDB details or season were being fetched is a 404 instead of a 500 (the cache write is locked for the title first, as the other writes are)
+- Wikidata adaptation links to a title the cleanup deleted meanwhile are left out instead of failing the whole refresh with a 500; a title being refreshed (a book or a film or series) deleted meanwhile is a 404
+- The daily adaptations refresh no longer stops at every run on one title with an unexpected error: that title is logged with its traceback and due again after a day, the others are refreshed, and the run is recorded as failed
+- A book cover Open Library fails to answer (server error or outage) is a 404 that is asked again on the next view, instead of the book catalog's 502 answer
+- A Renar import reads a date at the calendar's end with a zone (such as `0001-01-01T00:00:00+01:00`) as unreadable and carries on, instead of failing the whole import
+- A TV Time import leaves out a movie runtime of hundreds of digits instead of failing the whole run
+- An upload whose 7z reader can't start answers 503 "The import could not be started. Please try again shortly." and logs the failure, instead of a 500
+- Database errors in the import job status, the usage counters and the export queue are logged as their SQLSTATE and the first line of the database's message, never with the row values Postgres quotes in its detail lines
+- A title whose name grows when casefolded (such as "ß" to "ss") at 300 characters no longer fails a Renar or TV Time import: its key is cut to the column, and every lookup uses the same cut key
+- A Renar import that meets a title the user adds through the app during the import fills the user's entry for it, instead of failing the run
+- A TV Time import cuts a comment thread at the depth a thread shows, as the Renar import does, and counts the replies it leaves out
+- A malformed answer from the film catalog, Open Library or Wikidata (a list where an object belongs, a number where text belongs) no longer ends in a 500: catalog details, seasons, search, trending and popular answer 502 "The film catalog is unavailable", and a stored title or episode skips just the field that is wrong
+- `GET /import/status` says `finished` only once a new upload would be taken: an upload sent the moment an import ended no longer gets 409 "An import is already running"
+- `GET /upcoming/history` reads a `before` cursor after today as today, so an episode or film not out yet never shows as history
+- The git update check refuses a release whose signed files include a symbolic link, as it refuses any other unsigned file
+- A moderator's request to an account route with a non-ASCII digit in the id ("²") no longer fails with a 500 in the role check
+- The admin forms' "facts for the user" field is capped at 1000 characters on the server too (422 over it), as the form already shows
+- A Turnstile development hostname must be a bare host name (no scheme, path or port); anything else is refused with a 422 when the settings are saved
+- The self-update helper frees its lock even when its log file can't be opened, so the next update isn't blocked until the lock goes stale
+- A TV Time import leaves out a malformed film-catalog search result, season or episode (wrong type, no id) instead of failing the row or the specials step
+- A periodic task's row is written with one upsert: an admin toggle and the task's first run at the same moment no longer fail on the row's key
+- The update check keeps only https addresses from a forge's release answer (a `javascript:` page link or a plain-http file is dropped), and reads a release's `.b3` and `.minisig` no further than their size caps
 
 ## [0.28.2] - 2026-12-09
 

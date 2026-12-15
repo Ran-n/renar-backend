@@ -1,12 +1,12 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/30 21:53:46.489587
-#+ Revised: 	2026/12/09 11:09:41.236728
+#+ Revised: 	2026/12/15 18:33:34.758651
 # ------------------------------------------------------------------------------
 
 [project]
 name = "renar-backend"
-version = "0.28.2"
+version = "0.29.0"
 description = "FastAPI backend for Renar — your personal media tracker."
 readme = "README.md"
 authors = [{ name = "Ran#" }]
@@ -39,6 +39,39 @@ admin-revoke = "renar_backend.admin_cli:revoke"
 admin-list = "renar_backend.admin_cli:list_admins"
 admin-reset-totp = "renar_backend.admin_cli:reset_totp"
 user-create = "renar_backend.user_cli:create"
+user-password = "renar_backend.user_cli:password"
+user-edit = "renar_backend.user_cli:edit"
+user-delete = "renar_backend.user_cli:delete"
+user-cancel-deletion = "renar_backend.user_cli:cancel_deletion"
+user-reset-onboarding = "renar_backend.user_cli:reset_onboarding"
+user-verify = "renar_backend.user_status_cli:verify"
+user-unverify = "renar_backend.user_status_cli:unverify"
+user-verify-deny = "renar_backend.user_status_cli:verify_deny"
+user-premium = "renar_backend.user_status_cli:premium"
+user-ban = "renar_backend.moderation_cli:ban"
+user-unban = "renar_backend.moderation_cli:unban"
+user-review-whitelist = "renar_backend.moderation_cli:review_whitelist"
+user-review-unwhitelist = "renar_backend.moderation_cli:review_unwhitelist"
+comment-delete = "renar_backend.report_cli:comment_delete"
+comment-dismiss = "renar_backend.report_cli:comment_dismiss"
+review-delete = "renar_backend.report_cli:review_delete"
+review-dismiss = "renar_backend.report_cli:review_dismiss"
+profile-dismiss = "renar_backend.report_cli:profile_dismiss"
+decision-resend = "renar_backend.report_cli:decision_resend"
+invite-create = "renar_backend.invite_cli:create"
+invite-list = "renar_backend.invite_cli:list_invites"
+invite-revoke = "renar_backend.invite_cli:revoke"
+invite-restore = "renar_backend.invite_cli:restore"
+invite-restore-expiry = "renar_backend.invite_cli:restore_expiry"
+invite-reset-uses = "renar_backend.invite_cli:reset_uses"
+invite-delete = "renar_backend.invite_cli:delete"
+site-setting = "renar_backend.site_cli:setting"
+site-task = "renar_backend.site_cli:task"
+site-task-interval = "renar_backend.site_cli:task_interval"
+site-premium = "renar_backend.site_cli:premium"
+legal-notices-send = "renar_backend.site_cli:legal_notices_send"
+app-release-list = "renar_backend.release_cli:list_releases"
+app-release-delete = "renar_backend.release_cli:delete"
 backup-pull = "renar_backend.backup_pull:run"
 deploy-prod = "renar_backend.deploy_prod:run"
 renar-backend-sign = "renar_backend.release_sign:cli"
@@ -61,6 +94,11 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/renar_backend"]
+# The test fakes (_test_*.py) run only from the dev checkout (tests/ and the
+# integration fixtures), so the wheel leaves them out. The sdist keeps them: it
+# is the signed release source, and a git-mode update (git_release_check.py)
+# refuses a tag holding any file under src/ that the signed tarball lacks.
+exclude = ["/src/renar_backend/_test_*.py"]
 
 # Explicit, root-anchored list: hatch only skips what .gitignore names, so
 # local tool state (.claude/ with agent worktrees, .hypothesis/) would
@@ -104,13 +142,14 @@ markers = [
     "security: SAST (bandit) + dependency vulnerability (pip-audit) scan — hits the network, kept out of the default run",
     "contract: every documented JSON endpoint declares a response_model that matches what its handler returns (renar-frontend validates live responses against it)",
     "load: headless locust run against a live_server (tests/integration/, tests/load/locustfile.py)",
+    "timing: compares wall-clock times; run alone (`pytest -m timing -n 0`), since a parallel run's load skews them",
 ]
 # Spins up a real uvicorn process per session — seconds, not milliseconds —
 # so it's kept out of the default `pytest` run. Select explicitly:
 # `pytest -m integration` (works with any path filter too). security also
 # needs network access (pip-audit queries a vulnerability database), so
 # it's excluded the same way — `pytest -m security` to run it.
-addopts = "-m \"not integration and not security\""
+addopts = "-m \"not integration and not security and not timing\""
 
 [tool.coverage.run]
 # Every data file (incl. the per-subprocess parallel ones) stays in one
