@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.211065
-Revised: 2026/12/10 03:52:25.439989
+Revised: 2026/12/19 23:05:11.012595
 
 The signed-in admin's own Security page: how many recovery codes are left,
 and "New recovery codes", which asks for a current authenticator code and
@@ -20,7 +20,6 @@ from ...database import get_db
 from ...users import recovery_codes
 from ...users.admin_session import AdminUser
 from ...users.auth import require_admin as _require_admin
-from ._guard import require_strong
 from ._html import _P, admin_document
 from ._panel_ui import PANEL_UI_CSS, card, code_field, notice
 from ._panel_ui import error as error_html
@@ -64,7 +63,7 @@ _CODES_SCRIPT = """<script>
     try { await navigator.clipboard.writeText(text); say('Copied all ' + codes.length + ' codes.'); }
     catch (e) { say('Copy failed: select the codes and copy them by hand.'); }
   });
-  document.getElementById('rc-download').addEventListener('click', () => {
+  document.getElementById('rc-download')?.addEventListener('click', () => {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([text], {type: 'text/plain'}));
     link.download = 'renar-recovery-codes.txt';
@@ -72,14 +71,19 @@ _CODES_SCRIPT = """<script>
     URL.revokeObjectURL(link.href);
     say('Saved renar-recovery-codes.txt.');
   });
-  document.getElementById('rc-print').addEventListener('click', () => window.print());
+  document.getElementById('rc-print')?.addEventListener('click', () => window.print());
 })();
 </script>"""
 
 
-def codes_page(codes: list[str], next_path: str = _P) -> str:
+_SAVE_BUTTONS = """<button class="pu-btn-ghost" type="button" id="rc-download">Download .txt</button>
+        <button class="pu-btn-ghost" type="button" id="rc-print">Print</button>"""
+
+
+def codes_page(codes: list[str], next_path: str = _P, *, save_buttons: str = _SAVE_BUTTONS) -> str:
     """The new codes, shown this once: copy, download or print them, tick that
-    they are saved, and go on."""
+    they are saved, and go on. The admin app's web view can neither save a file
+    the page made nor print, so a phone gets no ``save_buttons``."""
     items = "".join(
         f'<li><span class="rc-n">{i}</span><span>{html.escape(code)}</span></li>' for i, code in enumerate(codes, 1)
     )
@@ -89,8 +93,7 @@ def codes_page(codes: list[str], next_path: str = _P) -> str:
       <ol class="rc-codes">{items}</ol>
       <div class="pu-actions">
         <button class="pu-btn-ghost" type="button" id="rc-copy">Copy all</button>
-        <button class="pu-btn-ghost" type="button" id="rc-download">Download .txt</button>
-        <button class="pu-btn-ghost" type="button" id="rc-print">Print</button>
+        {save_buttons}
         <span class="rc-status" aria-live="polite"></span>
       </div>
       <label class="rc-ack"><input type="checkbox"> I have saved them somewhere safe</label>
@@ -146,13 +149,12 @@ def new_recovery_codes(
     request: Request,
     code: str = Form(""),
     _: str = Depends(_require_admin),
-    __: None = Depends(require_strong),
     db: Session = Depends(get_db),
 ):
     admin: AdminUser = request.state.admin
     refusal = confirm_with_code(request, db, admin, code=code)
     if refusal is not None:
         return HTMLResponse(_security_page(db, admin, error=refusal.message), status_code=refusal.status_code)
-    return HTMLResponse(
-        codes_page(recovery_codes.replace_codes(db, admin.user_id)), headers={"Cache-Control": "no-store"}
-    )
+    codes = recovery_codes.replace_codes(db, admin.user_id)
+    page = codes_page(codes, save_buttons=_SAVE_BUTTONS if admin.strong else "")
+    return HTMLResponse(page, headers={"Cache-Control": "no-store"})

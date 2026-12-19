@@ -2,11 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:32:04.483190
-Revised: 2026/12/07 15:39:19.853407
+Revised: 2026/12/19 23:05:08.785765
 
 Which accounts have a panel role, for the Users pages: one query for a page
 of ids, and the pill each role shows beside the username (styled by
-``.role-pill`` in _html.py's page CSS).
+``.role-pill`` in _html.py's page CSS). Also which accounts a viewer can't
+act on, so the moderation lists show it no button that would only answer 403.
 """
 
 import html
@@ -14,7 +15,7 @@ import html
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from ...models import AdminAccount
+from ...models import AdminAccount, AdminRole
 
 
 def roles_of(db: Session, user_ids: list[int]) -> dict[int, str]:
@@ -23,6 +24,13 @@ def roles_of(db: Session, user_ids: list[int]) -> dict[int, str]:
         return {}
     rows = db.execute(select(AdminAccount.user_id, AdminAccount.role).where(AdminAccount.user_id.in_(user_ids)))
     return {user_id: str(getattr(role, "value", role)) for user_id, role in rows}
+
+
+def out_of_reach(db: Session, viewer_role: str, user_ids: list[int]) -> frozenset[int]:
+    """The ids among ``user_ids`` whose account, comments, reviews and decisions
+    ``viewer_role`` may not act on (enforced by _guard.py): for a moderator,
+    everyone with a role."""
+    return frozenset() if viewer_role == AdminRole.admin else frozenset(roles_of(db, user_ids))
 
 
 def role_pill(role: str | None) -> str:

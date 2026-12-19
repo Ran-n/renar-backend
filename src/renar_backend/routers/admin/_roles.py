@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:19:29.236748
-Revised: 2026/12/09 10:41:10.514436
+Revised: 2026/12/19 23:05:08.565812
 
 What each admin role may open in the panel.
 
@@ -10,7 +10,8 @@ What each admin role may open in the panel.
 the moderation, reports, decisions and user pages, minus resetting a
 password, changing the username or e-mail, granting or taking premium and
 hard-deleting an account, and minus every action on an account that itself
-has a role (checked in routers/admin/_guard.py).
+has a role or on its comments, reviews and decisions (checked in
+routers/admin/_guard.py).
 A route missing from the table is admins only, so a new page is never open
 to moderators by accident; ``tests/test_admin_roles.py`` walks every route
 against its own copy of the rule.
@@ -104,10 +105,8 @@ class AdminForbidden(Exception):
     """A signed-in admin opened a page or action their role doesn't allow;
     main.py answers it with a 403 "admins only" page."""
 
-    def __init__(self, username: str, method: str, path: str, *, needs_password: bool = False):
+    def __init__(self, username: str, method: str, path: str):
         super().__init__(f"{username} may not {method} {path}")
-        # a phone's session asked for what needs a password + code sign-in
-        self.needs_password = needs_password
 
 
 def _template_pattern(template: str) -> re.Pattern[str]:

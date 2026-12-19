@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/10 02:51:24.322779
+Revised: 2026/12/19 23:05:10.511343
 
 Admin moderation: comment review/deletion and banned-IP management. The
 decisions themselves are in moderation/content_measures.py and the unban in
@@ -13,7 +13,7 @@ import html
 import logging
 from dataclasses import dataclass
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -27,6 +27,7 @@ from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, admin_document, avatar_letter, confirm_attr
 from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields
 from ._refusal import http_refusals
+from ._user_roles import out_of_reach
 from .reports import count_cell, latest_reasons, reasons_cell
 
 router = APIRouter()
@@ -37,7 +38,8 @@ _PAGE_LIMIT = 500
 
 @dataclass(frozen=True)
 class _CommentPage:
-    """What the Comment Manager shows; the maps are keyed by comment id."""
+    """What the Comment Manager shows; the maps are keyed by comment id,
+    ``locked`` holds the authors the viewer can't act on."""
 
     comments: list[Comment]
     total: int
@@ -46,6 +48,7 @@ class _CommentPage:
     likes: dict[int, int]
     reports: dict[int, int]
     reasons: dict[int, list[str]]
+    locked: frozenset[int]
 
     @property
     def query(self) -> str:
@@ -84,6 +87,8 @@ def _dismiss_form(comment_id: int, q: str) -> str:
 
 
 def _comment_actions(c: Comment, page: _CommentPage) -> str:
+    if c.user_id in page.locked:
+        return ""
     message = f"Delete this comment by [{c.author.username}]? They get an e-mail with the reason."
     dismiss = _dismiss_form(c.id, page.query) if page.reports.get(c.id) else ""
     return (
@@ -212,6 +217,7 @@ def _render_bans(bans: list[BannedIP]) -> str:
 
 @router.get("/comments", response_class=HTMLResponse, include_in_schema=False)
 def list_comments(
+    request: Request,
     user_id: int | None = Query(default=None, ge=1),
     _: str = Depends(_require_admin),
     db: Session = Depends(get_db),
@@ -243,6 +249,7 @@ def list_comments(
             likes=_counts(db, CommentLike.comment_id, shown_ids),
             reports=_counts(db, CommentReport.comment_id, shown_ids),
             reasons=latest_reasons(db, CommentReport, CommentReport.comment_id, target_ids=shown_ids),
+            locked=out_of_reach(db, request.state.admin.role, [c.user_id for c in comments]),
         )
     )
 

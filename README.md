@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/15 15:46:14.556529
++ Revised: 	2026/12/19 23:05:06.119001
 -->
 
 # Renar Backend
@@ -567,12 +567,11 @@ The Phones page (`<ADMIN_PATH>/devices`) pairs a phone with the renar admin
 app: type an authenticator code, then scan the QR code it shows within five
 minutes. The phone then signs in with a key that never leaves it, up to five
 phones per account; each can be removed alone, and all of them go when the
-account's password changes, it is banned or its role is revoked. A phone's
-session can't pair another phone or make recovery codes.
+account's password changes, it is banned or its role is revoked. A paired
+phone can do everything its admin can, pairing another phone included.
 For a week after a pairing the dashboard says "New phone paired"; press
-**It was me** to hide it for that phone. Only a browser signed in with the
-password and a code gets that button, so a phone someone else paired can't
-hide its own warning.
+**It was me** to hide it for that phone. From a phone that takes an
+authenticator code, so a phone someone else paired can't hide its own warning.
 The phone side is the open-source Android app
 [renar-admin](https://github.com/Ran-n/renar-admin): it keeps the panel signed
 in behind the phone's fingerprint or screen lock.
@@ -581,7 +580,7 @@ A `moderator` opens only Moderation, Reports, Moderation Decisions, Users and
 its own Security page; on a user it can ban, unban, manage review rights,
 verification and the sign-in limit, but not reset the password, change the
 username or e-mail, grant premium or delete the account, and it can do
-nothing to an account that holds a role. Anything else answers 403 and is
+nothing to an account that holds a role, nor to its comments and reviews. Anything else answers 403 and is
 left off its dashboard.
 
 Authenticator secrets are sealed with the key in `ADMIN_KEY_FILE`

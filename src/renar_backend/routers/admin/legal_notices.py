@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:57:51.068679
-Revised: 2026/12/14 03:43:41.179731
+Revised: 2026/12/19 23:05:09.724472
 
 Legal notices: how many accounts still have to be told that the legal texts
 changed, a preview of the notice in every language, and the button that
@@ -25,7 +25,6 @@ from ... import legal_notices
 from ...database import SessionLocal, get_db
 from ...legal_notice_texts import TEXTS
 from ...users.auth import require_admin as _require_admin
-from ._guard import require_strong
 from ._html import _P, admin_document
 from ._panel_ui import PANEL_UI_CSS, card, notice
 
@@ -129,7 +128,6 @@ def send_legal_notices(
     background: BackgroundTasks,
     confirm: str = Form(""),
     admin: str = Depends(_require_admin),
-    __: None = Depends(require_strong),
     db: Session = Depends(get_db),
 ):
     if confirm != "yes":

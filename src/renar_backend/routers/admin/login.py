@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.587996
-Revised: 2026/12/15 08:03:30.759174
+Revised: 2026/12/19 23:05:09.982729
 
 Admin sign-in, first step: username and password, for a renar account with a
 role (see users/admin_login.py). A correct pair gets a short ``code`` session
@@ -255,21 +255,14 @@ def session_expired_page() -> str:
 </html>"""
 
 
-def admins_only_page(needs_password: bool = False) -> str:
-    """What a moderator sees on a page or action reserved for admins, or a
-    phone's session on one that needs a password + code sign-in."""
-    title = "Sign in with your password" if needs_password else "Admins only"
-    text = (
-        "This needs a sign-in with your password and authenticator code, not a paired phone."
-        if needs_password
-        else "Your role can't open this page or do this action."
-    )
+def admins_only_page() -> str:
+    """What a moderator sees on a page or action reserved for admins."""
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{title} &middot; renar admin</title>
+  <title>Admins only &middot; renar admin</title>
   <link rel="icon" href="{_FAVICON}">
   <style>{_BASE_CSS}{LOGIN_CSS}{_RESPONSIVE_CSS}</style>
 </head>
@@ -277,8 +270,9 @@ def admins_only_page(needs_password: bool = False) -> str:
   {topbar()}
   <main class="login-wrap">
     <div class="login-card">
-      <h1>{title}</h1>
-      <p style="color:var(--text-2);font-size:.85rem;margin:0">{text} Nothing was changed.</p>
+      <h1>Admins only</h1>
+      <p style="color:var(--text-2);font-size:.85rem;margin:0">
+        Your role can't open this page or do this action. Nothing was changed.</p>
       <a class="login-btn" style="text-align:center;text-decoration:none" href="{_P}">Back to the panel</a>
     </div>
   </main>

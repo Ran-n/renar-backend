@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/13 21:54:03.451167
+Revised: 2026/12/19 23:05:11.909521
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -110,17 +110,25 @@ def test_each_new_phone_is_confirmed_on_its_own(client, enrolled, clock, issued,
     assert "New phone paired: Tablet" in dashboard and "New phone paired: Pixel" not in dashboard
 
 
-def test_a_phone_session_sees_the_notice_but_cannot_confirm_it(client, enrolled, clock, issued, pairing):
+def test_a_phone_session_confirms_a_new_phone_only_with_a_code(client, enrolled, clock, issued, pairing):
+    """A phone someone else paired can't hide its own notice."""
     phone = paired(client, pairing, name="Pixel 9")
+    assert 'name="code"' not in client.get("/admin/").text  # password and code typed already: just the button
     assert phone_sign_in(client, phone).status_code == 200
+    path = f"/admin/devices/{phone.device_id}/acknowledge"
 
     dashboard = client.get("/admin/").text
-    assert "New phone paired: Pixel 9" in dashboard and "It was me" not in dashboard
-    r = client.post(f"/admin/devices/{phone.device_id}/acknowledge", follow_redirects=False)
-
-    assert r.status_code == 403
+    assert "New phone paired: Pixel 9" in dashboard and "It was me" in dashboard and 'name="code"' in dashboard
+    for data in ({}, {"code": "000000"}):
+        r = client.post(path, data=data, follow_redirects=False)
+        assert r.status_code == 401 and "Wrong code" in r.text
     with SessionLocal() as db:
         assert db.get(AdminDevice, phone.device_id).acknowledged_at is None
+
+    clock.tick()
+    r = client.post(path, data={"code": enrolled.at(clock.now)}, follow_redirects=False)
+
+    assert r.status_code == 303 and "New phone paired" not in client.get("/admin/").text
 
 
 def test_only_the_owner_confirms_a_phone(client, enrolled, clock, issued, pairing):

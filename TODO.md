@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/15 18:39:38.818560
++ Revised: 	2026/12/19 23:05:06.383352
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **35** |
+| **18** | **35** |
 
 Next item number: 94
 
@@ -47,7 +47,6 @@ Next item number: 94
 - [90. Decide what happens to other people's replies when an account deletes itself](#90-decide-what-happens-to-other-peoples-replies-when-an-account-deletes-itself)
 - [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
 - [92. Save a new library entry and its first watch in one transaction](#92-save-a-new-library-entry-and-its-first-watch-in-one-transaction)
-- [93. Decide how far moderators and phone sessions reach in the admin panel](#93-decide-how-far-moderators-and-phone-sessions-reach-in-the-admin-panel)
 
 ## Adding an item
 
@@ -1002,35 +1001,3 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 ### Done when
 - [ ] The failure test passes and no entry is left behind.
 - [ ] Every existing `POST /media` test passes.
-
-## 93. Decide how far moderators and phone sessions reach in the admin panel
-
-**[Blocking for 1.0]** · Area: Admin · Found by the 2026-12-15 sweep. Needs the owner's decision before building.
-
-**Why:** three admin rules don't match what the code says about itself:
-1. `src/renar_backend/routers/admin/_roles.py` says a moderator can't act on a role holder's account, and `_guard.py` refuses account routes whose `user_id` is a role holder. But the content routes take a comment, review or report id, not a user id, so a moderator can still delete or dismiss a comment or review written by an admin or another moderator, and resend a moderation decision about one.
-2. The 2026-12-08 decision in `docs/design-decisions.md` lets a paired-phone session (not strong) set passwords, edit accounts and grant premium. Phone sessions also reach the site settings (exempt IPs, `trust_proxy_headers`), `POST {ADMIN_PATH}/update` (the one-click server update), account deletion and verification grants, which that decision doesn't name.
-3. `POST {ADMIN_PATH}/devices/{id}/remove` has no `require_strong`, so a phone session can unpair other devices, the browser's paired devices included.
-**Goal:** each of these is either allowed on purpose (and written down) or refused.
-
-### Behaviour
-- Owner picks, per point: allowed (document why) or refused (403 for moderators; the "needs a strong sign-in" answer `require_strong` gives for phone sessions).
-- Suggested default, to check with the owner: moderators can't touch content written by a role holder (matches `_roles.py`); site settings, update, account deletion and device removal need a strong session; verification grants follow premium grants.
-
-### Out of scope
-- Password, account edit and premium grants from a phone: already decided (2026-12-08).
-
-### Implementation
-1. `routers/admin/_guard.py`: for comment, review and report routes, load the content's author and refuse a moderator when the author is in `AdminAccount`.
-2. `routers/admin/settings.py`, `routers/admin/update.py`, the account-deletion and verification routes in `routers/admin/users.py`, and `routers/admin/devices.py` remove: add `require_strong` where the owner chose "refused".
-
-### Tests
-- `tests/test_admin_roles.py`: a moderator deleting or dismissing a role holder's comment or review gets 403; a plain user's still works.
-- `tests/test_admin_devices*.py` / `tests/test_admin_settings.py`: a phone session gets the strong-sign-in refusal on each route the owner closed; a browser session still works.
-
-### Docs
-- `docs/design-decisions.md`: extend the 2026-12-08 entry with the full list of what a phone session may do; add the moderator content rule. Changelog: "Moderators can't act on content written by an admin or another moderator; <routes> need a full sign-in from a phone".
-
-### Done when
-- [ ] The owner's choice for each of the three points is written in `docs/design-decisions.md`.
-- [ ] The tests above pass, and the full suite is green.

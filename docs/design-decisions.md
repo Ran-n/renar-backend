@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/15 18:58:47.358944
++ Revised: 	2026/12/19 23:05:06.658920
 -->
 
 # Design decisions
@@ -4639,24 +4639,46 @@ data. The rules:
 Why: a stored total that a ban had to rewrite would drift; moving the contribution
 inside the same transaction keeps the total exact at all times.
 
-### Paired-phone sessions can reset passwords, edit accounts and grant premium (decided 2026-12-08)
+### A paired phone can do everything its admin can (decided 2026-12-19)
 
-A session from a paired phone is not a strong session, and the user decided
-on 2026-12-08 that it keeps these actions. Do not flag them in an audit, and
-do not add `require_strong` to them:
+The user decided on 2026-12-19 that the whole panel works from the admin app
+("so I can connect from my phone any time"). This replaces the decision of
+2026-12-08, which kept pairing phones, legal notices and recovery codes for a
+password-and-code sign-in. Do not flag these in an audit, and do not close
+them to a phone's session:
 
-- Allowed on a phone session (no `require_strong`): setting a user's password
-  (`set_user_password`), editing an account (`edit_user`) and granting premium
-  (`grant_premium`), all in `routers/admin/users.py`.
-- Needs a strong session (`require_strong`, password plus authenticator code
-  in the same sign-in): pairing a phone (`POST /admin/devices/pair-code`),
-  sending legal notices (`POST /admin/legal-notices/send`) and making new
-  recovery codes (`POST /admin/security/recovery-codes`).
+- Without typing anything more: everything the account's role may open, the
+  site settings (exempt IPs and `trust_proxy_headers` included), the one-click
+  server update, deleting and editing accounts, setting passwords, premium and
+  verification grants, removing phones and sending legal notices.
+- With a current authenticator code: pairing another phone and making new
+  recovery codes (a browser types one too), and "It was me" on the dashboard's
+  new-phone notice (a browser doesn't: it typed one to sign in).
 
-Why: the phone holds its key in secure hardware and can be cut off alone, and
-the owner wants the everyday moderation and account work done from the phone.
-The three decisions above stay the owner's; any change to them is a new
-decision, recorded here.
+Why the code on "It was me": that notice is how the admin learns of a phone
+someone else paired, so that phone's session alone must not be able to hide it.
+
+What it costs: whoever can unlock a paired phone holds the whole panel, up to
+the server update. What limits it: the phone's key needs its fingerprint or
+screen lock for every sign-in, a session lasts 8 hours, and any other session
+of the account can remove the phone at once.
+
+On a phone the recovery codes page offers only Copy: the app's web view can't
+save a file the page made, nor print, and the page would say "Saved" anyway.
+
+### A moderator can't act on the content of an account with a role (decided 2026-12-19)
+
+A moderator couldn't act on the account of an admin or another moderator, but
+could delete or dismiss reports on its comments and reviews, because those
+routes name the content, not the account. The user decided to refuse that too:
+`routers/admin/_guard.py` looks up who a comment, review or decision belongs
+to and answers 403, and the lists show such rows without buttons
+(`_user_roles.out_of_reach`). Only an admin acts on them; a moderator's own
+content counts as a role holder's.
+
+One exception, on purpose: deleting an ordinary account's comment still removes
+the replies under it, a role holder's included. Otherwise one reply from an
+admin would keep an abusive comment out of every moderator's reach.
 
 ### Paired admin phones sign a challenge with a key that never leaves them
 
@@ -4668,12 +4690,12 @@ five per account. To sign in the phone asks for a challenge (32 random
 bytes, 60 seconds, one use, tied to that phone) and signs
 `renar-admin-phone`, the host, its device id and the challenge; a valid
 signature gets a panel session that names the device, so removing the phone
-ends it at once. Such a session isn't "strong": pairing another phone and
-making recovery codes still need the password and a code. A new password, a
+ends it at once. Pairing another phone and making recovery codes take an
+authenticator code from any session. A new password, a
 ban or a revoke removes every phone; a new phone shows on the dashboard for
 a week, or until its admin presses "It was me" (`admin_devices.acknowledged_at`).
-Only a strong session gets that button and may send it, so a phone paired by
-someone else can't hide its own notice. A phone holds its newest five challenges
+From a phone's session (not "strong") that also takes an authenticator code, so
+a phone paired by someone else can't hide its own notice. A phone holds its newest five challenges
 (an older one is dropped), so asking again can't cancel the one in use. An id with
 no usable phone gets the same `200 {"challenge": …}` as a real phone, a random
 challenge that is never held, so the route doesn't reveal which ids are paired.

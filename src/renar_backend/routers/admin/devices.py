@@ -2,13 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.456017
-Revised: 2026/12/14 03:43:41.308223
+Revised: 2026/12/19 23:05:09.469954
 
 Phones: pair a phone with the signed-in admin account, list and remove them.
 The JSON routes the paired phone signs in with are in phone_auth.py.
 
-"Pair a phone" asks for a current authenticator code (a phone's own session
-can't pair another), then shows a QR code valid for 5 minutes and one use,
+"Pair a phone" asks for a current authenticator code, also from a paired
+phone's own session, then shows a QR code valid for 5 minutes and one use,
 holding the panel's address, the pairing code and, when set, the Cloudflare
 Access service token of the phone (``CF_ACCESS_PHONE_CLIENT_ID``/``_SECRET``),
 which only opens Cloudflare's door: the phone's own key is still needed.
@@ -27,7 +27,6 @@ from ...config import settings
 from ...database import get_db
 from ...users import admin_devices, admin_session, security
 from ...users.auth import require_admin as _require_admin
-from ._guard import require_strong
 from ._html import _P, _fmt_ts, admin_document
 from ._panel_ui import PANEL_UI_CSS, card, code_field
 from ._panel_ui import error as error_html
@@ -119,7 +118,6 @@ def pair_code(
     request: Request,
     code: str = Form(""),
     _: str = Depends(_require_admin),
-    __: None = Depends(require_strong),
     db: Session = Depends(get_db),
 ):
     admin = request.state.admin
@@ -149,13 +147,17 @@ def pair_code(
 def acknowledge_device(
     device_id: int,
     request: Request,
+    code: str = Form(""),
     _: str = Depends(_require_admin),
-    __: None = Depends(require_strong),
     db: Session = Depends(get_db),
 ):
-    """ "It was me" on the dashboard's new-phone notice. Not from a phone's own
-    session: a phone paired by someone else must not hide its own notice."""
+    """ "It was me" on the dashboard's new-phone notice. A phone's own session
+    also types an authenticator code: a phone paired by someone else must not
+    hide its own notice."""
     admin = request.state.admin
+    refusal = None if admin.strong else confirm_with_code(request, db, admin, code=code)
+    if refusal is not None:
+        return HTMLResponse(_devices_page(db, admin, error=refusal.message), status_code=refusal.status_code)
     if admin_devices.acknowledge(db, admin.user_id, device_id):
         db.commit()
         _log.info("admin %s confirmed pairing phone id=%s", admin.username, device_id)

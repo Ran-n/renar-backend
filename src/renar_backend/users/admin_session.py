@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.494179
-Revised: 2026/12/10 03:53:25.291400
+Revised: 2026/12/19 23:05:11.129595
 
 The admin panel's session cookie: who signed in, held statelessly.
 
@@ -20,8 +20,8 @@ set up (kept in ``user_authenticators``, users/authenticator.py) makes it a
 full session.
 
 A paired phone's session also carries its device id (``dev``): removing the
-phone ends it, and such a session isn't ``strong`` (no password + code), so
-it can't pair phones or change recovery codes.
+phone ends it. Such a session isn't ``strong`` (no password + code): it may do
+everything its account may, but hiding a new-phone notice takes a code too.
 
 There is no sliding renewal: 8 hours after sign-in the next request goes
 back to the login page. Credentials are checked in users/admin_login.py.
@@ -66,8 +66,8 @@ class AdminUser:
     role: str
     stage: str = STAGE_FULL
     device_id: int | None = None  # the paired phone that signed in, if one did
-    # signed in with password + code (not a phone): needed to pair phones and
-    # change recovery codes
+    # signed in with password + code (not a phone): confirms a new phone without
+    # typing a code again
     strong: bool = True
 
 

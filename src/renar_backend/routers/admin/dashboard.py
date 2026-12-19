@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/09 10:41:10.678822
+Revised: 2026/12/19 23:05:08.886591
 
 Admin dashboard: the tile-grid landing page at /admin (or the configured
 admin path).
@@ -44,6 +44,9 @@ _DASHBOARD_CSS = """
       border-radius: 10px; padding: .7rem .9rem; font-size: .85rem; color: var(--text); margin-bottom: 1.5rem; }
     .notice a { color: var(--accent); }
     .notice-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+    .notice-form { display: flex; align-items: center; gap: .5rem; }
+    .notice-code { width: 6rem; background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: .3rem .5rem; font: inherit; font-size: .8rem; }
     .notice-btn { background: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 8px;
       padding: .3rem .7rem; font: inherit; font-size: .8rem; cursor: pointer; white-space: nowrap; }
     .notice-btn:hover { background: var(--accent); color: var(--surface); }
@@ -290,18 +293,24 @@ def _service_tile(svc: dict) -> str:
 def new_phone_notice(db: Session, admin: AdminUser) -> str:
     """A line for each phone paired in the last week and not yet confirmed, so a
     pairing the admin didn't make is seen (and removed) soon. "It was me" hides
-    it; only a password-and-code session gets the button, so a phone paired by
-    someone else can't hide its own notice."""
+    it; a phone's own session also types an authenticator code for that, so a
+    phone paired by someone else can't hide its own notice."""
     since = utcnow() - timedelta(days=NEW_PHONE_DAYS)
     fresh = [
         d for d in admin_devices.devices_of(db, admin.user_id) if d.created_at >= since and d.acknowledged_at is None
     ]
-    return "".join(_new_phone_line(d, _confirm_button(d) if admin.strong else "") for d in fresh)
+    return "".join(_new_phone_line(d, _confirm_form(d, "" if admin.strong else _CODE_INPUT)) for d in fresh)
 
 
-def _confirm_button(device: AdminDevice) -> str:
+_CODE_INPUT = (
+    '<input class="notice-code" name="code" aria-label="Authenticator code" autocomplete="one-time-code"'
+    ' inputmode="numeric" pattern="[0-9 ]{6,7}" maxlength="7" placeholder="Code" required>'
+)
+
+
+def _confirm_form(device: AdminDevice, code_input: str) -> str:
     return (
-        f'<form method="post" action="{_P}/devices/{device.id}/acknowledge">'
+        f'<form class="notice-form" method="post" action="{_P}/devices/{device.id}/acknowledge">{code_input}'
         '<button class="notice-btn" type="submit">It was me</button></form>'
     )
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/15 08:02:28.675730
+Revised: 2026/12/19 23:05:07.142977
 """
 
 import asyncio
@@ -279,7 +279,7 @@ async def _handle_admin_login_required(request: Request, exc: AdminLoginRequired
 
 @app.exception_handler(AdminForbidden)
 async def _handle_admin_forbidden(request: Request, exc: AdminForbidden) -> Response:
-    return HTMLResponse(admin_login.admins_only_page(exc.needs_password), status_code=403)
+    return HTMLResponse(admin_login.admins_only_page(), status_code=403)
 
 
 @app.exception_handler(OpenLibraryUnavailable)

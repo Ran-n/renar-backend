@@ -2,14 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.140446
-Revised: 2026/12/10 04:08:20.707225
+Revised: 2026/12/19 23:05:11.204124
 
 Phones paired with admin accounts, what is refused: spent or expired codes
-and challenges, wrong keys and signatures, a phone's session doing what
-needs the password, and every way a phone is cut off.
+and challenges, wrong keys and signatures, what a phone's session still needs
+a code for, and every way a phone is cut off.
 """
 
+import re
 import time
+import types
 
 import pytest
 from _admin_account_helpers import grant, strikes
@@ -17,9 +19,12 @@ from _admin_device_helpers import Phone, b64, pair, pair_code, paired, phone_sig
 from _app_authenticator_helpers import signed_in
 from conftest import PASSWORD, register
 from cryptography.hazmat.primitives.asymmetric import ec
+from test_admin_roles import PUBLIC, ROUTES
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import AdminDevice, User
+from renar_backend.routers.admin import legal_notices as legal_notices_router
+from renar_backend.routers.admin import update as update_router
 from renar_backend.users import admin_accounts, admin_devices
 
 # ---------- what is refused ----------
@@ -135,18 +140,75 @@ def test_malformed_bodies_are_refused_without_a_crash(client, enrolled, body):
     assert client.post("/admin/devices/challenge", json=body).status_code in (200, 422)
 
 
-# ---------- what a phone's session may not do ----------
+# ---------- what a phone's session may do: everything, some of it with a code ----------
 
 
-def test_a_phone_session_cant_pair_another_phone_or_make_recovery_codes(client, enrolled, clock, issued, pairing):
-    phone = paired(client, pairing)
-    assert phone_sign_in(client, phone).status_code == 200
+def test_a_phone_session_pairs_another_phone_with_a_code(client, enrolled, clock, issued, pairing):
+    assert phone_sign_in(client, paired(client, pairing)).status_code == 200
+    before = len(issued)
+    assert client.post("/admin/devices/pair-code", data={"code": "000000"}).status_code == 401
+    assert len(issued) == before
+
+    second = Phone()
+    r = pair(client, second, pair_code(client, enrolled, clock, issued=issued), name="Second")
+
+    assert r.status_code == 200
+    second.device_id = r.json()["device_id"]
+    assert phone_sign_in(client, second).status_code == 200
+
+
+def test_a_phone_session_makes_recovery_codes_with_a_code_and_can_only_copy_them(
+    client, enrolled, clock, issued, pairing
+):
+    """The admin app's web view can't save a file the page made, nor print:
+    "Saved renar-recovery-codes.txt" there would be a lie."""
+    assert phone_sign_in(client, paired(client, pairing)).status_code == 200
+    assert client.post("/admin/security/recovery-codes", data={"code": "000000"}).status_code == 401
     clock.tick()
-    code = enrolled.at(clock.now)
 
-    for path in ("/admin/devices/pair-code", "/admin/security/recovery-codes"):
-        r = client.post(path, data={"code": code}, follow_redirects=False)
-        assert r.status_code == 403 and "password" in r.text
+    r = client.post("/admin/security/recovery-codes", data={"code": enrolled.at(clock.now)})
+
+    assert r.status_code == 200 and 'id="rc-copy"' in r.text
+    assert 'id="rc-download"' not in r.text and 'id="rc-print"' not in r.text
+
+
+def test_a_phone_session_sends_the_legal_notices(client, enrolled, clock, issued, pairing, monkeypatch):
+    sent = []
+    monkeypatch.setattr(legal_notices_router, "_send_in_background", lambda: sent.append(True))
+    assert phone_sign_in(client, paired(client, pairing)).status_code == 200
+
+    r = client.post("/admin/legal-notices/send", data={"confirm": "yes"}, follow_redirects=False)
+
+    assert r.status_code == 303 and sent == [True]
+
+
+# what asks a phone's session for an authenticator code (401 without one)
+CODE_ROUTES = {"/devices/pair-code", "/devices/{device_id}/acknowledge", "/security/recovery-codes"}
+# never sent by the walk below: these ask the forges and would start a real update
+UPDATE_ROUTES = {"/update", "/update/status"}
+
+
+def test_a_phone_session_is_refused_nothing_for_being_a_phone(client, enrolled, clock, issued, pairing):
+    """The owner's decision of 2026-12-19: whatever an admin may do, the admin's phone may."""
+    assert phone_sign_in(client, paired(client, pairing)).status_code == 200
+    for (method, path), who in ROUTES.items():
+        if who == PUBLIC or path in UPDATE_ROUTES:
+            continue
+        r = client.request(method, "/admin" + re.sub(r"\{\w+\}", "999999", path), follow_redirects=False)
+        if method == "POST" and path in CODE_ROUTES:
+            assert r.status_code == 401, (method, path)
+        else:
+            assert r.status_code not in (401, 403), (method, path, r.status_code)
+
+
+def test_a_phone_session_reaches_the_server_update(client, enrolled, clock, issued, pairing, monkeypatch):
+    stub = types.SimpleNamespace(blocked_reason="stubbed: nothing is updated", available=False)
+    monkeypatch.setattr(update_router.update_check, "check", lambda _version: stub)
+    assert phone_sign_in(client, paired(client, pairing)).status_code == 200
+
+    r = client.post("/admin/update")
+
+    assert (r.status_code, r.json()["detail"]) == (409, "stubbed: nothing is updated")
 
 
 # ---------- every way a phone is cut off ----------
