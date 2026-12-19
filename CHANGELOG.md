@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/19 23:05:05.935292
++ Revised: 	2026/12/20 00:22:55.804890
 -->
 
 # Changelog
@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - A phone paired with the admin panel can do everything its admin can: it now also pairs other phones, makes recovery codes (both with an authenticator code) and sends legal notices; "It was me" on the new-phone notice works there too, with a code
 - A moderator can't delete or dismiss reports on the comments and reviews of an admin or another moderator, nor send their decisions again (403), and no longer sees those buttons
+- Book covers are sharp: a cover is never narrower than the size asked for (`w92` to `w185` get Open Library's 180-pixel cover, wider sizes the large one); the 40-pixel cover is no longer used
 
 ## [0.29.1] - 2026-12-15
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 19:55:02.268548
-Revised: 2026/12/14 03:18:59.433220
+Revised: 2026/12/20 00:22:55.510947
 
 The book covers on ``/images/titles/{id}/poster`` (items 73, 85): a cover
 fetched from Open Library once and then served from the image store, a size
@@ -32,7 +32,7 @@ def _search_stores_cover(client, alice, fake_openlibrary, *, cover_id: int = 143
 
 
 def test_a_cover_is_fetched_once_then_served_from_the_store(client, alice, fake_openlibrary):
-    fake_openlibrary.bytes["/b/id/14348537-M.jpg"] = _JPEG
+    fake_openlibrary.bytes["/b/id/14348537-L.jpg"] = _JPEG
     title_id = _search_stores_cover(client, alice, fake_openlibrary)
     first = client.get(f"/images/titles/{title_id}/poster")
     second = client.get(f"/images/titles/{title_id}/poster?size=w342")
@@ -41,7 +41,7 @@ def test_a_cover_is_fetched_once_then_served_from_the_store(client, alice, fake_
     covers = [params for url, params in fake_openlibrary.calls if "/b/id/" in url]
     assert len(covers) == 1 and covers[0] == {"default": "false"}
     with SessionLocal() as db:
-        assert [(r.source, r.key) for r in db.query(ExternalImage)] == [("openlibrary", "14348537-M")]
+        assert [(r.source, r.key) for r in db.query(ExternalImage)] == [("openlibrary", "14348537-L")]
 
 
 @pytest.mark.parametrize("size", ["XL", "M", "W500"])
@@ -60,7 +60,7 @@ def test_a_missing_cover_is_404_and_remembered(client, alice, fake_openlibrary):
 
 def test_an_oversized_cover_is_not_stored(client, alice, fake_openlibrary, monkeypatch):
     monkeypatch.setattr("renar_backend.http_body.IMAGE_MAX_BYTES", 10)
-    fake_openlibrary.bytes["/b/id/7-M.jpg"] = _JPEG
+    fake_openlibrary.bytes["/b/id/7-L.jpg"] = _JPEG
     title_id = _search_stores_cover(client, alice, fake_openlibrary, cover_id=7)
     assert client.get(f"/images/titles/{title_id}/poster").status_code == 404
     with SessionLocal() as db:
@@ -77,10 +77,10 @@ def test_the_cover_budget_runs_out_with_429(client, alice, fake_openlibrary, mon
 def test_an_editions_cover_is_fetched_once_and_served_from_the_store(client, alice, fake_openlibrary):
     fake_openlibrary.record_work()
     fake_openlibrary.json[f"/works/{WORK}/editions.json"] = {"entries": [ENGLISH]}
-    fake_openlibrary.bytes["/b/id/8091016-M.jpg"] = _JPEG
+    fake_openlibrary.bytes["/b/id/8091016-L.jpg"] = _JPEG
     (edition,) = client.get(f"/catalog/{book_title_id()}/editions", headers=alice[1]).json()
     assert edition["poster_url"] == f"/images/editions/{edition['edition_id']}?size=w342"
     r = client.get(edition["poster_url"])
     assert r.status_code == 200 and r.content == _JPEG
     with SessionLocal() as db:
-        assert [(row.source, row.key) for row in db.query(ExternalImage)] == [("openlibrary", "8091016-M")]
+        assert [(row.source, row.key) for row in db.query(ExternalImage)] == [("openlibrary", "8091016-L")]

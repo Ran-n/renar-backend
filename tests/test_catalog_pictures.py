@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.308729
-Revised: 2026/12/10 22:01:37.030917
+Revised: 2026/12/20 00:22:55.594633
 
 The ``/images/`` routes for people, alternate artwork, episode stills and
 edition covers (item 85). Each is public, fetched once from its catalog, then
@@ -86,7 +86,7 @@ def test_a_bad_artwork_id_is_404_before_any_request(client, fake_tmdb):
 
 
 def test_an_edition_cover_is_the_open_library_cover(client, fake_openlibrary):
-    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-M.jpg"] = JPEG
+    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-L.jpg"] = JPEG
     with SessionLocal() as db:
         title_id = seed_title(db, MediaType.book, openlibrary_work_id=WORK, title="Pride")
         edition = Edition(title_id=title_id, openlibrary_edition_id="OL7353617M", cover_id=COVER_ID)

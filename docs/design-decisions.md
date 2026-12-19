@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/19 23:05:06.658920
++ Revised: 	2026/12/20 00:38:29.869537
 -->
 
 # Design decisions
@@ -243,6 +243,9 @@ its rows and rebuilds the enum without `book`.
   apply (numeric id, `S`/`M`/`L` only, a per-IP budget for new covers,
   remembered misses, a limiter of its own). The owner confirmed on
   2026-12-10 that covers stay public.
+- **A cover is never narrower than the size asked for** (2026-12-20). Open Library's S, M and L are about 40, 180 and up
+  to 500 pixels wide: `w92`, `w154` and `w185` get M, wider sizes L, and S is never used. S used to answer `w154`, which
+  a phone then stretched to about 360 pixels.
 - **"Popular" is Open Library's yearly trending list**: Open Library has no
   popular list, and a year of trending is the nearest steady one.
 - **The server refetches a work on create**: `POST /media` with an

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.057510
-Revised: 2026/12/15 02:31:19.158378
+Revised: 2026/12/20 00:22:55.460272
 
 Where each catalog picture lives (item 85): given a Renar id (or an artwork
 id) and a size, the picture's place in the image store and how to fetch it
@@ -32,8 +32,9 @@ from ..tmdb.tmdb_store import TmdbFetch, cached_tmdb, stored_copy_is_usable
 _log = logging.getLogger(__name__)
 
 ALLOWED_IMAGE_SIZES = {"w92", "w154", "w185", "w300", "w342", "w500", "w780", "w1280", "original"}
-# Open Library's cover sizes: S, M and L, for the requested sizes that fit each.
-_COVER_SIZES = {"S": {"w92", "w154"}, "M": {"w185", "w300", "w342"}}
+# Open Library's covers come about 40 (S), 180 (M) and up to 500 (L) pixels wide. A cover is never handed out
+# narrower than the size asked for, so S is never used, and any size wider than M gets L.
+_MEDIUM_COVER_SIZES = {"w92", "w154", "w185"}
 # A catalog's own file names are plain words; anything else would let an
 # anonymous caller store one picture under endless keys.
 _TMDB_FILE = re.compile(r"/[\w-]{1,200}\.(?:jpg|jpeg|png|webp)", re.ASCII)
@@ -102,7 +103,7 @@ def _tmdb_picture(size: str, path: str) -> Picture:
 def _cover_letter(size: str) -> str:
     """The Open Library size letter that fits a requested size."""
     check_size(size)
-    return next((letter for letter, sizes in _COVER_SIZES.items() if size in sizes), "L")
+    return "M" if size in _MEDIUM_COVER_SIZES else "L"
 
 
 def _cover_bytes(cover_id: int, letter: str) -> bytes:

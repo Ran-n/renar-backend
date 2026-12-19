@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.257853
-Revised: 2026/12/14 18:50:46.167827
+Revised: 2026/12/20 00:22:55.669891
 
 The ``/images/`` routes of the catalog (item 85): a title's poster, backdrop
 and episode still, a person's photo, an artwork picked from the catalog and an
@@ -107,13 +107,13 @@ def test_an_open_library_outage_is_asked_again_not_remembered_as_missing(client,
     fake_openlibrary.status = 503
     assert client.get(f"/images/titles/{title_id}/poster", params={"size": "w342"}).status_code == 404
     fake_openlibrary.status = None
-    fake_openlibrary.bytes[f"/b/id/{cover}-M.jpg"] = JPEG
+    fake_openlibrary.bytes[f"/b/id/{cover}-L.jpg"] = JPEG
     again = client.get(f"/images/titles/{title_id}/poster", params={"size": "w342"})
     assert (again.status_code, again.content) == (200, JPEG)
 
 
 def test_a_book_cover_is_served_from_open_library(client, fake_openlibrary):
-    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-M.jpg"] = JPEG
+    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-L.jpg"] = JPEG
     with SessionLocal() as db:
         title_id = seed_title(
             db,
@@ -124,10 +124,11 @@ def test_a_book_cover_is_served_from_open_library(client, fake_openlibrary):
         )
     r = client.get(f"/images/titles/{title_id}/poster", params={"size": "w342"})
     assert r.status_code == 200 and r.content == JPEG
-    assert fake_openlibrary.paths() == [f"/b/id/{COVER_ID}-M.jpg"]
+    assert fake_openlibrary.paths() == [f"/b/id/{COVER_ID}-L.jpg"]
 
 
-def test_a_large_size_of_a_book_cover_is_the_large_cover(client, fake_openlibrary):
+@pytest.mark.parametrize("size", ["w300", "w342", "w500", "w780"])
+def test_a_book_cover_wider_than_the_medium_one_is_the_large_cover(client, fake_openlibrary, size):
     fake_openlibrary.bytes[f"/b/id/{COVER_ID}-L.jpg"] = JPEG
     with SessionLocal() as db:
         title_id = seed_title(
@@ -137,11 +138,12 @@ def test_a_large_size_of_a_book_cover_is_the_large_cover(client, fake_openlibrar
             title="Pride",
             poster_url=f"/books/cover/{COVER_ID}?size=M",
         )
-    assert client.get(f"/images/titles/{title_id}/poster", params={"size": "w780"}).content == JPEG
+    assert client.get(f"/images/titles/{title_id}/poster", params={"size": size}).content == JPEG
 
 
-def test_a_small_book_cover_is_the_small_one(client, fake_openlibrary):
-    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-S.jpg"] = JPEG
+@pytest.mark.parametrize("size", ["w92", "w154", "w185"])
+def test_a_small_book_cover_is_the_medium_one_never_the_tiny_one(client, fake_openlibrary, size):
+    fake_openlibrary.bytes[f"/b/id/{COVER_ID}-M.jpg"] = JPEG
     with SessionLocal() as db:
         title_id = seed_title(
             db,
@@ -150,7 +152,7 @@ def test_a_small_book_cover_is_the_small_one(client, fake_openlibrary):
             title="Pride",
             poster_url=f"/books/cover/{COVER_ID}?size=M",
         )
-    assert client.get(f"/images/titles/{title_id}/poster", params={"size": "w92"}).content == JPEG
+    assert client.get(f"/images/titles/{title_id}/poster", params={"size": size}).content == JPEG
 
 
 def test_a_tvdb_poster_is_served_from_its_own_host(client, fake_tmdb):
