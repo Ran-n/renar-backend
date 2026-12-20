@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/20 17:56:46.854327
++ Revised: 	2026/12/20 21:22:44.426801
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Fixed
+- `GET /catalog/search`, `/trending` and `/popular` answer `vote_average` and `vote_count` again, which 0.29.0 left out: Explore had no grade for a title nobody on Renar has rated
 
 ### Changed
 - Where a watch happened is two separate facts: `screen` (tv, computer, tablet, phone, cinema) and the platform (`provider_id`), either or both; `place` is gone and recorded ones are converted (migration `4b7d1c92e6a0`). Exports are format 3

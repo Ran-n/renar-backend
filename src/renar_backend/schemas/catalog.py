@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.141669
-Revised: 2026/12/10 20:38:09.141669
+Revised: 2026/12/20 21:49:11.383221
 
 The catalog's response shapes (item 85): films, series and books under one
 ``/catalog`` router. Every id here is a Renar title id (or a Renar person,
@@ -45,6 +45,8 @@ class CatalogResultOut(BaseModel):
     overview: str | None = None
     authors: list[BookAuthorOut] = []  # books only
     page_count: int | None = None  # books only
+    vote_average: int | None = None  # films and series: the catalog's own grade, 1-100
+    vote_count: int = 0
 
 
 class CatalogSeasonSummaryOut(BaseModel):
@@ -67,8 +69,6 @@ class CatalogDetailsOut(CatalogResultOut):
     genres: list[str] = []
     backdrop_url: str | None = None
     tagline: str | None = None
-    vote_average: int | None = None
-    vote_count: int = 0
     show_status: str | None = None
     last_air_year: int | None = None
     # None for films and books (no season structure)

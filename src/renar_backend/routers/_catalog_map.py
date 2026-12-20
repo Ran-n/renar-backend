@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.039825
-Revised: 2026/12/15 10:35:23.975196
+Revised: 2026/12/20 21:49:11.324856
 
 Film and series payloads from TMDB, mapped to the catalog's answer dicts
 (item 85). The dicts still carry the catalog's own keys (``tmdb_id``,
@@ -71,6 +71,7 @@ def map_results(raw: list[dict], limit: int = 20) -> list[dict]:
                 "year": year_text(date),
                 "poster_url": f"{POSTER_BASE}{r['poster_path']}" if r.get("poster_path") else None,
                 "overview": _checked_text(r.get("overview") or "", "overview")[:_RESULT_OVERVIEW],
+                **_votes(r),
             })
     return results
 
@@ -155,9 +156,17 @@ def _text_and_votes(data: dict) -> dict:
     return {
         "overview": (data.get("overview") or "")[:1000] or None,
         "tagline": (data.get("tagline") or "")[:500] or None,
-        "vote_average": round((data.get("vote_average") or 0) * 10) or None,
-        "vote_count": data.get("vote_count") or 0,
+        **_votes(data),
     }
+
+
+def _votes(data: dict) -> dict:
+    """TMDB's 0-10 average on our 1-100 scale, None for a title nobody voted on. Anything but a number is no grade."""
+    average, count = (
+        value if isinstance(value, int | float) and not isinstance(value, bool) else 0
+        for value in (data.get("vote_average"), data.get("vote_count"))
+    )
+    return {"vote_average": round(average * 10) or None, "vote_count": int(count)}
 
 
 def directors_of(data: dict) -> list[dict]:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.341743
-Revised: 2026/12/10 22:01:36.865962
+Revised: 2026/12/20 21:49:11.446152
 
 The catalog's lists (item 85): search, trending and popular for each kind of
 title. Films and series come from TMDB, books from Open Library. Every answer
@@ -19,7 +19,10 @@ from renar_backend.models import MediaType
 
 pytestmark = pytest.mark.regression
 
-_CANDIDATE_KEYS = {"id", "type", "title", "year", "poster_url", "overview", "authors", "page_count"}
+_CANDIDATE_KEYS = {"id", "type", "title", "year", "poster_url", "overview", "authors", "page_count"} | {
+    "vote_average",
+    "vote_count",
+}
 
 
 def _film_search(fake_tmdb):
@@ -37,6 +40,24 @@ def test_a_film_search_names_each_result_by_its_title_id(client, alice, fake_tmd
     assert isinstance(row["id"], int)
     assert "tmdb" not in r.text and "tmdb_id" not in r.text
     assert fake_tmdb.calls == ["/search/movie"]
+
+
+@pytest.mark.parametrize(
+    ("votes", "grade"),
+    [
+        ({"vote_average": 8.2, "vote_count": 27000}, (82, 27000)),
+        ({"vote_average": 0, "vote_count": 0}, (None, 0)),
+        ({}, (None, 0)),
+        ({"vote_average": "high", "vote_count": True}, (None, 0)),
+    ],
+    ids=["voted", "no votes", "left out", "malformed"],
+)
+def test_a_result_carries_the_catalogs_own_grade(client, alice, fake_tmdb, votes, grade):
+    """Regression: 0.29.0 left the grade out of the lists, so Explore showed none."""
+    bare = {key: value for key, value in FILM.items() if not key.startswith("vote_")}
+    fake_tmdb.json["/search/movie"] = {"results": [bare | votes]}
+    [row] = client.get("/catalog/search", params={"q": "matrix", "type": "film"}, headers=alice[1]).json()
+    assert (row["vote_average"], row["vote_count"]) == grade
 
 
 def test_the_same_film_gets_the_same_title_id_every_time(client, alice, fake_tmdb):

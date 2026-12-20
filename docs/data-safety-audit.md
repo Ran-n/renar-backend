@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/13 21:25:57.006955
++ Revised: 	2026/12/20 21:22:44.963804
 -->
 
 # Data Safety Audit
@@ -43,8 +43,8 @@ isn't user data and is out of scope.
 | `EpisodeWatch.date_origin`, `WatchEvent.date_origin` | How each watch date came about (marked, bulk, edited, imported, assumed), NULL when unknown | Same as above |
 | `EpisodeWatch.utc_offset_minutes`, `WatchEvent.utc_offset_minutes` | The caller's clock (minutes from UTC) when a watch was made, NULL when unknown | Same as above |
 | `StatusChange` | Each status a title has had and when it was set (`changed_at`, empty when unknown) | Same as above; deleted with the owning `LibraryEntry` |
-| `EpisodeWatch.place`, `WatchEvent.place` | Where a watch happened (streaming, cinema, tv, disc, file, other), NULL when not said | Same as above; owner-only, no public schema carries it |
-| `EpisodeWatch.provider_id`, `WatchEvent.provider_id` | The streaming service of a watch (TMDB's provider id), only with place `streaming` | Same as above; the service rows (`streaming_providers`) are catalog data, shared and not deleted with a user |
+| `EpisodeWatch.screen`, `WatchEvent.screen` | What a watch was seen on (tv, computer, tablet, phone, cinema), NULL when not said | Same as above; owner-only, no public schema carries it |
+| `EpisodeWatch.provider_id`, `WatchEvent.provider_id` | The platform of a watch (TMDB's provider id, or ours for a disc, a file, pirated, Jellyfin…), NULL when not said | Same as above; the service rows (`streaming_providers`) are catalog data, shared and not deleted with a user |
 
 ## Social
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/20 17:56:54.443052
+Revised: 2026/12/20 21:49:11.504284
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
@@ -96,7 +96,7 @@ def test_the_route_answers_id_name_and_logo_url(client, alice, monkeypatch):
     assert first["logo_url"].endswith("/n.png") and first["logo_url"].startswith("https://")
 
 
-def _ranked(provider_id: int, name: str, priority: int, countries: object) -> dict:
+def _ranked(provider_id: int, name: str, priority: int, *, countries: object) -> dict:
     return {
         "provider_id": provider_id,
         "provider_name": name,
@@ -107,13 +107,13 @@ def _ranked(provider_id: int, name: str, priority: int, countries: object) -> di
 
 COUNTRY_MOVIES = {
     "results": [
-        _ranked(1, "Okko", 1, {"RU": 1}),
-        _ranked(2, "Netflix", 2, {"ES": 5, "US": 1}),
-        _ranked(3, "Movistar Plus+", 3, {"ES": 4, "US": True}),
-        _ranked(4, "Broken ranks", 4, "junk"),
+        _ranked(1, "Okko", 1, countries={"RU": 1}),
+        _ranked(2, "Netflix", 2, countries={"ES": 5, "US": 1}),
+        _ranked(3, "Movistar Plus+", 3, countries={"ES": 4, "US": True}),
+        _ranked(4, "Broken ranks", 4, countries="junk"),
     ]
 }
-COUNTRY_SERIES = {"results": [_ranked(2, "Netflix", 9, {"ES": 0})]}
+COUNTRY_SERIES = {"results": [_ranked(2, "Netflix", 9, countries={"ES": 0})]}
 
 
 @pytest.mark.parametrize(
@@ -136,7 +136,7 @@ def test_the_readers_countries_come_first_and_nothing_is_left_out(client, alice,
 
 
 def test_the_other_platforms_follow_the_services_once_each(client, alice, monkeypatch):
-    plex = {"results": [_ranked(538, "Plex", 1, {}), _ranked(8, "Netflix", 2, {})]}
+    plex = {"results": [_ranked(538, "Plex", 1, countries={}), _ranked(8, "Netflix", 2, countries={})]}
     _lists(monkeypatch, plex, {"results": []})
     db = SessionLocal()
     try:
@@ -208,7 +208,7 @@ def test_tmdb_down_serves_the_stored_services(client, alice, monkeypatch):
     assert len(ids) == len(set(ids))
 
 
-def test_tmdb_down_with_nothing_stored_is_a_502(client, alice, monkeypatch):
+def test_tmdb_down_with_nothing_stored_still_lists_the_other_platforms(client, alice, monkeypatch):
     def down(path, params=None):
         raise HTTPException(status_code=503, detail="TMDB down")
 
@@ -220,7 +220,9 @@ def test_tmdb_down_with_nothing_stored_is_a_502(client, alice, monkeypatch):
     finally:
         db.close()
     _, headers = alice
-    assert client.get("/streaming/providers", headers=headers).status_code == 502
+    r = client.get("/streaming/providers", headers=headers)
+    assert r.status_code == 200, r.text
+    assert [p["own"] for p in r.json()] == [own.mark for own in OWN_SERVICES]
 
 
 def test_signed_out_is_refused(client):

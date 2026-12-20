@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:20:54.161496
-Revised: 2026/12/20 17:56:49.583909
+Revised: 2026/12/20 21:49:11.352874
 
 Streaming services for the watch place picker (item 66).
 """
@@ -10,7 +10,7 @@ Streaming services for the watch place picker (item 66).
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import StringConstraints
 from sqlalchemy.orm import Session
 
@@ -52,15 +52,12 @@ def list_providers(
 ):
     """The streaming services the catalog lists, in the catalog's display priority; with `country` (repeatable, two
     capital letters) the ones offered there come first. The countries are only used for this answer, never stored.
-    When the catalog is down, the services already stored from earlier watches, by name; with none stored, 502."""
+    When the catalog is down, the services already stored from earlier watches, by name, and the other platforms:
+    a disc or Jellyfin never depends on the catalog."""
     try:
         providers = watch_providers.in_countries(watch_providers.all_providers(), country or ())
     except HTTPException as exc:
         stored = db.query(StreamingProvider).order_by(StreamingProvider.name).all()
-        if not stored:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY, detail="Streaming services are unavailable right now"
-            ) from exc
         _log.warning("streaming services served from the stored copy: TMDB unavailable: %s", exc.detail)
         return _answer(stored)
     return _answer(providers)

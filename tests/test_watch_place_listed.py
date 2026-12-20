@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.762058
-Revised: 2026/12/20 17:56:55.478464
+Revised: 2026/12/20 21:49:11.531259
 
 Item 66, regression: a service taken from GET /streaming/providers can be set as a watch's
 place even though no import stored it before (the frontend got 422 "Unknown streaming
@@ -94,7 +94,7 @@ def test_setting_the_same_service_twice_stores_one_row(client, alice, monkeypatc
     assert _set_streaming(client, headers, _Episode(show_id, 1), provider_id=LISTED).status_code == 200
     assert _set_streaming(client, headers, _Episode(show_id, 2), provider_id=LISTED).status_code == 200
     assert _stored_services() == [(LISTED, "Listed")]
-    assert episode_places(user_id(client, headers)) == [("streaming", LISTED), ("streaming", LISTED)]
+    assert episode_places(user_id(client, headers)) == [("tv", LISTED), ("tv", LISTED)]
 
 
 def test_a_listed_service_can_be_set_on_a_rewatch_event(client, alice, monkeypatch):

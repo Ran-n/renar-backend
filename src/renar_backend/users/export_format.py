@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:06:10.172793
-Revised: 2026/12/20 17:56:51.072240
+Revised: 2026/12/20 21:49:11.412701
 
 How a personal-data export writes a date, an image and a title, the same in
 every file of the archive.
@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from ..models import Image, MediaType, Title
 
 # The neutral source names an export writes for each kind of title (format
-# version 2, docs/design-decisions.md "Export format 2"). They name what a
+# version 3, docs/design-decisions.md "Export format 3"). They name what a
 # title is, never the supplier that answered for it.
 SOURCES = {MediaType.film: "films", MediaType.tv_show: "series", MediaType.book: "books"}
 

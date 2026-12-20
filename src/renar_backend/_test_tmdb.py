@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/11 14:46:52.430353
-Revised: 2026/12/13 10:35:14.806146
+Revised: 2026/12/20 21:49:11.263247
 
 
 Test-only TMDB answers for the opt-in test server (_test_server.py, TODO 65): one film and one series
@@ -122,6 +122,8 @@ def _listing(kind: str, record: dict, tmdb_id: int) -> dict:
         date_key: record[date_key],
         "poster_path": record["poster_path"],
         "overview": record["overview"],
+        "vote_average": 7.5,
+        "vote_count": 120,
     }
 
 

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/20 17:56:47.168643
++ Revised: 	2026/12/20 21:22:44.584491
 -->
 
 # Renar Backend
@@ -295,9 +295,9 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `PATCH /media/{id}/watch-date` — set or correct the date of a first watch: `{season, episode, watched_at, utc_offset_minutes}`; without season and episode, a film's newest watch. 404 when not watched, 422 for a date that can't be a watch (no time zone, before 1900, more than 5 minutes ahead, or out of order with rewatches)
 - `PATCH /media/{id}/rewatch-events/{event_id}` — set or clear the rating of one watch-through
 - `PATCH /media/{id}/rewatch-events/{event_id}/date` — set the date of one watch: `{watched_at, utc_offset_minutes}`
-- `PUT /media/{id}/watch-place` — where an episode's first watch (or, without season and episode, a film's newest watch) happened: `{season, episode, place, provider_id}`; `place` is `streaming`, `cinema`, `tv`, `disc`, `file`, `other` or null; `provider_id` (a service from `GET /streaming/providers`) only with `streaming`. 404 when not watched, 422 for a streaming place without a known service, a show without an episode, or a service with another place
-- `PUT /media/{id}/rewatch-events/{event_id}/place` — the same for one watch-through: `{place, provider_id}`
-- `GET /streaming/providers` — the streaming services TMDB lists, `[{id, name, logo_url}]`, merged from its movie and TV lists and kept 24 hours (fetched once however many requests find it expired); `?country=ES` (repeatable, up to 10) puts the services offered there first, without leaving any out; with TMDB down, the stored services, by name, else 502
+- `PUT /media/{id}/watch-place` — where an episode's first watch (or, without season and episode, a film's newest watch) happened: `{season, episode, screen, provider_id}`; `screen` is `tv`, `computer`, `tablet`, `phone`, `cinema` or null, `provider_id` a platform from `GET /streaming/providers` or null, each on its own. 404 when not watched, 422 for an unknown platform or field, or a show without an episode
+- `PUT /media/{id}/rewatch-events/{event_id}/place` — the same for one watch-through: `{screen, provider_id}`
+- `GET /streaming/providers` — the streaming services TMDB lists, then the other platforms (a TV channel, a disc, a file, pirated, Jellyfin, Emby, Kodi, other; marked `own`, as is Plex), `[{id, name, logo_url, own}]`, merged from its movie and TV lists and kept 24 hours (fetched once however many requests find it expired); `?country=ES` (repeatable, up to 10) puts the services offered there first, without leaving any out; with TMDB down, the stored services, by name, and the other platforms
 - `PUT /media/{id}/episodes/{season}/{episode}`, `POST /media/{id}/episodes/bulk` and `POST /media/{id}/rewatch` take an optional `watched_at` (with `utc_offset_minutes`); on an episode already watched, `PUT` ignores it. `PUT`'s `rating` replaces the episode's grade: leaving it out (or null) clears it
 - `GET /media/{id}/status-history` — every status the title has had, newest first, with the moment each was set (`changed_at`, null when unknown; `limit`, `offset`)
 - `GET /media/{id}/rewatch-events` / `DELETE /media/{id}/rewatch-events/{event_id}`

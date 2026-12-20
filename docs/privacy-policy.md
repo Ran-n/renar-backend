@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/15 08:07:25.070062
++ Revised: 	2026/12/20 21:22:46.977443
 -->
 
 # Privacy Policy — Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 13 December 2026_
+_Last updated: 20 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -54,7 +54,7 @@ authenticator off, or deleting your account, removes them.
 **Library data.** The titles you track, their watch status and when each status changed, your ratings
 (including per-season and per-episode ratings), notes, an optional link
 you attach to an entry, favorites, per-episode progress, and your watch
-and rewatch history with dates and the clock offset (from UTC) your device had when you watched, and, if you say so, where you watched it (a streaming service, a cinema, a TV, a disc, a file or other). If you set a custom poster, backdrop or
+and rewatch history with dates and the clock offset (from UTC) your device had when you watched, and, if you say so, what you watched it on (a TV, a computer, a tablet, a phone or a cinema) and the platform or source it came from. If you set a custom poster, backdrop or
 episode image (a premium feature), that image is stored too. Also your
 lists, and the in-app notifications we create about new episodes and
 releases of titles you track.

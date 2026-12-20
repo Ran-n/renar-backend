@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.022692
-Revised: 2026/12/14 18:48:50.153295
+Revised: 2026/12/20 21:49:11.294923
 
 The public shape of catalog answers (item 85): every result, detail and
 local-fallback entry names its title by Renar id (``id``) and its kind by
@@ -73,6 +73,8 @@ def search_answers(db: Session, user: User, kind: MediaType, *, raw: list[dict])
                 overview=result.get("overview"),
                 authors=result.get("authors", []),
                 page_count=result.get("page_count"),
+                vote_average=result.get("vote_average"),
+                vote_count=result.get("vote_count") or 0,
             )
         )
     return answers

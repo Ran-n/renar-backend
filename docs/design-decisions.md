@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/20 00:38:29.869537
++ Revised: 	2026/12/20 21:22:45.696600
 -->
 
 # Design decisions
@@ -3419,7 +3419,10 @@ streams that handle (`routers/export.py`), so a purge after the readiness check
 answers 404; `FileResponse` is not used because it opens the path again later.
 Downloads therefore do not support HTTP range requests.
 
-### Export format 2: titles by neutral source and ref, older exports refused (decided 2026-12-10)
+### Export format 3: titles by neutral source and ref, older exports refused (decided 2026-12-10)
+
+Format 3 (2026-12-20) is format 2 with a watch's `place` replaced by `screen` and a `provider_id` that stands on its
+own; format 2 is refused like every older one.
 
 A Renar title id only means something on the server that issued it, and the
 prod database is wiped at 1.0, so an export naming titles by Renar id could
@@ -4798,21 +4801,28 @@ premieres are watched before they air. Editing a date recomputes the cached grad
 
 ### Where a watch happened is stored per watch, copied from the newest watch that has one
 
-Each watch (episode first watch, watch event) carries `place` (streaming, cinema, tv, disc, file, other, or NULL when not
-said) and, only with `streaming`, `provider_id` naming a `streaming_providers` row (item 66). A place is per watch, not per
-show, because people change services halfway; marking an episode or a rewatch copies the place of the entry's newest
-watch that has one, so a run of episodes on one service takes one edit. A film's first watch starts empty. A check keeps
-the two columns consistent. Services come from TMDB's movie and TV lists (merged by id, kept 24 hours in memory); a
-service an import names that the server doesn't know is added under TMDB's own name when TMDB lists its id (never the
-file's), else the watch goes to `other` and the import counts why: TMDB doesn't list the id, or TMDB could not be asked
-(`store_provider` raises `ProviderListUnavailable` only then). A service picked from `GET /streaming/providers` is stored, with TMDB's
-name, the first time a watch names it (`ensure_listed_provider`), checked against the same cached list the route
-serves: listing every service on each read would write rows nobody uses, and an id TMDB doesn't list is still refused
-(422), so no caller can add rows of its own. The insert is `ON CONFLICT DO NOTHING`, so two first uses at once store one
-row.
+Each watch (episode first watch, watch event) carries `screen` (tv, computer, tablet, phone, cinema) and `provider_id`,
+the platform it came from, a `streaming_providers` row (item 66). Each is NULL when not said, and neither depends on the
+other. They were one `place` until migration `4b7d1c92e6a0`: "streaming" or "tv", never both, so Prime Video on the TV
+could not be recorded. A place is per watch, not per show, because people change services halfway; marking an episode or
+a rewatch copies the place of the entry's newest watch that has one, so a run of episodes on one service takes one edit.
+A film's first watch starts empty.
 
-**Why:** a fixed list of places can be counted; a free-text service name would fragment the same service into many
-values. Private to the owner: no public schema carries the place.
+Platforms come from TMDB's movie and TV lists (merged by id, kept 24 hours in memory), and from `tmdb/own_services.py`
+for what TMDB doesn't list: a TV channel, a disc, a file, pirated, Jellyfin, Emby, Kodi, other. Those have our own ids
+(from 1000001, never reused) and are known with TMDB down. A service is stored, with TMDB's own name, the first time a
+watch or an import names it (`store_provider`, `ON CONFLICT DO NOTHING`), checked against the same cached list the route
+serves: listing every service on each read would write rows nobody uses, and an id nobody lists is refused (422), so no
+caller can add rows of its own. An import keeps the watch without its platform and counts why: not listed, or TMDB could
+not be asked (`ProviderListUnavailable`).
+
+`GET /streaming/providers?country=ES` sorts by TMDB's `display_priorities` of those countries. It only reorders: people
+watch abroad, and the app's search must find everything. TMDB's general order put services of other continents first.
+
+`PUT …/watch-place` refuses unknown fields: an app that still sends `place` would otherwise clear both by mistake.
+
+**Why:** a fixed list of screens can be counted; a free-text service name would fragment the same service into many
+values. Private to the owner: no public schema carries either.
 
 ### Each watch says where its date came from
 

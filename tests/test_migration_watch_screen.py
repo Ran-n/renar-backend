@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/20 17:56:46.543948
-Revised: 2026/12/20 17:56:46.543948
+Revised: 2026/12/20 21:49:11.476750
 
 Migration 4b7d1c92e6a0: a watch's one `place` becomes a screen and a platform. Nothing recorded is lost on the way
 up, and the way down keeps what the old column can hold. Runs the real alembic history in child processes against a
@@ -25,7 +25,9 @@ _TABLES = ("episode_watches", "watch_events")
 
 
 def _seed(scratch) -> int:
-    user_id = scratch.insert("users", username="screen", email="screen@example.com", password_hash="x")
+    user_id = scratch.insert(
+        "users", username="screen", username_key="screen", email="screen@example.com", password_hash="x"
+    )
     title_id = scratch.insert("titles", media_type="tv_show", title="Screen", title_key="screen")
     item_id = scratch.insert("media_items", user_id=user_id, title_id=title_id, status="watching")
     scratch.execute(f"INSERT INTO streaming_providers (id, name) VALUES ({_STREAMER}, 'Streamer')")

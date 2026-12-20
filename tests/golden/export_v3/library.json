@@ -50,6 +50,7 @@
         "provider_id": 8,
         "provider_name": "Netflix",
         "rating": 80,
+        "screen": null,
         "season": null,
         "utc_offset_minutes": -300,
         "watched_at": "2024-03-09T20:00:00+00:00"
@@ -73,6 +74,7 @@
         "provider_id": 8,
         "provider_name": "Netflix",
         "rating": 60,
+        "screen": null,
         "season": 1,
         "utc_offset_minutes": 120,
         "watched_at": "2024-03-02T20:00:00+00:00"
@@ -80,8 +82,8 @@
       {
         "date_origin": "bulk",
         "episode": 2,
-        "provider_id": null,
-        "provider_name": null,
+        "provider_id": 8,
+        "provider_name": "Netflix",
         "rating": null,
         "screen": "tv",
         "season": 1,

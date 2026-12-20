@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/15 08:07:25.117034
++ Revised: 	2026/12/20 21:22:46.495121
 -->
 
 # Política de privacidad — Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 13 de diciembre de 2026_
+_Última actualización: 20 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -54,7 +54,7 @@ borra.
 **Datos de la biblioteca.** Los títulos que sigues, su estado de visionado y cuándo cambió cada estado, tus valoraciones
 (incluidas las valoraciones por temporada y por episodio), notas, un enlace opcional que
 asocies a una entrada, favoritos, el progreso por episodio, y tu historial de visionados y
-de re-visionados con sus fechas, el desfase horario (respecto a UTC) de tu dispositivo en ese momento y, si lo indicas, dónde lo viste (un servicio de streaming, un cine, una televisión, un disco, un archivo u otro). Si estableces un póster, un fondo o una imagen de episodio
+de re-visionados con sus fechas, el desfase horario (respecto a UTC) de tu dispositivo en ese momento y, si lo indicas, en qué lo viste (una televisión, un ordenador, una tableta, un móvil o un cine) y de qué plataforma o fuente venía. Si estableces un póster, un fondo o una imagen de episodio
 personalizados (una función premium), esa imagen también se almacena. También tus listas y
 las notificaciones dentro de la aplicación que creamos sobre nuevos episodios y estrenos de
 los títulos que sigues.
