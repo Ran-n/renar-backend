@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:43:17.486198
-Revised: 2026/12/13 21:40:47.594950
+Revised: 2026/12/21 00:00:46.699211
 
 The book side of ``/catalog`` (items 73, 85): search, trending and popular with
 ``type=book`` mapped to Renar's shapes (a Renar title id, no supplier id, the
@@ -37,6 +37,8 @@ def _candidate(title_id: int) -> dict:
         "overview": None,
         "authors": [{"name": "Jane Austen"}],
         "page_count": 351,
+        "vote_average": None,  # a book has no grade from its catalog
+        "vote_count": 0,
     }
 
 

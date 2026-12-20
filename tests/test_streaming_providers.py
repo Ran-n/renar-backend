@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/20 22:42:32.821971
+Revised: 2026/12/21 00:05:02.225689
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
@@ -227,7 +227,26 @@ def test_tmdb_down_with_nothing_stored_still_lists_the_other_platforms(client, a
     assert [p["own"] for p in r.json()] == [own.mark for own in OWN_SERVICES]
 
 
-def test_a_full_answer_is_not_marked_partial(client, alice):
+def test_a_stored_own_platform_keeps_its_mark_and_is_listed_once(client, alice, monkeypatch):
+    disc = next(own for own in OWN_SERVICES if own.mark == "disc")
+    db = SessionLocal()
+    try:
+        db.merge(StreamingProvider(id=disc.id, name=disc.name, logo_path=None))
+        db.commit()
+    finally:
+        db.close()
+
+    def down(path, params=None):
+        raise HTTPException(status_code=503, detail="TMDB down")
+
+    monkeypatch.setattr(watch_providers, "tmdb_get", down)
+    _, headers = alice
+    listed = [p for p in client.get("/streaming/providers", headers=headers).json() if p["id"] == disc.id]
+    assert [p["own"] for p in listed] == ["disc"]
+
+
+def test_a_full_answer_is_not_marked_partial(client, alice, monkeypatch):
+    _lists(monkeypatch)
     _, headers = alice
     r = client.get("/streaming/providers", headers=headers)
     assert r.status_code == 200, r.text
