@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:02.131602
-Revised: 2026/12/01 11:22:08.629791
+Revised: 2026/12/20 17:56:54.772251
 
 Contract (items 58, 59, 60, 61 and 66): the watch history fields renar-frontend reads are
 in the published OpenAPI schemas, and the five routes that record a watch declare the
@@ -18,9 +18,9 @@ pytestmark = pytest.mark.contract
 
 _FIELDS = {
     "StatusChangeOut": {"status", "changed_at"},
-    "DiaryEntryOut": {"watched_at", "utc_offset_minutes", "date_origin", "place", "provider_id"},
-    "EpisodeWatchOut": {"watched_at", "utc_offset_minutes", "place", "provider_id"},
-    "WatchEventOut": {"watched_at", "utc_offset_minutes", "date_origin", "place", "provider_id", "is_initial"},
+    "DiaryEntryOut": {"watched_at", "utc_offset_minutes", "date_origin", "screen", "provider_id"},
+    "EpisodeWatchOut": {"watched_at", "utc_offset_minutes", "screen", "provider_id"},
+    "WatchEventOut": {"watched_at", "utc_offset_minutes", "date_origin", "screen", "provider_id", "is_initial"},
     "StreamingProviderOut": {"id", "name", "logo_url"},
     "LibraryEntryOut": {"last_watched_at"},
 }

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/14 03:00:19.044824
+Revised: 2026/12/20 17:56:54.443052
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from renar_backend.database import SessionLocal
 from renar_backend.models import StreamingProvider
 from renar_backend.tmdb import watch_providers
+from renar_backend.tmdb.own_services import OWN_SERVICES
 
 pytestmark = pytest.mark.regression
 
@@ -95,6 +96,85 @@ def test_the_route_answers_id_name_and_logo_url(client, alice, monkeypatch):
     assert first["logo_url"].endswith("/n.png") and first["logo_url"].startswith("https://")
 
 
+def _ranked(provider_id: int, name: str, priority: int, countries: object) -> dict:
+    return {
+        "provider_id": provider_id,
+        "provider_name": name,
+        "display_priority": priority,
+        "display_priorities": countries,
+    }
+
+
+COUNTRY_MOVIES = {
+    "results": [
+        _ranked(1, "Okko", 1, {"RU": 1}),
+        _ranked(2, "Netflix", 2, {"ES": 5, "US": 1}),
+        _ranked(3, "Movistar Plus+", 3, {"ES": 4, "US": True}),
+        _ranked(4, "Broken ranks", 4, "junk"),
+    ]
+}
+COUNTRY_SERIES = {"results": [_ranked(2, "Netflix", 9, {"ES": 0})]}
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("", ["Okko", "Netflix", "Movistar Plus+", "Broken ranks"]),
+        # Netflix's better Spanish rank is the series list's, though its overall priority there is worse
+        ("?country=ES", ["Netflix", "Movistar Plus+", "Okko", "Broken ranks"]),
+        ("?country=US", ["Netflix", "Okko", "Movistar Plus+", "Broken ranks"]),
+        ("?country=RU&country=ES", ["Netflix", "Okko", "Movistar Plus+", "Broken ranks"]),
+        ("?country=ZZ", ["Okko", "Netflix", "Movistar Plus+", "Broken ranks"]),
+    ],
+)
+def test_the_readers_countries_come_first_and_nothing_is_left_out(client, alice, monkeypatch, query, expected):
+    _lists(monkeypatch, COUNTRY_MOVIES, COUNTRY_SERIES)
+    _, headers = alice
+    r = client.get(f"/streaming/providers{query}", headers=headers)
+    assert r.status_code == 200, r.text
+    assert [p["name"] for p in r.json() if p["own"] is None] == expected
+
+
+def test_the_other_platforms_follow_the_services_once_each(client, alice, monkeypatch):
+    plex = {"results": [_ranked(538, "Plex", 1, {}), _ranked(8, "Netflix", 2, {})]}
+    _lists(monkeypatch, plex, {"results": []})
+    db = SessionLocal()
+    try:
+        db.merge(StreamingProvider(id=1_000_002, name="Disc", logo_path=None))  # already used by someone's watch
+        db.commit()
+    finally:
+        db.close()
+    _, headers = alice
+    rows = client.get("/streaming/providers", headers=headers).json()
+    assert [(p["name"], p["own"]) for p in rows] == [
+        ("Plex", "plex"),
+        ("Netflix", None),
+        ("TV channel", "broadcast"),
+        ("Disc", "disc"),
+        ("File", "file"),
+        ("Pirated", "pirated"),
+        ("Jellyfin", "jellyfin"),
+        ("Emby", "emby"),
+        ("Kodi", "kodi"),
+        ("Other", "other"),
+    ]
+
+
+def test_one_readers_country_does_not_reorder_anothers_list(client, alice, monkeypatch):
+    asked = _lists(monkeypatch, COUNTRY_MOVIES, COUNTRY_SERIES)
+    _, headers = alice
+    client.get("/streaming/providers?country=ES", headers=headers)
+    assert client.get("/streaming/providers", headers=headers).json()[0]["name"] == "Okko"
+    assert len(asked) == 2  # both from the one cached fetch
+
+
+@pytest.mark.parametrize("query", ["country=es", "country=ESP", "country=", "&".join(["country=ES"] * 11)])
+def test_a_malformed_country_is_refused(client, alice, monkeypatch, query):
+    _lists(monkeypatch)
+    _, headers = alice
+    assert client.get(f"/streaming/providers?{query}", headers=headers).status_code == 422
+
+
 def test_the_lists_are_kept_for_twenty_four_hours(client, alice, monkeypatch):
     asked = _lists(monkeypatch)
     clock = [1000.0]
@@ -123,7 +203,9 @@ def test_tmdb_down_serves_the_stored_services(client, alice, monkeypatch):
     _, headers = alice
     r = client.get("/streaming/providers", headers=headers)
     assert r.status_code == 200, r.text
-    assert any(p["id"] == 8701 and p["name"] == "Stored Only" for p in r.json())
+    ids = [p["id"] for p in r.json()]
+    assert 8701 in ids and {own.id for own in OWN_SERVICES} <= set(ids)
+    assert len(ids) == len(set(ids))
 
 
 def test_tmdb_down_with_nothing_stored_is_a_502(client, alice, monkeypatch):

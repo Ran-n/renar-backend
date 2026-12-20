@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.358566
-Revised: 2026/12/10 22:01:37.122650
+Revised: 2026/12/20 17:56:52.609551
 
-The export format version 2 (docs/design-decisions.md "Export format 2"): every
+The export format version 3 (docs/design-decisions.md "Export format 3"): every
 title reference is {"source", "ref", "title", "year"} with no supplier's name
 anywhere in an export file, the archive opens with a manifest of this version,
 and the importer refuses any archive whose manifest is missing or of another
@@ -45,7 +45,7 @@ def _archive(members: dict[str, bytes]) -> bytes:
 def _manifest(**fields) -> bytes:
     return json.dumps({
         "format": "renar-export",
-        "version": 2,
+        "version": 3,
         "exported_at": "2026-12-10T00:00:00+00:00",
         **fields,
     }).encode()
@@ -85,7 +85,7 @@ def test_the_manifest_names_this_format_and_version():
     manifest = export_format.manifest()
     assert set(manifest) == {"format", "version", "exported_at"}
     assert manifest["format"] == "renar-export"
-    assert manifest["version"] == 2
+    assert manifest["version"] == 3
 
 
 def test_the_importer_accepts_only_the_current_manifest():
@@ -98,20 +98,20 @@ def test_the_importer_accepts_only_the_current_manifest():
         {},
         {"manifest.json": b"not json"},
         {"manifest.json": b"[]"},
-        {"manifest.json": _manifest(version=1)},
-        {"manifest.json": _manifest(version=3)},
-        {"manifest.json": _manifest(version="2")},
-        {"manifest.json": _manifest(version=2.0)},
+        {"manifest.json": _manifest(version=2)},
+        {"manifest.json": _manifest(version=4)},
+        {"manifest.json": _manifest(version="3")},
+        {"manifest.json": _manifest(version=3.0)},
         {"manifest.json": _manifest(version=True)},
         {"manifest.json": _manifest(format="other")},
-        {"manifest.json": b'{"version": 2}'},
+        {"manifest.json": b'{"version": 3}'},
     ],
     ids=[
         "no manifest",
         "unreadable",
         "not an object",
-        "version 1",
-        "version 3",
+        "version 2",
+        "version 4",
         "version as text",
         "version as a float",
         "version as a boolean",

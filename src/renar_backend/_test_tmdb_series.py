@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/11 17:54:03.938994
-Revised: 2026/12/11 18:07:58.379774
+Revised: 2026/12/20 17:56:47.393460
 
 Test-only fictional series for the fake catalog (_test_tmdb.py): "Larkhollow", two seasons of invented episodes
 with their stills, alternate posters and backdrops, an invented cast and director, and three invented streaming
@@ -60,6 +60,22 @@ PROVIDERS = [
         "logo_path": "/fixture-hub-logo.png",
         "display_priority": 3,
     },
+    # the same service under a second id, as TMDB lists some: the app shows one
+    {
+        "provider_id": 9004,
+        "provider_name": "Fixture Stream",
+        "logo_path": "/fixture-stream-logo.png",
+        "display_priority": 4,
+    },
+    *(
+        {
+            "provider_id": 9004 + number,
+            "provider_name": f"Fixture Channel {number}",
+            "logo_path": "/fixture-hub-logo.png" if number % 2 else "/fixture-cinema-logo.png",
+            "display_priority": 4 + number,
+        }
+        for number in range(1, 9)
+    ),
 ]
 # Each invented service's logo colour: vivid, so a chip showing the logo reads as a logo, not the grey fallback.
 LOGO_COLOURS = {

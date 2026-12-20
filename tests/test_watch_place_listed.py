@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.762058
-Revised: 2026/12/07 15:39:19.662193
+Revised: 2026/12/20 17:56:55.478464
 
 Item 66, regression: a service taken from GET /streaming/providers can be set as a watch's
 place even though no import stored it before (the frontend got 422 "Unknown streaming
@@ -51,7 +51,7 @@ class _Episode(NamedTuple):
 def _set_streaming(client, headers, episode: _Episode, *, provider_id: int):
     return client.put(
         f"/media/{episode.show_id}/watch-place",
-        json={"season": 1, "episode": episode.number, "place": "streaming", "provider_id": provider_id},
+        json={"season": 1, "episode": episode.number, "screen": "tv", "provider_id": provider_id},
         headers=headers,
     )
 
@@ -72,7 +72,7 @@ def test_a_listed_service_never_stored_before_can_be_set_and_reads_back(client, 
     # Then it is stored with TMDB's name and comes back on the episode
     assert r.status_code == 200, r.text
     watched = client.get(f"/media/{show_id}/episodes", headers=headers).json()["watched"][0]
-    assert (watched["place"], watched["provider_id"]) == ("streaming", LISTED)
+    assert (watched["screen"], watched["provider_id"]) == ("tv", LISTED)
     assert _stored_services() == [(LISTED, "Listed")]
 
 
@@ -106,7 +106,7 @@ def test_a_listed_service_can_be_set_on_a_rewatch_event(client, alice, monkeypat
     event = client.get(f"/media/{show_id}/rewatch-events", params=scope, headers=headers).json()[0]
     r = client.put(
         f"/media/{show_id}/rewatch-events/{event['id']}/place",
-        json={"place": "streaming", "provider_id": LISTED},
+        json={"screen": "tv", "provider_id": LISTED},
         headers=headers,
     )
     assert r.status_code == 200, r.text

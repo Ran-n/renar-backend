@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:11:06.162695
-Revised: 2026/12/14 23:42:43.666669
+Revised: 2026/12/20 17:56:47.755276
 
 Watch dates and the rating cache that follows them (item 60).
 
@@ -21,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from ..models import DateOrigin, EpisodeWatch, LibraryEntry, MediaType, WatchEvent, WatchPlace, utcnow
+from ..models import DateOrigin, EpisodeWatch, LibraryEntry, MediaType, WatchEvent, WatchScreen, utcnow
 
 _log = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ class WatchMoment:
     origin: DateOrigin = DateOrigin.marked
     # Where the watch happened (item 66): copied from the entry's newest watch with a place when
     # a watch is made, so None here means "inherit" for a new row and "not said" for an import.
-    place: WatchPlace | None = None
+    screen: WatchScreen | None = None
     provider_id: int | None = None
 
 

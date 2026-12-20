@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.883043
-Revised: 2026/12/15 10:08:44.243452
+Revised: 2026/12/20 17:56:49.878860
 
 Media, library entry, episode and rating schemas.
 """
@@ -15,7 +15,7 @@ from pydantic import AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field, 
 from ..catalog.isbn import normalize_isbn
 from ..constants import LIBRARY_NOTES_MAX
 from ..image_urls import edition_image_url
-from ..models import EditionSource, MediaType, WatchPlace, WatchStatus
+from ..models import EditionSource, MediaType, WatchScreen, WatchStatus
 from ..openlibrary.ids import AUTHOR_ID, EDITION_ID, WORK_ID
 from .common import (
     MAX_EPISODE_NUMBER,
@@ -335,19 +335,14 @@ class WatchDateEdit(BaseModel):
 
 
 class WatchPlaceSet(BaseModel):
-    """Where a watch happened (item 66). `provider_id` names the streaming service
-    and is required exactly when `place` is "streaming"; `place: null` clears both."""
+    """Where a watch happened (item 66): what it was seen on (`screen`) and the platform it came from
+    (`provider_id`, from `GET /streaming/providers`), each on its own. Null or left out clears it. Any other
+    field is refused: an app that still sends `place` must not clear both by mistake."""
 
-    place: WatchPlace | None = None
+    model_config = ConfigDict(extra="forbid")
+
+    screen: WatchScreen | None = None
     provider_id: int | None = Field(default=None, ge=1, le=PG_INT32_MAX)
-
-    @model_validator(mode="after")
-    def _service_goes_with_streaming(self):
-        if self.place == WatchPlace.streaming and self.provider_id is None:
-            raise ValueError("a streaming place needs a provider_id")
-        if self.place != WatchPlace.streaming and self.provider_id is not None:
-            raise ValueError("provider_id is only for the streaming place")
-        return self
 
 
 class WatchPlaceEdit(WatchPlaceSet):
@@ -437,8 +432,8 @@ class EpisodeWatchOut(BaseModel):
     rewatch_count: int
     watched_at: datetime | None = None
     utc_offset_minutes: int | None = None
-    place: WatchPlace | None = None  # where the first watch happened (item 66); null when not said
-    provider_id: int | None = None  # the streaming service, with place "streaming" only
+    screen: WatchScreen | None = None  # what the first watch was seen on (item 66); null when not said
+    provider_id: int | None = None  # the platform it came from (GET /streaming/providers)
 
 
 class EpisodeCustomStillOut(BaseModel):

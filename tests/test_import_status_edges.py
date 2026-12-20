@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.945210
-Revised: 2026/12/14 03:05:56.638003
+Revised: 2026/12/20 17:56:53.624233
 
 Status history and the Renar import: the rarer branches.
 
@@ -18,7 +18,7 @@ import pytest
 
 from renar_backend.catalog import status_history
 from renar_backend.database import SessionLocal
-from renar_backend.models import WatchEvent, WatchPlace
+from renar_backend.models import WatchEvent
 from renar_backend.users import renar_import_watches
 from renar_backend.users.renar_import_run import ImportRun
 
@@ -53,13 +53,12 @@ def test_dating_the_status_of_an_entry_with_no_rows_only_warns(caplog):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("provider_id", [True, "8", 0])
-def test_an_imported_streaming_watch_without_a_usable_service_becomes_other(provider_id):
+@pytest.mark.parametrize("provider_id", [True, "8", 0, -1, 2**31])
+def test_an_imported_watch_without_a_usable_service_is_kept_without_one(provider_id):
     dropped: Counter[str] = Counter()
-    row = {"place": "streaming", "provider_id": provider_id}
     with SessionLocal() as db:
-        assert renar_import_watches._place_and_service(db, row, dropped) == (WatchPlace.other, None)
-    assert dropped == {"streaming watches without a usable service": 1}
+        assert renar_import_watches._service(db, {"provider_id": provider_id}, dropped) is None
+    assert dropped == {"watches without a usable service": 1}
 
 
 def _run_with_rewatches(rewatches: int) -> ImportRun:

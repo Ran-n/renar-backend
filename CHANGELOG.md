@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/20 00:22:55.804890
++ Revised: 	2026/12/20 17:56:46.854327
 -->
 
 # Changelog
@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- Where a watch happened is two separate facts: `screen` (tv, computer, tablet, phone, cinema) and the platform (`provider_id`), either or both; `place` is gone and recorded ones are converted (migration `4b7d1c92e6a0`). Exports are format 3
+- `GET /streaming/providers` also lists TV channel, disc, file, pirated, Jellyfin, Emby, Kodi and other, marked `own` (Plex too)
+- `GET /streaming/providers` takes `country` (repeatable) and lists the services offered there first; none is left out, and the country isn't stored
 - A phone paired with the admin panel can do everything its admin can: it now also pairs other phones, makes recovery codes (both with an authenticator code) and sends legal notices; "It was me" on the new-phone notice works there too, with a code
 - A moderator can't delete or dismiss reports on the comments and reviews of an admin or another moderator, nor send their decisions again (403), and no longer sees those buttons
 - Book covers are sharp: a cover is never narrower than the size asked for (`w92` to `w185` get Open Library's 180-pixel cover, wider sizes the large one); the 40-pixel cover is no longer used

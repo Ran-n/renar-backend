@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:35:38.686327
-Revised: 2026/12/14 03:58:55.378804
+Revised: 2026/12/20 17:56:53.902255
 
 Refusals and dates of the library's own writes (routers/media.py):
 
@@ -57,7 +57,7 @@ def test_a_null_title_id_is_refused_and_leaves_the_entry_alone(client, alice):
 def test_a_show_watch_place_with_a_season_but_no_episode_asks_tmdb_nothing(client, alice, service_lookups):
     _, headers = alice
     show = _add(client, headers, {"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark")})
-    body = {"season": 1, "place": "streaming", "provider_id": LISTED_SERVICE}
+    body = {"season": 1, "screen": "tv", "provider_id": LISTED_SERVICE}
     r = client.put(f"/media/{show['id']}/watch-place", json=body, headers=headers)
     assert (r.status_code, r.json()["detail"]) == (422, "season and episode must be given together")
     assert service_lookups == []
@@ -66,7 +66,7 @@ def test_a_show_watch_place_with_a_season_but_no_episode_asks_tmdb_nothing(clien
 def test_a_show_watch_place_without_season_or_episode_asks_tmdb_nothing(client, alice, service_lookups):
     _, headers = alice
     show = _add(client, headers, {"media_type": "tv_show", "title_id": catalog_title_id("tv_show", 70523, "Dark")})
-    body = {"place": "streaming", "provider_id": LISTED_SERVICE}
+    body = {"screen": "tv", "provider_id": LISTED_SERVICE}
     r = client.put(f"/media/{show['id']}/watch-place", json=body, headers=headers)
     assert (r.status_code, r.json()["detail"]) == (422, "A show needs a season and an episode")
     assert service_lookups == []
@@ -75,7 +75,7 @@ def test_a_show_watch_place_without_season_or_episode_asks_tmdb_nothing(client, 
 def test_a_film_never_watched_is_a_404_and_asks_tmdb_nothing(client, alice, service_lookups):
     _, headers = alice
     film = _add(client, headers, {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")})
-    body = {"place": "streaming", "provider_id": LISTED_SERVICE}
+    body = {"screen": "tv", "provider_id": LISTED_SERVICE}
     r = client.put(f"/media/{film['id']}/watch-place", json=body, headers=headers)
     assert r.status_code == 404
     assert service_lookups == []
@@ -84,7 +84,7 @@ def test_a_film_never_watched_is_a_404_and_asks_tmdb_nothing(client, alice, serv
 def test_a_rewatch_place_for_an_event_not_of_this_entry_is_a_404_and_asks_tmdb_nothing(client, alice, service_lookups):
     _, headers = alice
     film = _add(client, headers, {"media_type": "film", "title_id": catalog_title_id("film", 949, "Heat")})
-    body = {"place": "streaming", "provider_id": LISTED_SERVICE}
+    body = {"screen": "tv", "provider_id": LISTED_SERVICE}
     r = client.put(f"/media/{film['id']}/rewatch-events/999999/place", json=body, headers=headers)
     assert r.status_code == 404
     assert service_lookups == []

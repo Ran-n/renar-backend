@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/14 04:33:16.446163
+Revised: 2026/12/20 17:56:48.499360
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -107,17 +107,15 @@ class EditionSource(enum.StrEnum):
     isbn = "isbn"
 
 
-class WatchPlace(enum.StrEnum):
-    """Where a watch happened (item 66). A fixed list, so it can be counted:
-    a streaming service (which then names one StreamingProvider), a cinema,
-    a television, a disc, a local file, or anything else."""
+class WatchScreen(enum.StrEnum):
+    """What a watch was seen on (item 66), apart from the platform it came from
+    (StreamingProvider). A fixed list, so it can be counted."""
 
-    streaming = "streaming"
-    cinema = "cinema"
     tv = "tv"
-    disc = "disc"
-    file = "file"
-    other = "other"
+    computer = "computer"
+    tablet = "tablet"
+    phone = "phone"
+    cinema = "cinema"
 
 
 class DateOrigin(enum.StrEnum):
@@ -1616,23 +1614,15 @@ class LibraryEntry(Base):
 
 
 class StreamingProvider(Base):
-    """A streaming service TMDB lists (item 66). The id is TMDB's provider id, so a
-    service is the same row for every user; the logo is TMDB's path, not a copy."""
+    """A streaming service TMDB lists (item 66), or a platform of tmdb/own_services.py (a
+    disc, Jellyfin…). The id is TMDB's provider id, or the one given there, so a service is
+    the same row for every user; the logo is TMDB's path, not a copy."""
 
     __tablename__ = "streaming_providers"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(100))
     logo_path: Mapped[str | None] = mapped_column(String(300), nullable=True)
-
-
-# A watch names a service exactly when its place is "streaming": no place and no
-# service, a service with the streaming place, or another place with no service.
-_PLACE_SERVICE_RULE = (
-    "(place IS NULL AND provider_id IS NULL) "
-    "OR (place = 'streaming' AND provider_id IS NOT NULL) "
-    "OR (place IS NOT NULL AND place <> 'streaming' AND provider_id IS NULL)"
-)
 
 
 class EpisodeWatch(Base):
@@ -1643,7 +1633,6 @@ class EpisodeWatch(Base):
         UniqueConstraint("media_item_id", "season", "episode", name="uq_item_episode"),
         CheckConstraint("rating BETWEEN 1 AND 100", name="ck_episode_watch_rating_range"),
         CheckConstraint("utc_offset_minutes BETWEEN -840 AND 840", name="ck_episode_watch_utc_offset_range"),
-        CheckConstraint(_PLACE_SERVICE_RULE, name="ck_episode_watch_place_service"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -1656,8 +1645,8 @@ class EpisodeWatch(Base):
     # NULL when unknown: old rows, imports, apps that send no X-UTC-Offset header.
     utc_offset_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
     date_origin: Mapped[DateOrigin | None] = mapped_column(Enum(DateOrigin, name="dateorigin"), nullable=True)
-    # Where it was watched (item 66); NULL when not said. provider_id only with place "streaming".
-    place: Mapped[WatchPlace | None] = mapped_column(Enum(WatchPlace, name="watchplace"), nullable=True)
+    # Where it was watched (item 66): the screen and the platform, each NULL when not said.
+    screen: Mapped[WatchScreen | None] = mapped_column(Enum(WatchScreen, name="watchscreen"), nullable=True)
     provider_id: Mapped[int | None] = mapped_column(ForeignKey("streaming_providers.id"), nullable=True)
 
     item: Mapped[LibraryEntry] = relationship(back_populates="episode_watches")
@@ -1730,7 +1719,6 @@ class WatchEvent(Base):
     __table_args__ = (
         CheckConstraint("rating BETWEEN 1 AND 100", name="ck_watch_event_rating_range"),
         CheckConstraint("utc_offset_minutes BETWEEN -840 AND 840", name="ck_watch_event_utc_offset_range"),
-        CheckConstraint(_PLACE_SERVICE_RULE, name="ck_watch_event_place_service"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -1742,8 +1730,8 @@ class WatchEvent(Base):
     is_initial: Mapped[bool | None] = mapped_column(Boolean, nullable=True)  # True = first watch; NULL = rewatch
     utc_offset_minutes: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)  # see EpisodeWatch
     date_origin: Mapped[DateOrigin | None] = mapped_column(Enum(DateOrigin, name="dateorigin"), nullable=True)
-    place: Mapped[WatchPlace | None] = mapped_column(
-        Enum(WatchPlace, name="watchplace"), nullable=True
+    screen: Mapped[WatchScreen | None] = mapped_column(
+        Enum(WatchScreen, name="watchscreen"), nullable=True
     )  # see EpisodeWatch
     provider_id: Mapped[int | None] = mapped_column(ForeignKey("streaming_providers.id"), nullable=True)
     provider: Mapped[StreamingProvider | None] = relationship()

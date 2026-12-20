@@ -35,10 +35,10 @@
         "date_origin": "imported",
         "episode": null,
         "is_first_watch": true,
-        "place": "cinema",
         "provider_id": null,
         "provider_name": null,
         "rating": 70,
+        "screen": "cinema",
         "season": null,
         "utc_offset_minutes": 60,
         "watched_at": "2024-03-01T20:00:00+00:00"
@@ -47,7 +47,6 @@
         "date_origin": "edited",
         "episode": null,
         "is_first_watch": false,
-        "place": "streaming",
         "provider_id": 8,
         "provider_name": "Netflix",
         "rating": 80,
@@ -71,7 +70,6 @@
       {
         "date_origin": "marked",
         "episode": 1,
-        "place": "streaming",
         "provider_id": 8,
         "provider_name": "Netflix",
         "rating": 60,
@@ -82,10 +80,10 @@
       {
         "date_origin": "bulk",
         "episode": 2,
-        "place": "tv",
         "provider_id": null,
         "provider_name": null,
         "rating": null,
+        "screen": "tv",
         "season": 1,
         "utc_offset_minutes": null,
         "watched_at": "2024-03-03T20:00:00+00:00"

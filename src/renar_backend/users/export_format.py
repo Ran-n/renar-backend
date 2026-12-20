@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:06:10.172793
-Revised: 2026/12/14 17:45:19.970805
+Revised: 2026/12/20 17:56:51.072240
 
 How a personal-data export writes a date, an image and a title, the same in
 every file of the archive.
@@ -21,7 +21,7 @@ SOURCES = {MediaType.film: "films", MediaType.tv_show: "series", MediaType.book:
 # or with another version (users/renar_import_refs.py).
 MANIFEST = "manifest.json"
 FORMAT = "renar-export"
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 
 
 def manifest() -> dict:

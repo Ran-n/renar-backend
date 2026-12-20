@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:49:18.568923
-Revised: 2026/12/01 10:49:18.568923
+Revised: 2026/12/20 17:56:54.892868
 
 Item 66, fuzz: arbitrary JSON on the two place routes never answers 500.
 """
@@ -20,9 +20,11 @@ _values = st.one_of(
     st.integers(min_value=-(2**40), max_value=2**40),
     st.floats(allow_nan=False, allow_infinity=False),
     _fuzzy_text,
-    st.sampled_from(["streaming", "cinema", "tv", "disc", "file", "other", "moon", ""]),
+    st.sampled_from(["tv", "computer", "tablet", "phone", "cinema", "moon", ""]),
 )
-_bodies = st.dictionaries(st.sampled_from(["place", "provider_id", "season", "episode", "junk"]), _values, max_size=5)
+_bodies = st.dictionaries(
+    st.sampled_from(["screen", "place", "provider_id", "season", "episode", "junk"]), _values, max_size=5
+)
 
 
 @_fuzz_settings

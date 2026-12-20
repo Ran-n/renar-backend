@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 12:59:40.921047
-Revised: 2026/12/07 15:39:19.472255
+Revised: 2026/12/20 17:56:54.663736
 
 Watch dates and places: the rarer branches.
 
@@ -20,7 +20,7 @@ from _place_helpers import list_services
 from renar_backend.catalog import watch_dates, watch_places
 from renar_backend.catalog.watch_dates import Scope, WatchDateError, WatchMoment
 from renar_backend.database import SessionLocal
-from renar_backend.models import EpisodeWatch, LibraryEntry, WatchEvent, WatchPlace
+from renar_backend.models import EpisodeWatch, LibraryEntry, WatchEvent, WatchScreen
 from renar_backend.tmdb import watch_providers
 
 OLD = datetime(2015, 6, 1, 20, 0, tzinfo=UTC)
@@ -129,9 +129,10 @@ def test_finishing_a_film_after_a_newer_rewatch_keeps_the_first_watch_date(clien
 # ---------------------------------------------------------------------------
 
 
-def test_a_moment_that_names_a_place_keeps_it(client, alice):
+@pytest.mark.parametrize("place", [{"screen": WatchScreen.cinema}, {"provider_id": 8}], ids=["screen", "platform"])
+def test_a_moment_that_names_a_place_keeps_it(client, alice, place):
     film_id = _film(client, alice[1])
-    moment = WatchMoment(OLD, place=WatchPlace.cinema)
+    moment = WatchMoment(OLD, **place)
     with SessionLocal() as db:
         assert watch_places.with_inherited_place(db, film_id, moment) is moment
 
@@ -141,11 +142,11 @@ def test_an_episode_without_an_initial_event_gets_its_place_on_the_row_alone(cli
     show_id = _watched_episode(client, headers)
     _drop_initial_event(show_id)
     r = client.put(
-        f"/media/{show_id}/watch-place", json={"season": 1, "episode": 1, "place": "cinema"}, headers=headers
+        f"/media/{show_id}/watch-place", json={"season": 1, "episode": 1, "screen": "cinema"}, headers=headers
     )
     assert r.status_code == 200, r.text
     with SessionLocal() as db:
-        assert db.query(EpisodeWatch).filter_by(media_item_id=show_id).one().place == WatchPlace.cinema
+        assert db.query(EpisodeWatch).filter_by(media_item_id=show_id).one().screen == WatchScreen.cinema
 
 
 def test_an_unlisted_service_on_a_rewatch_event_is_422(client, alice, monkeypatch):
@@ -156,7 +157,7 @@ def test_an_unlisted_service_on_a_rewatch_event_is_422(client, alice, monkeypatc
         event_id = _initial_event(db, show_id).id
     r = client.put(
         f"/media/{show_id}/rewatch-events/{event_id}/place",
-        json={"place": "streaming", "provider_id": 999_004},
+        json={"provider_id": 999_004},
         headers=headers,
     )
     assert r.status_code == 422
@@ -167,6 +168,6 @@ def test_an_unlisted_service_on_a_rewatch_event_is_422(client, alice, monkeypatc
 def test_season_and_episode_come_together(client, alice, scope):
     _, headers = alice
     show_id = _watched_episode(client, headers)
-    r = client.put(f"/media/{show_id}/watch-place", json={**scope, "place": "tv"}, headers=headers)
+    r = client.put(f"/media/{show_id}/watch-place", json={**scope, "screen": "tv"}, headers=headers)
     assert r.status_code == 422
     assert r.json()["detail"] == "season and episode must be given together"

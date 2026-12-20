@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:01:03.240907
-Revised: 2026/12/14 03:43:42.680144
+Revised: 2026/12/20 17:56:52.977832
 
 The library export reads each watch's streaming service without a query per
 watch: the same number of statements however many watches and services there are."""
@@ -11,7 +11,7 @@ import pytest
 from _query_count import recorded_queries
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import EpisodeWatch, LibraryEntry, StreamingProvider, User, WatchEvent, WatchPlace
+from renar_backend.models import EpisodeWatch, LibraryEntry, StreamingProvider, User, WatchEvent, WatchScreen
 from renar_backend.users import export_library
 
 pytestmark = pytest.mark.regression
@@ -30,7 +30,7 @@ def _seed_watches(user_id: int, first_season: int, count: int) -> None:
                     media_item_id=entry.id,
                     season=first_season + n,
                     episode=1,
-                    place=WatchPlace.streaming,
+                    screen=WatchScreen.tv,
                     provider_id=provider.id,
                 )
             )
@@ -39,7 +39,7 @@ def _seed_watches(user_id: int, first_season: int, count: int) -> None:
                     media_item_id=entry.id,
                     season=first_season + n,
                     episode=1,
-                    place=WatchPlace.streaming,
+                    screen=WatchScreen.tv,
                     provider_id=provider.id,
                 )
             )

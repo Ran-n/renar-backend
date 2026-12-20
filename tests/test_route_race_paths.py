@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/15 12:08:53.097232
-Revised: 2026/12/15 15:21:43.460918
+Revised: 2026/12/20 17:56:54.339183
 
 Routes whose target goes away (or whose user's import starts) between the
 route's own check and its write: each answers like the target was missing
@@ -95,7 +95,7 @@ def test_placing_a_watch_removed_since_the_check_is_404(client, alice, monkeypat
     event_id = client.get(f"/media/{film['id']}/rewatch-events", headers=alice[1]).json()[0]["id"]
     monkeypatch.setattr(media, "set_film_place", _watch_gone)
     monkeypatch.setattr(media, "set_event_place", _watch_gone)
-    place = {"place": "disc"}
+    place = {"screen": "cinema"}
     assert client.put(f"/media/{film['id']}/watch-place", json=place, headers=alice[1]).status_code == 404
     path = f"/media/{film['id']}/rewatch-events/{event_id}/place"
     assert client.put(path, json=place, headers=alice[1]).status_code == 404

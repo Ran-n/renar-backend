@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 22:59:18.336796
-Revised: 2026/12/14 22:59:18.598080
+Revised: 2026/12/20 17:56:53.385171
 
 Regression tests for how imports count what they could not place: a TV Time film
 whose watch date cannot be read is counted as the entry it wrote and as an error,
@@ -16,7 +16,6 @@ import pytest
 from fastapi import HTTPException
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import WatchPlace
 from renar_backend.tmdb import watch_providers
 from renar_backend.tmdb.watch_providers import ProviderListUnavailable
 from renar_backend.users import renar_import_watches, tvtime_import
@@ -68,7 +67,7 @@ def test_a_film_already_in_the_library_with_an_unread_date_is_updated_and_an_err
         (False, "watches on a service TMDB does not list"),
     ],
 )
-def test_a_streaming_watch_names_why_its_service_was_not_stored(monkeypatch, outage, reason):
+def test_a_watch_names_why_its_service_was_not_stored(monkeypatch, outage, reason):
     def store(db, provider_id, name):
         if outage:
             raise ProviderListUnavailable("TMDB is down")
@@ -77,10 +76,7 @@ def test_a_streaming_watch_names_why_its_service_was_not_stored(monkeypatch, out
     monkeypatch.setattr(renar_import_watches, "store_provider", store)
     dropped: Counter[str] = Counter()
     with SessionLocal() as db:
-        place, provider_id = renar_import_watches._place_and_service(
-            db, {"place": "streaming", "provider_id": 8}, dropped
-        )
-    assert (place, provider_id) == (WatchPlace.other, None)
+        assert renar_import_watches._service(db, {"provider_id": 8}, dropped) is None
     assert dropped == Counter({reason: 1})
 
 

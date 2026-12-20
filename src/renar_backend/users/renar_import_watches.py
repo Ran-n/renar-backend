@@ -2,11 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.331554
-Revised: 2026/12/15 08:46:02.201020
+Revised: 2026/12/20 17:56:51.810599
 
 The watches of a library row in a Renar-export import: its episode watches,
 its rewatches (watch events, capped per import) and its season grades, each
-with the place it was watched and the streaming service it names (item 66).
+with the screen and the platform it was watched on (item 66).
 A watch read from a file is checked as a request would be; what is unusable is
 dropped (or kept, for a date) and counted in the import's tally.
 """
@@ -17,7 +17,8 @@ from datetime import UTC, datetime
 from sqlalchemy.orm import Session
 
 from ..constants import MAX_UTC_OFFSET_MINUTES
-from ..models import DateOrigin, EpisodeWatch, SeasonRating, WatchEvent, WatchPlace
+from ..models import DateOrigin, EpisodeWatch, SeasonRating, WatchEvent, WatchScreen
+from ..schemas.common import PG_INT32_MAX
 from ..tmdb.watch_providers import ProviderListUnavailable, store_provider
 from .import_limits import episode_number, season_number, valid_rating
 from .import_readers import json_objects, utc_stamp
@@ -54,44 +55,35 @@ def _origin(value: object, dropped: Counter[str]) -> DateOrigin | None:
         return None
 
 
-def _place(value: object) -> WatchPlace | None:
+def _screen_of(row: dict, dropped: Counter[str]) -> WatchScreen | None:
+    """What the watch was seen on (item 66); one the server doesn't know is left out and counted."""
+    if row.get("screen") is None:
+        return None
     try:
-        return WatchPlace(value)
-    except (ValueError, TypeError):
+        return WatchScreen(row["screen"])
+    except ValueError, TypeError:
+        dropped["watch screens not understood"] += 1
         return None
 
 
-def _place_and_service(db: Session, row: dict, dropped: Counter[str]) -> tuple[WatchPlace | None, int | None]:
-    """A watch's place and streaming service from the file (item 66). A service the
-    server doesn't know is added under TMDB's own name when TMDB lists its id; when TMDB
-    doesn't list it (or can't be asked), the watch's place becomes "other" and the count says why."""
-    if row.get("place") is None:
-        return None, None
-    place = _place(row.get("place"))
-    if place is None:
-        dropped["watch places not understood"] += 1
-        return None, None
-    if place != WatchPlace.streaming:
-        return place, None
-    return _streaming_service(db, row, dropped)
-
-
-def _streaming_service(db: Session, row: dict, dropped: Counter[str]) -> tuple[WatchPlace, int | None]:
-    """A streaming watch's service: stored under TMDB's own name, never the file's (the row is shared
-    by every account). A watch whose service is unusable, unlisted or unanswered is kept as "other"."""
+def _service(db: Session, row: dict, dropped: Counter[str]) -> int | None:
+    """A watch's platform: stored under TMDB's own name, never the file's (the row is shared by every
+    account). The watch is kept without it, and counted, when it is unusable, unlisted or unanswered."""
     provider_id = row.get("provider_id")
-    if isinstance(provider_id, bool) or not isinstance(provider_id, int) or provider_id < 1:
-        dropped["streaming watches without a usable service"] += 1
-        return WatchPlace.other, None
+    if provider_id is None:
+        return None
+    if isinstance(provider_id, bool) or not isinstance(provider_id, int) or not 1 <= provider_id <= PG_INT32_MAX:
+        dropped["watches without a usable service"] += 1
+        return None
     try:
         listed = store_provider(db, provider_id, "")
     except ProviderListUnavailable:
         dropped["watches on a service TMDB could not be asked about"] += 1
-        return WatchPlace.other, None
+        return None
     if listed is None:
         dropped["watches on a service TMDB does not list"] += 1
-        return WatchPlace.other, None
-    return WatchPlace.streaming, provider_id
+        return None
+    return provider_id
 
 
 def _event_key(row: dict, dropped: Counter[str]) -> tuple | None:
@@ -116,7 +108,7 @@ def _event_key(row: dict, dropped: Counter[str]) -> tuple | None:
 def _event_fields(db: Session, row: dict, key: tuple, *, dropped: Counter[str]) -> dict:
     """The columns of the WatchEvent an exported row makes, beside its entry."""
     season_no, episode_no, watched_at = key
-    place, provider_id = _place_and_service(db, row, dropped)
+    screen, provider_id = _screen_of(row, dropped), _service(db, row, dropped)
     return {
         "season": season_no,
         "episode": episode_no,
@@ -125,7 +117,7 @@ def _event_fields(db: Session, row: dict, key: tuple, *, dropped: Counter[str]) 
         "is_initial": True if row.get("is_first_watch") is True else None,
         "utc_offset_minutes": _utc_offset(row.get("utc_offset_minutes")),
         "date_origin": _origin(row.get("date_origin"), dropped),
-        "place": place,
+        "screen": screen,
         "provider_id": provider_id,
     }
 
@@ -170,7 +162,7 @@ class WatchImport:
         return len(seen) - before
 
     def _episode(self, item_id: int, key: tuple, row: dict) -> EpisodeWatch:
-        place, provider_id = _place_and_service(self.db, row, self.dropped)
+        screen, provider_id = _screen_of(row, self.dropped), _service(self.db, row, self.dropped)
         return EpisodeWatch(
             media_item_id=item_id,
             season=key[0],
@@ -179,7 +171,7 @@ class WatchImport:
             watched_at=_watched_at(row.get("watched_at"), self.dropped),
             utc_offset_minutes=_utc_offset(row.get("utc_offset_minutes")),
             date_origin=_origin(row.get("date_origin"), self.dropped),
-            place=place,
+            screen=screen,
             provider_id=provider_id,
         )
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.747998
-Revised: 2026/12/14 18:40:22.011437
+Revised: 2026/12/20 17:56:54.115749
 
 The Renar-export import's guards: comment ids that
 can't key a reply are dropped and counted, not a crash; dates are UTC and an
@@ -138,7 +138,7 @@ def test_a_streaming_service_is_stored_under_the_catalog_name_not_the_files(clie
         "ref": "555",
         "title": "Dark",
         "status": "watching",
-        "episode_watches": [{"season": 1, "episode": 1, "place": "streaming", "provider_id": 8, "provider_name": name}],
+        "episode_watches": [{"season": 1, "episode": 1, "screen": "tv", "provider_id": 8, "provider_name": name}],
     }
     summary = _import_into(client, _library_7z([row]), headers)
     assert summary["episodes"] == 1

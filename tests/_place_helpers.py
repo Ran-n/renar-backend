@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:56.798621
-Revised: 2026/12/10 11:31:16.621163
+Revised: 2026/12/20 17:56:52.229773
 
 Shared fixtures for the item-66 place transfer tests.
 """
@@ -42,13 +42,13 @@ def episode_places(user_id: int) -> list[tuple[str | None, int | None]]:
     db = SessionLocal()
     try:
         rows = (
-            db.query(EpisodeWatch.place, EpisodeWatch.provider_id)
+            db.query(EpisodeWatch.screen, EpisodeWatch.provider_id)
             .join(LibraryEntry, LibraryEntry.id == EpisodeWatch.media_item_id)
             .filter(LibraryEntry.user_id == user_id)
             .order_by(EpisodeWatch.season, EpisodeWatch.episode)
             .all()
         )
-        return [(place.value if place is not None else None, pid) for place, pid in rows]
+        return [(screen.value if screen is not None else None, pid) for screen, pid in rows]
     finally:
         db.close()
 

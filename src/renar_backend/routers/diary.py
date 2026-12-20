@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.482192
-Revised: 2026/12/15 10:24:28.440121
+Revised: 2026/12/20 17:56:48.944608
 
 Diary: the caller's watch log, newest first — every watched episode, every
 watched film and every finished book, each with its date and its rating.
@@ -87,7 +87,7 @@ def _episode_watches(user_id: int):
             EpisodeWatch.id.label("row_id"),
             EpisodeWatch.utc_offset_minutes.label("utc_offset_minutes"),
             EpisodeWatch.date_origin.label("date_origin"),
-            EpisodeWatch.place.label("place"),
+            EpisodeWatch.screen.label("screen"),
             EpisodeWatch.provider_id.label("provider_id"),
         )
         .join(LibraryEntry, LibraryEntry.id == EpisodeWatch.media_item_id)
@@ -110,7 +110,7 @@ def _whole_item_watches(user_id: int, kind: str):
     )
     newest_event_offset = newest_event.scalar_subquery()
     newest_event_origin = newest_event.with_only_columns(WatchEvent.date_origin).scalar_subquery()
-    newest_event_place = newest_event.with_only_columns(WatchEvent.place).scalar_subquery()
+    newest_event_screen = newest_event.with_only_columns(WatchEvent.screen).scalar_subquery()
     newest_event_provider = newest_event.with_only_columns(WatchEvent.provider_id).scalar_subquery()
     return (
         select(
@@ -123,7 +123,7 @@ def _whole_item_watches(user_id: int, kind: str):
             LibraryEntry.id.label("row_id"),
             newest_event_offset.label("utc_offset_minutes"),
             newest_event_origin.label("date_origin"),
-            newest_event_place.label("place"),
+            newest_event_screen.label("screen"),
             newest_event_provider.label("provider_id"),
         )
         .join(Title, Title.id == LibraryEntry.title_id)
@@ -257,7 +257,7 @@ def _diary_item(row, entry: LibraryEntry, translations: dict[int, str], *, episo
         "watched_at": row.watched_at,
         "utc_offset_minutes": row.utc_offset_minutes,
         "date_origin": row.date_origin,
-        "place": row.place,
+        "screen": row.screen,
         "provider_id": row.provider_id,
         "rating": row.rating,
         "season": row.season,

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.128466
-Revised: 2026/12/14 03:43:40.941593
+Revised: 2026/12/20 17:56:51.357567
 
 The library part of a personal-data export (users/export.py): the tracked
 titles with their watches, ratings and custom images. See export_data.py for
@@ -18,11 +18,10 @@ from .export_format import image_ref, iso, title_ref
 
 
 def _place_fields(watch) -> dict:
-    """Where a watch happened (item 66): the place, and the streaming service's id and name
-    (both null unless the place is streaming)."""
+    """Where a watch happened (item 66): the screen, and the platform's id and name."""
     provider = watch.provider
     return {
-        "place": watch.place,
+        "screen": watch.screen,
         "provider_id": watch.provider_id,
         "provider_name": provider.name if provider is not None else None,
     }

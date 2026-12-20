@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.855507
-Revised: 2026/12/10 11:30:59.183636
+Revised: 2026/12/20 17:56:53.748975
 
 The library.json contract (item 61): a checked-in golden file, built from hand-made fixed
 rows, pins every watch field the export writes (dates, clocks, origins, places, status
@@ -36,7 +36,7 @@ from renar_backend.models import (
     Title,
     User,
     WatchEvent,
-    WatchPlace,
+    WatchScreen,
     WatchStatus,
 )
 from renar_backend.users import export_format
@@ -44,7 +44,7 @@ from renar_backend.users.export_library import library, library_entries
 
 pytestmark = [pytest.mark.contract, pytest.mark.regression]
 
-GOLDEN = Path(__file__).parent / "golden" / "export_v2" / "library.json"
+GOLDEN = Path(__file__).parent / "golden" / "export_v3" / "library.json"
 VOLATILE = ("added_at", "updated_at")
 NETFLIX = 8
 
@@ -68,7 +68,7 @@ def _film(db, user_id: int) -> None:
             rating=70,
             utc_offset_minutes=60,
             date_origin=DateOrigin.imported,
-            place=WatchPlace.cinema,
+            screen=WatchScreen.cinema,
         ),
         WatchEvent(
             media_item_id=entry.id,
@@ -76,7 +76,6 @@ def _film(db, user_id: int) -> None:
             rating=80,
             utc_offset_minutes=-300,
             date_origin=DateOrigin.edited,
-            place=WatchPlace.streaming,
             provider_id=NETFLIX,
         ),
     ])
@@ -106,7 +105,6 @@ def _show(db, user_id: int) -> None:
             watched_at=_at(2),
             utc_offset_minutes=120,
             date_origin=DateOrigin.marked,
-            place=WatchPlace.streaming,
             provider_id=NETFLIX,
         ),
         EpisodeWatch(
@@ -115,7 +113,8 @@ def _show(db, user_id: int) -> None:
             episode=2,
             watched_at=_at(3),
             date_origin=DateOrigin.bulk,
-            place=WatchPlace.tv,
+            screen=WatchScreen.tv,
+            provider_id=NETFLIX,
         ),
     ])
     entry.last_watched_at = _at(3)

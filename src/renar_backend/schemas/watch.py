@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:54.476420
-Revised: 2026/12/10 05:50:17.298405
+Revised: 2026/12/20 17:56:50.523954
 
 Rewatch, rating batch, import, export, upcoming and diary schemas.
 """
@@ -12,7 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
-from ..models import DateOrigin, MediaType, WatchPlace, WatchStatus
+from ..models import DateOrigin, MediaType, WatchScreen, WatchStatus
 from .common import PG_INT32_MAX
 from .media import RatingsSummaryOut, WatchDateSet
 
@@ -58,8 +58,8 @@ class WatchEventOut(BaseModel):
     is_initial: bool
     utc_offset_minutes: int | None = None  # the caller's clock for this watch; null when unknown
     date_origin: DateOrigin | None = None  # how the date came about; null when unknown (item 61)
-    place: WatchPlace | None = None  # where it was watched; null when not said (item 66)
-    provider_id: int | None = None  # the streaming service, with place "streaming" only
+    screen: WatchScreen | None = None  # what it was watched on; null when not said (item 66)
+    provider_id: int | None = None  # the platform it came from (GET /streaming/providers)
 
 
 class StatusChangeOut(BaseModel):
@@ -172,8 +172,8 @@ class DiaryEntryOut(BaseModel):
     watched_at: datetime
     utc_offset_minutes: int | None = None  # the watch's own clock; null when unknown
     date_origin: DateOrigin | None = None  # how the date came about; null when unknown (item 61)
-    place: WatchPlace | None = None  # where it was watched; null when not said (item 66)
-    provider_id: int | None = None  # the streaming service, with place "streaming" only
+    screen: WatchScreen | None = None  # what it was watched on; null when not said (item 66)
+    provider_id: int | None = None  # the platform it came from (GET /streaming/providers)
     rating: int | None = None
     season: int | None = None
     episode: int | None = None

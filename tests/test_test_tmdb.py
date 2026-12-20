@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/11 14:46:56.884756
-Revised: 2026/12/13 10:35:14.835624
+Revised: 2026/12/20 17:56:54.538792
 
 
 The test-only TMDB answers (renar_backend/_test_tmdb.py, TODO 65): the fixed film and series, their Wikidata
@@ -255,8 +255,9 @@ def test_the_watch_provider_lists_offer_three_invented_services(fixed_tmdb):
     movie = tmdb_http.tmdb_get("/watch/providers/movie")["results"]
     series_list = tmdb_http.tmdb_get("/watch/providers/tv")["results"]
     assert movie == series_list
-    assert [p["provider_name"] for p in movie] == ["Fixture Stream", "Fixture Cinema Pass", "Fixture Video Hub"]
-    assert [p["provider_id"] for p in movie] == [9001, 9002, 9003]
+    assert [p["provider_name"] for p in movie[:3]] == ["Fixture Stream", "Fixture Cinema Pass", "Fixture Video Hub"]
+    assert [p["provider_id"] for p in movie[:3]] == [9001, 9002, 9003]
+    assert len({p["provider_id"] for p in movie}) == len(movie)
 
 
 def test_a_service_logo_is_a_png_from_the_image_route(fixed_tmdb):

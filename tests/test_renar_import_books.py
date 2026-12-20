@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:18:14.443482
-Revised: 2026/12/14 03:05:56.738009
+Revised: 2026/12/20 17:56:54.005489
 
 Books through a Renar export and re-import (item 83): a book comes back as
 the same Open Library work with its authors, page count, pages read, own
@@ -34,7 +34,7 @@ _EDITION = {
 
 
 def _row(**fields) -> dict:
-    """A book row of the export (format 2): its ref is the work id, its authors and edition neutral too."""
+    """A book row of the export (format 3): its ref is the work id, its authors and edition neutral too."""
     edition = fields.pop("edition", None)
     if "tmdb_id" in fields:
         fields["ref"] = str(fields.pop("tmdb_id"))

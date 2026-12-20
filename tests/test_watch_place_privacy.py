@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:48:33.020996
-Revised: 2026/12/01 10:48:33.020996
+Revised: 2026/12/20 17:56:55.572625
 
 Item 66: a watch's place and streaming service are private to the owner, and are removed with the
 account. Other users' library, profile and feed never carry them."""
@@ -34,7 +34,7 @@ def _placed_show(client, headers) -> int:
     client.put(f"/media/{show['id']}/episodes/1/1", json={"watched": True}, headers=headers)
     r = client.put(
         f"/media/{show['id']}/watch-place",
-        json={"season": 1, "episode": 1, "place": "streaming", "provider_id": SERVICE},
+        json={"season": 1, "episode": 1, "screen": "tv", "provider_id": SERVICE},
         headers=headers,
     )
     assert r.status_code == 200, r.text
@@ -48,14 +48,14 @@ def test_other_users_library_profile_and_feed_never_show_the_place(client, alice
     item_id = _placed_show(client, alice_headers)
     # the owner sees it
     own = client.get(f"/media/{item_id}/rewatch-events", params={"season": 1, "episode": 1}, headers=alice_headers)
-    assert own.json()[0]["place"] == "streaming"
+    assert own.json()[0]["screen"] == "tv"
     # bob sees alice's library, profile and feed, and none of them carries a place or service
     media = client.get(f"/users/{alice_user['id']}/media", headers=bob_headers)
     assert media.status_code == 200, media.text
     profile = client.get(f"/users/{alice_user['id']}", headers=bob_headers)
     feed = client.get("/feed", headers=bob_headers)
     for response in (media, profile, feed):
-        assert '"place"' not in response.text
+        assert '"screen"' not in response.text
         assert '"provider_id"' not in response.text
         assert "Private Service" not in response.text
 
@@ -66,7 +66,7 @@ def test_deleting_the_account_removes_its_watch_places_but_keeps_the_service(cli
     _placed_show(client, alice_headers)
     db = SessionLocal()
     try:
-        assert db.query(EpisodeWatch).filter(EpisodeWatch.place.isnot(None)).count() >= 1
+        assert db.query(EpisodeWatch).filter(EpisodeWatch.screen.isnot(None)).count() >= 1
     finally:
         db.close()
     hard_delete(alice_user["id"])

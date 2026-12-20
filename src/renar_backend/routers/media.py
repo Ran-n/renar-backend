@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/15 15:21:36.827065
+Revised: 2026/12/20 17:56:49.193200
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -74,7 +74,6 @@ from ..models import (
     TmdbCache,
     User,
     WatchEvent,
-    WatchPlace,
     WatchStatus,
     prefetch_episode_cache,
     utc_today,
@@ -1172,7 +1171,7 @@ def list_episodes(
                 "rewatch_count": rewatch_counts.get((w.season, w.episode), 0),
                 "watched_at": w.watched_at,
                 "utc_offset_minutes": w.utc_offset_minutes,
-                "place": w.place,
+                "screen": w.screen,
                 "provider_id": w.provider_id,
             }
             for w in watches
@@ -1333,7 +1332,7 @@ def list_rewatch_events(
             "is_initial": bool(e.is_initial),
             "utc_offset_minutes": e.utc_offset_minutes,
             "date_origin": e.date_origin,
-            "place": e.place,
+            "screen": e.screen,
             "provider_id": e.provider_id,
         }
         for e in events
@@ -1458,7 +1457,7 @@ def _store_picked_service(db: Session, data: WatchPlaceSet) -> None:
     """A service picked from GET /streaming/providers is stored the first time a watch names
     it, so check_service finds it; an id TMDB doesn't list stays unknown (422 there). Called
     only after the request's own refusals and 404s, so a refused request asks TMDB nothing."""
-    if data.place == WatchPlace.streaming and data.provider_id is not None:
+    if data.provider_id is not None:
         watch_providers.ensure_listed_provider(db, data.provider_id)
 
 
@@ -1495,9 +1494,10 @@ def set_watch_place(
     _store_picked_service(db, data)
     try:
         if data.season is None:
-            set_film_place(db, item, where=Placement(data.place, data.provider_id))
+            set_film_place(db, item, where=Placement(data.screen, data.provider_id))
         else:
-            set_episode_place(db, item, Scope(data.season, data.episode), where=Placement(data.place, data.provider_id))
+            where = Placement(data.screen, data.provider_id)
+            set_episode_place(db, item, Scope(data.season, data.episode), where=where)
     except WatchNotFound as exc:  # removed since the check above by a write that took no entry lock
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
@@ -1522,14 +1522,14 @@ def set_rewatch_event_place(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Where one watch-through happened. `place: null` clears it. Another user's or a
+    """Where one watch-through happened. Nulls clear it. Another user's or a
     missing event is a 404."""
     item = _get_owned_item(item_id, user, db)
     _lock_entry(item, db)
     _refuse_unmade_event(db, item, event_id)
     _store_picked_service(db, data)
     try:
-        set_event_place(db, item, event_id, where=Placement(data.place, data.provider_id))
+        set_event_place(db, item, event_id, where=Placement(data.screen, data.provider_id))
     except WatchNotFound as exc:  # removed since the check above by a write that took no entry lock
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from exc
     except WatchPlaceError as exc:
@@ -1698,7 +1698,7 @@ def _watch_event(item: LibraryEntry, scope: Scope, moment: WatchMoment, *, is_in
         utc_offset_minutes=moment.utc_offset_minutes,
         date_origin=moment.origin,
         is_initial=True if is_initial else None,
-        place=moment.place,
+        screen=moment.screen,
         provider_id=moment.provider_id,
     )
 
@@ -1714,7 +1714,7 @@ def _mark_episode(db: Session, item: LibraryEntry, scope: Scope, *, moment: Watc
             watched_at=moment.watched_at,
             utc_offset_minutes=moment.utc_offset_minutes,
             date_origin=moment.origin,
-            place=moment.place,
+            screen=moment.screen,
             provider_id=moment.provider_id,
         )
     )
