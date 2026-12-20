@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/19 23:05:07.142977
+Revised: 2026/12/20 22:42:32.679040
 """
 
 import asyncio
@@ -190,8 +190,8 @@ def install_middleware(target: FastAPI, abuse_guard: type[AbuseGuardMiddleware] 
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-UTC-Offset"],
-        # GET /media's page size after the plan cap (routers/media.py)
-        expose_headers=["X-Page-Size"],
+        # GET /media's page size after the plan cap (routers/media.py); a stored-copy answer of /streaming/providers
+        expose_headers=["X-Page-Size", "X-Catalog-Partial"],
     )
 
 

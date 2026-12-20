@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/20 21:49:11.504284
+Revised: 2026/12/20 22:42:32.821971
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
@@ -14,6 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
+from renar_backend.config import settings
 from renar_backend.database import SessionLocal
 from renar_backend.models import StreamingProvider
 from renar_backend.tmdb import watch_providers
@@ -206,6 +207,7 @@ def test_tmdb_down_serves_the_stored_services(client, alice, monkeypatch):
     ids = [p["id"] for p in r.json()]
     assert 8701 in ids and {own.id for own in OWN_SERVICES} <= set(ids)
     assert len(ids) == len(set(ids))
+    assert r.headers["X-Catalog-Partial"] == "1"  # the app asks again rather than keep this list
 
 
 def test_tmdb_down_with_nothing_stored_still_lists_the_other_platforms(client, alice, monkeypatch):
@@ -223,6 +225,19 @@ def test_tmdb_down_with_nothing_stored_still_lists_the_other_platforms(client, a
     r = client.get("/streaming/providers", headers=headers)
     assert r.status_code == 200, r.text
     assert [p["own"] for p in r.json()] == [own.mark for own in OWN_SERVICES]
+
+
+def test_a_full_answer_is_not_marked_partial(client, alice):
+    _, headers = alice
+    r = client.get("/streaming/providers", headers=headers)
+    assert r.status_code == 200, r.text
+    assert "X-Catalog-Partial" not in r.headers
+
+
+def test_the_partial_mark_is_readable_by_the_web_app(client, alice):
+    _, headers = alice
+    r = client.get("/streaming/providers", headers={**headers, "Origin": settings.cors_origins[0]})
+    assert "x-catalog-partial" in r.headers.get("access-control-expose-headers", "").lower()
 
 
 def test_signed_out_is_refused(client):
