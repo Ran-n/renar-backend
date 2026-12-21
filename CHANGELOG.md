@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/20 22:42:32.564784
++ Revised: 	2026/12/21 01:39:07.306969
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.30.0] - 2026-12-21
 
 ### Fixed
 - `GET /catalog/search`, `/trending` and `/popular` answer `vote_average` and `vote_count` again, which 0.29.0 left out: Explore had no grade for a title nobody on Renar has rated
