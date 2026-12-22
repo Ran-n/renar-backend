@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/06 21:49:33.860921
-Revised: 2026/12/10 02:51:24.707033
+Revised: 2026/12/22 17:53:27.457293
 
 Account command-line tools for the server's operator, run on the server host
 (over SSH on prod). Each calls the function the admin panel's button calls.
@@ -17,8 +17,10 @@ readdresses an account (``--reason`` makes a rename a moderation measure),
 ``user-delete <username>`` deletes it and all its data after the username is
 typed again (``--yes`` for scripts), ``user-cancel-deletion`` stops a
 pending self-deletion and ``user-reset-onboarding`` shows the welcome
-screens again. A refusal (an unknown name, a detail the form would refuse,
-the last admin) exits 1 with the reason.
+screens again. ``user-list`` shows every account with what it holds
+(``--unused`` only those with nothing and no role, the test accounts to
+tidy). A refusal (an unknown name, a detail the form would refuse, the last
+admin) exits 1 with the reason.
 
 Output goes through ``sys.stdout.write``: it is the command's result, not a
 log line. A refusal is one line on stderr.
@@ -146,9 +148,43 @@ def reset_onboarding_main(argv: list[str] | None = None) -> int:
     return cli.run("user-reset-onboarding", act)
 
 
+def list_main(argv: list[str] | None = None) -> int:
+    parser = cli.parser("user-list", "List every account with its activity.")
+    parser.add_argument(
+        "--unused", action="store_true", help="only accounts with no title, review, comment or list and no role"
+    )
+    args = parser.parse_args(argv)
+    return cli.run("user-list", lambda db: _listing(db, unused_only=args.unused))
+
+
+def _flags(row) -> str:
+    marks = [row.role or "", "" if row.email_confirmed else "unconfirmed", "banned" if row.banned else ""]
+    marks.append("deleting" if row.deletion_pending else "")
+    return " ".join(mark for mark in marks if mark)
+
+
+def _listing(db: Session, *, unused_only: bool) -> str:
+    from .users import account_listing
+
+    rows = [row for row in account_listing.listing(db) if row.unused or not unused_only]
+    if not rows:
+        return "No unused account." if unused_only else "No account."
+    width = max(8, *(len(row.username) for row in rows))
+    head = f"{'id':>6}  {'username':<{width}}  created     active      titles reviews comments lists logins  flags"
+    lines = [head]
+    for row in rows:
+        active = f"{row.last_active_at:%Y-%m-%d}" if row.last_active_at else "never"
+        lines.append(
+            f"{row.id:>6}  {row.username:<{width}}  {row.created_at:%Y-%m-%d}  {active:<10}  "
+            f"{row.titles:>6} {row.reviews:>7} {row.comments:>8} {row.lists:>5} {row.logins:>6}  {_flags(row)}".rstrip()
+        )
+    return "\n".join(lines)
+
+
 create = cli.entry(create_main)
 password = cli.entry(password_main)
 edit = cli.entry(edit_main)
 delete = cli.entry(delete_main)
 cancel_deletion = cli.entry(cancel_deletion_main)
 reset_onboarding = cli.entry(reset_onboarding_main)
+list_users = cli.entry(list_main)

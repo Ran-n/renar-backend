@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/20 22:42:32.491449
++ Revised: 	2026/12/22 17:53:28.903492
 -->
 
 # Renar Backend
@@ -526,6 +526,7 @@ unban needs a restart.
 | `user-create` | Make an account with the register form's rules but none of a stranger's gates (human check, invite, closed registration, e-mailed code); the address counts as confirmed (shown as bypassed), no Terms acceptance is recorded | `uv run user-create ada ada@example.com` |
 | `user-password` | Set a new password (paired admin phones go with the old one) | `uv run user-password ada --generate-password` |
 | `user-edit` | Change the username and/or e-mail; with `--reason` a rename is a moderation measure | `uv run user-edit ada --username ada_l` |
+| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `uv run user-list --unused` |
 | `user-delete` | Delete the account and all its data; with `--reason` it is closed for a breach; never the last admin | `uv run user-delete ada --reason spam` |
 | `user-cancel-deletion` | Stop a pending self-deletion | `uv run user-cancel-deletion ada` |
 | `user-reset-onboarding` | Show the welcome screens again | `uv run user-reset-onboarding ada` |

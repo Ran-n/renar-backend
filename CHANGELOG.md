@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/21 01:39:07.306969
++ Revised: 	2026/12/22 17:53:30.378752
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- `uv run user-list` shows every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only the accounts holding nothing and with no role
 
 ## [0.30.0] - 2026-12-21
 

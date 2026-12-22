@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:43:48.671344
-Revised: 2026/12/10 02:43:48.671344
+Revised: 2026/12/22 17:53:28.680320
 
 The server's account commands (user_cli.py) on the real
 Postgres test schema: each changes the rows its admin panel button changes,
@@ -196,3 +196,50 @@ def test_an_unknown_username_is_refused(capsys, main, prog):
     argv = ["nobody", "--email", "x@example.com"] if prog == "user-edit" else ["nobody"]
     assert main(argv) == 1
     assert refusal(capsys, prog) == "no account is called 'nobody'"
+
+
+# ---------- user-list ----------
+
+
+def _library_entry(username: str) -> None:
+    from _correction_helpers import make_entry, make_show
+
+    with SessionLocal() as db:
+        make_entry(db, db.query(User).filter(User.username == username).one(), make_show(db, "Show", 30, episodes=[30]))
+        db.commit()
+
+
+def test_list_shows_every_account_with_its_activity_and_role(client, alice, bob, ada, capsys):
+    _library_entry("alice")
+    _set("bob", banned=True, email_confirmed=False)
+    assert user_cli.list_main([]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].split()[:3] == ["id", "username", "created"]
+    rows = {line.split()[1]: line for line in lines[1:]}
+    assert set(rows) == {"alice", "bob", "ada"}
+    assert rows["alice"].split()[4] == "1"  # one title in the library
+    assert rows["bob"].endswith("unconfirmed banned")
+    assert rows["ada"].endswith("admin")
+
+
+def test_list_unused_leaves_out_accounts_holding_data_or_a_role(client, alice, bob, ada, capsys):
+    _library_entry("alice")
+    assert user_cli.list_main(["--unused"]) == 0
+    names = [line.split()[1] for line in capsys.readouterr().out.splitlines()[1:]]
+    assert names == ["bob"]
+
+
+def test_list_unused_with_none_says_so(client, ada, capsys):
+    assert user_cli.list_main(["--unused"]) == 0
+    assert capsys.readouterr().out.strip() == "No unused account."
+
+
+def test_list_database_error_is_one_line(client, monkeypatch, capsys):
+    from sqlalchemy.exc import OperationalError
+
+    def _down(*args, **kwargs):
+        raise OperationalError("SELECT 1", {}, Exception("server closed the connection"))
+
+    monkeypatch.setattr("renar_backend.users.account_listing.listing", _down)
+    assert user_cli.list_main([]) == 1
+    assert "server closed the connection" in refusal(capsys, "user-list")
