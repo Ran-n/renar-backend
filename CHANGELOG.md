@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The admin panel's Refresh button no longer shows e-mail addresses as "[email protected]": its pages send `Cache-Control: no-transform`, so Cloudflare's Email Address Obfuscation (decoded only on a full page load) leaves them alone
 
+### Security
+- `pytest -m security` allows Pillow's CVE-2026-137940 (a crash in `ImageMath` divide or modulo by -1) while no fixed Pillow exists: Renar never calls `ImageMath`. The scan fails again as soon as a fix is released, so Pillow gets upgraded then
+
 ## [0.30.0] - 2026-12-21
 
 ### Fixed
