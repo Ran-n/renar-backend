@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import jwt
 import pytest
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
 from renar_backend import site_settings
@@ -567,6 +568,10 @@ def make_headers_client() -> TestClient:
     def admin_page():
         return {"ok": True}
 
+    @app.get("/admin/secret")
+    def admin_no_store():
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
+
     @app.get("/titles")
     def api_route():
         return {"ok": True}
@@ -589,6 +594,17 @@ def test_admin_referrer_policy_preserves_origin_header():
     rejects them (regression: every admin POST answered 403)."""
     r = make_headers_client().get("/admin/users")
     assert r.headers["Referrer-Policy"] == "same-origin"
+
+
+def test_admin_pages_forbid_proxy_rewrites():
+    """Regression: Cloudflare's Email Address Obfuscation turned addresses
+    into "[email protected]", decoded only on page load, so the Refresh
+    button's swapped-in table showed the placeholder. `no-transform` turns
+    it off; an existing Cache-Control value is kept."""
+    client = make_headers_client()
+    assert client.get("/admin/users").headers["Cache-Control"] == "no-transform"
+    assert client.get("/admin/secret").headers["Cache-Control"] == "no-store, no-transform"
+    assert "Cache-Control" not in client.get("/titles").headers
 
 
 def test_account_deletion_page_referrer_policy_preserves_origin_header():

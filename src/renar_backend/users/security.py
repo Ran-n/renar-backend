@@ -863,6 +863,11 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     POSTs — which OriginCheckMiddleware (rightly) rejects. `same-origin`
     still keeps the referrer from leaking off-site. The account-deletion page
     posts a form back to itself, so it gets `same-origin` for the same reason.
+
+    The admin panel's replies also carry `Cache-Control: no-transform`, which
+    stops Cloudflare rewriting them: its Email Address Obfuscation turns every
+    address into "[email protected]" plus a script that decodes them on page
+    load only, so a table the Refresh button swaps in kept the placeholder.
     """
 
     async def dispatch(self, request: Request, call_next):
@@ -871,6 +876,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         if is_admin_path(request.url.path):
             response.headers["Referrer-Policy"] = "same-origin"
+            _forbid_proxy_rewrites(response)
             response.headers["Content-Security-Policy"] = (
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; "
                 "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
@@ -903,6 +909,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             response.headers["Content-Security-Policy"] = f"default-src 'none';{images} frame-ancestors 'none'"
         response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
+
+
+def _forbid_proxy_rewrites(response: Response) -> None:
+    """Add `no-transform` to the reply's Cache-Control, keeping what it had."""
+    current = response.headers.get("Cache-Control", "")
+    if "no-transform" not in current:
+        response.headers["Cache-Control"] = f"{current}, no-transform" if current else "no-transform"
 
 
 _UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
