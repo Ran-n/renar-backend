@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.31.0] - 2026-12-23
+
 ### Added
 - `uv run user-list` shows every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only the accounts holding nothing and with no role
 
