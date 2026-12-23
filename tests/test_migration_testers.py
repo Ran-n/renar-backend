@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:07:54.988466
-Revised: 2026/12/23 13:31:52.120969
+Revised: 2026/12/23 13:58:21.418619
 
-Migration 8c3f0e6b21d7 (testers): existing accounts aren't testers; downgrade
+Migration b41d7e29c5a0 (testers): existing accounts aren't testers; downgrade
 drops the list and the mark and upgrade brings both back empty.
 """
 
@@ -13,7 +13,7 @@ import pytest
 pytestmark = pytest.mark.regression
 
 _BEFORE = "8c3f1a6e2d97"
-_AFTER = "8c3f0e6b21d7"
+_AFTER = "b41d7e29c5a0"
 
 
 def test_accounts_start_without_the_mark_and_downgrade_drops_it(scratch):

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 13:31:51.761085
++ Revised: 	2026/12/23 13:58:21.568617
 -->
 
 # Changelog
@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
 - `GET /upcoming` is paged the same way instead of answering the whole library at once
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
-- `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), and testers have their list and mark (`8c3f0e6b21d7`)
+- `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), and testers have their list and mark (`b41d7e29c5a0`)
 - The reviewer whitelist check (`social/reviewers.py`) and the picture size limits (`media/image_utils.py`) moved out of the routes, for the import to share
 
 ### Fixed

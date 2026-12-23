@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 13:31:51.897612
++ Revised: 	2026/12/23 13:58:21.537570
 -->
 
 # Design decisions
@@ -4037,6 +4037,8 @@ then deletes the row, sets `premium_until` to `PREMIUM_FOREVER` and stamps `user
   could register it first and take the gift.
 - **The row goes when it is claimed**, so an address gives the perks once even if its account later moves to another
   one, and the list holds no address longer than it needs.
+- **Deleting the account gives the perks up.** Putting the address back on the list would keep a deleted account's
+  e-mail, which the privacy policy rules out; `tester-add` gives them again to someone who comes back.
 - **The mark is its own field**, `is_tester` in every payload `flair()` feeds, not a value of `User.badge`: that badge
   shows one mark and disappears when premium lapses, and this one is a thank-you that stays. It isn't an achievement
   badge either (`docs/badges-and-wrapped.md`): nobody can earn it later.

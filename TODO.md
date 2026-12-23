@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 13:31:51.836071
++ Revised: 	2026/12/23 13:58:21.496779
 -->
 
 # TODO
@@ -718,7 +718,7 @@ beforehand.
   `episode_custom_stills`, `follows`, `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`,
   `review_reports`, `review_whitelist`, `comments`, `comment_likes`, `comment_reports`, `notifications`,
   `import_jobs`, `export_jobs`, `invite_codes`, `email_confirmation_codes`, `login_events`, `released_usernames`,
-  `moderation_decisions`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
+  `moderation_decisions`, `tester_invites`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
   stats (`endpoint_stats`, `request_days`), `app_counters` reset, and the uploaded user images and stored exports on
   disk.
 - The closed-test testers keep their thank-you: they were promised lifetime premium and the tester mark (owner,

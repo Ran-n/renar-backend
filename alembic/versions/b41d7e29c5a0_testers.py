@@ -2,11 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:07:54.936534
-Revised: 2026/12/23 13:31:52.089334
+Revised: 2026/12/23 13:58:21.389206
 
 closed-test testers: the addresses waiting for an account, and when an account got the tester perks
 
-Revision ID: 8c3f0e6b21d7
+Revision ID: b41d7e29c5a0
 Revises: 8c3f1a6e2d97
 """
 
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "8c3f0e6b21d7"
+revision: str = "b41d7e29c5a0"
 down_revision: str | Sequence[str] | None = "8c3f1a6e2d97"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None

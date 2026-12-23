@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:07:54.961964
-Revised: 2026/12/23 13:07:54.961964
+Revised: 2026/12/23 13:58:21.457385
 
 The closed-test tester perks (users/testers.py) through the real sign-up, address
 change and server commands: only a proved address on the list gives lifetime
@@ -177,6 +177,12 @@ def test_the_mark_shows_beside_a_comment(client, alice, bob):
     listed = client.get("/comments", params=thread, headers=bob[1]).json()
     comments = listed if isinstance(listed, list) else listed["comments"]
     assert {c["username"]: c["is_tester"] for c in comments} == {"alice": True, "bob": False}
+
+
+def test_the_admin_panel_names_a_tester(client, admin_enabled, alice, bob):
+    tester_cli.add_main(["alice@example.com"])
+    shown = [client.get(f"/admin/users/{who[0]['id']}", headers=admin_enabled).text for who in (alice, bob)]
+    assert [">tester</span>" in page for page in shown] == [True, False]
 
 
 def test_signing_in_still_works_for_a_tester(client, alice):
