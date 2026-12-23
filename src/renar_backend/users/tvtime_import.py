@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/15 15:49:34.212549
+Revised: 2026/12/23 14:19:50.168416
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -58,6 +58,7 @@ from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, object_session
 
+from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import caught_up_status, regular_episode_count
 from ..catalog.status_history import date_latest_status
 from ..catalog.titles import (
@@ -735,7 +736,9 @@ def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bo
         db,
         TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta),
     )
-    entry = LibraryEntry(user_id=req.user_id, title_id=db_title.id, **req.entry_fields)
+    entry = LibraryEntry(
+        user_id=req.user_id, title_id=db_title.id, **req.entry_fields, **take_add_snapshot(db, db_title, req.user_id)
+    )
     db.add(entry)
     try:
         db.flush()
@@ -1592,8 +1595,12 @@ class _Import:
             else None
         )
         if entry is None:
+            title_row = find_or_create_title(db, spec)
             entry = LibraryEntry(
-                user_id=user_id, title_id=find_or_create_title(db, spec).id, status=WatchStatus.watching
+                user_id=user_id,
+                title_id=title_row.id,
+                status=WatchStatus.watching,
+                **take_add_snapshot(db, title_row, user_id),
             )
             db.add(entry)
             db.flush()

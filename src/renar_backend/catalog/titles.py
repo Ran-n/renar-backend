@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/15 01:29:00.021218
+Revised: 2026/12/23 14:19:49.846781
 
 Shared Title resolution: every place that addresses a global title by
 (media_type, tmdb_id, else tvdb_id, else a book's openlibrary_work_id, else
@@ -259,8 +259,8 @@ def backfill_title_tvdb_id(db: Session, title_row: Title, tvdb_id: int, *, fill:
 
 
 def lock_for_reference(db: Session, title: Title | None) -> Title | None:
-    """``title`` locked (FOR KEY SHARE) until the request's transaction ends, or
-    None when it is None or the title cleanup (catalog/title_gc.py) deleted it
+    """``title`` locked (FOR NO KEY UPDATE, so its adders take turns) until the
+    request's transaction ends, or None when it is None or the title cleanup (catalog/title_gc.py) deleted it
     first. The cleanup locks a title before it checks for references, so its
     lock waits for this one, and then the reference the request writes is seen
     and the title is kept. A title the cleanup locked first is gone here, and

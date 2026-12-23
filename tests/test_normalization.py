@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/23 13:25:46.390919
+Revised: 2026/12/23 14:25:16.177982
 
 Schema normalization guard: fails CI the moment a denormalization sneaks
 back into the models.
@@ -58,6 +58,7 @@ ALLOWED_AGGREGATES: dict[str, str] = {
         "user-asserted coarse progress: independent data when no episode_watches rows exist; "
         "when they do exist, _sync_progress is the single write path that derives it"
     ),
+    "titles.tmdb_vote_count": "fact about the title from TMDB, not a count of our rows",
     "titles.total_episodes": "fact about the show from TMDB, not a count of our rows",
     "titles.total_seasons": "fact about the show from TMDB, not a count of our rows",
     "titles.page_count": "fact about the book from Open Library (item 72), not a count of our rows",

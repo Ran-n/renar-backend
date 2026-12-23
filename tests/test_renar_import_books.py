@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:18:14.443482
-Revised: 2026/12/20 17:56:54.005489
+Revised: 2026/12/23 14:19:50.232568
 
 Books through a Renar export and re-import (item 83): a book comes back as
 the same Open Library work with its authors, page count, pages read, own
@@ -89,6 +89,8 @@ def test_an_exported_book_comes_back_whole(client, alice, fake_openlibrary):
     assert [a.name for a in entry.title_ref.authors] == ["Jane Austen"]
     assert (entry.pages_read, entry.edition_pages) == (120, 400)
     assert entry.edition.openlibrary_edition_id == "OL1M" and entry.edition_source == EditionSource.isbn
+    # storing the edition writes the entry early: it still doesn't count itself
+    assert (entry.renar_trackers_at_add, entry.tmdb_votes_at_add) == (0, None)
 
 
 def test_the_export_and_import_round_trip_keeps_a_book(client, alice, bob, fake_openlibrary):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:25:41.806012
-Revised: 2026/12/23 13:25:41.806012
+Revised: 2026/12/23 14:19:50.104436
 
 The pictures part of a Renar-export import: the avatar and profile background,
 and each library entry's own poster, backdrop and episode stills. The archive
@@ -116,6 +116,14 @@ def _download(source: tuple[str, str]) -> bytes | int:
         return exc.status_code
 
 
+def _sized(raw: bytes, max_size: tuple[int, int]) -> bytes | None:
+    """The file as an upload would be stored; None for one an upload would refuse."""
+    try:
+        return normalize_jpeg(raw, max_size)
+    except HTTPException:  # its 422: not a picture, or too large a one
+        return None
+
+
 class _PictureImport:
     def __init__(self, db: Session, run: ImportRun, archive: bytes) -> None:
         self.db = db
@@ -227,13 +235,15 @@ class _PictureImport:
         if raw is None:
             self._skip(missing, slots)
             return
+        by_size: dict[tuple[int, int], bytes | None] = {}  # decoded once, however many slots name it
         for slot in slots:
-            try:
-                jpeg = normalize_jpeg(raw, _RULES[slot.kind].max_size)
-            except HTTPException:  # its 422: not a picture, or too large a one
+            size = _RULES[slot.kind].max_size
+            if size not in by_size:
+                by_size[size] = _sized(raw, size)
+            if by_size[size] is None:
                 self._skip("pictures that can't be read or are too large", [slot])
-                continue
-            self._attach(slot, jpeg, source_url)
+            else:
+                self._attach(slot, by_size[size], source_url)
 
     def _attach(self, slot: PictureSlot, jpeg: bytes, source_url: str | None) -> None:
         """Put the picture in its place unless the user filled it meanwhile. Commits."""

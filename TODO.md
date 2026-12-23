@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 13:58:21.496779
++ Revised: 	2026/12/23 14:19:49.753810
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **21** | **35** |
+| **20** | **35** |
 
 Next item number: 102
 
@@ -42,7 +42,6 @@ Next item number: 102
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
-- [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
 - [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
 - [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
 - [97. Award Visionary to early trackers of shows that grow](#97-award-visionary-to-early-trackers-of-shows-that-grow)
@@ -848,58 +847,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The latest release on all three forges carries its `.minisig`, and `minisign -Vm` accepts it.
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
-
-## 94. Record how popular a title was when it was added
-
-[Blocking for 1.0]
-
-**Why:** Visionary (item 97) needs to know, for every library entry, how many Renar users already tracked the title and how many TMDB votes it had at the moment it was added. Nothing stores either today. `LibraryEntry` (table `media_items`, `src/renar_backend/models.py` line 1332) keeps only `created_at`, and `Title` (line 1035) has no vote count: TMDB's `vote_count` is read live for catalog answers (`src/renar_backend/routers/_catalog_map.py` line 169) and never written. TMDB keeps no history, so an add that isn't recorded now can't be reconstructed later. The Renar count for old adds can be derived from `created_at` order (item 97 does that); the TMDB count for old adds can't, which is why item 97 only lets pre-premiere adds earn Visionary without it.
-**Goal:** every library entry created from now on carries two numbers taken at its creation: how many library entries the title had then, and the title's TMDB vote count then.
-
-### Behaviour
-- The new entry stores `renar_trackers_at_add`: the number of `media_items` rows for the same `title_id` that exist when it is inserted, not counting itself (the first adder stores 0).
-- The new entry stores `tmdb_votes_at_add`: the title's `tmdb_vote_count` (new column, see Implementation) at that moment. It is NULL when the title has none: a book, a title with no `tmdb_id`, or a title TMDB never answered for.
-- The two counts are taken under a lock on the title row, so two adds of one title at the same moment get different Renar counts.
-- No network call happens while the lock is held: the vote count is read from the stored column, which the TMDB details write keeps current.
-- An import (Renar or TV Time) stores the same two numbers at the import's own moment, since that is when the entry is created; the file's dates are not used for this.
-- A list add creates no library entry (a list holds titles, `ListItem` points at `titles.id`), so it goes through `POST /media` like any add and needs no path of its own.
-- Entries created before this change store NULL in both columns. NULL means unknown, not zero, and nothing backfills it.
-- Nothing shows these numbers to users in this item.
-
-### Out of scope
-- Using the numbers (Visionary, item 97), showing them, or any TMDB history call.
-- Changing `PATCH /media/{id}`, which never changes the snapshot.
-
-### Implementation
-1. `src/renar_backend/models.py`, `Title` (line 1035): add `tmdb_vote_count` (Integer, NULL, CHECK >= 0). Why a column: the add must not call TMDB while it holds the lock.
-2. `src/renar_backend/tmdb/tmdb_store.py`: where the TMDB details are stored (the write that calls `_sync_show_status`, line 257), write `vote_count` from the same payload into `tmdb_vote_count`. For films, write it in the film branch of the same store function.
-3. `src/renar_backend/social/notifier.py` `resync_tmdb_metadata`: the periodic refresh already rewrites the details, so it refreshes `tmdb_vote_count` through the same store function, not a second call.
-4. `src/renar_backend/models.py`, `LibraryEntry` (line 1332): add `renar_trackers_at_add` (Integer, NULL, CHECK >= 0) and `tmdb_votes_at_add` (Integer, NULL, CHECK >= 0).
-5. New Alembic revision after the current head (`4b7d1c92e6a0` on 2026-12-23; re-check `alembic/versions/` before writing it): add the three columns with no server default, so old rows are NULL. The downgrade drops them.
-6. `src/renar_backend/catalog/entry_snapshot.py` (new): `take_add_snapshot(db, title) -> AddSnapshot` locks the title row (`db.query(Title).filter(Title.id == title.id).with_for_update().one()`), counts the `media_items` rows for `title_id`, and returns both numbers. All add sites call this one function, so the rule lives in one place.
-7. `src/renar_backend/routers/media.py`: `create_media` (line 435) and `_add_entry` call `take_add_snapshot` and pass the two numbers to `LibraryEntry(...)` (the entry is built at line 371). If item 92 has landed, the call sits in its write step, before the single commit.
-8. `src/renar_backend/users/renar_import_library.py` (line 267) and `src/renar_backend/users/tvtime_import.py` (line 738 and line 1595): the same call and the same two fields.
-9. Check: `grep -rn "LibraryEntry(" src/renar_backend` must list only the four creation sites above and the models file; the test for this is in Tests.
-10. `docs/design-decisions.md`: a "Snapshot at add" entry: why two numbers, why the title lock, why old rows are NULL and not backfilled.
-
-### Tests
-- `tests/test_media_snapshot.py` (new, integration with `client`, `make_user`, `_create` from `tests/_media_helpers.py`): the first add to a title stores 0 Renar trackers, the second stores 1, another title's adds don't count; a book stores NULL votes; a title with no `tmdb_id` stores NULL votes; a title whose stored `tmdb_vote_count` is 1234 stores 1234 at add, and a later change of the stored count doesn't change the entry.
-- `tests/test_media_snapshot.py`: a race (`commit_elsewhere` from `tests/_race_helpers.py`) with two users adding one title gives two different Renar counts.
-- `tests/test_media_snapshot.py`: `fail_commit_adding` on the entry makes the add fail and leaves no entry, so no orphan snapshot is written.
-- `tests/test_renar_import_books.py` and `tests/test_tvtime_import_gaps.py`: an import stores both numbers on the entries it creates.
-- `tests/test_migration_snapshot.py` (new, modelled on `tests/test_migration_watch_screen.py`): upgrade adds the columns with NULL on existing rows; downgrade removes them; `tests/_migration_helpers.py` for the schema.
-- Contract: the existing `POST /media` contract test still passes, and the response does not expose the snapshot columns.
-- Structural: a test that greps `src/renar_backend` for `LibraryEntry(` and fails if a new creation site appears outside the list in Implementation step 9.
-
-### Docs
-- `docs/design-decisions.md`: "Snapshot at add" (see Implementation 10).
-- Changelog: "Adding a title records how many Renar users had it and its TMDB vote count at that moment".
-
-### Done when
-- [ ] Every creation site (`routers/media.py`, `renar_import_library.py`, both `tvtime_import.py` sites) stores both numbers, and the structural test passes.
-- [ ] The race test gives distinct Renar counts.
-- [ ] The migration up and down test passes.
-- [ ] The full suite passes with the 100% branch coverage gate.
 
 ## 95. Award badges for watching, with live badges, backfill and the badge API
 

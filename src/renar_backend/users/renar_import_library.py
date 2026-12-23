@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.256803
-Revised: 2026/12/23 13:25:46.267779
+Revised: 2026/12/23 14:19:50.043770
 
 The library part of a Renar-export import (library.json). Each row is matched
 to the entry the account already tracks, or becomes a new one with the date it
@@ -28,6 +28,7 @@ from datetime import datetime
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import caught_up_status, regular_episode_count, show_is_airing
 from ..catalog.status_history import date_latest_status, replace_history
 from ..catalog.titles import TitleSpec, title_key_of
@@ -292,6 +293,8 @@ class _LibraryImport:
         entry.title_ref = title
         if is_book:
             self.editions.restore(self.db, entry, item.row)
+        for column, value in take_add_snapshot(self.db, title, self.run.user_id).items():
+            setattr(entry, column, value)
         title_id = title.id  # read before the rollback below, which expires the title
         try:
             self.db.flush()

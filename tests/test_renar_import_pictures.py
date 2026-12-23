@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:25:44.219045
-Revised: 2026/12/23 13:25:44.219045
+Revised: 2026/12/23 14:19:50.295755
 
 Pictures through a Renar import (users/renar_import_pictures.py): uploaded ones
 from the archive, catalog ones downloaded again, the premium rules, and every
@@ -148,6 +148,18 @@ def test_a_picture_the_catalog_lost_does_not_stop_the_others(premium, fake_tmdb)
 def test_missing_and_damaged_files_are_counted(premium):
     rows = [_row(poster=_FILE, backdrop=_OTHER)]
     assert _counts(run_import(premium, archive({_FILE: b"not a picture"}, library=rows))) == (0, 2)
+
+
+def test_a_file_many_episodes_share_is_decoded_once(premium, monkeypatch):
+    sizes = []
+    real = renar_import_pictures.normalize_jpeg
+    monkeypatch.setattr(
+        renar_import_pictures, "normalize_jpeg", lambda raw, size: sizes.append(size) or real(raw, size)
+    )
+    stills = [{"season": 1, "episode": n, "image": _FILE} for n in range(1, 6)]
+    row = {**SHOW, "status": "watching", "episode_stills": stills, "poster": _FILE}
+    assert _counts(run_import(premium, archive({_FILE: jpeg()}, library=[row]))) == (6, 0)
+    assert sizes == [(800, 1200), (1280, 720)]
 
 
 def test_an_archive_whose_pictures_are_refused_is_read_once(premium, monkeypatch):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:25:43.850003
-Revised: 2026/12/23 13:25:43.850003
+Revised: 2026/12/23 14:19:50.263789
 
 Lists through a Renar import (users/renar_import_lists.py): which list a row goes
 into, what is left out and counted, and the cap an ordinary add obeys.
@@ -15,8 +15,8 @@ from _race_helpers import commit_elsewhere
 from _renar_archive import archive, film, run_import
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import List
-from renar_backend.users import renar_import_lists
+from renar_backend.models import List, ReviewWhitelist, Title
+from renar_backend.users import renar_import_lists, renar_import_titles
 
 pytestmark = pytest.mark.regression
 
@@ -73,6 +73,32 @@ def test_a_list_is_never_filled_past_the_cap(alice, monkeypatch):
     summary = run_import(user_id, archive(lists=[_row("Best", "Up")]))
     assert (summary["list_items"], summary["list_items_skipped"]) == (0, 1)
     assert _lists(user_id) == [("Best", ["Heat", "Ran"])]
+
+
+def test_a_title_the_cleanup_takes_meanwhile_loses_only_its_item(alice, monkeypatch):
+    real = renar_import_lists.lock_list_for_add
+
+    def cleaned_first(db, lst):
+        with SessionLocal() as other:
+            other.query(Title).filter(Title.title == "Heat").delete()
+            other.commit()
+        return real(db, lst)
+
+    monkeypatch.setattr(renar_import_lists, "lock_list_for_add", cleaned_first)
+    summary = run_import(alice[0]["id"], archive(lists=[_row("Best", "Heat", "Ran")]))
+    assert _lists(alice[0]["id"]) == [("Best", ["Ran"])]
+    assert (summary["list_items"], summary["list_items_skipped"]) == (1, 1)
+
+
+def test_a_comment_or_review_whose_title_is_gone_is_left_out(alice, monkeypatch):
+    user_id = alice[0]["id"]
+    commit_elsewhere(ReviewWhitelist(user_id=user_id))
+    monkeypatch.setattr(renar_import_titles, "lock_for_reference", lambda _db, _title: None)
+    reviews = [film("Heat", text="Grand", rating=90)]
+    comments = [film("Heat", id=1, parent_id=None, text="nice")]
+    summary = run_import(user_id, archive(reviews=reviews, comments=comments))
+    assert (summary["reviews_skipped"], summary["comments_skipped"]) == (1, 1)
+    assert (summary["reviews"], summary["comments"]) == (0, 0)
 
 
 def test_a_list_deleted_during_the_import_loses_only_its_items(alice, monkeypatch):

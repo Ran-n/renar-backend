@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.410015
-Revised: 2026/12/23 13:25:46.204363
+Revised: 2026/12/23 14:19:50.013668
 
 The comments part of a Renar-export import (users/export.py's comments.json).
 Roots come first, each on its title (a film's or series' shared Title, or a
@@ -103,6 +103,9 @@ class _CommentImport:
             self.skip_content(row, "comments without a usable title, text or episode")
             return
         title = named_title(self.db, row, self.run, dropped=self.dropped)
+        if title is None:
+            self.skip_content(row, "comments whose title was deleted during the import")
+            return
         season, episode = season_number(row.get("season")), episode_number(row.get("episode"))
         same = (Comment.title_id == title.id, Comment.season == season, Comment.episode == episode)
         existing = self._existing(*same, Comment.text == text)

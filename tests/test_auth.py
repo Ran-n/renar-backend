@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.984505
-Revised: 2026/12/09 18:01:19.344573
+Revised: 2026/12/23 14:19:50.198674
 
 Auth endpoints: register, login, me, profile, password change, account delete.
 """
@@ -556,8 +556,8 @@ def _comment(client, headers, text="hi", *, parent_id=None) -> dict:
 
 
 def test_delete_account_with_replies_from_others(client, alice, bob):
-    """Another user's reply hangs off my comment: deleting my account must
-    delete the whole thread (reply subtree), not crash on the parent_id FK."""
+    """Another user's reply hangs off my comment: deleting my account keeps the
+    reply under an empty placeholder, and doesn't crash on the parent_id FK."""
     alice_user, a_headers = alice
     bob_user, b_headers = bob
     mine = _comment(client, a_headers)
@@ -567,7 +567,8 @@ def test_delete_account_with_replies_from_others(client, alice, bob):
 
     db = SessionLocal()
     try:
-        assert db.query(Comment).count() == 0  # bob's reply fell with the subtree
+        kept = db.query(Comment).order_by(Comment.id).all()
+        assert [(c.user_id, c.text) for c in kept] == [(None, ""), (bob_user["id"], "reply from bob")]
         assert db.get(User, bob_user["id"]) is not None
     finally:
         db.close()

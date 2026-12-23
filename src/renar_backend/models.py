@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 13:31:51.989543
+Revised: 2026/12/23 14:19:49.894119
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1066,6 +1066,7 @@ class Title(Base):
             postgresql_where=column("openlibrary_work_id").isnot(None),
         ),
         CheckConstraint("page_count > 0", name="ck_title_page_count_positive"),
+        CheckConstraint("tmdb_vote_count >= 0", name="ck_title_tmdb_vote_count"),
         Index(
             "uq_title_key",
             "media_type",
@@ -1106,6 +1107,9 @@ class Title(Base):
     openlibrary_work_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # A book's length: Open Library's number_of_pages_median. None otherwise.
     page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # How many votes TMDB has for it, as of its last details sync: read when somebody adds
+    # the title (catalog/entry_snapshot.py), which must not wait for TMDB.
+    tmdb_vote_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # When this title's book <-> screen links were last asked of Wikidata
     # (item 75); None when never. Refreshed when 30 days old.
     adaptations_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -1348,6 +1352,8 @@ class LibraryEntry(Base):
         CheckConstraint("rating BETWEEN 1 AND 100", name="ck_media_item_rating_range"),
         CheckConstraint("pages_read >= 0", name="ck_media_item_pages_read"),
         CheckConstraint("edition_pages > 0", name="ck_media_item_edition_pages"),
+        CheckConstraint("renar_trackers_at_add >= 0", name="ck_media_item_renar_trackers_at_add"),
+        CheckConstraint("tmdb_votes_at_add >= 0", name="ck_media_item_tmdb_votes_at_add"),
         Index("ix_media_items_user_id_status", "user_id", "status"),
         Index("ix_media_items_user_id_updated_at", "user_id", "updated_at"),
         Index("ix_media_items_user_id_last_watched_at", "user_id", "last_watched_at"),
@@ -1400,6 +1406,11 @@ class LibraryEntry(Base):
     custom_backdrop_image_id: Mapped[int | None] = mapped_column(ForeignKey("images.id"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    # How known the title was when this entry was made (catalog/entry_snapshot.py). None is
+    # unknown, never zero: an entry from before these were kept, or a title without votes.
+    renar_trackers_at_add: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    tmdb_votes_at_add: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     owner: Mapped[User] = relationship(back_populates="library_entries")
     title_ref: Mapped[Title] = relationship()

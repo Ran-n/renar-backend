@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 13:58:21.537570
++ Revised: 	2026/12/23 14:19:49.805099
 -->
 
 # Design decisions
@@ -3518,6 +3518,22 @@ records), and the account's name, e-mail, premium and verification.
   stored like an upload; or a TMDB address the artwork picker could have
   produced, downloaded again. No other address is ever fetched. Pictures come
   last and in batches, so a refused or slow archive loses only them.
+
+### Snapshot at add
+
+A library entry keeps two numbers from the moment it is made
+(`catalog/entry_snapshot.py`): how many entries its title already had on Renar,
+and how many votes it had on TMDB. The planned Visionary badge needs both: the
+first says who came early, the second keeps out titles already famous elsewhere.
+
+- **Stored, not worked out later:** TMDB keeps no history, and `created_at` can
+  come from an imported file. An import stores the numbers of its own moment.
+- **The title is locked while they are counted**, so two people adding it at once
+  don't both count zero. Nothing is asked of TMDB under the lock: the votes are
+  read from `titles.tmdb_vote_count`, which every details sync refreshes.
+- **NULL is unknown, not zero:** entries from before 2026-12-23, books, and titles
+  TMDB doesn't have or hasn't answered for. Nothing backfills entries; the
+  migration does fill the titles' own count from TMDB's stored details.
 
 ### Finished import progress leaves memory after 10 minutes
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.543016
-Revised: 2026/12/15 15:49:28.765674
+Revised: 2026/12/23 14:19:49.977206
 
 Write-through persistence for TMDB data (see TmdbCache in models.py).
 
@@ -180,10 +180,13 @@ def warm_title_translations(title_ids: list[int], language: str) -> None:
 
 
 def _sync_identity(db: Session, title: Title, data: dict) -> None:
-    """The names, ids, artwork and genres of a details payload."""
+    """The names, ids, artwork, vote count and genres of a details payload."""
     _sync_text(title, data)
     _sync_external_ids(db, title, data)
     _sync_artwork(title, data)
+    votes = count_of(data.get("vote_count"))
+    if votes is not None:
+        title.tmdb_vote_count = votes
     genres = [name for name in (text_of(g.get("name")) for g in dicts_of(data.get("genres"))) if name]
     if genres:
         title.genre_rows = resolve_genres(db, genres)

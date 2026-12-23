@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 13:25:41.677130
-Revised: 2026/12/23 13:25:41.677130
+Revised: 2026/12/23 14:19:50.073622
 
 The lists part of a Renar-export import (lists.json). A list goes into the
 account's list of the same name (the one made at the same moment, when several
@@ -14,10 +14,11 @@ import logging
 from collections import Counter
 from datetime import datetime
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..list_locks import lock_list_for_add
-from ..models import List, ListItem
+from ..models import List, ListItem, Title
 from ..schemas.lists import MAX_ITEMS_PER_LIST
 from .import_limits import list_name, log_dropped
 from .import_readers import json_objects, written_dates
@@ -44,7 +45,6 @@ class _ListImport:
             return
         # Before the lock: a title may wait on its catalog, and the user's own add must not wait behind it.
         title_ids = self._title_ids(json_objects(row.get("items")))
-        self.db.commit()
         require_account(self.db, self.run.user_id)
         lst = self._target(name, row)
         if not lock_list_for_add(self.db, lst):
@@ -64,9 +64,23 @@ class _ListImport:
         """The items' titles in list order, each once."""
         self._skip_items("items past the most a list holds", len(items[MAX_ITEMS_PER_LIST:]))
         kept = items[:MAX_ITEMS_PER_LIST]
-        titles = [named_title(self.db, item, self.run, dropped=self.dropped) for item in kept]
-        self._skip_items("items without a usable title", titles.count(None))
-        return list(dict.fromkeys(title.id for title in titles if title is not None))
+        found = [self._title_id(item) for item in kept]
+        self._skip_items("items without a usable title", found.count(None))
+        return list(dict.fromkeys(title_id for title_id in found if title_id is not None))
+
+    def _title_id(self, item: dict) -> int | None:
+        """One item's title. Commits, so no title stays locked while the next one's catalog answers."""
+        title = named_title(self.db, item, self.run, dropped=self.dropped)
+        self.db.commit()
+        return title.id if title is not None else None
+
+    def _still_there(self, title_ids: list[int]) -> list[int]:
+        """The titles the title cleanup hasn't deleted since they were found, locked against it."""
+        query = select(Title.id).where(Title.id.in_(title_ids)).order_by(Title.id)
+        there = set(self.db.scalars(query.with_for_update(key_share=True)))
+        kept = [title_id for title_id in title_ids if title_id in there]
+        self._skip_items("items whose title was deleted during the import", len(title_ids) - len(kept))
+        return kept
 
     def _target(self, name: str, row: dict) -> List:
         dates = written_dates(row)
@@ -88,7 +102,7 @@ class _ListImport:
     def _add_items(self, lst: List, title_ids: list[int]) -> None:
         """Add the titles the list lacks, under its lock and up to the cap. No commit."""
         held = {item.title_id for item in lst.items}
-        lacking = [title_id for title_id in title_ids if title_id not in held]
+        lacking = self._still_there([title_id for title_id in title_ids if title_id not in held])
         room = MAX_ITEMS_PER_LIST - len(held)
         self._skip_items("items past the most a list holds", len(lacking[room:]))
         first = max((item.position for item in lst.items), default=-1) + 1

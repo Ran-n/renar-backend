@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 13:09:28.147334
+Revised: 2026/12/23 14:19:49.939639
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -16,6 +16,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import completed_seasons, resolve_status, season_is_complete
 from ..catalog.status_history import history_newest_first
 from ..catalog.title_ids import resolve_title, surviving_title_ids
@@ -417,6 +418,7 @@ def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCre
         # same rule as update_media: adding straight into "watching" (or
         # "completed", the no-episodes film case) is itself a watch signal
         last_watched_at=utcnow() if data.status in (WatchStatus.watching, WatchStatus.completed) else None,
+        **take_add_snapshot(db, title, user_id),
     )
     db.add(item)
     item.title_ref = title
