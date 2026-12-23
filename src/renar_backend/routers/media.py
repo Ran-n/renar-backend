@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 15:00:43.101679
+Revised: 2026/12/23 16:22:44.413549
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -391,7 +391,9 @@ def _fetch_for_entry(
     """Everything the new entry needs from the catalogs, before any of it is
     written: a completed show's episodes, and a book's edition (``choice``:
     the one the body named, and the language to guess in). The title is
-    committed first, so no network call holds a transaction open."""
+    committed first, so no network call holds a transaction open: that lets go
+    of its lock, so it is marked seen now and the title cleanup leaves it."""
+    title.last_seen_at = utcnow()
     db.commit()
     if _completes_a_show(data):
         sync_show_episodes(db, title)
