@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.965957
-Revised: 2026/12/14 17:45:19.939079
+Revised: 2026/12/23 13:11:12.594981
 
 What goes into a personal-data export (users/export.py), one function per
 file in the archive (the library is in export_library.py): everything the account's owner gave Renar or made by
@@ -67,6 +67,7 @@ def profile(user: User) -> dict:
         "background": image_ref(user.background_image),
         "is_premium": user.is_premium,
         "premium_until": iso(user.premium_until),
+        "tester_since": iso(user.tester_since),
         "verified": user.verified,
         "verification_requested": user.verification_requested,
         "total_watch_minutes": user.total_watch_minutes,

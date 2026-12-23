@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 13:25:45.278265
+Revised: 2026/12/23 13:31:51.989543
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -293,6 +293,9 @@ class User(Base):
     # and disappears while premium is lapsed — the stored flags stay put.
     verified: Mapped[bool] = mapped_column(Boolean, default=False)
     verification_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    # When the account got the closed-test tester perks (users/testers.py); NULL
+    # for everyone else. Its mark doesn't depend on premium_until.
+    tester_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Any hex color (validated server-side against hex format, not restricted
     # to premium.PALETTE — that's just the suggested-swatch list GET
     # /premium/palette returns); kept when premium lapses but only served/
@@ -374,6 +377,10 @@ class User(Base):
     @property
     def is_premium(self) -> bool:
         return self.premium_until is not None and self.premium_until > utcnow()
+
+    @property
+    def is_tester(self) -> bool:
+        return self.tester_since is not None
 
     @property
     def authenticator_enabled(self) -> bool:
@@ -1927,6 +1934,18 @@ class ReviewReport(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
     review: Mapped[Review] = relationship(back_populates="reports")
+
+
+class TesterInvite(Base):
+    """An address promised the tester perks that no account has proved yet
+    (users/testers.py). The row goes when one does: the fact is then the
+    account's (User.tester_since), and nobody's address is kept twice."""
+
+    __tablename__ = "tester_invites"
+    __table_args__ = (CheckConstraint("email = lower(btrim(email))", name="ck_tester_invites_email_normalized"),)
+
+    email: Mapped[str] = mapped_column(String(255), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ReviewWhitelist(Base):

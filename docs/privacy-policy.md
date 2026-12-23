@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/23 13:25:45.125291
++ Revised: 	2026/12/23 13:31:51.960957
 -->
 
 # Privacy Policy — Renar
@@ -43,6 +43,13 @@ codes, which codes you created. Optionally: a
 profile avatar and background image you upload. Every uploaded image is
 re-encoded on our server, which removes embedded metadata such as camera
 details or location.
+
+**Closed-test testers.** If you gave us your email address to test Renar
+before its release, we keep it on a list so that your account gets the
+tester's thank-you (lifetime premium and a mark next to your name, which
+other users can see) when you confirm that address. It leaves the list at
+that moment, or when you ask us to remove it. Your account then keeps the
+date you became a tester.
 
 **Authenticator.** If you turn on an authenticator (required for accounts
 with a moderator or admin role), we keep its secret encrypted

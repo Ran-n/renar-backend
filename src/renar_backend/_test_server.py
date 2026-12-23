@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 14:33:20.294880
-Revised: 2026/12/14 03:00:17.695409
+Revised: 2026/12/23 13:24:53.777049
 
 Opt-in server for integration tests that need the real app reachable over
 real HTTP, not the in-process ASGI transport TestClient uses: this repo's
@@ -142,6 +142,17 @@ def _user_named(db, username: str):
     from renar_backend.users.username_key import username_key
 
     return db.query(User).filter(User.username_key == username_key(username)).first()
+
+
+def _register_tester_route(app: FastAPI) -> None:
+    from renar_backend.database import SessionLocal
+    from renar_backend.users import testers
+
+    @app.post("/_itest/make_tester/{username}", include_in_schema=False)
+    def _make_tester(username: str) -> dict:
+        with SessionLocal() as db:
+            user = _user_named(db, username)
+            return {"ok": user is not None and testers.invite(db, user.email) is testers.Invited.GRANTED}
 
 
 def _register_user_routes(app: FastAPI) -> None:
@@ -341,6 +352,7 @@ def _register_authenticator_routes(app: FastAPI) -> None:
 def _register_test_routes(app: FastAPI, schema: str) -> None:
     _register_schema_route(app, schema)
     _register_user_routes(app)
+    _register_tester_route(app)
     _register_library_routes(app)
     _register_review_routes(app)
     _register_authenticator_routes(app)

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 13:25:44.955863
++ Revised: 	2026/12/23 13:58:21.496779
 -->
 
 # TODO
@@ -718,9 +718,13 @@ beforehand.
   `episode_custom_stills`, `follows`, `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`,
   `review_reports`, `review_whitelist`, `comments`, `comment_likes`, `comment_reports`, `notifications`,
   `import_jobs`, `export_jobs`, `invite_codes`, `email_confirmation_codes`, `login_events`, `released_usernames`,
-  `moderation_decisions`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
+  `moderation_decisions`, `tester_invites`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
   stats (`endpoint_stats`, `request_days`), `app_counters` reset, and the uploaded user images and stored exports on
   disk.
+- The closed-test testers keep their thank-you: they were promised lifetime premium and the tester mark (owner,
+  2026-12-23), and the wipe deletes the accounts that hold them. Before the wipe, save the addresses `uv run
+  tester-list` prints (outside the repository); after it, `uv run tester-add <addresses>` puts them back on the list,
+  so each gets the perks again when they sign up with the same address.
 - Kept: `site_settings` (admin settings and legal texts), `app_releases` (the uploaded apps the updater serves),
   `periodic_task_runs`, and the catalogue caches (`titles`, `episodes`, `genres`, `media_items`, `tmdb_cache`,
   `external_images`, and the `images` no user uploaded), with `episode_rating_aggregates` emptied since it sums user
@@ -768,6 +772,7 @@ beforehand.
 - [ ] The final dump is on the dev PC and reads.
 - [ ] The wiped tables are empty on prod and the kept ones are intact.
 - [ ] Sign-up and sign-in work against prod from the 1.0 app.
+- [ ] `uv run tester-list` shows every tester's address waiting again.
 
 ## 69. Sign each release and check the signature before the one-click update
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.243507
-Revised: 2026/12/15 10:12:14.345506
+Revised: 2026/12/23 13:11:12.393916
 
 Auth, account and profile schemas: sign-up, email confirmation, tokens, profile and premium styling.
 """
@@ -207,6 +207,8 @@ class UserOut(BaseModel):
     # regardless of whether it's looking at its own profile or someone
     # else's.
     is_reviewer: bool = False
+    # A closed-test tester (users/testers.py): lifetime premium and a mark of its own.
+    is_tester: bool = False
     badge: str | None = None
     ring_color: str | None = None
     name_color: str | None = None

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:14.175174
-Revised: 2026/12/15 01:11:57.318962
+Revised: 2026/12/23 13:11:12.658238
 
 Premium feature rules: the color palette users may pick from and the
 derivation of the "flair" (badge + colors) every user payload carries.
@@ -138,7 +138,8 @@ def profile_choice_allowed(user: User, field: str, value: object) -> bool:
 def flair(user: User, reviewer_ids: Collection[int] = ()) -> dict:
     """Badge + effective colors for public payloads (comments, profiles,
     feed), plus is_reviewer — an orthogonal reviewer-whitelist indicator
-    shown alongside (never instead of) the premium/verified badge. Colors
+    shown alongside (never instead of) the premium/verified badge — and
+    is_tester, the closed-test mark, which outlives premium. Colors
     and the banner are each served only while premium and their own perk are
     active — the stored choice survives a lapse but stops rendering everywhere.
 
@@ -155,4 +156,5 @@ def flair(user: User, reviewer_ids: Collection[int] = ()) -> dict:
         "name_color": user.name_color if active else None,
         "background": user.background if premium_active(user, "background") else None,
         "is_reviewer": is_reviewer,
+        "is_tester": user.is_tester,
     }

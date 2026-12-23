@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.884450
-Revised: 2026/12/23 13:25:45.338203
+Revised: 2026/12/23 13:31:52.055173
 
 Review, comment, report and notification schemas.
 """
@@ -45,6 +45,7 @@ class ReviewOut(BaseModel):
     name_color: str | None = None
     background: str | None = None
     is_reviewer: bool = False
+    is_tester: bool = False
     text: str
     rating: int
     created_at: datetime
@@ -107,6 +108,7 @@ class CommentOut(BaseModel):
     name_color: str | None = None
     background: str | None = None
     is_reviewer: bool = False
+    is_tester: bool = False
     text: str
     created_at: datetime
     likes: int

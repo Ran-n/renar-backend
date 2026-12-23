@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:49:42.310308
-Revised: 2026/12/15 18:39:38.954543
+Revised: 2026/12/23 13:11:12.752213
 
 Every admin panel action has a server command (docs/design-decisions.md,
 "Every panel action has a command"): each POST route of the panel is mapped
@@ -33,6 +33,7 @@ _ADMIN_MODULES = {
     "invite_cli",
     "site_cli",
     "release_cli",
+    "tester_cli",
 }
 
 # panel POST route (under the admin path) -> the command that calls the same function
