@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 17:39:33.938657
++ Revised: 	2026/12/23 17:49:49.436432
 -->
 
 # Changelog
@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Closed-test testers get premium for life and a tester mark (`is_tester` in every payload with a username) once they confirm the address they were invited with: `tester-add`, `tester-list` and `tester-remove` on the server. The privacy policy says so
 - Adding a title records how many Renar users had it and its TMDB vote count at that moment (nothing shows them yet)
 - Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned (new routes under `/badges`, and `GET /users/{id}/badges`)
+- The tests cover badge progress over several shows, where a later show with a smaller count changes nothing
 
 ### Changed
 - The license is now PBL v2.1; earlier releases stay under v2.0

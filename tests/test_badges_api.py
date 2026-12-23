@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:54:24.294289
-Revised: 2026/12/23 15:00:46.142806
+Revised: 2026/12/23 17:44:32.738545
 
 Badges over the API: a saved watch earns them at once and only once, imported
 and bulk watches never do, and who may read, mark, order and measure them.
@@ -228,9 +228,10 @@ def test_the_extras_are_premium_and_can_be_switched_off(client, alice, feature):
 def test_progress_aims_at_the_next_tier(client, alice):
     user_id, headers = alice[0]["id"], alice[1]
     _set_premium(user_id)
-    small, big = (_show(client, headers, title=name)["id"] for name in ("Small", "Big"))
+    small, big, last = (_show(client, headers, title=name)["id"] for name in ("Small", "Big", "Last"))
     write_watch(small, 1, EVENING - timedelta(days=9))
     write_binge(big, 20)
+    write_watch(last, 1, EVENING - timedelta(days=8))  # a smaller count after the best one changes nothing
     _evaluate(user_id)
     rows_by_code = {p["code"]: p for p in client.get("/badges/progress", headers=headers).json()}
     binge = rows_by_code["binge"]
