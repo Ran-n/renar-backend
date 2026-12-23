@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 15:00:39.404179
++ Revised: 	2026/12/23 17:37:10.660910
 -->
 
 # Renar Backend
@@ -713,4 +713,4 @@ from a plain PowerShell/cmd shell.
 
 ## License
 
-[PayBack License (PBL) v2.0](LICENSE). Free for personal and non-commercial use; commercial use needs a revenue-share agreement with the founder.
+[PayBack License (PBL) v2.1](LICENSE). Free for personal and non-commercial use; commercial use needs a revenue-share agreement with the founder.

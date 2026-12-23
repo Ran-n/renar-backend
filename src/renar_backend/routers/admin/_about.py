@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 17:19:06.270614
-Revised: 2026/12/14 03:00:17.506090
+Revised: 2026/12/23 17:37:13.473636
 
 The About card at the bottom of the admin panel's Site Settings page: what
 this server is, which version and build, who made it, the publisher
@@ -54,7 +54,7 @@ class Package:
 
 @cache
 def license_name() -> str:
-    """'PayBack License (PBL) v2.0', read from LICENSE's first two lines; the
+    """'PayBack License (PBL) v2.1', read from LICENSE's first two lines; the
     plain PBL name when the file can't be read or its first line is empty."""
     head = [line.strip() for line in license_text().splitlines()[:2]]
     if not head or not head[0]:

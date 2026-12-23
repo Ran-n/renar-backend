@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 17:19:06.174370
-Revised: 2026/12/14 03:00:18.640589
+Revised: 2026/12/23 17:39:34.144148
 
 The About card on the admin Site Settings page: name, version and build,
 author, the publisher Breren with its original logo, the licence with its
@@ -37,7 +37,7 @@ def test_the_settings_page_ends_with_the_about_card(client, admin_enabled):
     assert "Ran#" in card and "mailto:ran.hash@proton.me" in card
     assert '<a class="about-company" href="https://breren.com"' in card
     assert '<img src="/breren-logo.svg" width="48" height="48" alt="Breren logo">' in card
-    assert "PayBack License (PBL) v2.0" in card
+    assert "PayBack License (PBL) v2.1" in card
     assert html.escape(_about.license_text()[:200]) in card
     assert "subject=Renar%20Backend%20" in card
 
@@ -64,7 +64,7 @@ def test_the_logo_is_byte_identical_to_the_breren_site_s():
 
 
 def test_the_license_name_is_read_from_the_license_file():
-    assert _about.license_name() == "PayBack License (PBL) v2.0"
+    assert _about.license_name() == "PayBack License (PBL) v2.1"
 
 
 def test_runtime_packages_are_the_runtime_closure_with_licences():
@@ -142,7 +142,7 @@ def test_a_missing_license_file_still_renders_the_card(monkeypatch, tmp_path, ca
         ("PayBack License\n", "PayBack License"),  # no version line at all
         ("\n", _about.PBL_NAME),  # an empty first line
         ("PayBack License\nnot a version line\n", "PayBack License"),
-        ("PayBack License\nVersion 3.1\n", "PayBack License v3.1"),
+        ("Some License\nVersion 3.1\n", "Some License v3.1"),
     ],
 )
 def test_license_name_copes_with_a_short_or_odd_license_file(

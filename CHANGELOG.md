@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 17:32:28.034522
++ Revised: 	2026/12/23 17:39:33.938657
 -->
 
 # Changelog
@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned (new routes under `/badges`, and `GET /users/{id}/badges`)
 
 ### Changed
+- The license is now PBL v2.1; earlier releases stay under v2.0
 - Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
 - `GET /upcoming` is paged the same way instead of answering the whole library at once
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
