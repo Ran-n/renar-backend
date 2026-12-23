@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 16:34:57.413617
++ Revised: 	2026/12/23 17:32:28.034522
 -->
 
 # Changelog
@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A Renar export brings back what it used to leave out: reviews (for a reviewer), lists, each entry's link and the date it was added, the date of a block, a chosen edition while Open Library is down, and the avatar, background, custom posters, backdrops and episode stills. The summary counts them (`lists`, `reviews`, `pictures` and their `_skipped`)
 - Closed-test testers get premium for life and a tester mark (`is_tester` in every payload with a username) once they confirm the address they were invited with: `tester-add`, `tester-list` and `tester-remove` on the server. The privacy policy says so
 - Adding a title records how many Renar users had it and its TMDB vote count at that moment (nothing shows them yet)
-- Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned
+- Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned (new routes under `/badges`, and `GET /users/{id}/badges`)
 
 ### Changed
 - Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
