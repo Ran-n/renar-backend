@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 14:19:49.707679
++ Revised: 	2026/12/23 16:22:44.460733
 -->
 
 # Changelog
@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The reviewer whitelist check (`social/reviewers.py`) and the picture size limits (`media/image_utils.py`) moved out of the routes, for the import to share
 
 ### Fixed
+- Adding an old, unused title in the moment the nightly cleanup runs no longer answers 404
 - The test server's wiring test covers the route that marks a tester
 - Adding a title saves it with its first watch and rating, or not at all: a failure half-way used to leave an entry without them, and adding it again was refused
 
