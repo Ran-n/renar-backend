@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:58:09.783988
-Revised: 2026/12/14 04:44:42.393563
+Revised: 2026/12/23 13:25:45.174957
 
 The books' background tasks (items 75-76), each enabled and scheduled on
 its own like the others (task_runs.py, the admin Periodic Tasks page):
@@ -10,7 +10,8 @@ its own like the others (task_runs.py, the admin Periodic Tasks page):
 - ``adaptations_refresh``: book <-> screen links 30 days old are asked of
   Wikidata again (wikidata/adaptations.py).
 - ``book_edition_guess``: books added while Open Library was down get the
-  edition guess they missed, in their reader's language (200 a run; a run
+  edition a Renar import named for them, or the guess they missed, in their
+  reader's language (200 a run; a run
   stops at the first Open Library failure and the rest wait a day).
 
 Each run opens its own session and records its outcome; a failing run is
@@ -27,13 +28,27 @@ from sqlalchemy.orm import Session, selectinload
 from . import task_runs
 from .database import SessionLocal
 from .models import LibraryEntry, MediaType, Title, User, utcnow
+from .openlibrary.openlibrary_http import OpenLibraryUnavailable
 from .routers._book_editions import guess_for
+from .users.renar_import_books import give_wanted_edition
 from .wikidata import adaptations
 
 _log = logging.getLogger(__name__)
 
 _BOOT_DELAY_SECONDS = 15  # let the app finish booting, as the other loops do
 EDITION_GUESSES_PER_RUN = 200
+
+
+def _edition_for(db: Session, item: LibraryEntry, language: str | None) -> bool:
+    """Give ``item`` the edition an import left waiting, else a guess; False
+    (nothing set) while Open Library is down."""
+    try:
+        if item.wanted_edition_id is not None and give_wanted_edition(db, item):
+            return True
+    except OpenLibraryUnavailable:
+        _log.warning("Open Library unavailable: an imported edition still waits")
+        return False
+    return guess_for(db, item, language)
 
 
 def guess_missing_editions(db: Session) -> int:
@@ -55,7 +70,7 @@ def guess_missing_editions(db: Session) -> int:
     ).all()
     done = 0
     for item, language in rows:
-        if not guess_for(db, item, language):
+        if not _edition_for(db, item, language):
             break
         db.commit()
         done += 1

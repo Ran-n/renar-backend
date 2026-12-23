@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/23 12:39:47.543250
++ Revised: 	2026/12/23 13:25:45.125291
 -->
 
 # Privacy Policy — Renar
@@ -66,9 +66,11 @@ language, page count) come from Open Library and are shared by everyone
 who has that edition.
 
 **Imports.** If you import a TV Time export or a Renar export, we read the
-file to create your library entries, lists and comments, and don't keep
-the file itself. To match titles, we send the show and film names or IDs
-in the file (never your account details) to TMDB and TheTVDB.
+file to create your library entries, lists and comments, and from a Renar
+export also your settings, reviews, follows, blocks and pictures, and don't
+keep the file itself. To match titles, we send the names or IDs of the
+shows, films and books in the file (never your account details) to TMDB,
+TheTVDB and Open Library.
 
 **Preferences.** Display language, theme, and other in-app settings
 (e.g. whether original titles are shown, home-screen layout choices,

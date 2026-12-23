@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 12:59:10.443904
++ Revised: 	2026/12/23 13:25:45.003032
 -->
 
 # Design decisions
@@ -386,7 +386,9 @@ its rows and rebuilds the enum without `book`.
   into another lands on the entry the reader already has for it. The edition is looked up again
   on Open Library by its id and kept only when it is one of the work's: a
   file can't write facts onto an `editions` row other readers share. While
-  Open Library is down the run stops asking and the daily guess fills them.
+  Open Library is down the run stops asking: an edition already stored here is
+  used, and any other the reader chose waits in `media_items.wanted_edition_id`
+  for the daily `book_edition_guess` task, which gives it as `picked`.
 
 ### Import reconciliation keys on the raw source name, not the resolved title
 
@@ -3473,10 +3475,10 @@ so no supplier's name is needed to read it.
   "ref": <Open Library edition id>, "isbn_13"}`; authors are `{"source":
   "authors", "ref", "name"}`. A book entry's chosen-by value is the top-level
   `edition_source`.
-- `manifest.json` opens the archive: `{"format": "renar-export", "version": 2,
+- `manifest.json` opens the archive: `{"format": "renar-export", "version": 3,
   "exported_at": "<ISO time>"}`.
 - The importer reads only that format. An archive without the manifest, or
-  with another version (1, 3, a text or a float version), is refused: the
+  with another version (1, 2, a text or a float version), is refused: the
   upload answers 422 with "This export is from an older version of Renar and
   can't be imported" (`routers/imports.py` asks the importer's `refusal`), and
   a run started anyway fails with the same text. There is no reader for old
@@ -3488,6 +3490,34 @@ so no supplier's name is needed to read it.
 - Still names a supplier: an uploaded image picked from TMDB's alternates is
   written with its source address (`image.source_url`), which holds the
   supplier's host. That is the image's own address, not a title reference.
+
+### A Renar export brings back everything its owner made
+
+Owner decision (2026-12-23): besides the library, comments, follows and
+blocks, an import restores reviews and lists, each entry's link and the date it
+was added, the date of a block, a chosen edition, and the pictures (avatar,
+background, custom posters, backdrops, episode stills). Not read back:
+`activity.json` and the followers (other people's actions and the server's own
+records), and the account's name, e-mail, premium and verification.
+
+- **An import may do only what the API lets the account do.** Reviews need the
+  reviewer whitelist, a list stops at `MAX_ITEMS_PER_LIST`, and posters,
+  backdrops, stills and the background need premium. What is refused is counted
+  (`*_skipped` in the summary), so importing the same file again after
+  subscribing brings the rest.
+- **Nothing already there is changed**, so a second import adds nothing: a
+  review, link or picture the account has stays. A list goes into the account's
+  list of the same name (the one made at the same moment, when several share the
+  name) and its missing titles go after those there.
+- **Dates come from the file** (`created_at` of entries, lists, reviews and
+  blocks) unless they are still to come or unreadable; then they are the
+  import's. They are the owner's word, so nothing that rewards being early may
+  trust an imported one.
+- **A picture is a file of the archive or a catalog address, nothing else**
+  (`users/renar_import_pictures.py`): `images/<64 hex>.jpg`, decoded, scaled and
+  stored like an upload; or a TMDB address the artwork picker could have
+  produced, downloaded again. No other address is ever fetched. Pictures come
+  last and in batches, so a refused or slow archive loses only them.
 
 ### Finished import progress leaves memory after 10 minutes
 

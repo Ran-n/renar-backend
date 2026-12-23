@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 22:59:18.180598
-Revised: 2026/12/14 23:07:56.570733
+Revised: 2026/12/23 13:26:09.570412
 
 Regression tests for a Renar library import's failed rows: a row the database
 refuses on a constraint is rolled back, counted and left out while the run goes
@@ -101,7 +101,7 @@ def test_a_refused_insert_leaves_its_title_unmarked_as_refreshed(alice, monkeypa
         job = _LibraryImport(db, run)
         _refuse_once(db, monkeypatch)
         item = _LibraryRow(
-            _film_row("Unmarked film"), MediaType.film, WatchStatus.watching, "Unmarked film", None, None, None
+            _film_row("Unmarked film"), MediaType.film, WatchStatus.watching, "Unmarked film", None, None, None, None
         )
         assert job._add_entry(item, title) == (None, False)
     assert title_id not in run.refreshed_titles

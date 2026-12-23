@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 12:59:10.330403
++ Revised: 	2026/12/23 13:25:44.908577
 -->
 
 # Renar Backend
@@ -422,10 +422,12 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `POST /import` (multipart `file`, optional `claimed_kind`) + `GET /import/status` — import a file in the
   background; the status endpoint reports progress. The kind is read from the file: a TV Time GDPR export
   zip, or a Renar export (a 7z archive with a
-  `manifest.json` of format version 2). Titles in it are named by `source`, `ref`, `title`
+  `manifest.json` of format version 3). Titles in it are named by `source`, `ref`, `title`
   and `year`, never by a Renar title id; an export of another version is answered 422
   "This export is from an older version of Renar and can't be imported". One import per account at a time,
-  whatever its kind (409 while one runs); a file that unpacks to more than an import may read is 413 "This file is
+  whatever its kind (409 while one runs). A Renar export brings back everything but its `activity.json`, the
+  followers and the account's own identity (name, e-mail, premium); reviews only for an account on the reviewer
+  whitelist and premium pictures only while subscribed, both counted as skipped otherwise. In both kinds, a file that unpacks to more than an import may read is 413 "This file is
   too large to import.", a damaged one 422 "This file is damaged and can't be read.", and a reader that can't
   start 503. `GET /import/status` shows a running import before a finished one
 - `GET /images/{hash}` — content-addressed stored files (avatars, profile

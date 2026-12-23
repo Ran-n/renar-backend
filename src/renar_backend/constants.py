@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/15 10:08:43.923208
+Revised: 2026/12/23 13:25:45.217496
 
 Shared numeric constants used in more than one module.
 
@@ -39,6 +39,12 @@ COMMENT_TEXT_MAX: int = 2000
 
 # Longest private note on a library entry, whether saved (schemas.LibraryEntryCreate/Update) or imported.
 LIBRARY_NOTES_MAX: int = 10_000
+
+# Longest review, whether posted (schemas.ReviewCreate) or imported.
+REVIEW_TEXT_MAX: int = 10_000
+
+# Longest link of a library entry, whether saved (schemas.LibraryEntryCreate/Update) or imported.
+ENTRY_URL_MAX: int = 500
 
 # Why a new username is refused, wherever one is chosen.
 USERNAME_NO_AT: str = "Username must not contain @"

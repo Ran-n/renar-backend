@@ -2,12 +2,14 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.256803
-Revised: 2026/12/15 10:08:44.368056
+Revised: 2026/12/23 13:25:46.267779
 
 The library part of a Renar-export import (library.json). Each row is matched
-to the entry the account already tracks, or becomes a new one; its status
-history comes back with it, and so do its watches (renar_import_watches.py)
-and, for a book, its pages, authors and edition (renar_import_books.py).
+to the entry the account already tracks, or becomes a new one with the date it
+was added; its link and status history come back with it, and so do its watches
+(renar_import_watches.py) and, for a book, its pages, authors and edition
+(renar_import_books.py). The pictures its rows name are handed back to the
+caller, which restores them last (renar_import_pictures.py).
 
 An existing entry is never overwritten: it is filled where it is empty and
 extended with the watches it lacks, so importing a file twice adds nothing.
@@ -32,8 +34,9 @@ from ..catalog.titles import TitleSpec, title_key_of
 from ..database import constraint_failure, is_unique_violation
 from ..models import EpisodeWatch, LibraryEntry, MediaType, Title, WatchStatus
 from . import renar_import_books, renar_import_refs
-from .import_limits import log_dropped, notes_text, title_name, valid_rating, year_value
-from .import_readers import bounded_repr, utc_stamp
+from .import_limits import entry_url, log_dropped, notes_text, title_name, valid_rating, year_value
+from .import_readers import bounded_repr, past_stamp, utc_stamp
+from .renar_import_pictures import PictureSlot, entry_pictures
 from .renar_import_run import ImportRun, require_account, screen_title
 from .renar_import_watches import WatchImport, rating_of
 
@@ -167,6 +170,7 @@ class _LibraryRow:
     external_id: int | str | None
     tmdb_id: int | None
     rating: int | None
+    url: str | None
 
 
 class _LibraryImport:
@@ -181,6 +185,7 @@ class _LibraryImport:
         self.dropped: Counter[str] = Counter()
         self.editions = renar_import_books.EditionRestorer(self.dropped)
         self.watches = WatchImport(db, run, self.dropped)
+        self.pictures: list[PictureSlot] = []
 
     def import_all(self, rows: list[dict]) -> None:
         for n, row in enumerate(rows, 1):
@@ -207,7 +212,14 @@ class _LibraryImport:
         if not name and external_id is None:
             self._skip("rows with neither a title nor a usable ref")
             return None
-        return _LibraryRow(row, media_type, status, name, external_id, ref.tmdb_id, rating_of(row, self.dropped))
+        rating, url = rating_of(row, self.dropped), self._url(row)
+        return _LibraryRow(row, media_type, status, name, external_id, ref.tmdb_id, rating, url)
+
+    def _url(self, row: dict) -> str | None:
+        url = entry_url(row.get("url"))
+        if url is None and row.get("url"):
+            self.dropped["links that aren't text or are too long"] += 1
+        return url
 
     def _import_row(self, row: dict) -> None:
         item = self._read_row(row)
@@ -221,9 +233,10 @@ class _LibraryImport:
             _log.info("library entry id=%s deleted during import; skipping its row", item_id)
             self.run.summary["library_skipped"] += 1
             return
-        filled = self._fill_existing(entry, row) if existed else False
+        filled = self._fill_existing(entry, item) if existed else False
         self._add_children(item_id, row, filled=filled, existed=existed)
         self.db.commit()
+        self.pictures += entry_pictures(row, item_id, item.media_type)
 
     def _add_children(self, item_id: int, row: dict, *, filled: bool, existed: bool) -> None:
         """Add the row's watches and grades, and count what changed: an entry the account
@@ -270,7 +283,9 @@ class _LibraryImport:
             status=item.status,
             rating=item.rating,
             notes=notes_text(item.row.get("notes")) or None,
+            url=item.url,
             is_favorite=item.row.get("is_favorite") is True,
+            created_at=past_stamp(item.row.get("added_at")),
             **(renar_import_books.progress(item.row, self.dropped) if is_book else {}),
         )
         self.db.add(entry)
@@ -307,9 +322,14 @@ class _LibraryImport:
         self.index.add(winner.id, title)
         return winner.id, True
 
-    def _fill_existing(self, entry: LibraryEntry, row: dict) -> bool:
-        """Fill what an entry the account already had lacks; True when anything was filled."""
+    def _fill_existing(self, entry: LibraryEntry, item: _LibraryRow) -> bool:
+        """Fill what an entry the account already had lacks; True when anything was filled.
+        It keeps the date it was added here."""
+        row = item.row
         filled = _reconcile_library_entry(entry, row)
+        if not entry.url and item.url:
+            entry.url = item.url
+            filled = True
         pages = renar_import_books.reconcile_book(entry, row, self.dropped)
         edition = self.editions.restore(self.db, entry, row)
         return filled or pages or edition
@@ -325,8 +345,8 @@ class _LibraryImport:
             self.db.commit()
 
 
-def import_library(db: Session, rows: list[dict], *, run: ImportRun) -> None:
-    """Each existing row is locked (`with_for_update`) and committed
+def import_library(db: Session, rows: list[dict], *, run: ImportRun) -> list[PictureSlot]:
+    """Import the rows, and answer the pictures they name. Each existing row is locked (`with_for_update`) and committed
     individually rather than batched into one transaction spanning the whole
     file. Every row already carries a full field snapshot read from this
     same `entry` object just before mutating it, so without a row lock, two
@@ -339,4 +359,6 @@ def import_library(db: Session, rows: list[dict], *, run: ImportRun) -> None:
     merging on top of it. Mirrors `tvtime_import.py`'s `_upsert_library_entry`.
     """
     run.report(stage="Importing library", done=0, total=len(rows))
-    _LibraryImport(db, run).import_all(rows)
+    job = _LibraryImport(db, run)
+    job.import_all(rows)
+    return job.pictures

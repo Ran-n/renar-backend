@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.803666
-Revised: 2026/12/15 10:08:44.290370
+Revised: 2026/12/23 13:25:45.880016
 
 What an uploaded import file may hold. The bytes are the uploader's, not
 ours: an archive of a few KB can unpack to terabytes, and one CSV cell can
@@ -16,7 +16,7 @@ import zipfile
 import zlib
 from collections import Counter
 
-from ..constants import COMMENT_TEXT_MAX, LIBRARY_NOTES_MAX
+from ..constants import COMMENT_TEXT_MAX, ENTRY_URL_MAX, LIBRARY_NOTES_MAX, REVIEW_TEXT_MAX
 from ..schemas.common import MAX_EPISODE_NUMBER, MAX_RUNTIME_MINUTES, MAX_SEASON_NUMBER
 from .import_readers import bounded_repr
 
@@ -209,6 +209,19 @@ def comment_text(value: object) -> str:
     """A comment as POST /comments would accept it (length, no NUL), "" for
     anything that isn't text."""
     return plain_text(value)[:COMMENT_TEXT_MAX]
+
+
+def review_text(value: object) -> str:
+    """A review as POST /media/reviews would accept it (length, no NUL), "" for
+    anything that isn't text."""
+    return plain_text(value)[:REVIEW_TEXT_MAX]
+
+
+def entry_url(value: object) -> str | None:
+    """A library entry's own link; None for anything else, and for one longer
+    than the API accepts (cut short, it would lead somewhere else)."""
+    link = plain_text(value)
+    return link if 0 < len(link) <= ENTRY_URL_MAX else None
 
 
 def notes_text(value: object) -> str:

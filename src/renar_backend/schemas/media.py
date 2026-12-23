@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.883043
-Revised: 2026/12/20 17:56:49.878860
+Revised: 2026/12/23 13:25:45.416617
 
 Media, library entry, episode and rating schemas.
 """
@@ -13,7 +13,7 @@ from typing import Annotated
 from pydantic import AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..catalog.isbn import normalize_isbn
-from ..constants import LIBRARY_NOTES_MAX
+from ..constants import ENTRY_URL_MAX, LIBRARY_NOTES_MAX
 from ..image_urls import edition_image_url
 from ..models import EditionSource, MediaType, WatchScreen, WatchStatus
 from ..openlibrary.ids import AUTHOR_ID, EDITION_ID, WORK_ID
@@ -115,7 +115,7 @@ class LibraryEntryCreate(BaseModel):
     page_count: int | None = Field(default=None, ge=1, le=MAX_PAGE_COUNT)
     authors: list[AuthorIn] | None = Field(default=None, max_length=20)
     # user-owned fields
-    url: SafeStr | None = Field(default=None, max_length=500)
+    url: SafeStr | None = Field(default=None, max_length=ENTRY_URL_MAX)
     status: WatchStatus = WatchStatus.want_to_watch
     rating: int | None = Field(default=None, ge=1, le=100)
     notes: SafeStr | None = Field(default=None, max_length=LIBRARY_NOTES_MAX)
@@ -164,7 +164,7 @@ class LibraryEntryUpdate(BaseModel):
     # title the user picked in the "Link to catalog" search — see update_media's
     # _relink_catalog. Not usable to change an already-linked entry's match.
     title_id: int | None = Field(default=None, ge=1, le=PG_INT32_MAX)
-    url: SafeStr | None = Field(default=None, max_length=500)
+    url: SafeStr | None = Field(default=None, max_length=ENTRY_URL_MAX)
     status: WatchStatus | None = None
     rating: int | None = Field(default=None, ge=1, le=100)
     notes: SafeStr | None = Field(default=None, max_length=LIBRARY_NOTES_MAX)

@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.484240
-Revised: 2026/12/15 07:25:43.936586
+Revised: 2026/12/23 13:25:46.322175
 
 The social part of a Renar-export import (social.json): the block list and the
-following list. Blocks go first, so a follow across a block (restored or already
+following list. A block keeps the date it was made. Blocks go first, so a follow across a block (restored or already
 standing) is skipped instead of undoing it. The export's followers are not read:
 they record other accounts' choice to follow this one, which isn't this account's
 to recreate.
@@ -22,7 +22,7 @@ from ..models import Follow, User
 from ..social.blocks import block_user, is_hidden, lock_pair
 from ..social.errors import TargetGone
 from .import_limits import log_dropped, plain_text
-from .import_readers import json_objects
+from .import_readers import json_objects, past_stamp
 from .renar_import_run import ImportRun
 from .username_key import username_key
 
@@ -42,7 +42,7 @@ def _import_blocks(db: Session, run: ImportRun, social: dict) -> None:
             dropped["blocks of an account that is gone, renamed or the user's own"] += 1
             continue
         try:
-            added = block_user(db, run.user_id, target)
+            added = block_user(db, run.user_id, target, made_at=past_stamp(entry.get("blocked_at")))
         except TargetGone:  # the account was deleted while the import ran
             dropped["blocks of an account that is gone, renamed or the user's own"] += 1
             continue

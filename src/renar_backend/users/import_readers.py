@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.641416
-Revised: 2026/12/14 19:05:57.225344
+Revised: 2026/12/23 13:25:45.977810
 
 Readers for the values an export file holds: dates (an exported moment is
 always stored in UTC), the JSON shapes an importer walks (a hand-edited
@@ -40,6 +40,20 @@ def utc_stamp(value: object) -> datetime | None:
         return when.astimezone(UTC)
     except OverflowError:  # the zone moves the date past datetime's first or last day
         return None
+
+
+def past_stamp(value: object) -> datetime | None:
+    """An exported date of something that has happened, as utc_stamp reads it;
+    None too for a moment still to come."""
+    when = utc_stamp(value)
+    return when if when is not None and when <= datetime.now(UTC) else None
+
+
+def written_dates(row: dict) -> dict[str, datetime | None]:
+    """When a row says it was made and last changed, None for a date it doesn't
+    say (the column's own default, now, then applies)."""
+    created = past_stamp(row.get("created_at"))
+    return {"created_at": created, "updated_at": past_stamp(row.get("updated_at")) or created}
 
 
 def json_objects(rows: object) -> list[dict]:

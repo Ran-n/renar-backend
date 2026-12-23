@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:17:33.279122
-Revised: 2026/12/14 22:53:51.723762
+Revised: 2026/12/23 13:25:46.142008
 
 A book's side of the Renar import (item 83): an export row's Open Library
 work, authors and page count become the Title it names, its pages read and
@@ -16,8 +16,8 @@ work Open Library no longer knows falls back the same way. The shared Title
 is filled from Open Library, never from the file, while Open Library
 answers (catalog/book_titles.py). An edition is only restored through Open
 Library, so a file can't plant facts on an edition row other readers share;
-while Open Library is down the edition is left for the daily
-``book_edition_guess`` task, and the run stops asking for the rest.
+while Open Library is down, one already stored here is used, and any other the
+reader chose waits on the entry for the daily ``book_edition_guess`` task.
 """
 
 import logging
@@ -30,7 +30,7 @@ from ..catalog.authors import AuthorSpec
 from ..catalog.book_titles import book_title_for
 from ..catalog.editions import store_edition
 from ..catalog.titles import TitleSpec
-from ..models import EditionSource, LibraryEntry, MediaType, Title
+from ..models import Edition, EditionSource, LibraryEntry, MediaType, Title
 from ..openlibrary import openlibrary_api
 from ..openlibrary.openlibrary_http import OpenLibraryNotFound, OpenLibraryUnavailable
 from ..schemas import MAX_PAGE_COUNT, MAX_PAGES_READ
@@ -122,35 +122,73 @@ def reconcile_book(entry: LibraryEntry, row: dict, dropped: Counter[str]) -> boo
     return changed
 
 
+def _edition_of_work(edition_id: str, work: str) -> dict | None:
+    """The edition as Open Library has it, None when it has none by that id or
+    it is another work's. Raises OpenLibraryUnavailable."""
+    try:
+        found = openlibrary_api.edition(edition_id)
+    except OpenLibraryNotFound:
+        found = None
+    if found is None or found["openlibrary_work_id"] != work:
+        _log.info("import: edition %s isn't one of work %s; left for the daily guess", edition_id, work)
+        return None
+    return found
+
+
+def give_wanted_edition(db: Session, entry: LibraryEntry) -> bool:
+    """Give the entry the edition an import left waiting; False when Open Library
+    has no such edition of its work (it is then guessed like any other).
+    Raises OpenLibraryUnavailable. Doesn't commit."""
+    found = _edition_of_work(entry.wanted_edition_id, entry.title_ref.openlibrary_work_id)
+    if found is None:
+        return False
+    entry.edition_id = store_edition(db, entry.title_ref, found).id
+    entry.edition_source = EditionSource.picked
+    return True
+
+
 class EditionRestorer:
     """Gives book entries without an edition their exported edition, from Open
-    Library, until Open Library fails once in the run."""
+    Library. Once Open Library fails, the rest of the run uses the editions
+    already stored here, and leaves the others waiting (wanted_edition_id) for
+    the daily ``book_edition_guess`` task."""
 
     def __init__(self, dropped: Counter[str]) -> None:
         self.open_library_down = False
         self.dropped = dropped
 
     def restore(self, db: Session, entry: LibraryEntry, row: dict) -> bool:
-        """True when the entry got its edition now."""
+        """True when the entry got its edition now, or waits for it now."""
         edition = row.get("edition") if isinstance(row.get("edition"), dict) else {}
         edition_id = _matching(_EDITION_ID, edition.get("ref"))
         work = entry.title_ref.openlibrary_work_id
-        if edition_id is None or work is None or entry.edition_id is not None or self.open_library_down:
+        if edition_id is None or work is None or entry.edition_id is not None:
             return False
-        try:
-            found = openlibrary_api.edition(edition_id)
-        except OpenLibraryUnavailable:
-            _log.warning("import: Open Library unavailable; editions are left for the daily guess")
-            self.open_library_down = True
+        if not self.open_library_down:
+            try:
+                found = _edition_of_work(edition_id, work)
+            except OpenLibraryUnavailable:
+                _log.warning("import: Open Library unavailable; editions not stored here are left waiting")
+                self.open_library_down = True
+            else:
+                return self._give(entry, store_edition(db, entry.title_ref, found) if found else None, row)
+        stored = db.query(Edition).filter_by(openlibrary_edition_id=edition_id, title_id=entry.title_ref.id).first()
+        return self._give(entry, stored, row) or self._leave_waiting(entry, edition_id, row)
+
+    def _give(self, entry: LibraryEntry, stored: Edition | None, row: dict) -> bool:
+        if stored is None:
             return False
-        except OpenLibraryNotFound:
-            found = None
-        if found is None or found["openlibrary_work_id"] != work:
-            _log.info("import: edition %s isn't one of work %s; left for the daily guess", edition_id, work)
-            return False
-        entry.edition_id = store_edition(db, entry.title_ref, found).id
+        entry.edition_id = stored.id
         entry.edition_source = _source(row.get("edition_source"), self.dropped)
         return True
+
+    def _leave_waiting(self, entry: LibraryEntry, edition_id: str, row: dict) -> bool:
+        """Remember an edition the reader chose; a guess is simply guessed again."""
+        if _source(row.get("edition_source"), self.dropped) == EditionSource.guess or entry.edition_source is not None:
+            return False
+        changed = entry.wanted_edition_id != edition_id
+        entry.wanted_edition_id = edition_id
+        return changed
 
 
 def _source(value: object, dropped: Counter[str]) -> EditionSource:

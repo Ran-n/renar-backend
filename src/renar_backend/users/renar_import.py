@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/14 19:05:57.478036
+Revised: 2026/12/23 13:25:46.068607
 
 Import a Renar-native export (users/export.py's .7z of profile/library/
 comments/social JSON) back into an account: the write side of GDPR Art.
@@ -11,16 +11,21 @@ routers/imports.py's dispatch table (see that module's docstring).
 
 What comes back: the profile settings (those the profile and style endpoints
 accept now; a premium choice from a lapsed subscription is skipped); the
-library, each entry with its status, rating, notes, favourite flag, status
-history, episode watches, rewatches (watch events) and season grades, and for
-a book its authors, pages, own page count and edition (users/renar_import_books.py);
-the comments with their reply threads (users/renar_import_comments.py); the
-following list and the block list (users/renar_import_social.py).
+library, each entry with its status, rating, notes, link, favourite flag, the
+date it was added, status history, episode watches, rewatches (watch events) and
+season grades, and for a book its authors, pages, own page count and edition
+(users/renar_import_books.py); the lists (users/renar_import_lists.py); the
+reviews, for an account that may write them (users/renar_import_reviews.py); the
+comments with their reply threads (users/renar_import_comments.py); the following
+list and the block list with its dates (users/renar_import_social.py); and the
+pictures: avatar, background, custom posters, backdrops and episode stills, the
+premium ones only while subscribed (users/renar_import_pictures.py).
 
-What does not (TODO.md item 89 decides it): reviews, lists, custom images, the
-avatar and profile background, each library entry's link and the date it was
-added, an edition's ISBN while Open Library is down, and when a block was made.
-The export's activity and reactions are not read back either.
+What does not: the export's activity file (reactions, reports, notifications,
+sign-ins and request counts) and the followers, which describe other people's
+actions or the server's own records; the account's name, e-mail, premium and
+verification, which are the new account's own; and comments replying to someone
+else's.
 
 Catalog titles are shared. A film's or series' Title has its details asked of
 TMDB, once per title per run, and a book's of Open Library (its work, authors
@@ -52,6 +57,7 @@ they record other accounts' choice to follow this one.
 import logging
 import threading
 from collections import Counter
+from dataclasses import dataclass
 
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
@@ -67,6 +73,9 @@ from .import_readers import json_objects
 from .premium import premium_active, profile_choice_allowed
 from .renar_import_comments import import_comments
 from .renar_import_library import import_library
+from .renar_import_lists import import_lists
+from .renar_import_pictures import PictureSlot, import_pictures, profile_pictures
+from .renar_import_reviews import import_reviews
 from .renar_import_run import ImportRun
 from .renar_import_social import import_social
 
@@ -200,8 +209,16 @@ def _mark_job_finished(user_id: int, error: str | None, summary: dict | None) ->
     import_jobs.write_job(KIND, user_id, finished=True, error=error, summary=summary)
 
 
-# The only archive members read; everything else is left packed.
-_MEMBERS = (MANIFEST, "profile.json", "library.json", "comments.json", "social.json")
+# The JSON files read; of the rest, only the pictures these name are (renar_import_pictures.py).
+_MEMBERS = (
+    MANIFEST,
+    "profile.json",
+    "library.json",
+    "lists.json",
+    "reviews.json",
+    "comments.json",
+    "social.json",
+)
 
 
 def _valid_setting(field: str, value: object) -> object:
@@ -256,11 +273,19 @@ def _empty_summary() -> dict:
         "library_updated": 0,
         "library_skipped": 0,
         "episodes": 0,
+        "lists": 0,
+        "list_items": 0,
+        "lists_skipped": 0,
+        "list_items_skipped": 0,
+        "reviews": 0,
+        "reviews_skipped": 0,
         "comments": 0,
         "comments_skipped": 0,
         "follows": 0,
         "follows_skipped": 0,
         "blocks": 0,
+        "pictures": 0,
+        "pictures_skipped": 0,
     }
 
 
@@ -278,36 +303,68 @@ def _member(members: dict[str, bytes], name: str, want: type, *, dropped: Counte
     return want()
 
 
-def _import_archive(db: Session, user_id: int, archive_bytes: bytes, *, summary: dict) -> None:
+@dataclass(frozen=True)
+class _Parts:
+    """The archive's JSON files, each of the shape its reader walks."""
+
+    profile: dict
+    library: list[dict]
+    lists: list[dict]
+    reviews: list[dict]
+    comments: list[dict]
+    social: dict
+
+
+def _read_parts(user_id: int, archive_bytes: bytes) -> _Parts:
     members = archive_reader.read(archive_bytes, _MEMBERS)
     renar_import_refs.check_manifest(members)
     # A hand-edited file may hold any JSON: a member of the wrong shape reads as empty, and is counted.
     dropped: Counter[str] = Counter()
-    profile = _member(members, "profile.json", dict, dropped=dropped)
-    library = json_objects(_member(members, "library.json", list, dropped=dropped))
-    comments = json_objects(_member(members, "comments.json", list, dropped=dropped))
-    social = _member(members, "social.json", dict, dropped=dropped)
-    log_dropped(user_id, "export", dropped)
 
-    _set(user_id, stage="Restoring profile settings", done=0, total=0)
-    user = db.get(User, user_id)
+    def rows(name: str) -> list[dict]:
+        return json_objects(_member(members, name, list, dropped=dropped))
+
+    parts = _Parts(
+        profile=_member(members, "profile.json", dict, dropped=dropped),
+        library=rows("library.json"),
+        lists=rows("lists.json"),
+        reviews=rows("reviews.json"),
+        comments=rows("comments.json"),
+        social=_member(members, "social.json", dict, dropped=dropped),
+    )
+    log_dropped(user_id, "export", dropped)
+    return parts
+
+
+def _import_parts(db: Session, run: ImportRun, parts: _Parts) -> list[PictureSlot]:
+    """Restore everything but the pictures, and answer those the files name."""
+    run.report(stage="Restoring profile settings", done=0, total=0)
+    user = db.get(User, run.user_id)
     if user is None:
         raise ImportRefusedError("This account no longer exists.")
-    _apply_profile(user, profile)
+    _apply_profile(user, parts.profile)
     db.commit()
+    pictures = profile_pictures(parts.profile) + import_library(db, parts.library, run=run)
+    # Home orders by last_watched_at, which the library rows don't carry
+    restamp_last_watched(db, run.user_id)
+    db.commit()
+    import_lists(db, parts.lists, run)
+    import_reviews(db, parts.reviews, run)
+    import_comments(db, parts.comments, run)
+    import_social(db, run, parts.social)
+    return pictures
 
+
+def _import_archive(db: Session, user_id: int, archive_bytes: bytes, *, summary: dict) -> None:
     import_run = ImportRun(
         user_id=user_id,
         summary=summary,
         report=lambda **fields: _set(user_id, **fields),
         rewatches_left=MAX_IMPORT_REWATCHES,
     )
-    import_library(db, library, run=import_run)
-    # Home orders by last_watched_at, which the library rows don't carry
-    restamp_last_watched(db, user_id)
-    db.commit()
-    import_comments(db, comments, import_run)
-    import_social(db, import_run, social)
+    # the files' JSON is let go before the pictures, the largest part, are read
+    pictures = _import_parts(db, import_run, _read_parts(user_id, archive_bytes))
+    import_pictures(db, import_run, pictures, archive=archive_bytes)
 
 
 def _log_finished(user_id: int, summary: dict) -> None:

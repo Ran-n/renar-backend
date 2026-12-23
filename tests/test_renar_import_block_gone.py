@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 18:26:04.609211
-Revised: 2026/12/14 18:26:04.609211
+Revised: 2026/12/23 13:26:09.539758
 
 A block in a Renar export whose account is deleted while the import runs
 (block_user raises TargetGone) is dropped and counted, instead of failing the
@@ -25,7 +25,7 @@ def test_a_block_whose_account_vanishes_mid_import_is_dropped(alice, bob, monkey
     alice_user, _ = alice
     bob_user, _ = bob
 
-    def gone(db, blocker_id, blocked_id):
+    def gone(db, blocker_id, blocked_id, *, made_at):
         raise TargetGone(f"user {blocked_id} was deleted")
 
     monkeypatch.setattr(renar_import_social, "block_user", gone)

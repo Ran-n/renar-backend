@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.884450
-Revised: 2026/12/23 12:39:47.774588
+Revised: 2026/12/23 13:25:45.338203
 
 Review, comment, report and notification schemas.
 """
@@ -11,7 +11,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from ..constants import COMMENT_TEXT_MAX
+from ..constants import COMMENT_TEXT_MAX, REVIEW_TEXT_MAX
 from ..models import MediaType
 from .common import MAX_EPISODE_NUMBER, MAX_SEASON_NUMBER, PG_INT32_MAX, SafeStr, TrimmedStr
 
@@ -19,12 +19,12 @@ from .common import MAX_EPISODE_NUMBER, MAX_SEASON_NUMBER, PG_INT32_MAX, SafeStr
 
 
 class ReviewCreate(BaseModel):
-    text: TrimmedStr = Field(min_length=1, max_length=10000)
+    text: TrimmedStr = Field(min_length=1, max_length=REVIEW_TEXT_MAX)
     rating: int = Field(ge=1, le=100)
 
 
 class ReviewUpdate(BaseModel):
-    text: TrimmedStr = Field(min_length=1, max_length=10000)
+    text: TrimmedStr = Field(min_length=1, max_length=REVIEW_TEXT_MAX)
     rating: int = Field(ge=1, le=100)
 
 

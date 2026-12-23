@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 12:59:10.377980
++ Revised: 	2026/12/23 13:25:44.955863
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **22** | **35** |
+| **21** | **35** |
 
 Next item number: 102
 
@@ -42,7 +42,6 @@ Next item number: 102
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
-- [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
 - [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
 - [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
 - [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
@@ -845,38 +844,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
 
-## 89. Decide what a Renar export restores, and restore it
-
-[Blocking for 1.0]
-
-**Owner decision (2026-12-23): restore all of them:** reviews and lists; links, added dates, edition ISBNs and block dates; and the pictures (avatar, background, custom posters, backdrops and episode stills). Found by the 2026-12-13 release sweep.
-
-**Why:** the export (`src/renar_backend/users/export.py`, `export_data.py`, `export_library.py`) carries everything the account holds, as the right to data portability needs, but the import (`src/renar_backend/users/renar_import.py`, `_MEMBERS`, and the `renar_import_*.py` modules it calls) reads only `manifest.json`, `profile.json`, `library.json`, `comments.json` and `social.json`. Not restored today: reviews and lists; each library entry's own link (`url`) and the date it was added; custom posters, backdrops and episode stills; the avatar and profile background; an edition's ISBN when Open Library is down; when a block was made. The import's docstring lists what doesn't come back (since the 2026-12-14 sweep).
-**Goal:** moving to a new account or server with a Renar export brings back what the owner decides, and the docs say exactly what doesn't come back.
-
-### Behaviour
-- For each part the owner keeps: an export re-imported into an empty account gives the same rows back (reviews with their ratings, lists with their order, links, added dates, pictures through the image store's size and type checks); importing the same file twice adds nothing the second time.
-- For each part left out: the import summary and the docs name it.
-
-### Out of scope
-- Reactions, reports, notifications, sign-ins and request statistics: they describe other people's actions or the server's records, not the account's own content.
-
-### Implementation
-1. Ask the owner which parts to restore; write the answer in `docs/design-decisions.md`.
-2. `src/renar_backend/users/renar_import.py`: read the chosen members, through the same bounds as the others (`import_limits.py`), each part reconciled like the library (no duplicates on a second import).
-3. Fix the module docstrings of `renar_import.py` and `routers/export.py` to list what is and isn't restored.
-
-### Tests
-- `tests/test_renar_import*.py`: a full round trip (export, delete, import) compares every kept part; a second import adds nothing; damaged or oversized parts are dropped and counted.
-
-### Docs
-- `README.md` (`POST /import` line) and `docs/privacy-policy.md` / `docs/politica-de-privacidad.es.md` if they describe the import. Changelog: "A Renar export brings back <the kept parts>".
-
-### Done when
-- [ ] The owner chose the parts.
-- [ ] The round-trip test passes for each of them.
-- [ ] The docs list exactly what an import leaves out.
-
 ## 94. Record how popular a title was when it was added
 
 [Blocking for 1.0]
@@ -1092,6 +1059,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
   - The early cut-off is `max(1, floor(total * visionary_early_percent / 100))`, where `total` is the number of entries at the moment the show first reaches the threshold. That cut-off is stored once in `visionary_rounds` and never recomputed, so later adds don't push early people out.
   - An entry in the first `cut-off` ranks, with a stored TMDB count below `visionary_max_tmdb_votes` (or NULL, see below), earns Visionary (no subject; subject = the title; one row, tier 1).
 - Entries from before item 94: their `tmdb_votes_at_add` is NULL. They can earn Visionary only if they were added before the show's first air date (`min(episodes.air_date)`; with no air date, not at all). A show not yet aired had no TMDB audience to guard against, so the guard is treated as met. This is the only route for old entries.
+- An entry's `created_at` can come from an imported file (item 89 restores added dates), so it is the owner's word and can be made up: rank only entries whose date Renar set itself, or cap an imported date at the import, before awarding anything for being early.
 - Visionary is never revoked: a show that later drops below the threshold keeps its earners.
 - `earned_at` is the time the nightly job awards it, so the shelf shows when Renar recognised the early add.
 - Each award is the item 95 `award` call, so a second run creates nothing and sends one notification.

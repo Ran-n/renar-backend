@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 13:46:38.336505
-Revised: 2026/12/14 19:05:57.305825
+Revised: 2026/12/23 13:25:45.606061
 
 Uploaded 7z archives, read in a child process (archive_worker.py). py7zr
 trusts what an archive says of itself (a file under 1 KB can take gigabytes or
@@ -77,7 +77,7 @@ class _Workers:
         with self._lock:
             if self._stopped:
                 raise ReaderStoppedError
-            # no shell, and no argument comes from the upload
+            # no shell, and the names asked for are fixed ones or images/<hash>.jpg
             try:
                 worker = subprocess.Popen(argv, stdin=pipe, stdout=pipe, stderr=pipe)  # nosec B603
             except OSError as exc:  # the interpreter or the worker file can't be started

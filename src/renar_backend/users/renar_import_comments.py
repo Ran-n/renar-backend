@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.410015
-Revised: 2026/12/15 12:09:56.940371
+Revised: 2026/12/23 13:25:46.204363
 
 The comments part of a Renar-export import (users/export.py's comments.json).
 Roots come first, each on its title (a film's or series' shared Title, or a
@@ -21,13 +21,13 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
-from ..catalog.titles import TitleSpec
 from ..constants import MAX_REPLY_DEPTH
 from ..models import Comment, MediaType
-from . import renar_import_books, renar_import_refs
+from . import renar_import_refs
 from .import_limits import comment_text, episode_number, log_dropped, season_number, title_name
 from .import_readers import utc_stamp
-from .renar_import_run import ImportRun, screen_title
+from .renar_import_run import ImportRun
+from .renar_import_titles import named_title
 
 
 def _comment_media_type(row: dict) -> MediaType | None:
@@ -98,18 +98,11 @@ class _CommentImport:
         self.depth[comment_id] = depth
 
     def root(self, row: dict) -> None:
-        media_type, text, name = _comment_media_type(row), comment_text(row.get("text")), title_name(row.get("title"))
-        if media_type is None or not name or not text:
+        text, name = comment_text(row.get("text")), title_name(row.get("title"))
+        if _comment_media_type(row) is None or not name or not text:
             self.skip_content(row, "comments without a usable title, text or episode")
             return
-        # The same checked path as a library row's title: a file can't plant
-        # its own name on a shared catalog title.
-        if media_type == MediaType.book:
-            # never None: book_title gives up only on a blank name, refused above
-            title = renar_import_books.book_title(self.db, row, name, dropped=self.dropped)
-        else:
-            spec = TitleSpec(media_type, tmdb_id=renar_import_refs.title_ref(row).tmdb_id, title=name)
-            title = screen_title(self.db, spec, self.run)
+        title = named_title(self.db, row, self.run, dropped=self.dropped)
         season, episode = season_number(row.get("season")), episode_number(row.get("episode"))
         same = (Comment.title_id == title.id, Comment.season == season, Comment.episode == episode)
         existing = self._existing(*same, Comment.text == text)

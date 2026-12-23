@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:53.243082
-Revised: 2026/12/14 04:46:11.324165
+Revised: 2026/12/23 13:25:45.530440
 
 User blocks. A block is stored one-way (who blocked whom, because only the
 blocker may undo it) but its effect is symmetric: neither side sees the
@@ -14,6 +14,7 @@ one query) and `is_hidden` (one user, for a single item).
 """
 
 import logging
+from datetime import datetime
 
 from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
@@ -70,15 +71,16 @@ def is_hidden(db: Session, me_id: int, user_id: int) -> bool:
     return user_id in hidden_among(db, me_id, [user_id])
 
 
-def block_user(db: Session, blocker_id: int, blocked_id: int) -> bool:
+def block_user(db: Session, blocker_id: int, blocked_id: int, *, made_at: datetime | None = None) -> bool:
     """`blocker_id` blocks `blocked_id`, and any follow between the two (both
     directions) is deleted in the same transaction. Commits. Returns whether
-    a new block was made (False when it already existed)."""
+    a new block was made (False when it already existed). `made_at` is when it was
+    first made, for one an import restores; now, when not given."""
     lock_pair(db, blocker_id, blocked_id)
     already = db.query(UserBlock).filter(UserBlock.blocker_id == blocker_id, UserBlock.blocked_id == blocked_id).first()
     if already is not None:
         return False
-    db.add(UserBlock(blocker_id=blocker_id, blocked_id=blocked_id))
+    db.add(UserBlock(blocker_id=blocker_id, blocked_id=blocked_id, created_at=made_at))
     db.query(Follow).filter(
         ((Follow.follower_id == blocker_id) & (Follow.followed_id == blocked_id))
         | ((Follow.follower_id == blocked_id) & (Follow.followed_id == blocker_id))

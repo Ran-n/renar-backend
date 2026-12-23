@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 12:39:47.638400
+Revised: 2026/12/23 13:25:45.278265
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1375,6 +1375,10 @@ class LibraryEntry(Base):
     edition_source: Mapped[EditionSource | None] = mapped_column(
         Enum(EditionSource, name="editionsource"), nullable=True
     )
+    # The Open Library edition a Renar import named while Open Library was down:
+    # its details never come from the file, so it waits here for the daily
+    # book_edition_guess task. Gone once an edition is chosen in any way.
+    wanted_edition_id: Mapped[str | None] = mapped_column(String(20), nullable=True)
     # Set only when the user actually marks an episode (or, for a film, the
     # item itself) watched/rewatched — unlike updated_at, this deliberately
     # does NOT move on a favorite toggle, rating, note, or status edit, so
@@ -1417,6 +1421,11 @@ class LibraryEntry(Base):
     episode_custom_stills: Mapped[list["EpisodeCustomStill"]] = relationship(  # noqa: UP037 — forward ref; removing quotes causes NameError at class body eval
         cascade="all, delete-orphan"
     )
+
+    @validates("edition_source")
+    def _edition_chosen(self, _key: str, source: EditionSource | None) -> EditionSource | None:
+        self.wanted_edition_id = None
+        return source
 
     # ---- convenience passthroughs so callers can keep reading item.title, item.year, etc. ----
     @property

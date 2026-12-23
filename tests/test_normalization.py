@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/14 23:42:18.144116
+Revised: 2026/12/23 13:25:46.390919
 
 Schema normalization guard: fails CI the moment a denormalization sneaks
 back into the models.
@@ -104,6 +104,10 @@ ALLOWED_FKLESS_ID_COLUMNS: dict[str, str] = {
     "titles.openlibrary_work_id": "a book's identity in Open Library's keyspace (item 72), not a row of ours",
     "authors.openlibrary_author_id": "Open Library's author id, the identity of the author row (item 72)",
     "editions.openlibrary_edition_id": "Open Library's edition id, the identity of the edition row (item 76)",
+    "media_items.wanted_edition_id": (
+        "Open Library's id of an edition not stored here yet (an import made while it was down), so there is no row to "
+        "point at"
+    ),
     "editions.cover_id": "Open Library's cover id for the edition (item 76), in its keyspace, not a row of ours",
     "title_redirects.old_id": "a title merged away (item 84): that row is deleted, so nothing is left to point at",
     "moderation_decisions.target_id": (

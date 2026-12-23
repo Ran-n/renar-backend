@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.128466
-Revised: 2026/12/20 17:56:51.357567
+Revised: 2026/12/23 13:25:45.747089
 
 The library part of a personal-data export (users/export.py): the tracked
 titles with their watches, ratings and custom images. See export_data.py for
@@ -80,9 +80,11 @@ def _book_fields(item: LibraryEntry) -> dict:
 
 
 def _edition(item: LibraryEntry) -> dict | None:
-    """The reader's edition (item 76): enough to find it again, its ref being its Open Library id."""
+    """The reader's edition (item 76): enough to find it again, its ref being its Open Library id.
+    One an import left waiting for Open Library is named too."""
     if item.edition is None:
-        return None
+        waiting = item.wanted_edition_id
+        return {"source": "editions", "ref": waiting, "isbn_13": None} if waiting else None
     return {"source": "editions", "ref": item.edition.openlibrary_edition_id, "isbn_13": item.edition.isbn_13}
 
 

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/23 12:39:47.508292
++ Revised: 	2026/12/23 13:25:45.066365
 -->
 
 # Política de privacidad — Renar
@@ -65,9 +65,10 @@ relecturas. Los datos de una edición (ISBN, editorial, año, idioma, número de
 de Open Library y los comparten todos los que tienen esa edición.
 
 **Importaciones.** Si importas una exportación de TV Time o de Renar, leemos el archivo para
-crear tus entradas de biblioteca, listas y comentarios, y no conservamos el archivo en sí.
-Para hacer coincidir los títulos, enviamos a TMDB y TheTVDB los nombres o identificadores de
-las series y películas que contenga el archivo (nunca los datos de tu cuenta).
+crear tus entradas de biblioteca, listas y comentarios y, si es de Renar, también tus ajustes,
+reseñas, seguidos, bloqueos e imágenes, y no conservamos el archivo en sí. Para hacer coincidir
+los títulos, enviamos a TMDB, TheTVDB y Open Library los nombres o identificadores de las series,
+películas y libros que contenga el archivo (nunca los datos de tu cuenta).
 
 **Preferencias.** Idioma de visualización, tema y otros ajustes de la aplicación (por ejemplo,
 si se muestran los títulos originales, las opciones de disposición de la pantalla de inicio o
