@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/22 17:53:30.378752
++ Revised: 	2026/12/23 12:18:33.559174
 -->
 
 # Changelog
@@ -11,6 +11,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- `docs/badges-and-wrapped.md` holds the plan for badges and the yearly Wrapped, and the README says why admin replies carry `Cache-Control: no-transform`
 
 ## [0.31.0] - 2026-12-23
 

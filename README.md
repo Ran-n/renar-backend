@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 07:36:49.266470
++ Revised: 	2026/12/23 08:51:02.316989
 -->
 
 # Renar Backend
@@ -598,6 +598,10 @@ delete those lines.
 
 On prod the admin path can also sit behind Cloudflare Access; see
 [docs/anti-abuse.md](docs/anti-abuse.md#cloudflare-access-in-front-of-the-admin-path).
+Every admin reply carries `Cache-Control: no-transform` so Cloudflare leaves the HTML alone: its Email
+Address Obfuscation turned addresses into "[email protected]" and decoded them only on a full page load,
+so the tables' Refresh button showed the placeholder (fixed in 0.31.0). Keep that header if the
+security-headers middleware changes.
 
 Every failed admin sign-in is an abuse strike (temp ban, then a permanent
 ban), except from an IP in Exempt IPs; the app's sign-in only slows a wrong

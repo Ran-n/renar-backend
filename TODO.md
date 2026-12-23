@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/19 23:05:06.383352
++ Revised: 	2026/12/23 12:18:33.532641
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **18** | **35** |
+| **26** | **35** |
 
-Next item number: 94
+Next item number: 102
 
 ## Index
 
@@ -47,6 +47,14 @@ Next item number: 94
 - [90. Decide what happens to other people's replies when an account deletes itself](#90-decide-what-happens-to-other-peoples-replies-when-an-account-deletes-itself)
 - [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
 - [92. Save a new library entry and its first watch in one transaction](#92-save-a-new-library-entry-and-its-first-watch-in-one-transaction)
+- [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
+- [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
+- [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
+- [97. Award Visionary to early trackers of shows that grow](#97-award-visionary-to-early-trackers-of-shows-that-grow)
+- [98. Let users save another user's list](#98-let-users-save-another-users-list)
+- [99. Record where a library entry was added from](#99-record-where-a-library-entry-was-added-from)
+- [100. Award the social badges with high bars](#100-award-the-social-badges-with-high-bars)
+- [101. Build Wrapped and award the Year badge](#101-build-wrapped-and-award-the-year-badge)
 
 ## Adding an item
 
@@ -845,7 +853,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 [Blocking for 1.0]
 
-**Owner decision needed:** this changes the request the app sends (renar-frontend must ask for the password), so the two repos ship it together. Found by the 2026-12-13 release sweep.
+**Owner decision (2026-12-23): approved.** It changes the request the app sends (renar-frontend must ask for the password), so the two repos ship it together. Found by the 2026-12-13 release sweep.
 
 **Why:** `POST /auth/authenticator/begin` and `POST /auth/authenticator/confirm` (`src/renar_backend/routers/auth_authenticator.py`, `_set_up_caller`) accept a signed-in user's access token alone. Access tokens live 7 days (`ACCESS_TOKEN_EXPIRE_MINUTES`). Whoever holds a stolen token can turn on an authenticator of their own, receive the ten recovery codes, and from then on the owner's password no longer signs in: only `uv run admin-reset-totp` gets the account back. `POST /auth/change_password` already asks for the current password for the same reason.
 **Goal:** turning on an authenticator from a signed-in session needs the account's current password; the set-up a sign-in challenge opens (`authenticator_required`) stays as it is, since that challenge already came from the password.
@@ -881,7 +889,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 [Blocking for 1.0]
 
-**Owner decision needed:** which of the parts below a re-import must bring back. Found by the 2026-12-13 release sweep.
+**Owner decision (2026-12-23): restore all of them:** reviews and lists; links, added dates, edition ISBNs and block dates; and the pictures (avatar, background, custom posters, backdrops and episode stills). Found by the 2026-12-13 release sweep.
 
 **Why:** the export (`src/renar_backend/users/export.py`, `export_data.py`, `export_library.py`) carries everything the account holds, as the right to data portability needs, but the import (`src/renar_backend/users/renar_import.py`, `_MEMBERS`, and the `renar_import_*.py` modules it calls) reads only `manifest.json`, `profile.json`, `library.json`, `comments.json` and `social.json`. Not restored today: reviews and lists; each library entry's own link (`url`) and the date it was added; custom posters, backdrops and episode stills; the avatar and profile background; an edition's ISBN when Open Library is down; when a block was made. The import's docstring lists what doesn't come back (since the 2026-12-14 sweep).
 **Goal:** moving to a new account or server with a Renar export brings back what the owner decides, and the docs say exactly what doesn't come back.
@@ -911,7 +919,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ## 90. Decide what happens to other people's replies when an account deletes itself
 
-**Owner decision needed:** keep other people's replies, or delete them and tell their authors. Found by the 2026-12-14 release sweep.
+**Owner decision (2026-12-23): option A, keep them** under a "Deleted comment" placeholder. Found by the 2026-12-14 release sweep.
 
 **Why:** deleting an account (`src/renar_backend/users/accounts.py`, `_comment_depths` and `_delete_comments`, run by the `account_purge` task after the grace period, by `DELETE /auth/me`, `user-delete` and the admin panel) deletes the account's comments together with every reply beneath them, written by anyone, and every report and like on those replies. The authors of those replies are not told, and the reporters of those replies never hear an outcome. `docs/design-decisions.md` ("Comment replies: adjacency list, whole-subtree cascade delete") chose the cascade because "a reply without its context is worthless", but it was written for one comment's deletion by its owner or a moderator, not for an account taking every thread it started with it. A moderator's deletion now records a decision for each removed reply by another author and tells its reporters (`moderation/content_measures.py`, 2026-12-14 sweep).
 **Goal:** an account deleting itself never removes another person's writing without a rule the owner chose and the privacy policy states.
@@ -942,7 +950,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ## 91. Give every list endpoint one paging shape, and page `GET /upcoming`
 
-**[Blocking for 1.0]** · Area: API · **Owner decision needed:** which shape (A or B below). Found by the 2026-12-15 sweep.
+**[Blocking for 1.0]** · Area: API · **Owner decision (2026-12-23): option A,** `limit` and `offset` everywhere. Found by the 2026-12-15 sweep.
 
 **Why:** list endpoints page two ways. `GET /notifications`, `GET /comments`, `GET /feed` and `GET /users/{id}/media` take only `offset` and return a fixed page (50 or 100, constants in each router); `GET /media`, `GET /lists`, `GET /users/blocked` and the follower/following lists take `limit` (1–500, 60 when omitted, `routers/_paging.py`) and `offset`, and `GET /media` also sends `X-Page-Size`. `GET /upcoming` (`src/renar_backend/routers/upcoming.py`, `get_upcoming`) is not paged at all: it returns every upcoming item of the library in one answer. After 1.0 a change of shape breaks released apps (no aliases before 1.0, none after without a version), so it has to be settled now.
 **Goal:** every list endpoint pages the same way, and none returns an unbounded list.
@@ -1001,3 +1009,489 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 ### Done when
 - [ ] The failure test passes and no entry is left behind.
 - [ ] Every existing `POST /media` test passes.
+
+## 94. Record how popular a title was when it was added
+
+[Blocking for 1.0]
+
+**Why:** Visionary (item 97) needs to know, for every library entry, how many Renar users already tracked the title and how many TMDB votes it had at the moment it was added. Nothing stores either today. `LibraryEntry` (table `media_items`, `src/renar_backend/models.py` line 1332) keeps only `created_at`, and `Title` (line 1035) has no vote count: TMDB's `vote_count` is read live for catalog answers (`src/renar_backend/routers/_catalog_map.py` line 169) and never written. TMDB keeps no history, so an add that isn't recorded now can't be reconstructed later. The Renar count for old adds can be derived from `created_at` order (item 97 does that); the TMDB count for old adds can't, which is why item 97 only lets pre-premiere adds earn Visionary without it.
+**Goal:** every library entry created from now on carries two numbers taken at its creation: how many library entries the title had then, and the title's TMDB vote count then.
+
+### Behaviour
+- The new entry stores `renar_trackers_at_add`: the number of `media_items` rows for the same `title_id` that exist when it is inserted, not counting itself (the first adder stores 0).
+- The new entry stores `tmdb_votes_at_add`: the title's `tmdb_vote_count` (new column, see Implementation) at that moment. It is NULL when the title has none: a book, a title with no `tmdb_id`, or a title TMDB never answered for.
+- The two counts are taken under a lock on the title row, so two adds of one title at the same moment get different Renar counts.
+- No network call happens while the lock is held: the vote count is read from the stored column, which the TMDB details write keeps current.
+- An import (Renar or TV Time) stores the same two numbers at the import's own moment, since that is when the entry is created; the file's dates are not used for this.
+- A list add creates no library entry (a list holds titles, `ListItem` points at `titles.id`), so it goes through `POST /media` like any add and needs no path of its own.
+- Entries created before this change store NULL in both columns. NULL means unknown, not zero, and nothing backfills it.
+- Nothing shows these numbers to users in this item.
+
+### Out of scope
+- Using the numbers (Visionary, item 97), showing them, or any TMDB history call.
+- Changing `PATCH /media/{id}`, which never changes the snapshot.
+
+### Implementation
+1. `src/renar_backend/models.py`, `Title` (line 1035): add `tmdb_vote_count` (Integer, NULL, CHECK >= 0). Why a column: the add must not call TMDB while it holds the lock.
+2. `src/renar_backend/tmdb/tmdb_store.py`: where the TMDB details are stored (the write that calls `_sync_show_status`, line 257), write `vote_count` from the same payload into `tmdb_vote_count`. For films, write it in the film branch of the same store function.
+3. `src/renar_backend/social/notifier.py` `resync_tmdb_metadata`: the periodic refresh already rewrites the details, so it refreshes `tmdb_vote_count` through the same store function, not a second call.
+4. `src/renar_backend/models.py`, `LibraryEntry` (line 1332): add `renar_trackers_at_add` (Integer, NULL, CHECK >= 0) and `tmdb_votes_at_add` (Integer, NULL, CHECK >= 0).
+5. New Alembic revision after the current head (`4b7d1c92e6a0` on 2026-12-23; re-check `alembic/versions/` before writing it): add the three columns with no server default, so old rows are NULL. The downgrade drops them.
+6. `src/renar_backend/catalog/entry_snapshot.py` (new): `take_add_snapshot(db, title) -> AddSnapshot` locks the title row (`db.query(Title).filter(Title.id == title.id).with_for_update().one()`), counts the `media_items` rows for `title_id`, and returns both numbers. All add sites call this one function, so the rule lives in one place.
+7. `src/renar_backend/routers/media.py`: `create_media` (line 435) and `_add_entry` call `take_add_snapshot` and pass the two numbers to `LibraryEntry(...)` (the entry is built at line 371). If item 92 has landed, the call sits in its write step, before the single commit.
+8. `src/renar_backend/users/renar_import_library.py` (line 267) and `src/renar_backend/users/tvtime_import.py` (line 738 and line 1595): the same call and the same two fields.
+9. Check: `grep -rn "LibraryEntry(" src/renar_backend` must list only the four creation sites above and the models file; the test for this is in Tests.
+10. `docs/design-decisions.md`: a "Snapshot at add" entry: why two numbers, why the title lock, why old rows are NULL and not backfilled.
+
+### Tests
+- `tests/test_media_snapshot.py` (new, integration with `client`, `make_user`, `_create` from `tests/_media_helpers.py`): the first add to a title stores 0 Renar trackers, the second stores 1, another title's adds don't count; a book stores NULL votes; a title with no `tmdb_id` stores NULL votes; a title whose stored `tmdb_vote_count` is 1234 stores 1234 at add, and a later change of the stored count doesn't change the entry.
+- `tests/test_media_snapshot.py`: a race (`commit_elsewhere` from `tests/_race_helpers.py`) with two users adding one title gives two different Renar counts.
+- `tests/test_media_snapshot.py`: `fail_commit_adding` on the entry makes the add fail and leaves no entry, so no orphan snapshot is written.
+- `tests/test_renar_import_books.py` and `tests/test_tvtime_import_gaps.py`: an import stores both numbers on the entries it creates.
+- `tests/test_migration_snapshot.py` (new, modelled on `tests/test_migration_watch_screen.py`): upgrade adds the columns with NULL on existing rows; downgrade removes them; `tests/_migration_helpers.py` for the schema.
+- Contract: the existing `POST /media` contract test still passes, and the response does not expose the snapshot columns.
+- Structural: a test that greps `src/renar_backend` for `LibraryEntry(` and fails if a new creation site appears outside the list in Implementation step 9.
+
+### Docs
+- `docs/design-decisions.md`: "Snapshot at add" (see Implementation 10).
+- Changelog: "Adding a title records how many Renar users had it and its TMDB vote count at that moment".
+
+### Done when
+- [ ] Every creation site (`routers/media.py`, `renar_import_library.py`, both `tvtime_import.py` sites) stores both numbers, and the structural test passes.
+- [ ] The race test gives distinct Renar counts.
+- [ ] The migration up and down test passes.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 95. Award badges for watching, with live badges, backfill and the badge API
+
+[Blocking for 1.0]
+
+**Why:** the badge shelf, the badge card and the premium badge extras (frontend items 91 to 93) need a badge engine that exists first. Badges reward how someone watches, not how often they tap: only watches the user tapped in Renar count for the live badges (`DateOrigin.marked`, `src/renar_backend/models.py` line 121), so a typed or imported date can't earn them (owner decision, 2026-12-23, in `docs/badges-and-wrapped.md`). Nothing awards badges today; `B5` in `BACKLOG.md` already asks for achievements, and this item and items 96 to 101 replace it when they are built (its `B` number stays until then).
+**Goal:** a watch saved in Renar earns its badges at once; each earned badge is on the user's shelf with its date, and the first tier of a badge is announced by a notification. The first update opens on the badges the user already earned from their own history (backfill).
+
+### Behaviour
+- The catalog lives in code (`src/renar_backend/badges/catalog.py`, new). Each code has a subject (none, a title, or a list), its tiers with thresholds, and whether earning a tier shows the full-screen card (see notifications below).
+- A row is one (user, code, subject, tier). `earned_at` is the moment that tier was reached: the time of the watch that completed the threshold, or the evaluation time when that watch has none. A higher tier is a new row, so bronze keeps its own date when silver arrives (settled after review, 2026-12-23).
+- **On air** (per show, subject title, tiers 5, 10, 20): distinct episodes of the show with a `marked` watch whose local date is the episode's `air_date` or the day after. A rewatch of an episode counts once.
+- **Binge** (per show, tiers 5, 10, 20): distinct episodes of one show with `marked` watches inside any 24-hour window (sliding, by `EpisodeWatch.watched_at`). Bulk marks (`DateOrigin.bulk`) don't count.
+- **Premiere night** (no subject, tiers 1, 5, 10 shows): a `marked` watch of episode 1 of any season whose local date is that episode's `air_date` or the day after (the same window as On air: a show airing in the US evening is seen in Europe the next morning). The tier counts distinct shows.
+- **Finale** (no subject, tiers 1, 5, 10 shows): a `marked` watch of a show's last episode (highest season, then highest episode number, with an `air_date`), on that date or the day after, counted only when the show's `show_status` is in `ENDED_STATUSES` (`src/renar_backend/constants.py` line 29). The tier counts distinct shows.
+- **Daily streak** (no subject, one row per milestone): the streak is consecutive local days with at least one `marked` watch. One missed day resets the current streak. Milestones: 7, 30, 100, 365, then every further 365 days (730, 1095, ...). The milestone is the row's tier, with no top tier. An earned milestone stays after the streak breaks.
+- Local date: `watched_at` plus `utc_offset_minutes`. A watch with a NULL offset (before item 59, or from the web app, which sends no clock until frontend backlog B68 is done) uses UTC. B68 is a prerequisite for accurate live badges for web watches; until it is done, they are UTC days.
+- Live badges look only at `marked` watches. Imported watches (`imported`, `assumed`) and edited or bulk ones never count.
+- Badges are never revoked: unmarking a watch or changing its date doesn't remove an earned tier.
+- Streak state: `user_streaks` (see Implementation 3) stores the last local day with a marked watch, the current run length and the longest run ever. `current` is computed on read: the run counts if the last marked day is today or yesterday in the user's local day, otherwise it is 0. The longest never goes down.
+- Notifications: the first row of a tier earns a notification (kind `badge_earned`, `media_item_id` NULL). Bronze shows only the notification. Silver, gold, untiered badges and streak milestones also set the card (`seen_at` stays NULL until the app marks it seen). Because `uq_notification_event` treats NULL columns as distinct, a repeated award must not create a second notification: the award is the `INSERT ... ON CONFLICT DO NOTHING RETURNING` on `user_badges`, and the notification is written only when that insert returns a row.
+- Notification text: in every backend language (en, gl, pt, es, eo, as `src/renar_backend/legal_notice_texts.py` does), with the badge name and tier. The text is built from the catalog, not stored.
+- The API:
+  - `GET /badges/catalog`: every code, its subject, tiers and thresholds. Public.
+  - `GET /badges/mine`: the caller's rows, with `seen`, the streak (`current`, `longest`) and the milestones earned.
+  - `GET /badges/unseen`: rows with `seen_at` NULL that set the card.
+  - `POST /badges/seen`: body `{"ids": [...]}`, marks those rows seen; ids that aren't the caller's are ignored and counted in the response.
+  - `GET /badges/progress`: premium. For every badge, the caller's count and the next tier's threshold.
+  - `PUT /badges/showcase`: premium. Body `{"badge_ids": [...]}` with at most 6 ids, all the caller's rows; stored in `user_badge_showcase`. An empty list clears it.
+  - `GET /users/{user_id}/badges`: another user's rows, through `visible_user_or_404` (`src/renar_backend/routers/social.py` line 47): blocks answer 404, a banned account 410. The showcase order applies if that user is premium, else earned date.
+- Premium: `badge_progress` and `badge_showcase` are added to `PremiumFeature` in `src/renar_backend/users/premium.py` (line 93), so `site-premium` can switch them. A free user gets 403 from both routes, the same refusal `GET /ranking` gives in `routers/stats.py`.
+- Privacy: there is no private-profile setting today (`grep` finds none), so "who can see a profile" is the block and ban rules above. If a private-profile setting is added later, this route follows it.
+- A watch save earns badges at once: after the watch's commit in `routers/media.py` (`set_episode` line 1746, `bulk_episodes` line 1781, the film mark path), the request calls `badges.hooks.after_watch(db, user_id)`. A failure there is logged at ERROR by the named logger `renar_backend.badges` and the save still succeeds; the nightly job (item 97) re-evaluates everything, so no award is lost.
+- Backfill: `uv run badge-backfill` (new `[project.scripts]` entry `badge-backfill = "renar_backend.badges.backfill:run"`, per the commands-for-everything rule) evaluates every registered evaluator for every user, or one with `--user <id>`. It is idempotent and prints the rows it added per code.
+- Removing a list or a title removes the rows that point at it: `user_badges.list_id` and `title_id` are foreign keys with `ON DELETE CASCADE`. Title merges (`TitleRedirect`) repoint `user_badges.title_id` in the same transaction.
+
+### Out of scope
+- The history badges (item 96), Visionary (item 97), the social badges (item 100) and Wrapped (item 101): this item builds the engine they register into.
+- Showing the shelf or the card (frontend items 91 to 93).
+
+### Implementation
+1. `src/renar_backend/badge_models.py` (new; `models.py` is already over the 500-line file limit, so the new tables go here). Import `Base` from `renar_backend.database` and add `badge_models` to the imports in `alembic/env.py` (line 15). Tables:
+   - `user_badges`: `id`, `user_id` (FK users, ON DELETE CASCADE), `badge_code` (String 40), `title_id` (FK titles, NULL, ON DELETE CASCADE), `list_id` (FK lists, NULL, ON DELETE CASCADE), `tier` (Integer: 1 bronze, 2 silver, 3 gold; for untiered badges 1; for the daily streak the milestone in days; for the year badge the year), `earned_at` (timestamptz), `seen_at` (timestamptz, NULL). Unique `(user_id, badge_code, title_id, list_id, tier)` with `NULLS NOT DISTINCT` (PostgreSQL 15+; prod runs 17.12, checked 2026-12-23). BCNF: the key determines every other column; `badge_code` determines which subject column is used, which the catalog checks.
+   - `user_streaks`: `user_id` (PK, FK users, ON DELETE CASCADE), `last_day` (date), `run_days` (Integer), `longest` (Integer). One row per user, so every column depends only on the key.
+   - `user_badge_showcase`: `user_id`, `position` (1 to 6), `user_badge_id` (FK user_badges, ON DELETE CASCADE); primary key `(user_id, position)`; unique `(user_id, user_badge_id)`.
+2. Alembic revision: the three tables above, with the check constraints (`position BETWEEN 1 AND 6`, `tier >= 1`). Downgrade drops them.
+3. `src/renar_backend/badges/catalog.py` (new): the codes, subjects, tiers and thresholds in one table, and the card rule. Named constants, no magic numbers in the evaluators.
+4. `src/renar_backend/badges/store.py` (new): `award(db, user_id, code, subject, tier, earned_at) -> bool` using the `ON CONFLICT DO NOTHING RETURNING` insert, and writing the notification only when it returns a row. Logs each award with the named logger `renar_backend.badges`.
+5. `src/renar_backend/badges/streak.py` (new): `apply_marked_day(state, day) -> state` for the incremental update, and `recompute(days) -> (last_day, run_days, longest)` for a full rebuild; it moves the stats helper `_streaks` out of `routers/stats.py` (line 60) into this module, so the stats page and the badges share one implementation.
+6. `src/renar_backend/badges/live.py` (new, under 300 lines): the On air, Binge, Premiere night, Finale and daily streak evaluators, each a function of `(db, user_id)` returning awards. Each function stays under 40 lines; the shared local-day and marked-watch queries go in `badges/queries.py`.
+7. `src/renar_backend/badges/hooks.py` (new): `after_watch(db, user_id)` runs the registered evaluators for the user, logs failures at ERROR (never swallowed), and is the only function the routers call.
+8. `src/renar_backend/routers/media.py`: call `after_watch` after the commit in `set_episode` (line 1746), `bulk_episodes` (line 1781) and the film mark path.
+9. `src/renar_backend/badges/backfill.py` (new, `run()` for the script) and `pyproject.toml` `[project.scripts]`: `badge-backfill`.
+10. `src/renar_backend/users/premium.py` line 93: add `badge_progress` and `badge_showcase` to `PremiumFeature`.
+11. `src/renar_backend/routers/badges.py` (new, registered in `src/renar_backend/main.py`): the endpoints in Behaviour, each with a `response_model` in `src/renar_backend/schemas/badges.py` (new). `GET /users/{user_id}/badges` lives in the same router.
+12. Notification text in `src/renar_backend/badges/texts.py` (new) for en, gl, pt, es, eo; the `badge_earned` text is built from the catalog name and tier.
+13. `src/renar_backend/social/notifier.py` `start_periodic_tasks` (line 716): nothing here yet; the nightly loop comes in item 97.
+14. `src/renar_backend/users/accounts.py` `delete_account` (line 169): delete the caller's badge rows, streak and showcase in the same transaction, next to the existing `_delete_activity` (line 97). The foreign-key cascades would do it too; the explicit delete keeps the account's removal readable in the code. Export is not changed here; item 89 decides what an export restores.
+15. `docs/design-decisions.md`: "Badges: one row per tier, live badges count marked watches only, badges are never revoked, NULL offsets use UTC until B68".
+16. `README.md`: the endpoints of Behaviour, and the `badge-backfill` command.
+
+### Tests
+- `tests/test_badges_catalog.py` (unit): every code's subject and thresholds; each tier maps to the card rule; the catalog has no duplicate code.
+- `tests/test_badges_live.py` (integration with `client`, `make_user`, `_show`/`_watched` from `tests/_episode_helpers.py`):
+  - On air: 5 episodes marked on their air date give bronze at the 5th watch's time; the same episodes on the day after count; a 6-day-late watch doesn't count; a rewatch of one episode doesn't add.
+  - On air with a NULL offset uses UTC.
+  - Binge: 5 episodes within 24 hours give bronze; 5 episodes spread over 25 hours don't; bulk (`DateOrigin.bulk`) doesn't count.
+  - Premiere night: episode 1 on its air day or the day after counts; two days after doesn't.
+  - Finale: a last episode of an ended show counts; the same episode of a show still airing (`show_status` not ended) doesn't.
+  - Streak: 7 consecutive marked days give the 7 milestone row with a card; one gap resets `current` and keeps `longest`; the 730 milestone is earned at 730 days.
+  - An imported or edited watch never counts.
+  - Notifications: bronze creates one notification and no card; silver creates a notification and a card; a repeated `after_watch` creates no second notification.
+  - Logging: a failing evaluator logs at ERROR under `renar_backend.badges` and the watch save still returns 200.
+- `tests/test_badges_property.py` (property, hypothesis): `streak.recompute` equals a brute-force streak over random day sets, and the incremental `apply_marked_day` equals `recompute` for any order of days; the binge window equals a brute-force scan over random timestamps.
+- `tests/test_badges_api.py` (integration): `GET /badges/mine`, `unseen` and `seen` (ids of other users ignored); progress and showcase return 403 for a free user and succeed for a premium user (`_set_premium` from `tests/_media_helpers.py`); a blocked viewer gets 404 on `GET /users/{id}/badges`; a banned user gets 410.
+- `tests/test_badges_contract.py` (contract marker): every new route has a `response_model` that matches what the handler returns.
+- `tests/test_badge_backfill.py` (integration): a second run adds nothing; the backfilled rows equal what the save hook would have awarded for the same watches.
+- `tests/test_badges_races.py` (races, `commit_elsewhere` from `tests/_race_helpers.py`): two concurrent saves that reach the same tier leave one row and one notification.
+- `tests/test_migration_badges.py` (new, modelled on `tests/test_migration_watch_screen.py`): up and down, and the `NULLS NOT DISTINCT` unique key rejects a duplicate tier row.
+- `tests/test_accounts*.py`: deleting an account removes its badge rows, streak and showcase.
+- `tests/test_task_runs_state.py` and `tests/test_cli_site.py`: unchanged behaviour of the other tasks; no new task in this item.
+
+### Docs
+- `docs/design-decisions.md`: the entry in Implementation 15.
+- `README.md`: the endpoints and `badge-backfill`.
+- Changelog: "Badges: watching earns bronze, silver and gold badges; the first tier is announced by a notification".
+
+### Done when
+- [ ] A watch saved in Renar earns its badges at once, and a second save of the same watch earns nothing new.
+- [ ] Each live badge has a test for its boundary (on the day, the day after, too late, imported).
+- [ ] `uv run badge-backfill` is idempotent and matches the save hook.
+- [ ] The premium routes answer 403 for a free user and the others answer 404 or 410 as the rules say.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 96. Award the history badges from real dates and the book pairs
+
+[Blocking for 1.0]
+
+**Why:** these badges need finished titles, dates from the whole history, or the screen a film was seen on, not the live timing of item 95. The owner's decisions (2026-12-23, in `docs/badges-and-wrapped.md`): imports don't count for the live badges, but badges that need no live timing use every real date; "The Book Was Better" replaces "Read it first" and has its twins. Faithful is listed in the brief under the history badges, but the doc's table says "live only", and the decided rule says live badges count `marked` watches only. Faithful therefore counts `marked` watches only (an explicit departure from the brief, reported to the owner).
+**Goal:** finishing a long show, a faithful watch of a whole show, a book read before its adaptation, films on the big screen, a film seen at the cinema in its first week, and titles in many languages each earn their badges from the history the user already has.
+
+### Behaviour
+- "Real date" means any watch whose `date_origin` is NULL, `marked`, `bulk`, `edited` or `imported`. `assumed` (an import with no date) is never a real date. NULL is kept as real because it means "recorded before this was kept", not "unknown date".
+- **Long haul** (per show, tiers 100, 250, 500 episodes, tier 1 to 3): the entry is `completed` and it has at least that many `episode_watches` rows, any origin. `earned_at` is the watched time of the row that reached the threshold, ignoring `assumed` rows.
+- **Faithful** (per show, untiered): the show's `show_status` is in `ENDED_STATUSES`, and every episode with `season >= 1` and an `air_date` has a `marked` watch whose local date is that air date or the day after. Local date and `marked` rules are those of item 95; an episode with no `air_date` makes the badge impossible. `earned_at` is the latest of those watches.
+- **The Book Was Better** (no subject, tiers 1, 5, 10 pairs): a pair is a book entry the user has `completed` with a real finish date, and an adaptation entry of the same user whose title is linked by `title_adaptations` with `match = direct` (the film or show is based on this very book). The book's finish date is earlier than the adaptation's first real watch, and both entries have a rating, and the book's rating is higher. Pairs are counted; `earned_at` is the watch time of the pair that reached the tier.
+- **Actually, the Movie Was Better** (same rules, adaptation rating higher). **Why Not Both?** (same rules, equal ratings). Missing rating on either side: the pair counts for none of the three.
+- **Big screen** (no subject, tiers 10, 25, 50): distinct films with a watch of any real date whose `screen` is `cinema`. Only watches that have a `screen` count, so it is effectively 0.30.0 on (settled after review, 2026-12-23).
+- **Opening week** (no subject, tiers 1, 5, 10): distinct films with a `marked` cinema watch whose local date is within 7 days after the film's `release_date` (inclusive of the release day). Only watches with a `screen` count (0.30.0 on, same reason).
+- **World tour** (no subject, tiers 5, 10, 20): the number of distinct `original_language` values among the titles the user has `completed` (any real date, a title with no language doesn't count).
+- Each tier is a row, awarded once; the evaluators are idempotent and run from item 95's `after_watch`, the backfill and the nightly job.
+- Books have their finish dates in `whole_item_finishes` (`src/renar_backend/catalog/book_stats.py`); films use their `WatchEvent` rows the same way.
+
+### Out of scope
+- The live badges (item 95) and the nightly job (item 97).
+- Reading history dates from imports beyond what each import already writes.
+
+### Implementation
+1. `src/renar_backend/badges/history.py` (new): `long_haul`, `faithful`, `book_pairs` (the three pair badges share one query, split by rating comparison), `big_screen`, `opening_week`, `world_tour`, each `(db, user_id) -> list[Award]`, under 40 lines each. Big screen and the pairs filter with `real_date_filter()` from `badges/queries.py` (item 95), which excludes `assumed`. Long haul counts every `episode_watches` row with no date filter, as the doc's table says ("any date origin"). Opening week uses the `marked` filter of item 95.
+2. `src/renar_backend/badges/catalog.py`: add the six codes with their tiers from Behaviour, and the three book codes. Thresholds are named constants.
+3. `src/renar_backend/badges/registry.py` (from item 95, or created here): register the six evaluators and the three book evaluators, so `after_watch` and the backfill call them.
+4. Shared helpers: `whole_item_finishes` (`catalog/book_stats.py` line 47) for the book finish dates. Don't copy its query.
+5. `src/renar_backend/badges/backfill.py`: the history evaluators run in the same backfill as the live ones, so `uv run badge-backfill` brings everyone up to date.
+6. `docs/design-decisions.md`: why Faithful is live-only and the others are not, and why NULL counts as a real date.
+
+### Tests
+- `tests/test_badges_history.py` (integration):
+  - Long haul: 100 episodes of a completed show give tier 1 at the 100th watch's time; an `assumed` watch doesn't count toward the 100; a show that isn't completed doesn't earn it.
+  - Faithful: every episode watched on its air day earns it; one episode watched a week late doesn't; a show still airing doesn't.
+  - The Book Was Better: book finished in January with 80, adaptation watched in March with 60 gives the pair; the Movie twin with the grades swapped; equal grades give Why Not Both; a missing grade earns none; a book finished after the adaptation earns none; an adaptation not linked by `title_adaptations` with `direct` earns none.
+  - Big screen: 10 films with a cinema watch give tier 1; a film watched with `screen` NULL doesn't count, since only recorded screens count.
+  - Opening week: a cinema marked watch on release day counts; 7 days later counts; 8 days later doesn't; an imported cinema watch doesn't.
+  - World tour: 5 finished titles in 5 languages give tier 1; a title with no language doesn't count.
+- `tests/test_badges_property.py` (property): the pair rules equal a brute-force comparison over random finish/watch dates and grades.
+- `tests/test_badges_contract.py`: unchanged endpoints; the history badges appear in `GET /badges/catalog`.
+- `tests/test_badge_backfill.py`: the history badges come out of a backfill on the same data as the save hook.
+
+### Docs
+- `docs/badges-and-wrapped.md`: no change except the Status line, if item 97's Visionary decisions are copied there.
+- `docs/design-decisions.md`: the entry in Implementation 6.
+- Changelog: "History badges: long haul, faithful, the book pairs, big screen, opening week and world tour".
+
+### Done when
+- [ ] Each of the eight codes (Long haul, Faithful, Big screen, Opening week, World tour, and the three book pairs) has a boundary test.
+- [ ] Imports earn only the non-live badges, shown by a test.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 97. Award Visionary to early trackers of shows that grow
+
+[Blocking for 1.0]
+
+**Why:** Visionary rewards adding a show before most people did, and the show going on to be big on Renar. Many shows are added before they air, so "early" is measured against Renar's own order of adds, not against the air date. Owner decisions (2026-12-23, `docs/badges-and-wrapped.md`): measured inside Renar first; TMDB votes at add are the guard, so a show that was already famous when added never counts; a show added before it airs counts only its first few per cent of eventual trackers; the settled-after-review rules: one level, no tiers, and only pre-premiere adds can earn it when there is no stored TMDB count (item 94's snapshot starts then).
+**Goal:** when a show grows past a named number of Renar trackers, its first few per cent of trackers, who added it before it was famous, each earn Visionary once. The thresholds are settings the owner can change in the admin panel.
+
+### Behaviour
+- Site settings (named, with these defaults; documented in the "Visionary" entry of `docs/design-decisions.md`):
+  - `visionary_big_trackers` = 1000: the Renar tracker count at which a show counts as big.
+  - `visionary_early_percent` = 2: the share of trackers, counted from the first add, that are early.
+  - `visionary_max_tmdb_votes` = 100: an entry with a stored `tmdb_votes_at_add` at or above this never earns it (the guard).
+- The nightly job (`badge_nightly`, below) handles each show once it has at least `visionary_big_trackers` tracker entries:
+  - The show's entries are ranked by `(created_at, id)`.
+  - The early cut-off is `max(1, floor(total * visionary_early_percent / 100))`, where `total` is the number of entries at the moment the show first reaches the threshold. That cut-off is stored once in `visionary_rounds` and never recomputed, so later adds don't push early people out.
+  - An entry in the first `cut-off` ranks, with a stored TMDB count below `visionary_max_tmdb_votes` (or NULL, see below), earns Visionary (no subject; subject = the title; one row, tier 1).
+- Entries from before item 94: their `tmdb_votes_at_add` is NULL. They can earn Visionary only if they were added before the show's first air date (`min(episodes.air_date)`; with no air date, not at all). A show not yet aired had no TMDB audience to guard against, so the guard is treated as met. This is the only route for old entries.
+- Visionary is never revoked: a show that later drops below the threshold keeps its earners.
+- `earned_at` is the time the nightly job awards it, so the shelf shows when Renar recognised the early add.
+- Each award is the item 95 `award` call, so a second run creates nothing and sends one notification.
+- The nightly job is a periodic task: `TaskSpec("badge_nightly", "Badge nightly", "Award Visionary and the Year badge, and re-check every badge for every user.", "Badges", 1440)` in `src/renar_backend/task_runs.py` `TASKS`, its loop `_badge_nightly_loop` in `src/renar_backend/badges/nightly.py` (new), started from `start_periodic_tasks` in `src/renar_backend/social/notifier.py` (line 716). It obeys `task_runs.is_enabled("badge_nightly")` and records its run with `record_run`, like `strike_cleanup` does (`users/security.py` line 346).
+- The nightly run also re-checks all live and history evaluators for each user (a safety net for the save hook), so a missed award is made up within a day.
+
+### Out of scope
+- Tiers for Visionary (settled: one level).
+- Changing the thresholds in code: they are settings, changed through `site-setting` or the admin Site Settings page.
+
+### Implementation
+1. `src/renar_backend/models.py` `SiteSettings` (line 419): add `visionary_big_trackers`, `visionary_early_percent`, `visionary_max_tmdb_votes` (Integer, defaults as above). Check constraints: big >= 1, early percent 1 to 100, max votes >= 0.
+2. `src/renar_backend/config.py`: the three defaults next to the other site defaults; `src/renar_backend/site_settings.py` `_make_defaults` (line 47) and `snapshot` (line 114) carry them; `src/renar_backend/site_settings_edit.py`: validators for the three (following the `email_sender_address` pattern, line 103).
+3. New Alembic revision (after item 94's and item 95's): the three site-settings columns with defaults, and `visionary_rounds` (`title_id` primary key, FK titles, `reached_at` timestamptz, `total_trackers` Integer, `cutoff` Integer). BCNF: the title determines the round.
+4. `src/renar_backend/badges/visionary.py` (new): `reached_title_ids(db, big)`, `freeze_round(db, title_id, big, percent)`, `eligible_entries(db, title_id, round)`, and `award_visionary(db) -> int`; each under 40 lines.
+5. `src/renar_backend/badges/nightly.py` (new): `run_once(db) -> int` (Visionary, then the Year badge of item 101 on or after 1 January, then the re-check of every user's evaluators), and `_badge_nightly_loop` with the same loop shape as `_title_gc_loop` in `social/notifier.py`.
+6. `src/renar_backend/task_runs.py` `TASKS` (line 47 onward): add the `badge_nightly` TaskSpec.
+7. `src/renar_backend/social/notifier.py` `start_periodic_tasks` (line 716): start `_badge_nightly_loop()`.
+8. `src/renar_backend/site_cli.py` `task_main` lists it automatically through `task_runs.TASKS`; `tests/test_cli_site.py` updated for the new key.
+9. `docs/design-decisions.md`: the Visionary rule with its three settings, the freeze rule, and the pre-premiere route for old entries; and `docs/environment-variables.md` no change (these are site settings, not `.env`).
+
+### Tests
+- `tests/test_badges_visionary.py` (integration, with `make_show` from `tests/_season_helpers.py` and the title snapshot from item 94):
+  - A show reaching the big threshold: the first 2% of its entries earn Visionary; the 3rd when the total is 100 (cut-off 2) doesn't.
+  - Cut-off floor: a show with 40 entries at the threshold has a cut-off of 1 (`max(1, floor(0.8))`).
+  - The guard: an early entry with `tmdb_votes_at_add` 100 (equal to the max) doesn't earn it; 99 does.
+  - A show added after its air date with no snapshot never earns it; a pre-premiere add with no snapshot does.
+  - The round is frozen: adds after the freeze don't change `visionary_rounds`, and a second run awards nothing new.
+  - Settings: changing `visionary_big_trackers` through `site-setting` changes the next round only; the change is validated (big 0 is refused).
+- `tests/test_notifier_loops.py`: `_badge_nightly_loop` runs, records its run, and stops when disabled with `task_runs.disable_task("badge_nightly")`.
+- `tests/test_task_runs_state.py`: the new key is listed and its interval defaults to 1440.
+- `tests/test_badges_visionary_property.py` (property): the cut-off equals a brute-force rank over random add orders.
+- `tests/test_admin_pages.py`: the Periodic Tasks page lists `badge_nightly`; the Site Settings page shows the three settings.
+- Migration: `tests/test_migration_visionary.py` (new, modelled on `tests/test_migration_watch_screen.py`).
+
+### Docs
+- `docs/design-decisions.md`: "Visionary" entry with the settings table and the freeze rule.
+- `docs/badges-and-wrapped.md`: no change unless a decision changes.
+- Changelog: "Visionary badge: the first trackers of a show that grows big on Renar".
+
+### Done when
+- [ ] A show that crosses the threshold freezes its round and awards Visionary to the early entries only.
+- [ ] The three settings are editable in the admin panel and validated.
+- [ ] `badge_nightly` runs, records a run and can be switched off.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 98. Let users save another user's list
+
+[Blocking for 1.0]
+
+**Why:** a list belongs to its owner, and nobody else can read it today: `GET /lists/{list_id}` (`src/renar_backend/routers/lists.py` line 116) and the other list routes call `_owned_list_or_404` (line 70), which answers 404 unless the caller owns it, and `List` (`src/renar_backend/models.py` line 1812) has no visibility field. The Tastemaker and list badges (items 99 and 100) and the saved-lists section (frontend item 94) need people to save a list and come back to it, so saving needs a public list and a count. Brief: "save or follow" is one concept here; this item calls it saving, and the frontend's "Save another user's list" matches it.
+**Goal:** a user can make a list public, another user can save it, see it in a saved-lists section, and the owner sees how many people saved it. Blocks and banned accounts hide it.
+
+### Behaviour
+- A list is private by default. `PATCH /lists/{id}` accepts `is_public` (boolean); existing lists are private after the migration.
+- A public list can be read by anyone who may see its owner (`visible_user_or_404`, `src/renar_backend/routers/social.py` line 47): blocks and banned accounts behave as they do for profiles. A private list answers 404 to anyone but the owner, as now.
+- `PUT /lists/{id}/save` saves a public list of another user. It is idempotent: saving again changes nothing and answers 200. Saving your own list answers 422 "You own this list". A list you can't see answers 404.
+- `DELETE /lists/{id}/save` removes the save. Idempotent.
+- `GET /lists/saved` lists the caller's saved lists, paged with the list-endpoint paging chosen in item 91 (its `limit` and `offset`, or the fixed page size).
+- `GET /users/{user_id}/lists` lists another user's public lists (owner-visible rules above), paged the same way.
+- `save_count` (the number of users who saved the list) is part of every list the owner sees, and of the public list response. It counts every save, whoever the saver is, because it is the owner's own number.
+- Notification: the first save of a list by a user notifies its owner: kind `list_saved`, `media_item_id` NULL. A later save/unsave/save again creates no second notification, because `list_saves` is unique per (user, list) and the notification is written only when that insert returns a row.
+- A removed save doesn't notify anyone. A list whose owner makes it private again: saves stay in the table, but `GET /lists/saved` hides it (404-equivalent: omitted from the list) until it is public again.
+- Notification text in every backend language (en, gl, pt, es, eo), built from the list's name.
+
+### Out of scope
+- Following a user, or any feed of saved lists.
+- Editing another user's list.
+
+### Implementation
+1. `src/renar_backend/models.py` `List` (line 1812): add `is_public` (Boolean, default false, not NULL).
+2. `src/renar_backend/social/list_saves_models.py` (new; `models.py` is already over the 500-line file limit, so new tables don't go there). Table `list_saves`: `user_id` (FK users, ON DELETE CASCADE), `list_id` (FK lists, ON DELETE CASCADE), `created_at`; primary key `(user_id, list_id)`. BCNF: the pair is the key and `created_at` depends on it only.
+3. New Alembic revision: `lists.is_public` (default false) and `list_saves`. Downgrade drops both.
+4. `src/renar_backend/social/list_saves.py` (new): `save_list(db, user, list_id) -> bool`, `unsave_list(db, user, list_id) -> bool`, `saved_lists(db, user, limit, offset)`, reusing `visible_user_or_404` and `hidden_filter` from `src/renar_backend/social/blocks.py` (line 50) for the lists of hidden owners.
+5. `src/renar_backend/routers/lists.py`: `get_list` (line 116) and the owner check (line 70) allow a public list for any visible owner; new routes `PUT /lists/{list_id}/save`, `DELETE /lists/{list_id}/save`, `GET /lists/saved`; `GET /users/{user_id}/lists` goes in `routers/lists.py` too, to keep the list code in one place.
+6. `src/renar_backend/schemas/lists.py` (or the file that holds `ListOut`): `is_public` and `save_count` on `ListOut` and `ListDetailOut`, with `response_model` unchanged elsewhere.
+7. `src/renar_backend/social/notifier.py` or `social/list_saves.py`: the `list_saved` notification, text in `src/renar_backend/social/list_texts.py` (new) for the five languages.
+8. `src/renar_backend/users/accounts.py` `_delete_lists_and_reviews` (line 127): deleting a list or an account removes its saves (the cascade does the rows; the explicit delete is for the purge log). A deleted saver's rows go with the saver's account (`_delete_activity`, line 97).
+9. `docs/design-decisions.md`: "Saving other people's lists": why a public flag, why saves are counted, why a private-again list keeps its saves.
+
+### Tests
+- `tests/test_list_saves.py` (integration, with `make_user`, `alice`, `bob`):
+  - A private list answers 404 to bob; after `PATCH is_public: true` bob reads it.
+  - Bob saves alice's public list (200), again (200, no second notification), and sees it in `GET /lists/saved`.
+  - Saving your own list answers 422.
+  - Alice's `save_count` is 1 after bob's save and 0 after the unsave.
+  - Alice makes the list private: bob's `GET /lists/saved` no longer shows it; it reappears when public again.
+  - A block (`POST` through `tests/test_social*.py` helpers) between alice and bob makes the save 404 and hides alice's lists from bob.
+  - A banned alice answers 410 on `GET /users/{id}/lists`.
+  - Paging: `limit`/`offset` walk returns each saved list once; out-of-range `limit` answers 422 (matching item 91).
+- `tests/test_list_saves_race.py` (races): two concurrent saves by the same user give one row and one notification (`commit_elsewhere`).
+- `tests/test_list_saves_contract.py` (contract): every new route's `response_model` matches its handler.
+- `tests/test_migration_list_saves.py` (new): up and down; existing lists come out private.
+- `tests/test_accounts*.py`: deleting alice removes her list, its saves; deleting bob removes his saves only.
+
+### Docs
+- `README.md` "Endpoints": the new routes and `is_public`.
+- `docs/design-decisions.md`: the entry in Implementation 9.
+- Changelog: "Lists can be public; other users can save a public list".
+
+### Done when
+- [ ] A private list is still invisible to others, and a public one is saved and listed.
+- [ ] The notification is sent once per user and list.
+- [ ] Blocks and bans behave as for profiles.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 99. Record where a library entry was added from
+
+[Blocking for 1.0]
+
+**Why:** Tastemaker (item 100) counts people who added a title after seeing it in your review or list, and nothing records that today: `POST /media` (`src/renar_backend/routers/media.py` line 435, body `LibraryEntryCreate` in `src/renar_backend/schemas/media.py` line 101) takes no source. The frontend's "send add source" (frontend item 95) needs a field to send.
+**Goal:** a library entry added from a list or from a review stores that source, and an entry whose source is later deleted stays valid.
+
+### Behaviour
+- `POST /media` takes an optional `added_from`: `{"kind": "list", "id": <list id>}` or `{"kind": "review", "id": <review id>}`. Anything else answers 422.
+- The source must be visible to the caller at the time of the add: a list the caller can see (its own, or a public list of a visible owner, item 98), or a review of a visible author on a title the caller is adding. Otherwise 422 "Unknown source", and nothing is saved.
+- The entry stores one source, at most: `added_from_list_id` or `added_from_review_id` (both nullable; a CHECK allows at most one non-NULL). A title added from a review of a title the caller doesn't add (the title must match the review's title) is refused with 422.
+- Deleting the source sets the column to NULL (`ON DELETE SET NULL`); the entry stays. A Tastemaker count then loses that person's add, which is accepted.
+- `PATCH /media/{id}` doesn't change the source. Imports don't set it (they have no source).
+- Responses don't show the source: `LibraryEntryOut` is unchanged, so no existing client sees a new field.
+
+### Out of scope
+- Showing the source to other users, and any history of adds (one source per entry, the latest add wins only at creation).
+- Tastemaker counts (item 100).
+
+### Implementation
+1. `src/renar_backend/models.py` `LibraryEntry` (line 1332): add `added_from_list_id` (FK lists.id, NULL, ON DELETE SET NULL, indexed) and `added_from_review_id` (FK reviews.id, NULL, ON DELETE SET NULL, indexed); check constraint `(added_from_list_id IS NULL OR added_from_review_id IS NULL)`. BCNF: the entry determines its one source; the source's owner is derived through the list or review, so it isn't copied.
+2. New Alembic revision (after item 98): the two columns, the indexes and the check.
+3. `src/renar_backend/schemas/media.py` `LibraryEntryCreate` (line 101): optional `added_from` with a `kind` enum (list, review) and `id` (positive int); its validator refuses any other shape.
+4. `src/renar_backend/catalog/entry_snapshot.py` (item 94): not changed; `src/renar_backend/routers/media.py` `create_media` (line 435) and `_add_entry` resolve the source with `social/list_saves.py` (item 98) for lists and a new `social/review_source.py` (new) for reviews, then store the id.
+5. `src/renar_backend/routers/media.py` `refuse_wrong_type_fields` (already called in `create_media`): add the `added_from` checks alongside it, so every 422 for a bad body is in one place.
+6. Frontend contract: the field is optional, so existing clients keep working. Document it in `README.md`.
+7. `docs/design-decisions.md`: "Where an add came from": one source, nullable, deleted-source safe, and why the source owner isn't stored.
+
+### Tests
+- `tests/test_media_added_from.py` (integration):
+  - An add from a visible list stores `added_from_list_id`.
+  - An add from a review of a visible author on the same title stores `added_from_review_id`.
+  - A review of another title is 422 and no entry is created.
+  - A list that is private and not the caller's is 422 "Unknown source".
+  - A blocked author's review is 422.
+  - Both kinds at once, or an unknown kind, is 422.
+  - Deleting the list sets `added_from_list_id` NULL and keeps the entry; deleting the review likewise.
+  - The check constraint rejects both columns set (direct SQL in the test).
+- `tests/test_media_added_from_contract.py` (contract): the `LibraryEntryCreate` schema and `LibraryEntryOut` match the handlers.
+- `tests/test_migration_added_from.py` (new): up and down, existing entries NULL.
+- `tests/test_media*.py` (existing): the add tests still pass without the field.
+
+### Docs
+- `README.md`: `POST /media` line names `added_from`.
+- `docs/design-decisions.md`: the entry in Implementation 7.
+- Changelog: "Adding a title can say which list or review it came from".
+
+### Done when
+- [ ] An add from a visible list or review stores the source; the invisible, mismatched and both-kinds cases answer 422.
+- [ ] Deleting a source keeps the entry, with NULL.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 100. Award the social badges with high bars
+
+[Blocking for 1.0]
+
+**Why:** other people's reactions reward a creator, so the bars are high (owner decision, 2026-12-23: "social badges, high bars"): a review liked by many different people, a list saved by many, a list whose savers went on to watch its titles, Tastemaker (people who added titles after seeing your review or list), and followers. The brief's numbers are the ones below. Needs item 98 (saves) and item 99 (add source) first.
+**Goal:** the badges appear on the shelf once their bar is met; each tier is its own row (item 95).
+
+### Behaviour
+- **Review liked** (subject: the title of the review, since a user has one review per title (`uq_review_user_title`, `models.py` line 1857); tiers 25, 100, 250): distinct users other than the author with a `review_likes` row `value = 1` on that review. Dislikes don't count.
+- **List saved** (subject: the list; tiers 25, 100, 250): distinct users who saved the list (`list_saves`, item 98), other than the owner.
+- **List watched** (subject: the list; tiers 25, 100, 250): distinct savers who, after saving, have a real-dated watch (any `date_origin` except `assumed`) of at least half of the list's titles. Half is `ceil(number of list items / 2)`; a list of one title needs that title. The badge counts people, so it is farmable only by people who really watch the list's titles.
+- **Tastemaker** (no subject; tiers 25, 100, 250): distinct users other than the owner who added a title (a `media_items` row) with `added_from_review_id` pointing to one of the owner's reviews, or `added_from_list_id` pointing to one of the owner's lists (item 99).
+- **Followers** (no subject; tiers 100, 500, 1000): distinct users in `follows` whose `followed_id` is the owner (`models.py` line 1759). Blocked users don't count while the block stands.
+- Blocked users (either direction, `blocked_pair_ids` in `social/blocks.py`) never count toward any social badge, and a banned user's likes, saves and follows don't count.
+- Counts are evaluated by the nightly job (item 97) and on each new like, save or follow (the `after_watch` hook doesn't cover them; the like, save and follow routes call `badges.hooks.after_social(db, owner_id)` after their commit). A failure there logs at ERROR under `renar_backend.badges` and the action still succeeds; the nightly job catches it up.
+- Badges are never revoked: a like removed later keeps the earned tier.
+- Notifications and the card follow item 95's rules (bronze notification only, silver/gold card and notification).
+
+### Out of scope
+- Any badge for reactions to comments, comment likes or review dislikes.
+- The number thresholds beyond those above (settled as written here).
+
+### Implementation
+1. `src/renar_backend/badges/social.py` (new): `review_liked`, `list_saved`, `list_watched`, `tastemaker`, `followers`, each `(db, owner_id) -> list[Award]`, under 40 lines each, sharing the block filter from `social/blocks.py` (`hidden_filter`, line 50).
+2. `src/renar_backend/badges/catalog.py` (item 95): add the five codes with their tiers and subjects (`review_liked` and `list_saved` and `list_watched` use `title_id` and `list_id`).
+3. `src/renar_backend/badges/registry.py`: register the five evaluators; they are part of the nightly re-check (item 97) and the backfill, not the watch hook.
+4. `src/renar_backend/badges/hooks.py`: `after_social(db, owner_id)`, called after the like, save, unsave, follow and unfollow commits in `routers/reviews.py` (the like route), `routers/lists.py` (the save routes, item 98), and `routers/social.py` (follow routes).
+5. `docs/design-decisions.md`: why the bars are high and why the list-watched badge counts people, not watches.
+
+### Tests
+- `tests/test_badges_social.py` (integration):
+  - Review liked: 25 distinct likes give tier 1; 24 don't; two likes from one user count once; a dislike doesn't count; the author's own like doesn't count.
+  - List saved: 25 savers give tier 1; the owner's own save doesn't count.
+  - List watched: 25 savers who watched at least half of the list after saving give tier 1; a saver who watched before saving doesn't count; a saver who watched only assumed dates doesn't count.
+  - Tastemaker: 25 users who added titles from the owner's review or list give tier 1; the owner's own add doesn't count; a deleted source (item 99) no longer counts.
+  - Followers: 100 distinct followers give tier 1; a blocked follower doesn't count; a banned follower doesn't count.
+  - Badges are not revoked: an unfollow after tier 1 keeps the row.
+- `tests/test_badges_social_property.py` (property): the list-watched half rule equals a brute-force count over random list sizes.
+- `tests/test_badges_social_races.py`: concurrent likes reaching the threshold leave one row per tier.
+- `tests/test_badges_contract.py`: the five new codes appear in `GET /badges/catalog`.
+
+### Docs
+- `docs/design-decisions.md`: "Social badges" with the bars.
+- Changelog: "Social badges: reviews liked, lists saved and watched, Tastemaker and followers".
+
+### Done when
+- [ ] Each bar has a boundary test (24 and 25, 99 and 100, 499 and 500, 999 and 1000 for followers).
+- [ ] Blocked and banned users never count.
+- [ ] The full suite passes with the 100% branch coverage gate.
+
+## 101. Build Wrapped and award the Year badge
+
+[Blocking for 1.0]
+
+**Why:** Wrapped is the year in numbers, shown as cards (frontend items 96 and 97). The owner's decisions (2026-12-23, `docs/badges-and-wrapped.md`): a preview in early December covering January to November, and the full year after 31 December; the local year (from `utc_offset_minutes`, UTC for web watches until B68); assumed dates left out and imported ones counted; free users see the latest Wrapped and premium users past years and card themes; the Year badge needs a marked watch in at least 10 of 12 months (settled after review: that is its only condition). First real Wrapped: December 2027, since prod data is pre-release until 1.0 (item 68).
+**Goal:** a user opens Wrapped and sees the year's cards at once from a stored result; on 1 January the full year replaces the preview; the Year badge is earned when the year's months qualify.
+
+### Behaviour
+- Windows: the preview covers 1 January to 30 November of the current year and is offered from 1 December. The full result covers 1 January to 31 December and is offered from 1 January of the next year. The local year is the user's, from `utc_offset_minutes` (UTC when NULL).
+- Watches with `date_origin = assumed` are left out; NULL, marked, bulk, edited and imported count.
+- Cards (the data, one key each in the stored payload): minutes watched, episodes, films, books; the busiest month, weekday and hour; the top 5 shows and films by minutes; top genres; top actors by minutes of their titles (`title_people`, `PersonRole.cast`); the longest binge (item 95 rule, any real date); the longest streak of days (any real date, the `_streaks` logic moved in item 95); first and last watch of the year; platforms as a percentage of watches (`provider_id`) and screens (`screen`); the average rating, the highest rated new show, and ratings against the community's (`Title.rating_sum`/`rating_count`); new shows started, shows finished and shows dropped in the year (from `status_changes`, NULL dates excluded); badges earned in the year (`user_badges` with `earned_at` in the window); the rank card (the ranking of `_compute_ranking` in `routers/stats.py` line 332), shown only to premium users, since the ranking itself is a premium feature.
+- Caching: the first open of a window computes the result once and stores it; a later open reads the stored result. The preview result is replaced by the full one on the first open after 31 December (or by the nightly job, item 97). The stored result never changes after the full one is stored.
+- Year badge: awarded by the nightly job on or after 1 January to every user with at least 10 distinct local months (of 12) containing a `marked` watch in that year. Tier = the year (one row per year, `badge_code = wrapped_year`). It is awarded with the full result, for every user, whether or not they open Wrapped. Earned at: the time of the award job's run.
+- Access: `GET /wrapped` answers the latest Wrapped the user may see (the current preview in December, else the last full year), free for everyone. `GET /wrapped/years` answers the years the user may see: the latest one for a free user, every stored year for a premium user. `GET /wrapped/{year}` answers a year: the latest is free; an earlier year needs premium (403 for a free user, the refusal of item 95). A year with no data answers 404.
+- Themes: `PUT /wrapped/theme` (premium, feature `wrapped_themes`) stores the theme name in `user_wrapped_settings`; the theme names come from the frontend's list (frontend item 97), validated against a backend constant.
+- Premium features: `wrapped_themes` and `wrapped_past` are added to `PremiumFeature` (`users/premium.py` line 93).
+- A user with no watches in the window gets a Wrapped with empty cards (no error), and no year badge.
+- Logging: each computation logs its user id, year and window at INFO under `renar_backend.wrapped`; a failed computation logs at ERROR and the route answers 503 with a retry message, never a half-filled result.
+
+### Out of scope
+- The card images and the swipe UI (frontend items 96 and 97).
+- Wrapped for any year before the feature exists (the first full one is 2028; there is no 2026 Wrapped).
+
+### Implementation
+1. `src/renar_backend/wrapped/` (new package): `windows.py` (preview and full windows, local year), `compute.py` (the cards, each a function under 40 lines), `store.py` (read or compute-and-store), `cards.py` (the card keys and their order, as one constant used by the tests and the contract), `year_badge.py` (the Year badge rule), `routes` in `src/renar_backend/routers/wrapped.py` (new).
+2. New tables, in `src/renar_backend/wrapped/models.py` (new; the wrapped tables are not badge tables):
+   - `wrapped_results`: `user_id`, `year`, `covers` (`preview` or `full`), `computed_at`, `payload` (JSONB). Primary key `(user_id, year)`. BCNF exception: `payload` is a stored snapshot of derived data; `(user_id, year)` determines it, and it can't be re-derived once a watch is edited after the year ends. This is the documented exception (`docs/design-decisions.md`, "Wrapped snapshot").
+   - `user_wrapped_settings`: `user_id` (PK), `theme` (String 40, NULL).
+3. `src/renar_backend/badges/catalog.py`: add `wrapped_year` (subject none, tier = year, card rule: card and notification).
+4. `src/renar_backend/badges/nightly.py` (item 97): the Year badge call on or after 1 January, for each user, through `award`.
+5. `src/renar_backend/users/premium.py` line 93: `wrapped_themes`, `wrapped_past`.
+6. `src/renar_backend/main.py`: register the router.
+7. `src/renar_backend/schemas/wrapped.py` (new): `WrappedOut` with one field per card key, and `response_model` on every route.
+8. `src/renar_backend/users/accounts.py` `delete_account` (line 169) and the item 68 wipe list: `wrapped_results` and `user_wrapped_settings` are per-user data, so they are deleted with the account and listed in `docs/release-1.0-wipe.sql` (item 68).
+9. `src/renar_backend/wrapped/export` is not changed; item 89 decides whether an export restores Wrapped (it doesn't: it is derived).
+10. `docs/design-decisions.md`: "Wrapped": the windows, the local-year rule, the stored snapshot and its BCNF exception, the Year badge rule, the rank card premium gate, and "no 2026 Wrapped".
+11. `README.md`: the endpoints.
+
+### Tests
+- `tests/test_wrapped_windows.py` (unit): the preview opens 1 December and not 30 November; the full result opens 1 January; a `utc_offset_minutes` of +540 moves a watch at 23:30 UTC on 31 December into the next local year; NULL uses UTC.
+- `tests/test_wrapped_compute.py` (integration): each card key with a small fixed history (minutes, episodes, films, months, top 5, platforms, screens, the rating comparisons, new/finished/dropped shows); an `assumed` watch is excluded; an imported one is included; an empty history gives empty cards.
+- `tests/test_wrapped_api.py` (integration): `GET /wrapped` for a free user in December gives the preview; a free user gets 403 for an earlier year; a premium user gets every stored year; a year with no data is 404; `PUT /wrapped/theme` is 403 for free and stores the theme for premium; an unknown theme is 422.
+- `tests/test_wrapped_store.py`: the first open computes and stores; a second open reads the stored row (the compute function is not called again: monkeypatch and assert the call count); the first open after 31 December replaces the preview with the full result; a stored full result is never overwritten.
+- `tests/test_wrapped_year_badge.py`: 10 months with a marked watch earn the badge; 9 don't; an assumed watch doesn't count; the row's tier is the year.
+- `tests/test_wrapped_contract.py` (contract): every route's `response_model` matches the handler; the card keys match `cards.py`.
+- `tests/test_wrapped_property.py` (property): the monthly count equals a brute-force count over random watch dates and offsets.
+- `tests/test_wrapped_failure.py`: a failing computation logs at ERROR under `renar_wrapped` and the route answers 503 with nothing stored.
+- `tests/test_migration_wrapped.py` (new): up and down for both tables.
+- `tests/test_accounts*.py`: deleting an account removes its Wrapped rows and theme.
+
+### Docs
+- `docs/design-decisions.md`: the entry in Implementation 10.
+- `docs/badges-and-wrapped.md`: no change in this item.
+- `README.md`: the endpoints.
+- Changelog: "Wrapped: the year in numbers, previewed in December and complete after 31 December; the Year badge".
+
+### Done when
+- [ ] The windows are right on 30 November, 1 December, 31 December and 1 January, with a local-offset case.
+- [ ] A stored Wrapped is read, not recomputed, on the second open.
+- [ ] The Year badge needs 10 of 12 months and is awarded to every qualifying user.
+- [ ] Free users get the latest Wrapped only; premium users get past years and themes.
+- [ ] The full suite passes with the 100% branch coverage gate.
