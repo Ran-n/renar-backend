@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:51:48.472991
-Revised: 2026/12/23 15:00:48.126695
+Revised: 2026/12/23 18:34:39.321116
 
 ``uv run badge-backfill``: award the badges people had already earned when
 badges arrived, or after a rule changed. They land on the shelf with their real
@@ -19,17 +19,26 @@ from .. import cli_support as cli
 from ..models import User
 from ..refusal import ActionRefused
 from .hooks import evaluate
-from .store import award_silently
 
 _log = logging.getLogger("renar_backend.badges")
 
 
 def backfill(db: Session, user_ids: list[int]) -> Counter[str]:
-    """How many tiers each badge gained. Commits per user."""
+    """How many tiers each badge gained. Commits per user: one that fails is
+    logged and the rest still get theirs, then the command is refused."""
     added: Counter[str] = Counter()
+    failed: list[int] = []
     for user_id in user_ids:
-        added.update(award.badge.code for award in evaluate(db, user_id, award_silently))
-    _log.info("badge backfill: %s accounts, %s tiers added", len(user_ids), added.total())
+        try:
+            added.update(award.badge.code for award in evaluate(db, user_id, silent=True))
+        except Exception:
+            db.rollback()
+            _log.exception("badge backfill: user=%s failed", user_id)
+            failed.append(user_id)
+    _log.info("badge backfill: %s accounts, %s tiers added", len(user_ids) - len(failed), added.total())
+    if failed:
+        ids = ", ".join(map(str, failed))
+        raise ActionRefused(500, f"{len(failed)} of {len(user_ids)} accounts failed (ids {ids}); the others are done")
     return added
 
 

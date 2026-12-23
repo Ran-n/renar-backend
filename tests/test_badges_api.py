@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:54:24.294289
-Revised: 2026/12/23 17:44:32.738545
+Revised: 2026/12/23 18:34:39.884711
 
 Badges over the API: a saved watch earns them at once and only once, imported
 and bulk watches never do, and who may read, mark, order and measure them.
@@ -142,6 +142,46 @@ def test_unmarking_ends_the_run_but_not_the_longest_nor_the_badge(client, alice)
     assert rows(user_id) == {("daily_streak", 7)}
 
 
+def _delete_entry(client, headers, film: int) -> None:
+    assert client.delete(f"/media/{film}", headers=headers).status_code == 204
+
+
+def _date_the_film(client, headers, film: int) -> None:
+    r = client.patch(f"/media/{film}/watch-date", json={"watched_at": EVENING.isoformat()}, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+def _date_its_event(client, headers, film: int) -> None:
+    event = client.get(f"/media/{film}/rewatch-events", headers=headers).json()[0]["id"]
+    body = {"watched_at": EVENING.isoformat()}
+    r = client.patch(f"/media/{film}/rewatch-events/{event}/date", json=body, headers=headers)
+    assert r.status_code == 200, r.text
+
+
+def _delete_its_event(client, headers, film: int) -> None:
+    event = client.get(f"/media/{film}/rewatch-events", headers=headers).json()[0]["id"]
+    assert client.delete(f"/media/{film}/rewatch-events/{event}", headers=headers).status_code == 200
+
+
+@pytest.mark.parametrize("change", [_delete_entry, _date_the_film, _date_its_event, _delete_its_event])
+def test_taking_the_only_watch_away_ends_the_run(client, alice, change):
+    headers = alice[1]
+    film = _create(client, headers, status="completed")["id"]
+    assert client.get("/badges/mine", headers=headers).json()["streak"]["current"] == 1
+    change(client, headers, film)
+    assert client.get("/badges/mine", headers=headers).json()["streak"] == {"current": 0, "longest": 1}
+
+
+def test_an_undone_rewatch_ends_the_run_it_made(client, alice):
+    headers = alice[1]
+    film = _create(client, headers, status="completed")["id"]
+    _date_the_film(client, headers, film)
+    assert client.post(f"/media/{film}/rewatch", json={}, headers=headers).status_code == 200
+    assert client.get("/badges/mine", headers=headers).json()["streak"]["current"] == 1
+    assert client.request("DELETE", f"/media/{film}/rewatch", json={}, headers=headers).status_code == 200
+    assert client.get("/badges/mine", headers=headers).json()["streak"]["current"] == 0
+
+
 def test_a_broken_rule_is_logged_and_the_watch_is_kept(client, alice, monkeypatch, caplog):
     def broken(db, user_id):
         raise RuntimeError("boom")
@@ -164,7 +204,7 @@ def test_an_account_gone_meanwhile_earns_nothing(client):
 
 def test_the_cards_are_silver_and_up_and_each_shows_once(client, alice, bob):
     user_id, headers = alice[0]["id"], alice[1]
-    write_binge(_show(client, headers, total_episodes=10)["id"], 10)
+    write_binge(_show(client, headers, total_episodes=10)["id"], 10, utcnow() - timedelta(hours=1))
     _evaluate(user_id)
     waiting = client.get("/badges/unseen", headers=headers).json()
     assert [(b["code"], b["tier"]) for b in waiting] == [("binge", 2)]

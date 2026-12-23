@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.331554
-Revised: 2026/12/20 17:56:51.810599
+Revised: 2026/12/23 18:34:39.739860
 
 The watches of a library row in a Renar-export import: its episode watches,
 its rewatches (watch events, capped per import) and its season grades, each
@@ -45,14 +45,17 @@ def _utc_offset(value: object) -> int | None:
 
 def _origin(value: object, dropped: Counter[str]) -> DateOrigin | None:
     """A watch's date origin from the file; None when unknown or not one of ours,
-    and counted in `dropped` (a watch with no origin is kept without one)."""
+    and counted in `dropped` (a watch with no origin is kept without one).
+    A tapped watch comes in as an imported one: `marked` says this server saw
+    the tap, which is what live badges are earned with, and a file can be edited."""
     if value is None:
         return None
     try:
-        return DateOrigin(value)
+        origin = DateOrigin(value)
     except ValueError, TypeError:
         dropped["watch events with an unknown date origin, kept without one"] += 1
         return None
+    return DateOrigin.imported if origin is DateOrigin.marked else origin
 
 
 def _screen_of(row: dict, dropped: Counter[str]) -> WatchScreen | None:

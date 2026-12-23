@@ -2,16 +2,17 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:54:24.905508
-Revised: 2026/12/23 15:00:46.535776
+Revised: 2026/12/23 18:34:40.035911
 
 What happens to badges around the watch itself: the backfill, two saves at
 once, a merged or cleaned-up title, and a deleted account.
 """
 
 import threading
+from datetime import UTC, datetime, timedelta
 
 import pytest
-from _badge_helpers import EVENING, notices, rows, streak_row, write_binge
+from _badge_helpers import EVENING, add_episodes, notices, rows, streak_row, write_binge, write_watch
 from _cli_helpers import refusal
 from _episode_helpers import _show
 from conftest import hard_delete
@@ -22,7 +23,7 @@ from renar_backend.badges.catalog import BINGE
 from renar_backend.catalog.title_gc import _referenced_by
 from renar_backend.catalog.title_merge import merge_titles
 from renar_backend.database import SessionLocal
-from renar_backend.models import MediaType, Title
+from renar_backend.models import MediaType, Title, WatchEvent, utcnow
 
 pytestmark = pytest.mark.regression
 
@@ -53,13 +54,55 @@ def test_the_backfill_gives_what_a_save_would_silently_and_once(client, alice, b
     assert "No new badges." in capsys.readouterr().out
 
 
+def test_a_watch_before_the_backfill_is_not_told_about_the_past(client, alice):
+    user_id, headers = alice[0]["id"], alice[1]
+    write_binge(_show(client, headers)["id"], 10)
+    show = _show(client, headers, title="New", total_episodes=5)["id"]
+    write_binge(show, 4, utcnow() - timedelta(hours=1))
+    add_episodes(show, *[EVENING.date()] * 5)
+    r = client.put(f"/media/{show}/episodes/1/5", json={"watched": True}, headers=headers)
+    assert r.status_code == 200, r.text
+    assert rows(user_id) == {("binge", 1), ("binge", 2)}
+    assert notices(user_id) == [("Badge earned: Binge", "New · Bronze")]
+
+
+def test_an_account_that_fails_does_not_stop_the_backfill(client, alice, bob, monkeypatch, capsys):
+    write_binge(_show(client, bob[1])["id"], 5)
+    evaluate = backfill.evaluate
+
+    def broken_for_alice(db, user_id, **how):
+        if user_id == alice[0]["id"]:
+            raise RuntimeError("boom")
+        return evaluate(db, user_id, **how)
+
+    monkeypatch.setattr(backfill, "evaluate", broken_for_alice)
+    assert backfill.main([]) == 1
+    assert refusal(capsys, "badge-backfill").startswith(f"1 of 2 accounts failed (ids {alice[0]['id']})")
+    assert rows(bob[0]["id"]) == {("binge", 1)}
+
+
+@pytest.mark.parametrize(
+    "when", [datetime(9999, 12, 31, 23, 59, tzinfo=UTC), datetime(1, 1, 1, tzinfo=UTC), EVENING.replace(year=2100)]
+)
+def test_a_tap_with_an_impossible_date_is_left_out(client, alice, when):
+    user_id, headers = alice[0]["id"], alice[1]
+    entry = _show(client, headers)["id"]
+    write_watch(entry, 1, EVENING)
+    write_watch(entry, 2, when)
+    with SessionLocal() as db:
+        db.query(WatchEvent).update({"utc_offset_minutes": 840 if when.year > 1 else -840})
+        db.commit()
+        hooks.evaluate(db, user_id)
+    assert streak_row(user_id)[1:] == (1, 1)
+
+
 def test_the_backfill_refuses_an_unknown_account(client, capsys):
     assert backfill.main(["--user", "999999"]) == 1
     assert refusal(capsys, "badge-backfill") == "no account has the id 999999"
 
 
 def test_two_saves_at_once_award_once(client, alice):
-    write_binge(_show(client, alice[1])["id"], 5)
+    write_binge(_show(client, alice[1])["id"], 5, utcnow() - timedelta(hours=1))
     together = threading.Barrier(2)
 
     def save() -> None:

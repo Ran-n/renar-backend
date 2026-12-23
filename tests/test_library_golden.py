@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.855507
-Revised: 2026/12/20 17:56:53.748975
+Revised: 2026/12/23 18:34:40.152818
 
 The library.json contract (item 61): a checked-in golden file, built from hand-made fixed
 rows, pins every watch field the export writes (dates, clocks, origins, places, status
@@ -169,6 +169,16 @@ def test_the_export_equals_the_golden_file(client, alice):
     assert exported == _golden()
 
 
+def _as_imported(value: object) -> object:
+    """The golden library after an import: a tapped watch is an imported one there, all the rest is the same."""
+    if isinstance(value, list):
+        return [_as_imported(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    taps = {"date_origin": "imported"} if value.get("date_origin") == "marked" else {}
+    return {key: _as_imported(v) for key, v in value.items()} | taps
+
+
 def test_the_golden_file_restores_into_a_fresh_account_and_exports_back_to_itself(client, alice):
     golden = _golden()
     with SessionLocal() as db:
@@ -186,4 +196,4 @@ def test_the_golden_file_restores_into_a_fresh_account_and_exports_back_to_itsel
     assert r.status_code == 202, r.text
     assert _wait_for_ready(client, headers)["error"] is None
     user_id = client.get("/auth/me", headers=headers).json()["id"]
-    assert _export(user_id) == golden
+    assert _export(user_id) == _as_imported(golden)

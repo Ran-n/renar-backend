@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 16:22:44.413549
+Revised: 2026/12/23 18:34:39.628762
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -919,6 +919,7 @@ def delete_media(
         gc_image(still_image_id, db)
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
 
 
 # ---------- custom posters and backdrops (premium) ----------
@@ -1094,7 +1095,7 @@ def clear_custom_episode_still(
 
 def _sync_progress(item: LibraryEntry, db: Session) -> None:
     """Recompute counters/status from the episode_watches rows (status rules:
-    catalog/progress.py's resolve_status) and commit. Only for a write that
+    catalog/progress.py's resolve_status), without a commit. Only for a write that
     changed those rows: an entry without any has progress the user typed in,
     which this would reset to 0. The position follows the last row left, and is cleared when none is.
     Changed rows must be flushed first."""
@@ -1110,7 +1111,7 @@ def _sync_progress(item: LibraryEntry, db: Session) -> None:
     db.flush()
     item.last_watched_at = newest_watch_at(db, item.id)
     resolve_status(item, db)
-    db.commit()
+    db.flush()
 
 
 def _ratings_summary(item: LibraryEntry, db: Session) -> dict:
@@ -1327,6 +1328,7 @@ def undo_rewatch(
     rating_cleared = old_cache_rating != new_rating
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return {**_ratings_summary(item, db), "rating_cleared": rating_cleared}
 
 
@@ -1415,6 +1417,7 @@ def delete_rewatch_event(
     reset_last_watched(db, item)
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return _ratings_summary(item, db)
 
 
@@ -1457,6 +1460,7 @@ def set_watch_date(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return _ratings_summary(item, db)
 
 
@@ -1495,6 +1499,7 @@ def set_rewatch_event_date(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return _ratings_summary(item, db)
 
 
@@ -1782,6 +1787,7 @@ def _finish_episode_write(db: Session, item: LibraryEntry, before: _SeasonState,
     db.flush()
     if rows_changed:
         _sync_progress(item, db)
+    db.commit()
     publish_event(item.user_id, "library_changed")
     if rows_changed:
         after_watch(db, item.user_id)

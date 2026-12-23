@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:51:51.355513
-Revised: 2026/12/23 15:00:48.887517
+Revised: 2026/12/23 18:34:39.526338
 
 What the live badges read: a user's tapped watches with their local day, and
 the last episode of the shows that have ended.
@@ -17,9 +17,13 @@ from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from ..constants import ENDED_STATUSES
-from ..models import DateOrigin, Episode, LibraryEntry, Title, WatchEvent
+from ..models import DateOrigin, Episode, LibraryEntry, Title, WatchEvent, utcnow
 
 AIR_WINDOW = timedelta(days=1)
+# Renar is younger than this: an earlier or a future tap came from an export imported before 0.32.0, which could
+# carry any date. One at the calendar's edge would also leave it when moved to the user's clock.
+_FIRST_TAP = datetime(2020, 1, 1, tzinfo=UTC)
+_CLOCK_SLACK = timedelta(days=1)
 
 
 @dataclass(frozen=True)
@@ -48,7 +52,7 @@ class MarkedWatch:
 
 def marked_watches(db: Session, user_id: int) -> list[MarkedWatch]:
     """Every watch the user tapped, rewatches included, oldest first. A typed,
-    bulk or imported date never counts for a live badge."""
+    bulk or imported date never counts for a live badge, nor one that can't be a tap's."""
     episode_of_watch = and_(
         Episode.title_id == LibraryEntry.title_id,
         Episode.season == WatchEvent.season,
@@ -65,7 +69,11 @@ def marked_watches(db: Session, user_id: int) -> list[MarkedWatch]:
         )
         .join(LibraryEntry, LibraryEntry.id == WatchEvent.media_item_id)
         .outerjoin(Episode, episode_of_watch)
-        .where(LibraryEntry.user_id == user_id, WatchEvent.date_origin == DateOrigin.marked)
+        .where(
+            LibraryEntry.user_id == user_id,
+            WatchEvent.date_origin == DateOrigin.marked,
+            WatchEvent.watched_at.between(_FIRST_TAP, utcnow() + _CLOCK_SLACK),
+        )
         .order_by(WatchEvent.watched_at, WatchEvent.id)
     )
     return [MarkedWatch(*row) for row in rows]

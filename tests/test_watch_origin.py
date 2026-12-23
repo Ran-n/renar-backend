@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:18:09.570221
-Revised: 2026/12/10 19:52:09.460782
+Revised: 2026/12/23 18:34:40.385916
 
 Where each watch date comes from (item 61): every way of marking records its
 origin, bulk and assumed dates stay out of the activity stats, TV Time films
@@ -229,7 +229,7 @@ def test_renar_export_round_trips_watch_events_with_their_origin(client, alice):
     dana_user = client.get("/auth/me", headers=dana).json()
     after = _event_rows(dana_user["id"])
     assert [row[:5] for row in after] == [row[:5] for row in before]
-    assert {row[5] for row in after} == {DateOrigin.marked}
+    assert {row[5] for row in after} == {DateOrigin.imported}, "only this server's own taps are marked"
 
 
 def _library_archive(rows: list[dict]) -> bytes:

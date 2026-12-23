@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 12:42:47.582592
-Revised: 2026/12/23 12:42:47.582592
+Revised: 2026/12/23 18:34:40.261053
 
 POST /media saves the entry with its edition, first watch and rating, or nothing
 (routers/media.py, create_media): a failure in any of them leaves no entry, so the
@@ -47,6 +47,22 @@ def test_a_rating_that_cannot_be_saved_leaves_no_entry(client, alice, monkeypatc
     monkeypatch.setattr(media, "_write_rating", refuse)
     with pytest.raises(RuntimeError, match="went away"):
         client.post("/media", json=_HEAT | {"rating": 80}, headers=alice[1])
+    assert _counts() == (0, 0)
+
+
+def test_a_finished_show_whose_rating_cannot_be_saved_leaves_no_entry(client, alice, monkeypatch):
+    with SessionLocal() as db:
+        show = Title(media_type=MediaType.tv_show, tmdb_id=1396, title="Breaking Bad", total_seasons=1)
+        db.add(show)
+        db.flush()
+        db.add(Episode(title_id=show.id, season=1, episode_number=1, air_date=utc_today()))
+        db.commit()
+        title_id = show.id
+    monkeypatch.setattr(media, "sync_show_episodes", lambda db, title, deadline=None: None)
+    monkeypatch.setattr(media, "_write_rating", lambda *_args, **_kwargs: 1 / 0)
+    body = {"media_type": "tv_show", "title": "Breaking Bad", "title_id": title_id, "status": "completed", "rating": 80}
+    with pytest.raises(ZeroDivisionError):
+        client.post("/media", json=body, headers=alice[1])
     assert _counts() == (0, 0)
 
 

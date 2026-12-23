@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 15:00:40.532510
++ Revised: 	2026/12/23 18:34:39.104998
 -->
 
 # Design decisions
@@ -4076,7 +4076,10 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
 - **The local day is the watch's own clock.** A watch without one (the web app until frontend backlog B68) uses UTC.
 - **The showcase is a column of the badge row**, not a table: a table would repeat the badge's `user_id` to keep the
   places unique per user, which breaks BCNF.
-- **What the backfill gives arrives already seen and without a notification.** Otherwise the first start after the
+- **A `marked` watch in an imported export becomes `imported`:** a file can be edited. Taps dated before 2020 or in the
+  future, which imports before 0.32.0 could leave, don't count either.
+- **What the backfill gives arrives already seen and without a notification**, and so does everything older than a day
+  the first time an account's badges are worked out (a watch saved before the backfill reached it). Otherwise the first start after the
   update would open with a queue of cards for things done months ago.
 - **A failure while working badges out never refuses the watch.** It is logged at ERROR under `renar_backend.badges`,
   and the next save or backfill makes up for it.

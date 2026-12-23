@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 17:49:49.436432
++ Revised: 	2026/12/23 18:34:39.002372
 -->
 
 # Changelog
@@ -17,25 +17,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A Renar export brings back what it used to leave out: reviews (for a reviewer), lists, each entry's link and the date it was added, the date of a block, a chosen edition while Open Library is down, and the avatar, background, custom posters, backdrops and episode stills. The summary counts them (`lists`, `reviews`, `pictures` and their `_skipped`)
 - Closed-test testers get premium for life and a tester mark (`is_tester` in every payload with a username) once they confirm the address they were invited with: `tester-add`, `tester-list` and `tester-remove` on the server. The privacy policy says so
 - Adding a title records how many Renar users had it and its TMDB vote count at that moment (nothing shows them yet)
-- Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned (new routes under `/badges`, and `GET /users/{id}/badges`)
+- Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned, without telling them; a watch saved before it runs tells only what is new. Imported watches never count, and one account that fails does not stop the rest (new routes under `/badges`, and `GET /users/{id}/badges`)
 - The tests cover badge progress over several shows, where a later show with a smaller count changes nothing
 
 ### Changed
 - The license is now PBL v2.1; earlier releases stay under v2.0
-- Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
+- Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000). An app before 0.30.0 asks for no size, so it shows only the first 60 comments, titles of another library and upcoming entries: update the app
 - `GET /upcoming` is paged the same way instead of answering the whole library at once
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
 - `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), testers have their list and mark (`b41d7e29c5a0`), `media_items` and `titles` keep the counts at add (`2f7b9c4d1e65`), and badges have their tables (`6c1e8a3b5d92`)
 - The reviewer whitelist check (`social/reviewers.py`) and the picture size limits (`media/image_utils.py`) moved out of the routes, for the import to share
 
 ### Fixed
+- A tapped watch in an imported Renar export comes in as an imported one, so an edited file can't earn badges
 - The security scan passes again: the wording of a mistyped current password is no longer named like a password
 - Adding an old, unused title in the moment the nightly cleanup runs no longer answers 404
 - The test server's wiring test covers the route that marks a tester
-- Adding a title saves it with its first watch and rating, or not at all: a failure half-way used to leave an entry without them, and adding it again was refused
+- Adding a title, a finished show included, saves it with its first watch and rating, or not at all: a failure half-way used to leave an entry without them, and adding it again was refused
 
 ### Security
-- Turning on an authenticator in the app asks for the account's password: `POST /auth/authenticator/begin` takes `current_password` with an access token (400 when it's wrong), so a stolen session alone can't lock the owner out
+- Turning on an authenticator in the app asks for the account's password: `POST /auth/authenticator/begin` takes `current_password` with an access token (400 when it's wrong), so a stolen session alone can't lock the owner out. An app before 0.30.0 sends none, so it can no longer turn one on from Security: update the app
 
 ## [0.31.0] - 2026-12-23
 
