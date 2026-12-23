@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 17:37:10.660910
++ Revised: 	2026/12/23 21:17:49.460547
 -->
 
 # Renar Backend
@@ -429,7 +429,8 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
   `manifest.json` of format version 3). Titles in it are named by `source`, `ref`, `title`
   and `year`, never by a Renar title id; an export of another version is answered 422
   "This export is from an older version of Renar and can't be imported". One import per account at a time,
-  whatever its kind (409 while one runs). A Renar export brings back everything but its `activity.json`, the
+  whatever its kind (409 while one runs). A Renar export brings back everything but its `activity.json`, its `badges.json` (a file can be edited, so badges are
+  only exported), the
   followers and the account's own identity (name, e-mail, premium); reviews only for an account on the reviewer
   whitelist and premium pictures only while subscribed, both counted as skipped otherwise. In both kinds, a file that unpacks to more than an import may read is 413 "This file is
   too large to import.", a damaged one 422 "This file is damaged and can't be read.", and a reader that can't

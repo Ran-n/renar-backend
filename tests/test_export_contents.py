@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.904543
-Revised: 2026/12/13 21:50:49.719491
+Revised: 2026/12/23 21:17:49.881217
 
 What a personal-data export holds (every category the account's owner made),
 and that nothing the export worker meets can end it or strand a file.
@@ -10,6 +10,7 @@ and that nothing the export worker meets can end it or strand a file.
 
 import io
 import json
+from datetime import UTC, date, datetime
 
 import py7zr
 import pytest
@@ -19,7 +20,10 @@ from _race_helpers import fail_commit_adding, integrity_error, unique_violation
 from sqlalchemy.exc import IntegrityError
 from test_auth import _png_b64_auth
 from test_export import _set_premium, _wait_for_ready
+from test_renar_import import _register_and_login
+from test_renar_import import _wait_for_ready as _import_done
 
+from renar_backend.badge_models import UserBadge, UserStreak
 from renar_backend.database import SessionLocal
 from renar_backend.models import (
     Author,
@@ -111,7 +115,7 @@ def _add_rows(item_id: int, user_id: int, other_id: int) -> int:
 def test_export_covers_everything_the_owner_made(busy):
     usage_counts.flush()  # request counts reach the tables in batches (users/usage_counts.py)
     files = _build(busy)
-    names = ("profile", "library", "comments", "social", "lists", "reviews", "activity")
+    names = ("profile", "library", "comments", "social", "lists", "reviews", "badges", "activity")
     assert {f"{name}.json" for name in names} <= set(files)
     profile, library, lists, reviews, activity = (
         json.loads(files[f"{name}.json"]) for name in ("profile", "library", "lists", "reviews", "activity")
@@ -127,6 +131,38 @@ def test_export_covers_everything_the_owner_made(busy):
     assert activity["profile_reports"][0]["reason"] == "spam"
     assert activity["notifications"][0]["title"] == "New"
     assert activity["logins"] and activity["requests_per_day"] and activity["requests_per_endpoint"]
+
+
+def test_the_badges_are_exported_and_a_file_never_gives_one(client, alice, busy):
+    with SessionLocal() as db:
+        title_id = db.query(LibraryEntry.title_id).filter(LibraryEntry.user_id == busy).first()[0]
+        for day, badge in (
+            (1, {"badge_code": "binge", "title_id": title_id, "tier": 2}),
+            (7, {"badge_code": "daily_streak", "tier": 7}),
+        ):
+            db.add(UserBadge(user_id=busy, earned_at=datetime(2026, 12, day, tzinfo=UTC), **badge))
+        db.merge(UserStreak(user_id=busy, last_day=date(2026, 12, 7), run_days=7, longest=9))
+        db.commit()
+        archive = export.build_export(db.get(User, busy), db)
+    kept = json.loads(_read(archive)["badges.json"])
+    assert [(b["badge"], b["tier"], b["title"] and b["title"]["title"]) for b in kept["badges"]] == [
+        ("binge", 2, "Dark"),
+        ("daily_streak", 7, None),
+    ]
+    assert kept["daily_streak"] == {"last_day": "2026-12-07", "run_days": 7, "longest": 9}
+
+    headers = _register_and_login(client, "badge_import")
+    upload = {"file": ("renar-export.7z", archive, "application/x-7z-compressed")}
+    assert client.post("/import", files=upload, headers=headers).status_code == 202
+    assert _import_done(client, headers)["error"] is None
+    shelf = client.get("/badges/mine", headers=headers).json()
+    assert (shelf["badges"], shelf["streak"]) == ([], {"current": 0, "longest": 0})
+
+
+def test_an_account_without_badges_exports_none(client, alice):
+    with SessionLocal() as db:
+        user = db.get(User, alice[0]["id"])
+        assert export_data.badges(user, db) == {"badges": [], "daily_streak": None}
 
 
 def test_export_carries_uploaded_images_and_names_picked_ones(busy, caplog):

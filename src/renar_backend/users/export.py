@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/12/23 13:25:45.686390
+Revised: 2026/12/23 21:17:49.621110
 
 Builds a user's personal-data export (GDPR Art. 20 — the right to data
 portability): everything the account's owner gave Renar or made by using it
@@ -95,7 +95,8 @@ def _add_images(archive: py7zr.SevenZipFile, hashes: set[str]) -> None:
 def build_export(user: User, db: Session) -> bytes:
     """The account's archive. Only ever reads `user`'s own rows — nothing
     here can leak another account's data. renar_import.py
-    reads all of it back but activity.json (its docstring says why)."""
+    reads all of it back but activity.json (its docstring says why) and
+    badges.json, which a file can't prove."""
     entries = export_library.library_entries(user, db)
     files = {
         "profile.json": export_data.profile(user),
@@ -104,6 +105,7 @@ def build_export(user: User, db: Session) -> bytes:
         "social.json": export_data.social(user, db),
         "lists.json": export_data.lists(user, db),
         "reviews.json": export_data.reviews(user, db),
+        "badges.json": export_data.badges(user, db),
         "activity.json": export_data.activity(user, db),
     }
     buf = io.BytesIO()

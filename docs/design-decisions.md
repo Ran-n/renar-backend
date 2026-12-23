@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 18:34:39.104998
++ Revised: 	2026/12/23 21:17:49.546214
 -->
 
 # Design decisions
@@ -3498,7 +3498,8 @@ blocks, an import restores reviews and lists, each entry's link and the date it
 was added, the date of a block, a chosen edition, and the pictures (avatar,
 background, custom posters, backdrops, episode stills). Not read back:
 `activity.json` and the followers (other people's actions and the server's own
-records), and the account's name, e-mail, premium and verification.
+records), `badges.json` (the badges and the daily streak are exported to keep, but
+a file can be edited, so it can't give anyone a badge), and the account's name, e-mail, premium and verification.
 
 - **An import may do only what the API lets the account do.** Reviews need the
   reviewer whitelist, a list stops at `MAX_ITEMS_PER_LIST`, and posters,

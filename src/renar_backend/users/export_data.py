@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.965957
-Revised: 2026/12/23 13:11:12.594981
+Revised: 2026/12/23 21:17:49.721295
 
 What goes into a personal-data export (users/export.py), one function per
 file in the archive (the library is in export_library.py): everything the account's owner gave Renar or made by
@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session, joinedload, selectinload
 
+from ..badge_models import UserBadge, UserStreak
 from ..models import (
     Comment,
     CommentLike,
@@ -164,6 +165,32 @@ def reviews(user: User, db: Session) -> list[dict]:
         }
         for review in own.order_by(Review.created_at)
     ]
+
+
+def badges(user: User, db: Session) -> dict:
+    """The badges earned and the daily streak, to keep a copy of: an import never reads them,
+    since anyone could write themselves a badge into the file."""
+    rows = (
+        db.query(UserBadge, Title)
+        .outerjoin(Title, Title.id == UserBadge.title_id)
+        .filter(UserBadge.user_id == user.id)
+        .order_by(UserBadge.earned_at, UserBadge.id)
+    )
+    streak = db.get(UserStreak, user.id)
+    return {
+        "badges": [
+            {
+                "badge": badge.badge_code,
+                "tier": badge.tier,
+                "earned_at": iso(badge.earned_at),
+                "showcase_position": badge.showcase_position,
+                "title": title_ref(title) if title else None,
+            }
+            for badge, title in rows
+        ],
+        "daily_streak": streak
+        and {"last_day": streak.last_day.isoformat(), "run_days": streak.run_days, "longest": streak.longest},
+    }
 
 
 def _reactions(user: User, db: Session) -> dict:

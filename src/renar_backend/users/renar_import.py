@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/23 13:25:46.068607
+Revised: 2026/12/23 21:17:49.809839
 
 Import a Renar-native export (users/export.py's .7z of profile/library/
 comments/social JSON) back into an account: the write side of GDPR Art.
@@ -24,7 +24,8 @@ premium ones only while subscribed (users/renar_import_pictures.py).
 What does not: the export's activity file (reactions, reports, notifications,
 sign-ins and request counts) and the followers, which describe other people's
 actions or the server's own records; the account's name, e-mail, premium and
-verification, which are the new account's own; and comments replying to someone
+verification, which are the new account's own; the badges and the daily streak
+(badges.json), since anyone could write themselves one; and comments replying to someone
 else's.
 
 Catalog titles are shared. A film's or series' Title has its details asked of
