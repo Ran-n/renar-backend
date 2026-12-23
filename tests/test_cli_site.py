@@ -55,7 +55,7 @@ def test_setting_lists_are_comma_separated_and_ips_canonical(capsys):
 
 
 def test_turning_confirmation_off_confirms_every_account(client, capsys, caplog):
-    user_id = register(client, "rut")["id"]
+    user_id = register(client, "nora")["id"]
     with SessionLocal() as db:
         db.get(User, user_id).email_confirmed = False
         db.get(SiteSettings, 1).email_confirmation_enabled = True
