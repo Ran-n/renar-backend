@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/23 12:38:11.765719
+Revised: 2026/12/23 16:34:57.467669
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -37,7 +37,7 @@ from .username_key import username_key
 
 _log = logging.getLogger(__name__)
 
-WRONG_CURRENT_PASSWORD = "Current password is incorrect"
+MISTYPED_CURRENT_DETAIL = "Current password is incorrect"
 
 
 def normalize_email(email: str) -> str:
@@ -130,7 +130,7 @@ def require_current_password(
     subject = _password_change_subject(user)
     check_guess_allowed(subject, ip)
     if not verify_password(password, user.password_hash):
-        raise HTTPException(status_code=refused_status, detail=WRONG_CURRENT_PASSWORD)
+        raise HTTPException(status_code=refused_status, detail=MISTYPED_CURRENT_DETAIL)
     note_login_success(subject, ip)
 
 

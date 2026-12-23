@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 04:03:59.313118
-Revised: 2026/12/23 12:38:11.822213
+Revised: 2026/12/23 16:34:57.552561
 
 Managing the app's authenticator while signed in (routers/auth_authenticator.py):
 its status, set-up, new recovery codes and turning it off, and the routes that
@@ -27,7 +27,7 @@ from renar_backend.database import SessionLocal
 from renar_backend.models import User
 from renar_backend.routers.auth_authenticator import ALREADY_ON, NONE_ON, ROLE_KEEPS_IT, START_AGAIN
 from renar_backend.users import admin_accounts, admin_crypto, recovery_codes
-from renar_backend.users.credentials import WRONG_CURRENT_PASSWORD
+from renar_backend.users.credentials import MISTYPED_CURRENT_DETAIL
 from renar_backend.users.sign_in import CODE_REQUIRED, WRONG_CODE
 
 pytestmark = pytest.mark.regression
@@ -83,7 +83,7 @@ def test_begin_without_the_right_password_makes_no_secret(client, body):
 
     r = client.post("/auth/authenticator/begin", json=body, headers=headers)
 
-    assert (r.status_code, r.json()["detail"]) == (400, WRONG_CURRENT_PASSWORD)
+    assert (r.status_code, r.json()["detail"]) == (400, MISTYPED_CURRENT_DETAIL)
     confirm = client.post("/auth/authenticator/confirm", json={"code": "123456"}, headers=headers)
     assert (confirm.status_code, confirm.json()["detail"]) == (400, START_AGAIN)  # nothing is being set up
     assert client.get("/auth/me", headers=headers).status_code == 200  # a 400 keeps the session
