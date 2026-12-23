@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/22 17:53:30.378752
++ Revised: 	2026/12/23 21:41:04.803631
 -->
 
 # Changelog
@@ -11,6 +11,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- `docs/user-guide.md` (installing, updating, backups, the admin panel, every command, troubleshooting), `docs/development.md` and `docs/api.md` hold what the README used to, and every document links to the others
+
+### Changed
+- The README opens with what the server is and how to run your own; the technical detail moved to `docs/`
 
 ## [0.31.0] - 2026-12-23
 

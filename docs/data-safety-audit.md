@@ -1,10 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/20 21:22:44.963804
++ Revised: 	2026/12/23 21:41:06.255553
 -->
 
 # Data Safety Audit
+
+[README](../README.md) · [User guide](user-guide.md) · [Development guide](development.md) · [API reference](api.md) · [Environment variables](environment-variables.md) · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md) · **Data safety audit**
 
 Enumerates every user-linked data field Renar's backend stores, why, and how
 long it's kept. Written to be reusable, field-for-field, for both Google

@@ -1,14 +1,16 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/20 21:22:45.696600
++ Revised: 	2026/12/23 21:41:06.375767
 -->
 
 # Design decisions
 
+[README](../README.md) · [User guide](user-guide.md) · [Development guide](development.md) · [API reference](api.md) · [Environment variables](environment-variables.md) · [Anti-abuse](anti-abuse.md) · **Design decisions** · [Data safety audit](data-safety-audit.md)
+
 Non-obvious architectural and tuning choices, grouped by area, with the
 reasoning behind each so future changes don't accidentally re-break the
-original problem. Day-to-day usage docs are in the [top-level README](../README.md);
+original problem. Running a server is in the [user guide](user-guide.md);
 `.env` reference in [environment-variables.md](environment-variables.md).
 
 ## Data model
@@ -4319,7 +4321,7 @@ because configparser treats it as interpolation and a URL-encoded option
 Prod's database is dumped every night (`scripts/backup/renar-backup`,
 `renar-backup.timer`, 14 dumps kept in `/var/backups/renar`), and the build
 PC pulls each new dump plus a mirror of `media/` with `uv run backup-pull`,
-run daily by a Windows scheduled task (README "Backups").
+run daily by a Windows scheduled task (user guide, "Backups").
 
 **Why:** the database is about 80 MB and a dump takes seconds, so losing at
 most a day of changes is an acceptable worst case for now; WAL archiving and
@@ -4474,7 +4476,7 @@ box.
 
 ### Every panel action has a server command, and both call one function (decided 2026-12-10)
 
-Every write the admin panel can make has a `uv run <command>` (README, "Server commands"): `user-*`, `comment-*`,
+Every write the admin panel can make has a `uv run <command>` (user guide, "Server commands"): `user-*`, `comment-*`,
 `review-*`, `profile-dismiss`, `decision-resend`, `invite-*`, `site-*`, `legal-notices-send`, `app-release-*`, beside
 the older `admin-*` and `user-create`. The route and the command call the same service function, which lives outside
 the routers (`users/account_admin.py`, `users/account_edit.py`, `moderation/account_measures.py`,

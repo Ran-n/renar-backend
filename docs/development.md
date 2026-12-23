@@ -1,0 +1,188 @@
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/23 17:53:32.681853
++ Revised: 	2026/12/23 21:41:06.490094
+-->
+
+# Development guide
+
+[README](../README.md) · [User guide](user-guide.md) · **Development guide** · [API reference](api.md) · [Environment variables](environment-variables.md) · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md) · [Data safety audit](data-safety-audit.md)
+
+How to set up, change, test and release the server. New here? Read [Repository layout](#repository-layout), then
+[Set up and run](#set-up-and-run).
+
+[Clone](#clone) · [Layout](#repository-layout) · [Set up and run](#set-up-and-run) · [HTTPS](#https) · [Schema](#changing-the-schema) · [Tests](#tests) · [Releases](#releases-and-their-signature) · [Notes](#notes)
+
+## Clone
+
+| Forge | HTTPS | SSH |
+|---|---|---|
+| GitHub | `https://github.com/Ran-n/renar-backend.git` | `git@github.com:Ran-n/renar-backend.git` |
+| GitLab | `https://gitlab.com/Ran-n/renar-backend.git` | `git@gitlab.com:Ran-n/renar-backend.git` |
+| Codeberg | `https://codeberg.org/ran-n/renar-backend.git` | `git@codeberg.org:ran-n/renar-backend.git` |
+
+The browser tests of [renar-frontend](https://github.com/Ran-n/renar-frontend) start this server from a sibling
+folder, so clone both side by side.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/renar_backend/` | The server: `routers/` (the routes), `catalog/`, `tmdb/`, `openlibrary/`, `wikidata/` and `tvdb/` (titles and where they come from), `media/`, `social/`, `moderation/`, `users/`, and one `*_cli.py` per group of server commands |
+| `src/renar_backend/models.py` | The database tables |
+| `alembic/versions/` | The migrations; they own the schema |
+| `tests/` | The suite; `tests/integration/` starts a real server |
+| `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units |
+| `docs/` | These documents, and the legal texts users accept |
+| `assets/renar-mark.svg` | The Renar mark in the README, light and dark in one file |
+| `assets/breren-logo.svg` | Breren's original logo (README footer) |
+| `assets/badges/` | The README's badges (shields.io, see the README's credits) |
+
+## Set up and run
+
+```powershell
+uv sync
+copy .env.example .env   # then edit SECRET_KEY
+```
+
+```powershell
+uv run alembic upgrade head   # apply database migrations (first run and after every pull)
+uv run be                     # uvicorn with auto-reload, HTTPS when certs/ has a cert
+```
+
+## HTTPS
+
+Local development runs over plain HTTP (traffic never leaves the machine /
+home network). For TLS, uvicorn supports it natively — no proxy needed:
+
+```powershell
+uv run uvicorn renar_backend.main:asgi_app --ssl-keyfile key.pem --ssl-certfile cert.pem
+```
+
+A public deployment should get certificates from the platform or Let's Encrypt.
+
+## Changing the schema
+
+Edit `src/renar_backend/models.py`, then:
+
+```powershell
+uv run alembic revision --autogenerate -m "describe the change"
+# review the generated file in alembic/versions/ before applying!
+uv run alembic upgrade head
+```
+
+A migration never imports `renar_backend`: copy any SQL it needs into the
+file. When trigger SQL in `db_triggers.py` changes, add a migration that
+applies the new version. `tests/test_migrations.py` replays every
+migration on an empty schema and fails if the result differs from the
+models or from the triggers `create_all()` installs.
+
+## Tests
+
+```powershell
+uv run pytest
+```
+
+The suite spins up the app against a throwaway schema on the local Postgres
+server (no `.env` or API keys needed) and covers every endpoint's happy and
+error paths. Each run first drops the schemas and Temp folders that killed
+runs left (`_test_leftovers.py`); a run going on in another window keeps its
+own. That default run is the fast unit suite plus a few always-on
+categories (`property`, `fuzz`, `snapshot`, `contract`); everything that spins up a real
+process or hits the network is gated behind its own marker and selected
+explicitly:
+
+```powershell
+uv run pytest -m integration        # real uvicorn process on a real socket
+uv run pytest -m smoke              # fastest post-boot sanity check
+uv run pytest -m regression         # curated critical-path subset
+uv run pytest -m security           # bandit (SAST) + pip-audit (needs network)
+uv run pytest -m load               # short headless locust burst
+uv run pytest -m timing -n 0        # speed comparisons, alone (load skews them)
+```
+
+Lint and the clean-code limits (complexity, statements, locals, nesting, and
+in `tests/test_code_limits.py` parameters, function and file length, and a
+reason on every `# noqa`; see docs/design-decisions.md, "How the limits are
+enforced"):
+
+```powershell
+uv run ruff format; uv run ruff check
+uv run pytest tests/test_code_limits.py
+```
+
+Coverage is measured on a full run: every marker except `security` and
+`timing` (run alone, above), so the integration tests' live server (a subprocess) is measured too. The run fails
+if branch coverage drops below `fail_under` (100%) in `pyproject.toml`; new
+code needs tests, or goes if it can't run:
+
+```powershell
+uv run pytest -m "not security and not timing" --cov -n 4
+```
+
+`-n 4` (pytest-xdist) runs four workers. `-n auto` (one per CPU core)
+is faster, about 27 minutes instead of 80 on the dev PC, but every worker
+holds a full copy of the app and it once ran the PC out of memory. Each worker is its own process, so it gets its
+own Postgres schema and temp folder (`tests/conftest.py`), and coverage
+merges the workers' data. Leave it out to run in one process, e.g. to read
+a failure's output in order. Hypothesis tests draw other examples per
+worker, so a line only a random example reaches gets a direct test.
+
+Every test drops and rebuilds its tables, and Postgres keeps an empty file
+for each dropped one until its next checkpoint. If a run crawls (a few
+percent an hour, `select 1` taking seconds), count the files in the test
+database's folder (`data/base/<oid of reska>`): on 2026-12-09 a killed run
+plus a hung one left 1.1 million, and every create or drop slowed to
+seconds. Stop the run, wait for the count to fall (the next checkpoints
+remove them, usually within ten minutes), then start again.
+
+Mutation testing (`mutmut`, config in `pyproject.toml`'s `[tool.mutmut]`)
+needs WSL or Linux — it has no native Windows support and isn't runnable
+from a plain PowerShell/cmd shell.
+
+## Releases and their signature
+
+A release attaches `renar_backend-<version>.tar.gz` (from `uv build
+--sdist`), its `.b3` (`b3sum`) and its `.minisig` on GitHub, GitLab and
+Codeberg. Sign from the release's checkout; the signing key is decrypted in
+memory only:
+
+```bash
+uv build --sdist
+gpg --batch -q -d ~/.release-keys/renar-backend-release-signing.key.gpg | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
+uv run renar-backend-sign verify dist/renar_backend-<version>.tar.gz
+# another maintainer, from KeePass:
+keepassxc-cli show -s -a Password <db> "renar-backend release signing" | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
+```
+
+**Check a download** with
+`minisign -Vm renar_backend-<version>.tar.gz -P <key>` (the `.minisig` next
+to it). The release public keys (also in the
+[README](../README.md#check-a-download)), signing key first (the second, kept only
+offline, signs a key rotation):
+
+```
+RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3
+RWSdWd9Evx6J7NrIz0fL6K5FDbtgwzDmNkU/JlH3j35T4Qi+w/Ems1ID
+```
+
+Before anything changes, the preflight reads only the length and kind of
+`SECRET_KEY` in prod's `.env` (never the key) and stops a deploy whose key
+the server would refuse at start-up: a placeholder prefix, or fewer than 32
+characters (`secret_key.py`). A rollback whose database downgrade refuses
+(migration `e8a69e2d19d3` won't narrow `users.total_watch_minutes` while a
+total is above 2147483647) stops with prod down and prints the steps to finish
+by hand: restore the old code from the backup, `uv sync`, start the service,
+and check `GET /` reports the old version. The database stays on the newer
+schema, which the old code runs on, since the column is `bigint` and reads as
+an integer.
+
+Every migration first checks that the role running it owns every table,
+sequence, view, function and type in the schema; if not, it stops before
+changing anything and prints the `ALTER ... OWNER TO` statements to run as
+a superuser.
+
+## Notes
+
+- Requires Postgres; set `DATABASE_URL` in `.env` (see `.env.example`).
+- Schema is owned by Alembic (`alembic/versions/`); the app no longer creates tables itself.

@@ -1,0 +1,392 @@
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/23 17:53:32.557730
++ Revised: 	2026/12/23 21:41:06.657862
+-->
+
+# User guide
+
+[README](../README.md) · **User guide** · [Development guide](development.md) · [API reference](api.md) · [Environment variables](environment-variables.md) · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md) · [Data safety audit](data-safety-audit.md)
+
+How to install, update, back up and look after a Renar server. New here? Start with
+[Install](#install), then [give your account the admin role](#setting-up-admin-sign-in).
+
+[Install](#install) · [Connect the app](#connect-the-app) · [Updating](#updating-the-server) · [Backups](#backups) · [The admin panel](#the-admin-panel) · [Admin sign-in](#setting-up-admin-sign-in) · [Server commands](#server-commands) · [Troubleshooting](#troubleshooting) · [Help](#help)
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14 itself), Git and a PostgreSQL server.
+
+1. Create an empty database and a role that owns it:
+
+   ```sql
+   CREATE ROLE renar LOGIN PASSWORD 'choose-a-password';
+   CREATE DATABASE renar OWNER renar;
+   ```
+
+2. Get the code and its packages:
+
+   ```sh
+   git clone https://github.com/Ran-n/renar-backend.git
+   cd renar-backend
+   uv sync --no-dev --locked
+   cp .env.example .env
+   ```
+
+3. In `.env`, set `DATABASE_URL` to that database and `SECRET_KEY` to a long random value (the file says how to make
+   one; the server refuses to start with the placeholder). Add a free `TMDB_API_KEY` to search films and series; books
+   need no key. Every setting: [environment variables](environment-variables.md).
+4. Create the tables and start the server, on port 8000:
+
+   ```sh
+   uv run --no-dev alembic upgrade head
+   uv run --no-dev be
+   ```
+
+5. Open `http://127.0.0.1:8000/`: it answers with the server's version.
+6. Make your account and give it the panel: `uv run --no-dev user-create <username> <email>`, then
+   `uv run --no-dev admin-grant <username> admin`.
+
+`uv run be` serves plain HTTP. For a server others reach, put it behind a reverse proxy that holds the HTTPS
+certificate, and run it as a service that starts with the machine (under systemd, `ExecStart=` runs
+`uv run --no-dev be` in the project folder).
+
+## Connect the app
+
+The released Renar apps use Renar's own server. To point an installed app at yours, tap the name **Renar** on the
+sign-in screen ten times in quick succession: a **Server** field appears. Released apps accept only `https://`
+addresses. The web version always uses the server it was started with (`RENAR_API_URL`).
+
+## Updating the server
+
+The admin panel's **Server Update** page (`<ADMIN_PATH>/update`) shows the
+running version and what's newer, and its **Update** button installs it.
+Every page load checks again; **Check now** re-runs the check on demand
+(it reads **Retry** after a failed lookup), and *Checked* shows when the
+last check ran, in your own time zone.
+Both kinds read the latest release from every forge in `UPDATE_FEEDS`
+(GitHub and GitLab): one forge that can't be reached is left out, and when
+two name different newest releases nothing is offered until they agree.
+The source depends on the project directory:
+
+- **Git checkout** (`.git` present, e.g. the dev PC): the latest release's
+  tag, never plain `master` commits. Before anything moves, the update
+  downloads that release's signed tarball (the same signature and BLAKE3
+  checks as below) and checks that the tag holds exactly its files (a symbolic link counts as unsigned), so a
+  hijacked remote can't hand the server unsigned code. The update stages the new `pyproject.toml`, `uv.lock`
+  and `alembic/`, runs `uv sync --locked` and `alembic upgrade head`, then
+  fast-forwards the checkout. Rollback is `git reset --hard` to the old
+  commit, so the button only works on `master` with no uncommitted changes
+  and no commits the release lacks, and `git fetch` has to work.
+- **Anything else** (a tarball deploy, e.g. prod): the latest release from
+  `UPDATE_FEEDS` (GitHub's and GitLab's releases by default) and its notes. The
+  update first checks the release's `.tar.gz.minisig` (signed with this
+  project's release key, stating the version, the file and its BLAKE3 sum),
+  then downloads `renar_backend-<version>.tar.gz`, checks it against that
+  signature and the `.tar.gz.b3` BLAKE3 sum next to it and unpacks it into
+  `.self-update/stage`. It then moves the new `pyproject.toml`, `uv.lock`,
+  `alembic/` and the rest into place, syncs, migrates, and finally swaps
+  `src/`. Rollback moves the old files back from `.self-update/previous`,
+  where they also stay after a success until the next update. The release
+  needs all three assets: one without a valid signature shows "Blocked: the
+  release isn't signed with this server's key". The first signed release goes
+  to prod by hand with `uv run deploy-prod`, since older versions don't check
+  signatures.
+
+Either way uvicorn's reloader picks up the new code; the server process is
+never stopped, so this works the same under systemd or a console. `.env`,
+`media/`, `logs/`, `certs/` and `.venv/` are never touched. If any step
+fails, or the new code doesn't come up within 2 minutes, it rolls back
+(migration downgraded, old files back, `uv sync`) and the page says so,
+with the log path (`logs/self-update-<timestamp>.log`).
+
+The button is also disabled, with the reason, unless the server runs under
+`uv run be` and no other update is running. The whole project directory
+must be writable by the server's user (under systemd with
+`ProtectSystem=strict`, `ReadWritePaths=` must cover it, not only `media/`
+and `logs/`). A migration must not import app code (it runs before the code
+swap). On Windows, `uv sync` can't replace a compiled package the running
+server has loaded; such an update rolls back and has to be done by hand.
+
+By hand, from a git checkout:
+
+```powershell
+git pull --ff-only origin master
+uv sync --locked              # --no-dev on prod
+uv run alembic upgrade head
+# uv run be reloads by itself; otherwise restart it
+```
+
+By hand to prod, when the button can't do it (for example a release that
+changes `.env`), from this checkout on the build PC:
+
+```powershell
+uv run deploy-prod v1.2.3 --check   # read-only: the tag, prod's health and DB ownership
+uv run deploy-prod v1.2.3
+```
+
+It backs up the database and code to `/root/renar-backups/`, unpacks the
+tagged release beside the project, then stops the service, swaps the files,
+runs `uv sync --no-dev --locked` and `alembic upgrade head`, starts it and
+waits up to 2 minutes for `GET /` to report the new version. A failure
+or Ctrl+C after the stop rolls back (stop, downgrade, old code from the
+backup, sync, start). It exits 0 when deployed, 1 when prod was left on or put back on
+the old version, and 2 when the rollback failed too. It only deploys a release newer than
+the one prod runs: going back is a restore from the backups, not a deploy. The host is the SSH
+alias `renar-prod` (`--host` or `RENAR_PROD_HOST`). Never unpack files
+under the running server: its reloader restarts mid-install and crashes.
+
+## Backups
+
+Prod dumps its database every night at 03:30 UTC: `renar-backup.timer`
+runs `/usr/local/bin/renar-backup` (source: `scripts/backup/`), which writes
+`/var/backups/renar/renar-<date>.dump` (`pg_dump -F c`) with a BLAKE3
+`.b3` beside it and keeps 14 days. The build PC holds the off-host copy: the
+scheduled task **Renar prod backup pull** runs `uv run backup-pull --dest <folder>`
+(default `~/backups/renar-prod`) daily at 09:00, or at the next start if the
+PC was off. It copies each new dump (refused unless its BLAKE3 matches),
+mirrors `media/` into `media/`, moves images deleted on prod into
+`media-deleted/<date>/`, and prunes both after 14 days. It fails and prunes
+nothing when prod's newest dump is over 2 days old, and sets no image aside
+when more than half of them are gone from prod at once. If such a mass
+deletion was real, move the local `media/` away and run it again. It reaches the VPS
+through the SSH alias `renar-prod` in `~/.ssh/config` (override with
+`--host` or `RENAR_BACKUP_HOST`), and logs to `backup-pull.log` in the
+destination. A call to the VPS that hasn't finished in 5 minutes (30 for a dump)
+is ended, and a failed pull is tried once more a minute later.
+
+Install or update the VPS side from the repo root:
+
+```bash
+scp scripts/backup/renar-backup renar-prod:/usr/local/bin/
+scp scripts/backup/renar-backup.{service,timer} renar-prod:/etc/systemd/system/
+ssh renar-prod 'chmod 755 /usr/local/bin/renar-backup; systemctl daemon-reload; systemctl enable --now renar-backup.timer'
+```
+
+Check it: `systemctl list-timers renar-backup.timer` shows the next run, and a
+failed run shows in `systemctl --failed`; on the PC, the task's *Last Run
+Result* is 0 and `backup-pull.log` ends with `backup-pull done`.
+
+Restore a dump (into a scratch database first, then swap it in once it looks
+right):
+
+```bash
+sudo -u postgres createdb renar_restore
+sudo -u postgres pg_restore --no-owner --no-privileges -d renar_restore /var/backups/renar/renar-<date>.dump
+# compare, e.g. SELECT count(*) FROM users; in both, then stop renar-backend,
+# rename the databases, reassign ownership to the renar role and start it again
+```
+
+For a dump from the PC, `scp` it to the VPS first; restore the images with
+`scp -r` of the matching `media/` folders into `/opt/renar-backend/media`
+(owner `renar`).
+
+## The admin panel
+
+- `GET /admin` — HTML admin panel behind a login page (password, then the
+  authenticator code on a second page, then an 8-hour session cookie; Log out
+  on every page);
+  returns 503 until an account is granted a role with `uv run admin-grant`
+  (see [Setting up admin sign-in](#setting-up-admin-sign-in)).
+  Tiles:
+  - **User manager** (`/users`) — per-user usage stats (logins, requests, last
+    login/active), ban/unban, delete. Clicking a username opens a **detail page**
+    (`/users/{id}`) with account actions (edit username/email, set a new password,
+    ban, delete, grant/revoke premium days, verify/unverify —
+    `POST /users/{id}/edit`, `/password`, `/premium`, `/premium/revoke`, `/verify`,
+    `/unverify`), inline-SVG per-day charts
+    (requests / connections / watches / comments / library-adds over 30 days, with
+    hover tooltips showing each day's value), and library breakdowns by type and
+    status. The requests-per-day chart links to a full per-endpoint breakdown
+    (`/users/{id}/endpoints`); each library breakdown row drills into the titles
+    behind it (`/users/{id}/library`); each endpoint into its site-wide callers.
+  - **Usage & analytics** (`/usage`) — site-wide **requests-by-endpoint** graph
+    (populated by `UsageTrackingMiddleware`, keyed by route template so cardinality
+    is bounded), plus connections- and signups-per-day. Each endpoint drills into
+    its callers (`/usage/endpoint?method=&path=`), which link back to user pages.
+  - **Comment manager** (`/comments?user_id=...`) — full comment text with
+    per-comment delete (a reason from the Terms is required) and "Dismiss
+    reports" on reported ones.
+  - **Moderation Decisions** (`/decisions`) — every removal and restriction
+    with its reason, whether it followed a report, and whether the
+    statement-of-reasons e-mail reached the user ("Send again" when it
+    didn't); kept until 6 months after the measure ends. See
+    [anti-abuse.md](anti-abuse.md#moderation-by-people).
+  - **Banned IPs** (`/bans`) — review and lift honeypot bans.
+  - **Site Settings** (`/settings`) — toggle registration open/invite-only and tune
+    all anti-abuse limits (rate limits, flood threshold, login backoff, probe
+    detection, ban duration/escalation, and periodic task toggles) without a restart.
+    Its **About** card at the bottom shows the version and build, the author, the
+    publisher Breren with its logo, the license (readable in place), every
+    runtime package with its license, and a link to report a problem.
+  - **Invite Codes** (`/invites`) — generate random 14-character invite codes with
+    configurable max-uses (single/5/10/25/unlimited/custom) and optional expiry;
+    revoke active codes on-page.
+  - **Server Update** (`/update`) — one-click update (git checkout:
+    the latest signed release's tag; otherwise the latest release tarball, signature- and BLAKE3-checked)
+    with automatic rollback, see [Updating the server](#updating-the-server).
+  - **App Releases** (`/app-releases`) — every uploaded Android APK per ABI,
+    newest first, with a Latest pill and a delete button. Uploads come from
+    renar-frontend's `uv run build apk --split --publish`, which calls
+    `POST <ADMIN_PATH>/app-releases` (multipart `file`, `platform`, `version`,
+    optional `notes` and `signature` (at most 2048 characters, kept as sent); 201 new, 200 identical re-upload
+    (a missing signature is filled in, a stored one is kept), 409 same version with
+    different bytes, 413 over 200 MiB, 422 not an APK).
+
+## Setting up admin sign-in
+
+Only renar accounts with a role sign in; there is no shared login in `.env`.
+On the server host (over SSH on prod):
+
+1. Register an account in the app (or use yours), or make one on the server
+   with `uv run user-create <username> <email>`, then
+   `uv run admin-grant <username> admin`.
+2. Sign in at `<ADMIN_PATH>/login` with that username and password. Every
+   admin needs an authenticator: the first time, the next page sets one
+   up: scan the QR
+   code with an authenticator app (Aegis, Google Authenticator, 1Password, …)
+   and type the code it shows. It then shows ten one-time recovery codes
+   once; save them. From then on, the page after the password asks for
+   the authenticator code (or one recovery code), within ten minutes.
+   It is the account's one authenticator: the app's sign-in asks for the
+   same code, and an admin who signs in to the app first sets it up there.
+3. For `--publish` uploads, also set `ADMIN_API_TOKEN` (see
+   [environment-variables.md](environment-variables.md#admin-panel)).
+
+## Server commands
+
+Everything the panel can change can also be changed from the server shell
+(over SSH on prod), with one `uv run <command>`: a fresh prod with no admin
+yet, a broken panel, a script. Each command calls the same function as the
+panel's button, so the two can't drift; the actor it records is `shell`. A
+command prints its result on stdout; a refusal is one line on stderr and
+exit 1 (a usage error exits 2), and `--help` lists its options. A password is
+never an argument: it is typed twice on a terminal, read as one line from
+stdin when piped, or made with `--generate-password` and printed once.
+`user-delete`, `invite-delete` and `app-release-delete` ask you to type the
+username, code or id again (`--yes` for scripts). A moderation measure takes
+`--reason <rule>` (`harassment`, `spam`, … see `--help`) and `--details`,
+and its e-mails go out before the command ends. A setting, task or perk
+changed from the shell reaches the running server within 5 seconds; an IP
+unban needs a restart.
+
+| Command | What it does | Example |
+|---|---|---|
+| `user-create` | Make an account with the register form's rules but none of a stranger's gates (human check, invite, closed registration, e-mailed code); the address counts as confirmed (shown as bypassed), no Terms acceptance is recorded | `uv run user-create ada ada@example.com` |
+| `user-password` | Set a new password (paired admin phones go with the old one) | `uv run user-password ada --generate-password` |
+| `user-edit` | Change the username and/or e-mail; with `--reason` a rename is a moderation measure | `uv run user-edit ada --username ada_l` |
+| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `uv run user-list --unused` |
+| `user-delete` | Delete the account and all its data; with `--reason` it is closed for a breach; never the last admin | `uv run user-delete ada --reason spam` |
+| `user-cancel-deletion` | Stop a pending self-deletion | `uv run user-cancel-deletion ada` |
+| `user-reset-onboarding` | Show the welcome screens again | `uv run user-reset-onboarding ada` |
+| `user-verify` / `user-unverify` / `user-verify-deny` | Give or take the verified badge, or turn a request for it down | `uv run user-verify ada` |
+| `user-premium` | Add days, set an end date, give forever, or take premium away | `uv run user-premium ada --days 30` |
+| `user-ban` / `user-unban` | Suspend the account (signed out, reasons e-mailed) or lift it | `uv run user-ban ada --reason spam` |
+| `user-review-unwhitelist` / `user-review-whitelist` | Take or give back the right to post reviews | `uv run user-review-unwhitelist ada --reason spam` |
+| `comment-delete` / `review-delete` | Remove a comment or review and e-mail its author the reasons | `uv run comment-delete 42 --reason harassment` |
+| `comment-dismiss` / `review-dismiss` / `profile-dismiss` | Keep the content, clear its reports, tell the reporters no rule was broken | `uv run profile-dismiss ada` |
+| `decision-resend` | Send a failed, unsent or lost statement of reasons again | `uv run decision-resend 7` |
+| `invite-create` / `invite-list` | Make an invite code (`--max-uses`, `--expires`) and print it; list every code | `uv run invite-create --max-uses 5 --expires 2027-01-31` |
+| `invite-revoke` / `invite-restore` | Stop a code, or undo that | `uv run invite-revoke <code>` |
+| `invite-reset-uses` / `invite-restore-expiry` | Set the use count back to 0; give an expired code a new expiry (none without `--expires`) | `uv run invite-restore-expiry <code> --expires 2027-06-30` |
+| `invite-delete` | Remove a code for good | `uv run invite-delete <code>` |
+| `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `uv run site-setting ban_minutes 30` |
+| `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `uv run site-task episode_check off` |
+| `site-premium` | List the premium perks, or switch one on or off for everyone | `uv run site-premium ranking off` |
+| `legal-notices-send` | Tell every account not told yet that the legal texts changed | `uv run legal-notices-send --owner-approved` |
+| `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `uv run app-release-delete 3` |
+| `admin-grant` / `admin-revoke` / `admin-list` | Give an account a panel role (`admin` or `moderator`) or change it, take it away, show who has one; never leaves no admin | `uv run admin-grant ada admin` |
+| `admin-reset-totp` | Clear a lost authenticator (and its recovery codes) of any account, with a role or not; the password alone signs in again, and an account with a role sets one up again at the next sign-in | `uv run admin-reset-totp ada` |
+| `admin-unban` | Lift every ban and strike on an IP; restart the server afterwards | `uv run admin-unban 203.0.113.9` |
+| `backup-pull` | Copy prod's database dump and images here ([Backups](#backups)) | `uv run backup-pull --dest <folder>` |
+| `deploy-prod` | Deploy a release tag to prod ([Updating the server](#updating-the-server)) | `uv run deploy-prod v1.2.3` |
+| `renar-backend-sign` | Make and check release signatures ([Releases and their signature](development.md#releases-and-their-signature)) | `uv run renar-backend-sign verify <tarball>` |
+
+To tidy test accounts, take a dump first (`ssh renar-prod 'sudo -u postgres pg_dump -Fc renar >
+/root/renar-backups/pre-cleanup-$(date +%Y%m%d-%H%M%S).dump'`), see what is unused with
+`user-list --unused`, then `user-delete <name> --yes` each one. Never delete the account Google Play's
+reviewers sign in with, nor an account with a panel role.
+
+Two panel actions have no command: the sign-in rate-limit reset lives only
+in the running server's memory (restart the server to clear it), and the
+admin's own sign-in, authenticator, recovery codes and phones belong to the
+browser session (`admin-reset-totp` covers a lost phone).
+`tests/test_panel_commands.py` fails when a new panel action has neither.
+
+The role commands refuse an unknown account and any change that would
+leave no admin, and `admin-grant` also refuses a banned or leaving account
+(taking a role or an authenticator away from one is allowed); the last admin account also can't be
+deleted. The Security page (`<ADMIN_PATH>/security`) shows how
+many recovery codes are left and makes new ones after an authenticator code.
+The Phones page (`<ADMIN_PATH>/devices`) pairs a phone with the renar admin
+app: type an authenticator code, then scan the QR code it shows within five
+minutes. The phone then signs in with a key that never leaves it, up to five
+phones per account; each can be removed alone, and all of them go when the
+account's password changes, it is banned or its role is revoked. A paired
+phone can do everything its admin can, pairing another phone included.
+For a week after a pairing the dashboard says "New phone paired"; press
+**It was me** to hide it for that phone. From a phone that takes an
+authenticator code, so a phone someone else paired can't hide its own warning.
+The phone side is the open-source Android app
+[renar-admin](https://github.com/Ran-n/renar-admin): it keeps the panel signed
+in behind the phone's fingerprint or screen lock.
+
+A `moderator` opens only Moderation, Reports, Moderation Decisions, Users and
+its own Security page; on a user it can ban, unban, manage review rights,
+verification and the sign-in limit, but not reset the password, change the
+username or e-mail, grant premium or delete the account, and it can do
+nothing to an account that holds a role, nor to its comments and reviews. Anything else answers 403 and is
+left off its dashboard.
+
+Authenticator secrets are sealed with the key in `ADMIN_KEY_FILE`
+(`admin.key` next to `.env`, created on first use); back it up apart from
+the database. The server refuses to start while `.env` still holds the
+retired shared login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`,
+`ADMIN_PASSWORD`, `ADMIN_TOTP_SECRET`): grant your account first, then
+delete those lines.
+
+On prod the admin path can also sit behind Cloudflare Access; see
+[anti-abuse.md](anti-abuse.md#cloudflare-access-in-front-of-the-admin-path).
+Every admin reply carries `Cache-Control: no-transform` so Cloudflare leaves the HTML alone: its Email
+Address Obfuscation turned addresses into "[email protected]" and decoded them only on a full page load,
+so the tables' Refresh button showed the placeholder (fixed in 0.31.0). Keep that header if the
+security-headers middleware changes.
+
+Every failed admin sign-in is an abuse strike (temp ban, then a permanent
+ban), except from an IP in Exempt IPs; the app's sign-in only slows a wrong
+password down. Locked yourself out? `uv run admin-unban <ip>` lifts the
+stored bans on that IP; restart the server afterwards so it
+forgets its in-memory copy (`sudo systemctl restart renar-backend` on prod).
+
+TMDB and Open Library responses are cached in memory for 6 hours. Open
+Library failing answers 502 "The book catalog is unavailable", never an empty
+list.
+
+Background tasks (episode check, episode history sync, film release check,
+strike cleanup, e-mail confirmation cleanup, export cleanup, TMDB metadata
+resync, account purge, title cleanup, unmatched title retry, adaptations
+refresh and book edition guess) each run on their own schedule and can be independently enabled/disabled and rescheduled from
+`<ADMIN_PATH>/periodic-tasks`.
+
+## Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| The server stops at start-up and names `SECRET_KEY` | `.env` still holds the placeholder or fewer than 32 characters: put a long random value there |
+| The server stops at start-up and names `ADMIN_USERNAME` or a similar line | That shared login is retired: grant your account a role with `admin-grant`, then delete those lines from `.env` |
+| The panel answers 503 | No account has a role yet: `uv run admin-grant <username> admin` |
+| Searching finds no films or series | `TMDB_API_KEY` is empty or wrong; books don't need it |
+| Pictures don't load in a browser, but do in the app | Add the web app's address to `CORS_ORIGINS` in `.env` and restart |
+| Nobody gets the confirmation e-mail | `BREVO_API_KEY` is empty, so no mail is sent; set it, or make accounts with `user-create` |
+| You are locked out of the panel | `uv run admin-unban <ip>`, then restart the server |
+| **Update** is greyed out | The page says why; see [Updating the server](#updating-the-server) |
+
+For a report, `logs/renar-backend-errors.log` holds the warnings and errors, and `logs/renar-backend.log` every
+request. They contain IP addresses and may contain usernames: remove those before you share them.
+
+## Help
+
+Open an issue on [GitHub](https://github.com/Ran-n/renar-backend/issues),
+[GitLab](https://gitlab.com/Ran-n/renar-backend/-/issues) or
+[Codeberg](https://codeberg.org/ran-n/renar-backend/issues); [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) says
+what to include.
