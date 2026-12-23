@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/20 17:56:49.193200
+Revised: 2026/12/23 12:42:47.992291
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -115,7 +115,14 @@ from ..tmdb.tmdb_store import (
     warm_title_translations,
 )
 from ..users.auth import get_current_user, require_premium
-from ._book_editions import edition_on_create, edition_on_update, named_edition_for_create
+from ._book_editions import (
+    ChosenEdition,
+    NamedEdition,
+    edition_for_title,
+    edition_on_update,
+    give_edition,
+    named_edition_for_create,
+)
 from ._book_entries import book_title
 from ._client_clock import client_utc_offset
 from ._media_fields import (
@@ -359,7 +366,7 @@ def _title_for_new_entry(db: Session, data: LibraryEntryCreate, named: Title | N
     return title
 
 
-def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCreate) -> LibraryEntry:
+def _refuse_duplicate(db: Session, user_id: int, title: Title) -> None:
     duplicate = (
         db.query(LibraryEntry).filter(LibraryEntry.user_id == user_id, LibraryEntry.title_id == title.id).first()
     )
@@ -368,6 +375,35 @@ def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCre
             status_code=status.HTTP_409_CONFLICT,
             detail="You already saved this title",
         )
+
+
+def _completes_a_show(data: LibraryEntryCreate) -> bool:
+    """Whether the add marks a show's aired episodes watched: it is added as
+    completed, and the request gave no count of its own."""
+    return (
+        data.media_type == MediaType.tv_show
+        and data.status == WatchStatus.completed
+        and "episodes_watched" not in data.model_fields_set
+    )
+
+
+def _fetch_for_entry(
+    db: Session, title: Title, data: LibraryEntryCreate, *, choice: tuple[NamedEdition | None, str | None]
+) -> ChosenEdition | None:
+    """Everything the new entry needs from the catalogs, before any of it is
+    written: a completed show's episodes, and a book's edition (``choice``:
+    the one the body named, and the language to guess in). The title is
+    committed first, so no network call holds a transaction open."""
+    db.commit()
+    if _completes_a_show(data):
+        sync_show_episodes(db, title)
+    named, language = choice
+    return edition_for_title(title, named, language)
+
+
+def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCreate) -> LibraryEntry:
+    """The new entry, flushed: create_media commits it with its edition, first
+    watch and rating, so a failure in any of them leaves no entry behind."""
     item = LibraryEntry(
         user_id=user_id,
         title_id=title.id,
@@ -390,7 +426,7 @@ def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCre
     item.title_ref = title
     fill_finished_pages(item)
     try:
-        db.commit()
+        db.flush()
     except IntegrityError as exc:
         db.rollback()
         if not is_unique_violation(exc, "uq_user_title"):
@@ -398,13 +434,12 @@ def _add_entry(db: Session, user_id: int, title: Title, *, data: LibraryEntryCre
                 "adding a library entry failed on a constraint that is not a duplicate: %s", constraint_failure(exc)
             )
             raise
-        # Two simultaneous adds for the same title raced past the duplicate
-        # SELECT check above — surface the same 409 as the pre-commit path.
+        # Two simultaneous adds for the same title raced past _refuse_duplicate:
+        # the same 409 as there.
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="You already saved this title",
         ) from None
-    db.refresh(item)
     return item
 
 
@@ -413,22 +448,17 @@ def _record_initial_watch(db: Session, item: LibraryEntry, data: LibraryEntryCre
     attach a rating to. Only for statuses that imply an actual watch
     happened right now. Items created as want_to_watch don't get one yet
     (they'll get one when the user later transitions the status or rates via
-    _write_rating's fallback — see docs/design-decisions.md)."""
+    _write_rating's fallback — see docs/design-decisions.md). Doesn't commit."""
     # The same rules as PATCH's _sync_watch_events, so adding a title and
     # then setting its status give the same rows: only a film or book gets a
     # whole-item watch event, and a show added as completed has its aired
     # episodes marked watched (unless the request gave its own count).
     if item.media_type in WHOLE_ITEM_TYPES and data.status in (WatchStatus.watching, WatchStatus.completed):
         db.add(_watch_event(item, ITEM_SCOPE, moment, is_initial=True))
-    if (
-        item.media_type == MediaType.tv_show
-        and data.status == WatchStatus.completed
-        and "episodes_watched" not in data.model_fields_set
-    ):
-        _mark_all_aired_watched(item, db, replace(moment, origin=DateOrigin.bulk))
+    if _completes_a_show(data):
+        _mark_aired_watched(item, db, replace(moment, origin=DateOrigin.bulk))
     if data.rating is not None:
         _write_rating(db, item, ITEM_SCOPE, rating=data.rating)
-    db.commit()
 
 
 @router.post("", response_model=LibraryEntryOut, status_code=status.HTTP_201_CREATED)
@@ -447,9 +477,16 @@ def create_media(
     work_id = named_title.openlibrary_work_id if named_title is not None and is_book else None
     named = named_edition_for_create(db, data, work_id)
     title = _title_for_new_entry(db, data, named_title)
+    _refuse_duplicate(db, user.id, title)
+    edition = _fetch_for_entry(db, title, data, choice=(named, data.language or user.language))
+    title = locked_title_for_reference(
+        db, title.id
+    )  # the commit above let go of it: the title cleanup must not take it
     item = _add_entry(db, user.id, title, data=data)
-    edition_on_create(db, item, named, language=data.language or user.language)
+    give_edition(db, item, edition)
     _record_initial_watch(db, item, data, moment=WatchMoment(utcnow(), utc_offset))
+    db.commit()
+    db.refresh(item)
     publish_event(user.id, "library_changed")
     return item
 
@@ -626,6 +663,12 @@ def _mark_all_aired_watched(item: LibraryEntry, db: Session, moment: WatchMoment
     ended show keeps the "completed" status the caller just set, while a
     still-airing one settles on "watching" (catalog/progress.py)."""
     sync_show_episodes(db, item.title_ref)
+    _mark_aired_watched(item, db, moment)
+
+
+def _mark_aired_watched(item: LibraryEntry, db: Session, moment: WatchMoment) -> None:
+    """_mark_all_aired_watched once the show's episodes are synced: no network
+    call and no commit."""
     _lock_entry(item, db)
     aired = (
         db.query(Episode)
@@ -705,7 +748,8 @@ def _relink(db: Session, item: LibraryEntry, changed: dict, *, language: str | N
     as a book added by its catalog title does."""
     _relink_catalog(item, changed.pop("title_id"), db)
     if item.media_type == MediaType.book and "edition_id" not in changed and "isbn" not in changed:
-        edition_on_create(db, item, None, language=language)
+        give_edition(db, item, edition_for_title(item.title_ref, None, language))
+        db.commit()
 
 
 def _is_catalog_match(title_row: Title) -> bool:

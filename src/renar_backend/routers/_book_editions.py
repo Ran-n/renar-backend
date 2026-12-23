@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:05:47.346813
-Revised: 2026/12/15 01:02:54.218698
+Revised: 2026/12/23 12:42:47.944846
 
 The reader's edition of a book in the library (item 76): guessed when a
 book is added, picked by its Open Library id, or named by an ISBN, on
@@ -32,6 +32,8 @@ EDITION_OF_ANOTHER_BOOK = "That edition belongs to another book"
 
 # An edition as openlibrary_api maps it, and how the reader named it.
 type NamedEdition = tuple[dict, EditionSource]
+# The edition an entry gets and where it came from; no edition when a guess found none.
+type ChosenEdition = tuple[dict | None, EditionSource]
 
 
 def _ol_edition_of(db: Session, edition_id: int) -> str:
@@ -90,20 +92,29 @@ def clear_edition(item: LibraryEntry) -> None:
     item.edition_source = EditionSource.picked
 
 
-def guess_for(db: Session, item: LibraryEntry, language: str | None) -> bool:
-    """Guess ``item``'s edition by ``language``. False (nothing set) while
-    Open Library is down, so a later run can try again; a guess that finds
-    no edition is stored as one, so it isn't tried again."""
-    work_id = item.title_ref.openlibrary_work_id
+def _guess(work_id: str, language: str | None) -> ChosenEdition | None:
+    """The edition of the work to guess for a reader of ``language``; None
+    while Open Library is down, so a later run can try again."""
     try:
         editions = openlibrary_api.editions(work_id)
     except OpenLibraryUnavailable:
-        _log.warning("Open Library unavailable: no edition guessed yet for entry %s (work %s)", item.id, work_id)
-        return False
+        _log.warning("Open Library unavailable: no edition guessed yet for a book of work %s", work_id)
+        return None
     except OpenLibraryNotFound:
-        _log.info("Open Library has no editions of work %s; entry %s has no guessed edition", work_id, item.id)
+        _log.info("Open Library has no editions of work %s; a book of it has no guessed edition", work_id)
         editions = []
-    _set(db, item, guess_edition(editions, language), source=EditionSource.guess)
+    return guess_edition(editions, language), EditionSource.guess
+
+
+def guess_for(db: Session, item: LibraryEntry, language: str | None) -> bool:
+    """Guess ``item``'s edition by ``language``. False (nothing set) while
+    Open Library is down; a guess that finds no edition is stored as one, so
+    it isn't tried again."""
+    guessed = _guess(item.title_ref.openlibrary_work_id, language)
+    if guessed is None:
+        return False
+    edition, source = guessed
+    _set(db, item, edition, source=source)
     return True
 
 
@@ -117,20 +128,26 @@ def named_edition_for_create(db: Session, data, work_id: str | None) -> NamedEdi
     return _of_work(edition, work_id), _source(data.isbn)
 
 
-def edition_on_create(db: Session, item: LibraryEntry, named: NamedEdition | None, *, language: str | None) -> None:
-    """The new book entry's edition: the one the body named, else a guess in ``language``."""
+def edition_for_title(title: Title, named: NamedEdition | None, language: str | None) -> ChosenEdition | None:
+    """The edition a new entry of ``title`` gets: the one the body named, else
+    a guess in ``language``. Asks Open Library and writes nothing; None for
+    anything that isn't a book with a work, and while Open Library is down."""
+    if title.media_type != MediaType.book or title.openlibrary_work_id is None:
+        return None
+    return named if named is not None else _guess(title.openlibrary_work_id, language)
+
+
+def give_edition(db: Session, item: LibraryEntry, chosen: ChosenEdition | None) -> None:
+    """Write what edition_for_title chose on the entry. Doesn't commit."""
     title: Title = item.title_ref
     if title.media_type != MediaType.book or title.openlibrary_work_id is None:
         return
-    if named is not None:
-        edition, source = named
+    if chosen is not None:
+        edition, source = chosen
         _set(db, item, edition, source=source)
-    else:
-        guess_for(db, item, language)
     db.flush()
     db.refresh(item, ["edition"])
     fill_finished_pages(item)  # the edition's pages may be the total now
-    db.commit()
     # a title made by this request holds its genres in Open Library's order:
     # read them back in the database's (by name), as every later GET does
     db.expire(title, ["genre_rows"])

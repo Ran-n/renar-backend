@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.618781
-Revised: 2026/12/14 04:46:11.451450
+Revised: 2026/12/23 12:54:21.375727
 
 Media router corners: localized titles in the library list, a concurrent
 add of the same title, deriving the current episode from a watched count,
@@ -17,7 +17,7 @@ from datetime import timedelta
 
 import pytest
 from _catalog_helpers import catalog_title_id
-from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
+from _race_helpers import commit_elsewhere, fail_flush_adding, hide_selects, integrity_error
 from PIL import Image as PILImage
 from sqlalchemy.exc import IntegrityError
 
@@ -138,7 +138,7 @@ def test_concurrent_add_of_the_same_title_is_a_409(client, alice):
 
 def test_an_add_failing_on_another_constraint_is_raised_not_a_409(client, alice):
     _, headers = alice
-    with fail_commit_adding(LibraryEntry, integrity_error()), pytest.raises(IntegrityError):
+    with fail_flush_adding(LibraryEntry, integrity_error()), pytest.raises(IntegrityError):
         client.post("/media", json={"media_type": "film", "title": "Ronin"}, headers=headers)
 
 

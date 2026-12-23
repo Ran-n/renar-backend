@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 12:39:47.435441
++ Revised: 	2026/12/23 12:42:47.852026
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **24** | **35** |
+| **23** | **35** |
 
 Next item number: 102
 
@@ -44,7 +44,6 @@ Next item number: 102
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
 - [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
 - [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
-- [92. Save a new library entry and its first watch in one transaction](#92-save-a-new-library-entry-and-its-first-watch-in-one-transaction)
 - [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
 - [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
 - [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
@@ -911,35 +910,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The owner chose A or B, and the design decision says so.
 - [ ] Every list endpoint above, `GET /upcoming` included, pages that way, with tests.
 - [ ] renar-frontend reads the new shape.
-
-## 92. Save a new library entry and its first watch in one transaction
-
-**[Blocking for 1.0]** · Area: Library · Found by the 2026-12-15 sweep.
-
-**Why:** `POST /media` (`src/renar_backend/routers/media.py`, `create_media`) commits the new entry in `_add_entry`, then guesses a book's edition (`routers/_book_editions.py`, `edition_on_create`, which may call Open Library and commits), then records the first watch and the rating in `_record_initial_watch` (which may sync a show's episodes from the film catalog, then commits). A database failure in the last step leaves the entry saved without its first watch and rating, the client gets a 500, and its retry answers 409 "You already saved this title", so the rating it sent is lost. The steps are split because the edition guess and the episode sync are network calls, which must not hold a transaction open.
-**Goal:** a `POST /media` either saves the entry with its first watch and rating, or nothing.
-
-### Behaviour
-- Do the network work first (the episode sync for a show added as completed, the edition lookup for a book), outside any transaction, then write the entry, its edition, its first watch and its rating, and commit once.
-- A failure of the final commit leaves no entry; a duplicate still answers 409.
-- An unreachable Open Library still saves the entry without a guessed edition, as today.
-
-### Out of scope
-- `PATCH /media/{id}` (one commit already).
-
-### Implementation
-1. `routers/media.py`: split `_record_initial_watch` and `edition_on_create` into a fetch step (network, no writes) and a write step (no commit); make `_add_entry` flush instead of commit, keeping its IntegrityError handling.
-2. `create_media`: fetch, then write all, then one `db.commit()`.
-
-### Tests
-- `tests/test_media*.py`: a commit failure in the first-watch write (`fail_commit_adding` from `tests/_race_helpers.py`) leaves no entry and a retry saves it with its rating; the existing add tests still pass.
-
-### Docs
-- `docs/design-decisions.md`: why the network steps come first. Changelog: "Adding a title saves it with its first watch and rating, or not at all".
-
-### Done when
-- [ ] The failure test passes and no entry is left behind.
-- [ ] Every existing `POST /media` test passes.
 
 ## 94. Record how popular a title was when it was added
 

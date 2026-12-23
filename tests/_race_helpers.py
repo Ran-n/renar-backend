@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.062622
-Revised: 2026/12/14 04:46:11.826786
+Revised: 2026/12/23 12:54:21.342628
 
 Staging for "another worker inserted it first" branches. They can't be hit
 by timing in a single-threaded test, so the competing row is committed from
@@ -85,19 +85,27 @@ def foreign_key_violation(constraint: str) -> IntegrityError:
     return IntegrityError("INSERT ...", {}, _ForeignKeyViolation(constraint))
 
 
-@contextmanager
 def fail_commit_adding(entity, error: Exception):
     """Make the next commit that adds an `entity` row fail with `error`, the way
     a constraint the code didn't expect would. Other commits are left alone."""
+    return _fail_adding("before_commit", entity, error)
 
-    def _fail(session):
+
+def fail_flush_adding(entity, error: Exception):
+    """fail_commit_adding for a row written with a flush, ahead of the commit."""
+    return _fail_adding("before_flush", entity, error)
+
+
+@contextmanager
+def _fail_adding(moment: str, entity, error: Exception):
+    def _fail(session, *_flush_args):
         if any(isinstance(row, entity) for row in session.new) and not fired:
             fired.append(True)
             raise error
 
     fired: list[bool] = []
-    event.listen(Session, "before_commit", _fail)
+    event.listen(Session, moment, _fail)
     try:
         yield
     finally:
-        event.remove(Session, "before_commit", _fail)
+        event.remove(Session, moment, _fail)

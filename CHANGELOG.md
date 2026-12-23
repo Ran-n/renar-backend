@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 12:39:47.400112
++ Revised: 	2026/12/23 12:42:47.803158
 -->
 
 # Changelog
@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
 - `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`)
+
+### Fixed
+- Adding a title saves it with its first watch and rating, or not at all: a failure half-way used to leave an entry without them, and adding it again was refused
 
 ### Security
 - Turning on an authenticator in the app asks for the account's password: `POST /auth/authenticator/begin` takes `current_password` with an access token (400 when it's wrong), so a stolen session alone can't lock the owner out

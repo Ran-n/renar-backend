@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 12:39:47.474997
++ Revised: 	2026/12/23 12:42:47.899991
 -->
 
 # Design decisions
@@ -1082,6 +1082,16 @@ outcome, in the same transaction. An account's deletion is different: see
 (≤100 top-level rows per target) don't justify materialized paths.
 Cascade delete over orphaned "deleted" placeholders keeps the model free
 of tombstone state; a reply without its context is worthless anyway.
+
+### Adding a title asks the catalogs first, then writes once
+
+`POST /media` does its catalog calls (the title's details, a completed show's episodes, a book's edition) before it
+writes the entry, then writes the entry, its edition, its first watch and its rating in one transaction. The shared
+title and its episodes are committed on the way: they belong to everyone and are right whether or not the add works.
+
+**Why:** the entry used to be committed first, because a network call must not hold a transaction open. A failure in
+a later step then left an entry without its first watch and rating, and the retry got a 409, so the rating it carried
+was lost. Fetching first keeps both: no network call inside the write, and all or nothing.
 
 ### Deleting an account keeps other people's replies
 
