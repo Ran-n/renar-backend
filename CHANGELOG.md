@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 21:54:52.168710
++ Revised: 	2026/12/23 22:48:07.130667
 -->
 
 # Changelog
@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The security scan passes again: the wording of a mistyped current password is no longer named like a password
 - Adding an old, unused title in the moment the nightly cleanup runs no longer answers 404
 - The test server's wiring test covers the route that marks a tester
+- The test of several callers finding the streaming list expired at once no longer depends on how busy the machine is
 - Adding a title, a finished show included, saves it with its first watch and rating, or not at all: a failure half-way used to leave an entry without them, and adding it again was refused
 
 ### Security
