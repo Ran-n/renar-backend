@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/22 17:53:28.903492
++ Revised: 	2026/12/23 07:36:49.266470
 -->
 
 # Renar Backend
@@ -552,6 +552,11 @@ unban needs a restart.
 | `backup-pull` | Copy prod's database dump and images here ([Backups](#backups)) | `uv run backup-pull --dest <folder>` |
 | `deploy-prod` | Deploy a release tag to prod ([Updating the server](#updating-the-server)) | `uv run deploy-prod v1.2.3` |
 | `renar-backend-sign` | Make and check release signatures ([Releases and their signature](#releases-and-their-signature)) | `uv run renar-backend-sign verify <tarball>` |
+
+To tidy test accounts, take a dump first (`ssh renar-prod 'sudo -u postgres pg_dump -Fc renar >
+/root/renar-backups/pre-cleanup-$(date +%Y%m%d-%H%M%S).dump'`), see what is unused with
+`user-list --unused`, then `user-delete <name> --yes` each one. Never delete `playreview`: it is the
+sign-in Google Play's reviewers use, and never delete an account with a panel role.
 
 Two panel actions have no command: the sign-in rate-limit reset lives only
 in the running server's memory (restart the server to clear it), and the
