@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/20 22:42:32.679040
+Revised: 2026/12/23 15:00:42.314081
 """
 
 import asyncio
@@ -29,6 +29,7 @@ from .routers import (
     app_releases,
     auth,
     auth_authenticator,
+    badges,
     blocks,
     catalog,
     catalog_adaptations,
@@ -212,6 +213,7 @@ app.include_router(media.router)
 app.include_router(seasons.router)
 app.include_router(stats.router)
 app.include_router(streaming.router)
+app.include_router(badges.router)
 # before social: GET /users/blocked must win over GET /users/{user_id}
 app.include_router(blocks.router)
 app.include_router(social.router)

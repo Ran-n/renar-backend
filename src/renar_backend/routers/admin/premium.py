@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 00:00:00.000000
-Revised: 2026/12/10 02:51:24.489186
+Revised: 2026/12/23 15:00:42.919287
 
 Admin premium-features page: one card per premium perk, each with its own
 instant on/off switch (SiteSettings.premium_<feature>_enabled). Independent
@@ -107,6 +107,18 @@ _STATS_FEATURES: tuple[tuple[str, str, str, str], ...] = (
         "Leaderboard ranking",
         "Where a premium user stands against everyone else (GET /stats/ranking).",
         '<path d="M8 20V10M16 20V4M4 20h16" stroke-linecap="round"/>',
+    ),
+    (
+        "badge_progress",
+        "Badge progress",
+        "How close every next badge tier is (GET /badges/progress).",
+        '<path d="M3 12h18M3 8h11v8H3z" stroke-linejoin="round"/>',
+    ),
+    (
+        "badge_showcase",
+        "Badge showcase",
+        "Choosing which badges come first on the profile (PUT /badges/showcase).",
+        '<circle cx="12" cy="9" r="5.5"/><path d="M8.5 13.5L7 21l5-3 5 3-1.5-7.5" stroke-linejoin="round"/>',
     ),
 )
 

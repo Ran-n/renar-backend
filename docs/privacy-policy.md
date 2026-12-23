@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/23 13:31:51.960957
++ Revised: 	2026/12/23 15:00:41.370422
 -->
 
 # Privacy Policy — Renar
@@ -100,7 +100,8 @@ colors). These are stored so they follow your account across devices.
 
 **Content visible to other users.** Other signed-in Renar users can see:
 your profile (username, avatar, background, badge, join date, number of
-followers, people followed, tracked titles and total watch time); your
+followers, people followed, tracked titles, total watch time, the badges
+you earn by watching and your daily streak); your
 library (your most recent entries with status, rating and progress; the
 notes and the link you attach to an entry are visible only to you); your
 library activity, shown in the feeds

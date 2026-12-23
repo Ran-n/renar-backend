@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 13:31:51.799594
++ Revised: 	2026/12/23 15:00:39.404179
 -->
 
 # Renar Backend
@@ -408,6 +408,10 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `GET /notifications` (+ `/unread_count`, `POST /{id}/read`, `POST /read_all`,
   `DELETE /{id}`, `DELETE /notifications` for all of them) — new-episode notifications for tracked shows,
   newest first, [paged](#paging)
+- `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
+  shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see
+- `GET /badges/unseen`, `POST /badges/seen` — the badges whose full-screen card is still to show, and marking them shown
+- `GET /badges/progress`, `PUT /badges/showcase` — premium: how close every next tier is, and up to 6 badges to show first
 - `GET /events` — server-sent events for the caller's other sessions; the
   token is checked again every 5 minutes, at most 10 streams per account
 - `GET /upcoming` (+ `/history`) — countdown feed: next episodes and film premieres
@@ -555,6 +559,7 @@ unban needs a restart.
 | `invite-delete` | Remove a code for good | `uv run invite-delete <code>` |
 | `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `uv run site-setting ban_minutes 30` |
 | `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `uv run site-task episode_check off` |
+| `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. Run it once after the release that adds badges | `uv run badge-backfill` or `uv run badge-backfill --user 42` |
 | `site-premium` | List the premium perks, or switch one on or off for everyone | `uv run site-premium ranking off` |
 | `legal-notices-send` | Tell every account not told yet that the legal texts changed | `uv run legal-notices-send --owner-approved` |
 | `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `uv run app-release-delete 3` |

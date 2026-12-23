@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.713668
-Revised: 2026/12/14 04:46:11.158899
+Revised: 2026/12/23 15:00:43.307233
 
 Watch-time and library statistics for the current user.
 """
@@ -17,6 +17,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..badges.streak import streaks
 from ..catalog.book_stats import book_rereads, whole_item_finishes
 from ..catalog.titles import WITH_TITLE_GENRES
 from ..catalog.watch_corrections import corrections_by_item
@@ -55,27 +56,6 @@ def _local(watched_at: datetime, offset: int | None, fallback: int) -> datetime:
     and apps that send no offset take the fallback, which is 0 (UTC) today."""
     minutes = fallback if offset is None else offset
     return _as_utc(watched_at).astimezone(timezone(timedelta(minutes=minutes)))
-
-
-def _streaks(days: list[date], today: date) -> tuple[int, int]:
-    """(current, longest) streak of consecutive days with at least one episode.
-    `today` is the caller's local today, so a streak is alive until the end of
-    the caller's day, not the UTC day."""
-    if not days:
-        return 0, 0
-    longest = run = 1
-    for prev, cur in zip(days, days[1:], strict=False):
-        run = run + 1 if (cur - prev).days == 1 else 1
-        longest = max(longest, run)
-    current = 0
-    if (today - days[-1]).days <= 1:  # streak still alive today or as of yesterday
-        current = 1
-        for prev, cur in zip(reversed(days[:-1]), reversed(days[1:]), strict=False):
-            if (cur - prev).days == 1:
-                current += 1
-            else:
-                break
-    return current, longest
 
 
 class _Clock(NamedTuple):
@@ -241,7 +221,7 @@ def _stats_payload(items: list[LibraryEntry], watches: _Watches, extras: _Librar
     activity = _tally_activity(watches.episodes, clock.now, clock.utc_offset)
     activity.watch_days |= _tally_activity(watches.finishes, clock.now, clock.utc_offset).watch_days
     today = _local(clock.now, None, clock.utc_offset).date()
-    current_streak, longest_streak = _streaks(sorted(activity.watch_days), today)
+    current_streak, longest_streak = streaks(activity.watch_days, today)
     corrections = extras.corrections
     ratings = library.ratings
     return {

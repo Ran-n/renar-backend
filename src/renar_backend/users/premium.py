@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:14.175174
-Revised: 2026/12/23 13:11:12.658238
+Revised: 2026/12/23 15:00:44.231639
 
 Premium feature rules: the color palette users may pick from and the
 derivation of the "flair" (badge + colors) every user payload carries.
@@ -90,7 +90,17 @@ EPISODE_LABEL_STYLES: frozenset[str] = FREE_EPISODE_LABEL_STYLES | frozenset({"s
 
 # One admin-toggleable perk each; the site_settings column for a given
 # name is f"premium_{name}_enabled" (see SiteSettings in models.py).
-PremiumFeature = Literal["style", "verification", "background", "themes", "progress_style", "episode_label", "ranking"]
+PremiumFeature = Literal[
+    "style",
+    "verification",
+    "background",
+    "themes",
+    "progress_style",
+    "episode_label",
+    "ranking",
+    "badge_progress",
+    "badge_showcase",
+]
 PREMIUM_FEATURES: tuple[str, ...] = get_args(PremiumFeature)
 
 

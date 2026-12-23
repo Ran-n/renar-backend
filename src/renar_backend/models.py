@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 14:19:49.894119
+Revised: 2026/12/23 15:00:42.528522
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -473,6 +473,8 @@ class SiteSettings(Base):
     premium_progress_style_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     premium_episode_label_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     premium_ranking_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    premium_badge_progress_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    premium_badge_showcase_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     auth_rate_limit_per_minute: Mapped[int] = mapped_column(Integer, default=30)
     register_per_hour_per_ip: Mapped[int] = mapped_column(Integer, default=20)
     # GET /auth/username-available per IP and minute, apart from the auth budget.

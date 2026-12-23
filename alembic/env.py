@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 10:19:09.196421
-Revised: 2026/12/01 10:28:22.548440
+Revised: 2026/12/23 15:00:39.798143
 """
 
 import importlib.util
@@ -12,7 +12,7 @@ from pathlib import Path
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
-from renar_backend import models  # noqa: F401  (registers all tables on Base.metadata)
+from renar_backend import badge_models, models  # noqa: F401  (registers all tables on Base.metadata)
 from renar_backend.config import settings
 from renar_backend.database import Base
 

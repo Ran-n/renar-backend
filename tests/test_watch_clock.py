@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:58:18.777643
-Revised: 2026/12/01 10:28:46.474904
+Revised: 2026/12/23 15:00:44.943659
 
 The caller's clock on each watch (item 59): the X-UTC-Offset header is
 stored with every watch row the five watch endpoints make, an invalid value
@@ -14,11 +14,11 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from renar_backend.badges.streak import streaks
 from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, EpisodeWatch, LibraryEntry, WatchEvent
 from renar_backend.routers import _client_clock
 from renar_backend.routers._client_clock import client_utc_offset
-from renar_backend.routers.stats import _streaks
 
 pytestmark = pytest.mark.regression
 
@@ -197,7 +197,7 @@ def test_a_watch_at_2230_utc_at_plus_two_counts_for_the_next_day(client, alice):
     local_today = date(2026, 5, 11)
     body = client.get("/stats", params={"utc_offset": 120}, headers=headers).json()
     assert body["activity_by_weekday"] == {"Monday": 1}  # 2026-05-11 is a Monday, local
-    assert _streaks([date(2026, 5, 11)], local_today) == (1, 1)
+    assert streaks([date(2026, 5, 11)], local_today) == (1, 1)
 
 
 def test_stats_without_offsets_are_unchanged(client, alice):

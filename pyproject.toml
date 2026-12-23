@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/30 21:53:46.489587
-#+ Revised: 	2026/12/23 13:11:12.130095
+#+ Revised: 	2026/12/23 15:00:41.582479
 # ------------------------------------------------------------------------------
 
 [project]
@@ -74,6 +74,7 @@ site-task = "renar_backend.site_cli:task"
 site-task-interval = "renar_backend.site_cli:task_interval"
 site-premium = "renar_backend.site_cli:premium"
 legal-notices-send = "renar_backend.site_cli:legal_notices_send"
+badge-backfill = "renar_backend.badges.backfill:run"
 app-release-list = "renar_backend.release_cli:list_releases"
 app-release-delete = "renar_backend.release_cli:delete"
 backup-pull = "renar_backend.backup_pull:run"

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:08.957043
-Revised: 2026/12/14 18:06:26.480712
+Revised: 2026/12/23 15:00:41.802254
 
 The daily cleanup of stub titles (item 84's title_gc). A stub is a title
 that an answer showed (catalog/title_seen.py) and no one has kept: no library
@@ -29,6 +29,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, exists, func, or_, select
 from sqlalchemy.orm import Session
 
+from ..badge_models import UserBadge
 from ..models import (
     Comment,
     Episode,
@@ -53,7 +54,7 @@ GRACE = timedelta(days=30)
 BATCH = 1000
 
 # Every table whose rows name a title by title_id. A title one of them names is kept.
-_REFERENCING = (LibraryEntry, Comment, Review, ListItem, EpisodeRatingAggregate)
+_REFERENCING = (LibraryEntry, Comment, Review, ListItem, EpisodeRatingAggregate, UserBadge)
 
 
 def _referenced_by(title_column):

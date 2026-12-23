@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 14:19:49.939639
+Revised: 2026/12/23 15:00:43.101679
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -16,6 +16,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
+from ..badges.hooks import after_watch
 from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import completed_seasons, resolve_status, season_is_complete
 from ..catalog.status_history import history_newest_first
@@ -486,6 +487,7 @@ def create_media(
     db.commit()
     db.refresh(item)
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return item
 
 
@@ -886,6 +888,8 @@ def update_media(
     db.commit()
     refresh_or_404(db, item)
     publish_event(user.id, "library_changed")
+    if "status" in changed:
+        after_watch(db, user.id)
     return item
 
 
@@ -1275,6 +1279,7 @@ def rewatch(
     refresh_last_watched(db, item)
     db.commit()
     publish_event(user.id, "library_changed")
+    after_watch(db, user.id)
     return _ratings_summary(item, db)
 
 
@@ -1776,6 +1781,8 @@ def _finish_episode_write(db: Session, item: LibraryEntry, before: _SeasonState,
     if rows_changed:
         _sync_progress(item, db)
     publish_event(item.user_id, "library_changed")
+    if rows_changed:
+        after_watch(db, item.user_id)
     season_completed = not before.was_complete and season_is_complete(db, item, before.season)
     return _ratings_summary(item, db) | {"season_completed": season_completed}
 

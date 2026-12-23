@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 13:30:00.000000
-Revised: 2026/12/09 16:10:35.163536
+Revised: 2026/12/23 15:00:43.666143
 
 Runtime-tunable site settings backed by the `site_settings` singleton row.
 
@@ -61,6 +61,8 @@ def _make_defaults() -> SiteSettings:
         premium_progress_style_enabled=True,
         premium_episode_label_enabled=True,
         premium_ranking_enabled=True,
+        premium_badge_progress_enabled=True,
+        premium_badge_showcase_enabled=True,
         auth_rate_limit_per_minute=settings.auth_rate_limit_per_minute,
         register_per_hour_per_ip=settings.register_per_hour_per_ip,
         username_check_per_minute=settings.username_check_per_minute,

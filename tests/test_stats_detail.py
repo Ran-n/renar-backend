@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:00:36.004449
-Revised: 2026/12/14 04:46:11.616679
+Revised: 2026/12/23 15:00:44.561343
 
 GET /stats aggregation details (favourites, completed shows, streaks, time
 windows, most-watched) and the ranking endpoints' less-travelled paths.
@@ -13,10 +13,11 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from _watch_minutes import total_watch_minutes_by_user
 
+from renar_backend.badges.streak import streaks
 from renar_backend.database import SessionLocal
 from renar_backend.models import DateOrigin, EpisodeWatch, LibraryEntry, User, utcnow
 from renar_backend.routers import stats
-from renar_backend.routers.stats import _as_utc, _streaks
+from renar_backend.routers.stats import _as_utc
 
 
 def _set_premium(user_id: int) -> None:
@@ -66,31 +67,31 @@ def test_as_utc_tags_naive_datetimes_and_keeps_aware_ones():
 
 
 def test_streaks_empty():
-    assert _streaks([], date(2026, 5, 10)) == (0, 0)
+    assert streaks([], date(2026, 5, 10)) == (0, 0)
 
 
 def test_streaks_current_run_ending_today():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (9, 8, 2, 1, 0)]
-    assert _streaks(days, today) == (3, 3)
+    assert streaks(days, today) == (3, 3)
 
 
 def test_streaks_alive_as_of_yesterday():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (3, 2, 1)]
-    assert _streaks(days, today) == (3, 3)
+    assert streaks(days, today) == (3, 3)
 
 
 def test_streaks_longest_run_in_the_past_and_none_current():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (20, 19, 18, 17, 5)]
-    assert _streaks(days, today) == (0, 4)
+    assert streaks(days, today) == (0, 4)
 
 
 def test_streaks_current_run_stops_at_a_gap():
     today = datetime.now(UTC).date()
     days = [today - timedelta(days=n) for n in (4, 3, 1, 0)]
-    assert _streaks(days, today) == (2, 2)
+    assert streaks(days, today) == (2, 2)
 
 
 # ---------------------------------------------------------------------------
@@ -245,5 +246,5 @@ def test_streaks_are_counted_from_the_callers_today():
     """The current streak is alive until the end of the caller's own day: on
     the caller's 00:30 Tuesday, a run ending on Sunday is still alive (Monday
     is yesterday), so the streak is 2 long, not 0."""
-    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 11)) == (0, 2)
-    assert _streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 10)) == (2, 2)
+    assert streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 11)) == (0, 2)
+    assert streaks([date(2026, 5, 8), date(2026, 5, 9)], date(2026, 5, 10)) == (2, 2)

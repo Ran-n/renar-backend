@@ -1,12 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 12:18:33.636383
-+ Revised: 	2026/12/23 12:18:33.636383
++ Revised: 	2026/12/23 15:00:39.995559
 -->
 
 # Badges and Wrapped (proposal)
 
-Status: scouting, 2026-12-23. Nothing is built yet; the owner's open decisions are at the end.
+Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak); the rest is planned in `TODO.md`.
 
 Two features the owner loved in TV Time: a yearly **Wrapped** (the year in numbers, shown as cards) and
 **badges** earned by watching. The rule that shapes both: a badge rewards how someone watches, never a

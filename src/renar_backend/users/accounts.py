@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 03:02:57.798569
-Revised: 2026/12/23 12:39:47.799593
+Revised: 2026/12/23 15:00:43.872967
 
 Account deletion: the one purge path, shared by self-service
 (DELETE /auth/me) and the admin panel's delete-user action.
@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..badge_models import UserBadge, UserStreak
 from ..media.image_service import gc_image
 from ..models import (
     CommentLike,
@@ -55,6 +56,11 @@ _log = logging.getLogger(__name__)
 
 class AccountPurgeError(RuntimeError):
     """Some due accounts could not be deleted (each one is logged)."""
+
+
+def _delete_badges(db: Session, user_id: int) -> None:
+    db.query(UserBadge).filter(UserBadge.user_id == user_id).delete(synchronize_session=False)
+    db.query(UserStreak).filter(UserStreak.user_id == user_id).delete(synchronize_session=False)
 
 
 def _delete_activity(db: Session, user_id: int) -> None:
@@ -136,6 +142,7 @@ def delete_account(user: User, db: Session) -> None:
     refuse_if_last_admin(db, user)
     image_ids = _owned_image_ids(db, user)
     _delete_activity(db, user_id)
+    _delete_badges(db, user_id)
     _delete_lists_and_reviews(db, user_id)
     # LibraryEntry.episode_custom_stills cascades too; this bulk delete keeps the
     # still rows out of the session when a user has many.

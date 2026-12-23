@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/23 13:11:11.904105
++ Revised: 	2026/12/23 15:00:40.233319
 -->
 
 # Data Safety Audit
@@ -44,6 +44,7 @@ isn't user data and is out of scope.
 | `EpisodeCustomStill` | User-uploaded per-episode images | Same as above |
 | `EpisodeWatch.date_origin`, `WatchEvent.date_origin` | How each watch date came about (marked, bulk, edited, imported, assumed), NULL when unknown | Same as above |
 | `EpisodeWatch.utc_offset_minutes`, `WatchEvent.utc_offset_minutes` | The caller's clock (minutes from UTC) when a watch was made, NULL when unknown | Same as above |
+| `UserBadge`, `UserStreak` | The badges earned (which, with which title, when, shown first or not) and the daily streak; other users see them on the profile | Until account deletion |
 | `StatusChange` | Each status a title has had and when it was set (`changed_at`, empty when unknown) | Same as above; deleted with the owning `LibraryEntry` |
 | `EpisodeWatch.screen`, `WatchEvent.screen` | What a watch was seen on (tv, computer, tablet, phone, cinema), NULL when not said | Same as above; owner-only, no public schema carries it |
 | `EpisodeWatch.provider_id`, `WatchEvent.provider_id` | The platform of a watch (TMDB's provider id, or ours for a disc, a file, pirated, Jellyfin…), NULL when not said | Same as above; the service rows (`streaming_providers`) are catalog data, shared and not deleted with a user |

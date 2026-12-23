@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 14:19:49.805099
++ Revised: 	2026/12/23 15:00:40.532510
 -->
 
 # Design decisions
@@ -4060,6 +4060,28 @@ then deletes the row, sets `premium_until` to `PREMIUM_FOREVER` and stamps `user
   badge either (`docs/badges-and-wrapped.md`): nobody can earn it later.
 - **The addresses are entered with `uv run tester-add` on the server**, never through a file or migration: they are
   personal data and the repository is not the place for them. Logs name accounts by id only.
+
+### Badges: tapped watches only, one row per tier, never revoked
+
+The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables in `badge_models.py`.
+
+- **Only watches tapped in Renar count for the live badges** (`DateOrigin.marked`). A typed, bulk or imported date can
+  be anything, so it earns none of them.
+- **One computation per badge.** Each rule gives the moment every further step was reached (`Tally.reached`): its length
+  is the progress, and entry n is the date of the tier that needs n. The tiers and the progress can't disagree.
+- **Every save works the badges out from the whole history** instead of keeping counters: one query per save, and no
+  counter that can drift. The user's row is locked meanwhile, so two saves at once take turns.
+- **A badge is never revoked**, and the longest streak never goes down, when a watch is unmarked later. The current run
+  does follow the watches.
+- **The local day is the watch's own clock.** A watch without one (the web app until frontend backlog B68) uses UTC.
+- **The showcase is a column of the badge row**, not a table: a table would repeat the badge's `user_id` to keep the
+  places unique per user, which breaks BCNF.
+- **What the backfill gives arrives already seen and without a notification.** Otherwise the first start after the
+  update would open with a queue of cards for things done months ago.
+- **A failure while working badges out never refuses the watch.** It is logged at ERROR under `renar_backend.badges`,
+  and the next save or backfill makes up for it.
+- **The statistics page has its own streak.** It counts edited and imported days too, through the same
+  `badges/streak.py`, so the two numbers can differ.
 
 ### Reviews restricted to a reviewer whitelist, not open to every user
 

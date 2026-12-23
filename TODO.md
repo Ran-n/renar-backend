@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 14:19:49.753810
++ Revised: 	2026/12/23 15:00:39.595200
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **20** | **35** |
+| **19** | **35** |
 
 Next item number: 102
 
@@ -42,7 +42,6 @@ Next item number: 102
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
-- [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
 - [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
 - [97. Award Visionary to early trackers of shows that grow](#97-award-visionary-to-early-trackers-of-shows-that-grow)
 - [98. Let users save another user's list](#98-let-users-save-another-users-list)
@@ -848,99 +847,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
 
-## 95. Award badges for watching, with live badges, backfill and the badge API
-
-[Blocking for 1.0]
-
-**Why:** the badge shelf, the badge card and the premium badge extras (frontend items 91 to 93) need a badge engine that exists first. Badges reward how someone watches, not how often they tap: only watches the user tapped in Renar count for the live badges (`DateOrigin.marked`, `src/renar_backend/models.py` line 121), so a typed or imported date can't earn them (owner decision, 2026-12-23, in `docs/badges-and-wrapped.md`). Nothing awards badges today; `B5` in `BACKLOG.md` already asks for achievements, and this item and items 96 to 101 replace it when they are built (its `B` number stays until then).
-**Goal:** a watch saved in Renar earns its badges at once; each earned badge is on the user's shelf with its date, and the first tier of a badge is announced by a notification. The first update opens on the badges the user already earned from their own history (backfill).
-
-### Behaviour
-- The catalog lives in code (`src/renar_backend/badges/catalog.py`, new). Each code has a subject (none, a title, or a list), its tiers with thresholds, and whether earning a tier shows the full-screen card (see notifications below).
-- A row is one (user, code, subject, tier). `earned_at` is the moment that tier was reached: the time of the watch that completed the threshold, or the evaluation time when that watch has none. A higher tier is a new row, so bronze keeps its own date when silver arrives (settled after review, 2026-12-23).
-- **On air** (per show, subject title, tiers 5, 10, 20): distinct episodes of the show with a `marked` watch whose local date is the episode's `air_date` or the day after. A rewatch of an episode counts once.
-- **Binge** (per show, tiers 5, 10, 20): distinct episodes of one show with `marked` watches inside any 24-hour window (sliding, by `EpisodeWatch.watched_at`). Bulk marks (`DateOrigin.bulk`) don't count.
-- **Premiere night** (no subject, tiers 1, 5, 10 shows): a `marked` watch of episode 1 of any season whose local date is that episode's `air_date` or the day after (the same window as On air: a show airing in the US evening is seen in Europe the next morning). The tier counts distinct shows.
-- **Finale** (no subject, tiers 1, 5, 10 shows): a `marked` watch of a show's last episode (highest season, then highest episode number, with an `air_date`), on that date or the day after, counted only when the show's `show_status` is in `ENDED_STATUSES` (`src/renar_backend/constants.py` line 29). The tier counts distinct shows.
-- **Daily streak** (no subject, one row per milestone): the streak is consecutive local days with at least one `marked` watch. One missed day resets the current streak. Milestones: 7, 30, 100, 365, then every further 365 days (730, 1095, ...). The milestone is the row's tier, with no top tier. An earned milestone stays after the streak breaks.
-- Local date: `watched_at` plus `utc_offset_minutes`. A watch with a NULL offset (before item 59, or from the web app, which sends no clock until frontend backlog B68 is done) uses UTC. B68 is a prerequisite for accurate live badges for web watches; until it is done, they are UTC days.
-- Live badges look only at `marked` watches. Imported watches (`imported`, `assumed`) and edited or bulk ones never count.
-- Badges are never revoked: unmarking a watch or changing its date doesn't remove an earned tier.
-- Streak state: `user_streaks` (see Implementation 3) stores the last local day with a marked watch, the current run length and the longest run ever. `current` is computed on read: the run counts if the last marked day is today or yesterday in the user's local day, otherwise it is 0. The longest never goes down.
-- Notifications: the first row of a tier earns a notification (kind `badge_earned`, `media_item_id` NULL). Bronze shows only the notification. Silver, gold, untiered badges and streak milestones also set the card (`seen_at` stays NULL until the app marks it seen). Because `uq_notification_event` treats NULL columns as distinct, a repeated award must not create a second notification: the award is the `INSERT ... ON CONFLICT DO NOTHING RETURNING` on `user_badges`, and the notification is written only when that insert returns a row.
-- Notification text: in every backend language (en, gl, pt, es, eo, as `src/renar_backend/legal_notice_texts.py` does), with the badge name and tier. The text is built from the catalog, not stored.
-- The API:
-  - `GET /badges/catalog`: every code, its subject, tiers and thresholds. Public.
-  - `GET /badges/mine`: the caller's rows, with `seen`, the streak (`current`, `longest`) and the milestones earned.
-  - `GET /badges/unseen`: rows with `seen_at` NULL that set the card.
-  - `POST /badges/seen`: body `{"ids": [...]}`, marks those rows seen; ids that aren't the caller's are ignored and counted in the response.
-  - `GET /badges/progress`: premium. For every badge, the caller's count and the next tier's threshold.
-  - `PUT /badges/showcase`: premium. Body `{"badge_ids": [...]}` with at most 6 ids, all the caller's rows; stored in `user_badge_showcase`. An empty list clears it.
-  - `GET /users/{user_id}/badges`: another user's rows, through `visible_user_or_404` (`src/renar_backend/routers/social.py` line 47): blocks answer 404, a banned account 410. The showcase order applies if that user is premium, else earned date.
-- Premium: `badge_progress` and `badge_showcase` are added to `PremiumFeature` in `src/renar_backend/users/premium.py` (line 93), so `site-premium` can switch them. A free user gets 403 from both routes, the same refusal `GET /ranking` gives in `routers/stats.py`.
-- Privacy: there is no private-profile setting today (`grep` finds none), so "who can see a profile" is the block and ban rules above. If a private-profile setting is added later, this route follows it.
-- A watch save earns badges at once: after the watch's commit in `routers/media.py` (`set_episode` line 1746, `bulk_episodes` line 1781, the film mark path), the request calls `badges.hooks.after_watch(db, user_id)`. A failure there is logged at ERROR by the named logger `renar_backend.badges` and the save still succeeds; the nightly job (item 97) re-evaluates everything, so no award is lost.
-- Backfill: `uv run badge-backfill` (new `[project.scripts]` entry `badge-backfill = "renar_backend.badges.backfill:run"`, per the commands-for-everything rule) evaluates every registered evaluator for every user, or one with `--user <id>`. It is idempotent and prints the rows it added per code.
-- Removing a list or a title removes the rows that point at it: `user_badges.list_id` and `title_id` are foreign keys with `ON DELETE CASCADE`. Title merges (`TitleRedirect`) repoint `user_badges.title_id` in the same transaction.
-
-### Out of scope
-- The history badges (item 96), Visionary (item 97), the social badges (item 100) and Wrapped (item 101): this item builds the engine they register into.
-- Showing the shelf or the card (frontend items 91 to 93).
-
-### Implementation
-1. `src/renar_backend/badge_models.py` (new; `models.py` is already over the 500-line file limit, so the new tables go here). Import `Base` from `renar_backend.database` and add `badge_models` to the imports in `alembic/env.py` (line 15). Tables:
-   - `user_badges`: `id`, `user_id` (FK users, ON DELETE CASCADE), `badge_code` (String 40), `title_id` (FK titles, NULL, ON DELETE CASCADE), `list_id` (FK lists, NULL, ON DELETE CASCADE), `tier` (Integer: 1 bronze, 2 silver, 3 gold; for untiered badges 1; for the daily streak the milestone in days; for the year badge the year), `earned_at` (timestamptz), `seen_at` (timestamptz, NULL). Unique `(user_id, badge_code, title_id, list_id, tier)` with `NULLS NOT DISTINCT` (PostgreSQL 15+; prod runs 17.12, checked 2026-12-23). BCNF: the key determines every other column; `badge_code` determines which subject column is used, which the catalog checks.
-   - `user_streaks`: `user_id` (PK, FK users, ON DELETE CASCADE), `last_day` (date), `run_days` (Integer), `longest` (Integer). One row per user, so every column depends only on the key.
-   - `user_badge_showcase`: `user_id`, `position` (1 to 6), `user_badge_id` (FK user_badges, ON DELETE CASCADE); primary key `(user_id, position)`; unique `(user_id, user_badge_id)`.
-2. Alembic revision: the three tables above, with the check constraints (`position BETWEEN 1 AND 6`, `tier >= 1`). Downgrade drops them.
-3. `src/renar_backend/badges/catalog.py` (new): the codes, subjects, tiers and thresholds in one table, and the card rule. Named constants, no magic numbers in the evaluators.
-4. `src/renar_backend/badges/store.py` (new): `award(db, user_id, code, subject, tier, earned_at) -> bool` using the `ON CONFLICT DO NOTHING RETURNING` insert, and writing the notification only when it returns a row. Logs each award with the named logger `renar_backend.badges`.
-5. `src/renar_backend/badges/streak.py` (new): `apply_marked_day(state, day) -> state` for the incremental update, and `recompute(days) -> (last_day, run_days, longest)` for a full rebuild; it moves the stats helper `_streaks` out of `routers/stats.py` (line 60) into this module, so the stats page and the badges share one implementation.
-6. `src/renar_backend/badges/live.py` (new, under 300 lines): the On air, Binge, Premiere night, Finale and daily streak evaluators, each a function of `(db, user_id)` returning awards. Each function stays under 40 lines; the shared local-day and marked-watch queries go in `badges/queries.py`.
-7. `src/renar_backend/badges/hooks.py` (new): `after_watch(db, user_id)` runs the registered evaluators for the user, logs failures at ERROR (never swallowed), and is the only function the routers call.
-8. `src/renar_backend/routers/media.py`: call `after_watch` after the commit in `set_episode` (line 1746), `bulk_episodes` (line 1781) and the film mark path.
-9. `src/renar_backend/badges/backfill.py` (new, `run()` for the script) and `pyproject.toml` `[project.scripts]`: `badge-backfill`.
-10. `src/renar_backend/users/premium.py` line 93: add `badge_progress` and `badge_showcase` to `PremiumFeature`.
-11. `src/renar_backend/routers/badges.py` (new, registered in `src/renar_backend/main.py`): the endpoints in Behaviour, each with a `response_model` in `src/renar_backend/schemas/badges.py` (new). `GET /users/{user_id}/badges` lives in the same router.
-12. Notification text in `src/renar_backend/badges/texts.py` (new) for en, gl, pt, es, eo; the `badge_earned` text is built from the catalog name and tier.
-13. `src/renar_backend/social/notifier.py` `start_periodic_tasks` (line 716): nothing here yet; the nightly loop comes in item 97.
-14. `src/renar_backend/users/accounts.py` `delete_account` (line 169): delete the caller's badge rows, streak and showcase in the same transaction, next to the existing `_delete_activity` (line 97). The foreign-key cascades would do it too; the explicit delete keeps the account's removal readable in the code. Export is not changed here; item 89 decides what an export restores.
-15. `docs/design-decisions.md`: "Badges: one row per tier, live badges count marked watches only, badges are never revoked, NULL offsets use UTC until B68".
-16. `README.md`: the endpoints of Behaviour, and the `badge-backfill` command.
-
-### Tests
-- `tests/test_badges_catalog.py` (unit): every code's subject and thresholds; each tier maps to the card rule; the catalog has no duplicate code.
-- `tests/test_badges_live.py` (integration with `client`, `make_user`, `_show`/`_watched` from `tests/_episode_helpers.py`):
-  - On air: 5 episodes marked on their air date give bronze at the 5th watch's time; the same episodes on the day after count; a 6-day-late watch doesn't count; a rewatch of one episode doesn't add.
-  - On air with a NULL offset uses UTC.
-  - Binge: 5 episodes within 24 hours give bronze; 5 episodes spread over 25 hours don't; bulk (`DateOrigin.bulk`) doesn't count.
-  - Premiere night: episode 1 on its air day or the day after counts; two days after doesn't.
-  - Finale: a last episode of an ended show counts; the same episode of a show still airing (`show_status` not ended) doesn't.
-  - Streak: 7 consecutive marked days give the 7 milestone row with a card; one gap resets `current` and keeps `longest`; the 730 milestone is earned at 730 days.
-  - An imported or edited watch never counts.
-  - Notifications: bronze creates one notification and no card; silver creates a notification and a card; a repeated `after_watch` creates no second notification.
-  - Logging: a failing evaluator logs at ERROR under `renar_backend.badges` and the watch save still returns 200.
-- `tests/test_badges_property.py` (property, hypothesis): `streak.recompute` equals a brute-force streak over random day sets, and the incremental `apply_marked_day` equals `recompute` for any order of days; the binge window equals a brute-force scan over random timestamps.
-- `tests/test_badges_api.py` (integration): `GET /badges/mine`, `unseen` and `seen` (ids of other users ignored); progress and showcase return 403 for a free user and succeed for a premium user (`_set_premium` from `tests/_media_helpers.py`); a blocked viewer gets 404 on `GET /users/{id}/badges`; a banned user gets 410.
-- `tests/test_badges_contract.py` (contract marker): every new route has a `response_model` that matches what the handler returns.
-- `tests/test_badge_backfill.py` (integration): a second run adds nothing; the backfilled rows equal what the save hook would have awarded for the same watches.
-- `tests/test_badges_races.py` (races, `commit_elsewhere` from `tests/_race_helpers.py`): two concurrent saves that reach the same tier leave one row and one notification.
-- `tests/test_migration_badges.py` (new, modelled on `tests/test_migration_watch_screen.py`): up and down, and the `NULLS NOT DISTINCT` unique key rejects a duplicate tier row.
-- `tests/test_accounts*.py`: deleting an account removes its badge rows, streak and showcase.
-- `tests/test_task_runs_state.py` and `tests/test_cli_site.py`: unchanged behaviour of the other tasks; no new task in this item.
-
-### Docs
-- `docs/design-decisions.md`: the entry in Implementation 15.
-- `README.md`: the endpoints and `badge-backfill`.
-- Changelog: "Badges: watching earns bronze, silver and gold badges; the first tier is announced by a notification".
-
-### Done when
-- [ ] A watch saved in Renar earns its badges at once, and a second save of the same watch earns nothing new.
-- [ ] Each live badge has a test for its boundary (on the day, the day after, too late, imported).
-- [ ] `uv run badge-backfill` is idempotent and matches the save hook.
-- [ ] The premium routes answer 403 for a free user and the others answer 404 or 410 as the rules say.
-- [ ] The full suite passes with the 100% branch coverage gate.
-
 ## 96. Award the history badges from real dates and the book pairs
 
 [Blocking for 1.0]
@@ -967,7 +873,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 ### Implementation
 1. `src/renar_backend/badges/history.py` (new): `long_haul`, `faithful`, `book_pairs` (the three pair badges share one query, split by rating comparison), `big_screen`, `opening_week`, `world_tour`, each `(db, user_id) -> list[Award]`, under 40 lines each. Big screen and the pairs filter with `real_date_filter()` from `badges/queries.py` (item 95), which excludes `assumed`. Long haul counts every `episode_watches` row with no date filter, as the doc's table says ("any date origin"). Opening week uses the `marked` filter of item 95.
 2. `src/renar_backend/badges/catalog.py`: add the six codes with their tiers from Behaviour, and the three book codes. Thresholds are named constants.
-3. `src/renar_backend/badges/registry.py` (from item 95, or created here): register the six evaluators and the three book evaluators, so `after_watch` and the backfill call them.
+3. `src/renar_backend/badges/hooks.py`, `EVALUATORS` (each `(db, user_id) -> list[Tally]`, see `badges/live.py`): register the six evaluators and the three book evaluators, so `after_watch` and the backfill call them.
 4. Shared helpers: `whole_item_finishes` (`catalog/book_stats.py` line 47) for the book finish dates. Don't copy its query.
 5. `src/renar_backend/badges/backfill.py`: the history evaluators run in the same backfill as the live ones, so `uv run badge-backfill` brings everyone up to date.
 6. `docs/design-decisions.md`: why Faithful is live-only and the others are not, and why NULL counts as a real date.
@@ -1194,8 +1100,8 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Implementation
 1. `src/renar_backend/badges/social.py` (new): `review_liked`, `list_saved`, `list_watched`, `tastemaker`, `followers`, each `(db, owner_id) -> list[Award]`, under 40 lines each, sharing the block filter from `social/blocks.py` (`hidden_filter`, line 50).
-2. `src/renar_backend/badges/catalog.py` (item 95): add the five codes with their tiers and subjects (`review_liked` and `list_saved` and `list_watched` use `title_id` and `list_id`).
-3. `src/renar_backend/badges/registry.py`: register the five evaluators; they are part of the nightly re-check (item 97) and the backfill, not the watch hook.
+2. `src/renar_backend/badges/catalog.py` (item 95): add the five codes with their tiers and subjects (`review_liked` uses `title_id`; `list_saved` and `list_watched` need a new `Subject.list` and a `user_badges.list_id`, FK lists, ON DELETE CASCADE, in the unique key `uq_user_badge_tier`, with a migration: item 95 left it out because no badge used it. `tests/test_normalization.py` asks for a justification, since a list also has a `user_id`).
+3. `EVALUATORS` in `src/renar_backend/badges/hooks.py`: register the five evaluators; they are part of the nightly re-check (item 97) and the backfill, not the watch hook.
 4. `src/renar_backend/badges/hooks.py`: `after_social(db, owner_id)`, called after the like, save, unsave, follow and unfollow commits in `routers/reviews.py` (the like route), `routers/lists.py` (the save routes, item 98), and `routers/social.py` (follow routes).
 5. `docs/design-decisions.md`: why the bars are high and why the list-watched badge counts people, not watches.
 

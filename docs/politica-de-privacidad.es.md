@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/23 13:31:51.929823
++ Revised: 	2026/12/23 15:00:40.858311
 -->
 
 # Política de privacidad — Renar
@@ -88,8 +88,8 @@ los colores). Se almacenan para que te acompañen en tu cuenta en todos tus disp
 
 **Contenido visible para otras personas usuarias.** Las demás personas usuarias de Renar
 que hayan iniciado sesión pueden ver: tu perfil (nombre de usuario, avatar, fondo, insignia,
-fecha de alta, número de seguidores, personas que sigues, títulos seguidos y tiempo total de
-visionado); tu biblioteca (tus entradas más recientes con estado, valoración y progreso; las
+fecha de alta, número de seguidores, personas que sigues, títulos seguidos, tiempo total de
+visionado, las insignias que consigues viendo títulos y tu racha diaria); tu biblioteca (tus entradas más recientes con estado, valoración y progreso; las
 notas y el enlace que asocies a una entrada solo son visibles para ti); tu actividad en la
 biblioteca, mostrada en las fuentes de actividad de tus seguidores; tus reseñas y comentarios;
 y a quién sigues y quién te sigue. Tus listas son privadas. No pongas en estos campos nada que

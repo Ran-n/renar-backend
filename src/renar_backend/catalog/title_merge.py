@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.312588
-Revised: 2026/12/14 04:44:40.720936
+Revised: 2026/12/23 15:00:42.066489
 
 Folding a duplicate Title into the one that holds its identity.
 
@@ -19,6 +19,7 @@ import logging
 from sqlalchemy import text, update
 from sqlalchemy.orm import Session
 
+from ..badge_models import UserBadge
 from ..media.image_service import gc_image
 from ..models import (
     Comment,
@@ -103,11 +104,12 @@ def _merge_episode_runtimes(db: Session, loser: Title, winner: Title) -> None:
 
 def _merge_dependents(db: Session, loser: Title, winner: Title) -> None:
     """Moves the rows that name the loser: episodes, cached payloads, reviews,
-    list items and comments; the loser's rating aggregates are dropped."""
+    list items, badges and comments; the loser's rating aggregates are dropped."""
     _merge_rows(db, Episode, (loser, winner), key=("season", "episode_number"))
     _merge_rows(db, TmdbCache, (loser, winner), key=("kind", "season", "language"))
     _merge_rows(db, Review, (loser, winner), key=("user_id",))
     _merge_rows(db, ListItem, (loser, winner), key=("list_id",))
+    _merge_rows(db, UserBadge, (loser, winner), key=("user_id", "badge_code", "tier"))
     db.query(Comment).filter(Comment.title_id == loser.id).update({"title_id": winner.id})
     # The triggers moved every rating to the winner's aggregates, so the
     # loser's rows are down to zero.

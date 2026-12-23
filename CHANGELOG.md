@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 14:19:49.707679
++ Revised: 	2026/12/23 15:00:39.216049
 -->
 
 # Changelog
@@ -17,12 +17,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A Renar export brings back what it used to leave out: reviews (for a reviewer), lists, each entry's link and the date it was added, the date of a block, a chosen edition while Open Library is down, and the avatar, background, custom posters, backdrops and episode stills. The summary counts them (`lists`, `reviews`, `pictures` and their `_skipped`)
 - Closed-test testers get premium for life and a tester mark (`is_tester` in every payload with a username) once they confirm the address they were invited with: `tester-add`, `tester-list` and `tester-remove` on the server. The privacy policy says so
 - Adding a title records how many Renar users had it and its TMDB vote count at that moment (nothing shows them yet)
+- Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned
 
 ### Changed
 - Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
 - `GET /upcoming` is paged the same way instead of answering the whole library at once
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
-- `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), testers have their list and mark (`b41d7e29c5a0`), and `media_items` and `titles` keep the counts at add (`2f7b9c4d1e65`)
+- `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), testers have their list and mark (`b41d7e29c5a0`), `media_items` and `titles` keep the counts at add (`2f7b9c4d1e65`), and badges have their tables (`6c1e8a3b5d92`)
 - The reviewer whitelist check (`social/reviewers.py`) and the picture size limits (`media/image_utils.py`) moved out of the routes, for the import to share
 
 ### Fixed
