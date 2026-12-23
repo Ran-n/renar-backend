@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.057510
-Revised: 2026/12/20 00:22:55.460272
+Revised: 2026/12/23 13:09:27.128904
 
 Where each catalog picture lives (item 85): given a Renar id (or an artwork
 id) and a size, the picture's place in the image store and how to fetch it
@@ -206,6 +206,13 @@ def edition_picture(edition_id: int, size: str) -> Picture:
         if edition is None or edition.cover_id is None:
             raise _not_found()
         return cover_picture(edition.cover_id, size)
+
+
+def artwork_source_url(artwork_id: str, size: str) -> str | None:
+    """The catalog URL of an artwork at ``size``, kept with the image downloaded
+    from it so the picker can show it; None for an id that names no picture."""
+    path = artwork_path_of(artwork_id)
+    return f"{IMAGE_BASE}/{size}{path}" if path else None
 
 
 def download_artwork(artwork_id: str, size: str) -> bytes:

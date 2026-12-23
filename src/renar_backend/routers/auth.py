@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/15 18:58:47.392349
+Revised: 2026/12/23 13:09:27.436389
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -24,7 +24,7 @@ from ..constants import USERNAME_NO_AT, USERNAME_TAKEN
 from ..database import constraint_failure, get_db, is_unique_violation
 from ..events import publish as publish_event
 from ..media.image_service import gc_image, image_row_for
-from ..media.image_utils import decode_b64_image, normalize_jpeg
+from ..media.image_utils import AVATAR_MAX, BACKGROUND_MAX, decode_b64_image, normalize_jpeg
 from ..models import EmailConfirmationCode, InviteCode, SiteSettings, User, utcnow
 from ..schemas import (
     ChangeUnconfirmedEmailRequest,
@@ -45,6 +45,7 @@ from ..schemas import (
     UserOut,
 )
 from ..site_settings import get_site_settings
+from ..social.reviewers import is_whitelisted_reviewer
 from ..users import accounts, admin_devices, authenticator, registration, sign_in
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
@@ -68,9 +69,6 @@ from ..users.turnstile import (
 from ..users.username_key import username_key, username_problem
 
 _log = logging.getLogger(__name__)
-
-AVATAR_SIZE = 256
-BACKGROUND_MAX = (1280, 480)  # landscape banner: 8:3 aspect
 
 
 _USERNAME_INDEXES = ("ix_users_username", "ix_users_username_key")
@@ -524,7 +522,6 @@ def me(current_user: User = Depends(get_current_user), db: Session = Depends(get
         deletion_grace_days = get_site_settings(db).deletion_grace_days
         elapsed_days = (utcnow() - current_user.deletion_requested_at).days
         out.deletion_grace_days_remaining = max(0, deletion_grace_days - elapsed_days)
-    from .reviews import is_whitelisted_reviewer
 
     out.can_review = is_whitelisted_reviewer(current_user.id, db)
     out.is_reviewer = out.can_review
@@ -615,7 +612,7 @@ def _replace_image(user: User, column: str, image_id: int | None, *, db: Session
 def _apply_images(user: User, data: ProfileUpdate, db: Session) -> None:
     """An empty string clears the image."""
     for column, encoded, size, crop in (
-        ("avatar_id", data.avatar_b64, (AVATAR_SIZE, AVATAR_SIZE), data.avatar_crop),
+        ("avatar_id", data.avatar_b64, AVATAR_MAX, data.avatar_crop),
         ("background_id", data.background_b64, BACKGROUND_MAX, data.background_crop),
     ):
         if encoded is None:

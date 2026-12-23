@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 12:59:10.679033
+Revised: 2026/12/23 13:09:28.147334
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -58,9 +58,9 @@ from ..catalog.watch_places import (
 )
 from ..database import constraint_failure, get_db, is_unique_violation
 from ..events import publish as publish_event
-from ..image_urls import artwork_id_of_source, artwork_path_of
+from ..image_urls import artwork_id_of_source
 from ..media.image_service import gc_image, image_row_for
-from ..media.image_utils import decode_b64_image, normalize_jpeg
+from ..media.image_utils import BACKDROP_MAX, POSTER_MAX, decode_b64_image, normalize_jpeg
 from ..models import (
     DateOrigin,
     Episode,
@@ -108,7 +108,6 @@ from ..schemas import (
 from ..schemas.media import APP_LANGUAGE
 from ..tmdb import watch_providers
 from ..tmdb.tmdb_episodes import ensure_seasons_synced, sync_show_episodes
-from ..tmdb.tmdb_http import IMAGE_BASE
 from ..tmdb.tmdb_store import (
     localized_titles,
     refresh_title_details,
@@ -133,7 +132,7 @@ from ._media_fields import (
     refuse_wrong_type_fields,
 )
 from ._paging import DEFAULT_LIST_LIMIT, PAGE_SIZE_HEADER, ListLimit, ListOffset
-from ._picture_sources import download_artwork
+from ._picture_sources import artwork_source_url, download_artwork
 from ._row_refresh import refresh_or_404
 from .title_query import TitleQuery, check_media_type, find_named_title, locked_title_for_reference
 
@@ -916,9 +915,6 @@ def delete_media(
 
 # ---------- custom posters and backdrops (premium) ----------
 
-POSTER_MAX = (800, 1200)  # w500-class 2:3 poster, generous headroom
-BACKDROP_MAX = (1280, 720)  # w780-class 16:9 backdrop, generous headroom
-
 
 def _resolve_raw_image(data: CustomPosterSet, size: str) -> bytes:
     """Return raw image bytes from either a base64 upload or a catalog picture
@@ -928,8 +924,7 @@ def _resolve_raw_image(data: CustomPosterSet, size: str) -> bytes:
 
 def _artwork_source(data: CustomPosterSet, size: str) -> str | None:
     """The catalog URL a picked artwork came from, kept with the image so the picker can show it."""
-    path = artwork_path_of(data.artwork_id) if data.artwork_id else None
-    return f"{IMAGE_BASE}/{size}{path}" if path else None
+    return artwork_source_url(data.artwork_id, size) if data.artwork_id else None
 
 
 def _swap_image(item: LibraryEntry, attr: str, new_image_id: int, *, db: Session) -> None:

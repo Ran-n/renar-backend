@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:40.138297
-Revised: 2026/12/14 22:43:31.549641
+Revised: 2026/12/23 13:09:28.301866
 
 Reviews: longer, considered write-ups on a title, distinct from the casual
 Comments thread — restricted to a hand-picked whitelist of reviewers (see
@@ -11,41 +11,25 @@ authenticated user; only whitelisted users may write.
 """
 
 import logging
-from collections.abc import Iterable
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from ..database import constraint_failure, get_db, is_unique_violation
-from ..models import Review, ReviewLike, ReviewReport, ReviewWhitelist, User
+from ..models import Review, ReviewLike, ReviewReport, User
 from ..schemas import ReportCreate, ReviewCreate, ReviewOut, ReviewUpdate
 from ..social.blocks import hidden_filter, is_hidden
 from ..social.errors import TargetGone
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
+from ..social.reviewers import is_whitelisted_reviewer, reviewer_ids
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from .title_query import TitleQuery, find_named_title, find_or_create_named_title
 
 router = APIRouter(prefix="/media", tags=["reviews"])
 _log = logging.getLogger(__name__)
-
-
-def is_whitelisted_reviewer(user_id: int, db: Session) -> bool:
-    return db.query(ReviewWhitelist).filter(ReviewWhitelist.user_id == user_id).first() is not None
-
-
-def reviewer_ids(db: Session, user_ids: Iterable[int]) -> set[int]:
-    """Batched whitelist-membership check for a set of users — one query
-    regardless of list size, for callers rendering many authors at once
-    (comment threads, review lists, profile batches) so the reviewer badge
-    doesn't cost a query per author (see comments.py/social.py callers)."""
-    ids = set(user_ids)
-    if not ids:
-        return set()
-    rows = db.query(ReviewWhitelist.user_id).filter(ReviewWhitelist.user_id.in_(ids)).all()
-    return {r[0] for r in rows}
 
 
 def _review_out(review: Review, me: User, reviewer_user_ids: set[int]) -> dict:

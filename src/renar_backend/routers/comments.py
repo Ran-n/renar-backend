@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/23 12:59:10.557699
+Revised: 2026/12/23 13:09:27.823716
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -39,10 +39,10 @@ from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_s
 from ..social.errors import TargetGone
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
 from ..social.reports import ReportTarget, add_report, remove_report
+from ..social.reviewers import reviewer_ids
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from ._paging import ListPage, list_page
-from .reviews import reviewer_ids
 from .title_query import find_named_title, find_or_create_named_title
 
 router = APIRouter(prefix="/comments", tags=["comments"])

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 00:00:00.000000
-Revised: 2026/12/01 10:28:24.191291
+Revised: 2026/12/23 13:09:26.801234
 
 Shared image-normalization helpers used by routers/auth.py and routers/media.py.
 
@@ -22,6 +22,12 @@ from PIL import ImageOps
 from ..schemas import CropBox
 
 _log = logging.getLogger(__name__)
+
+# The most each kind of picture is kept at; a larger one is scaled down to fit.
+AVATAR_MAX = (256, 256)
+BACKGROUND_MAX = (1280, 480)  # landscape banner: 8:3 aspect
+POSTER_MAX = (800, 1200)  # w500-class 2:3 poster, generous headroom
+BACKDROP_MAX = (1280, 720)  # w780-class 16:9 backdrop, generous headroom; episode stills too
 
 # What phones, browsers and TMDB produce; everything else Pillow can open
 # (PSD, EPS, TIFF, ...) is refused before any of its decoders runs.

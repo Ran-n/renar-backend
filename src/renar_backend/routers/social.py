@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/23 12:59:10.780979
+Revised: 2026/12/23 13:09:28.569170
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -24,10 +24,10 @@ from ..schemas import PG_INT32_MAX, FeedEntryOut, LibraryEntryOut, PublicUserOut
 from ..social.blocks import blocked_pair_ids, hidden_filter, lock_pair
 from ..social.errors import TargetGone
 from ..social.reports import ReportTarget, add_report, remove_report
+from ..social.reviewers import reviewer_ids
 from ..users.auth import get_current_user
 from ..users.premium import flair
 from ._paging import ListPage, list_page
-from .reviews import reviewer_ids
 
 router = APIRouter(tags=["social"])
 _log = logging.getLogger(__name__)
