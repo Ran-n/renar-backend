@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/20 21:22:44.963804
++ Revised: 	2026/12/23 13:11:11.904105
 -->
 
 # Data Safety Audit
@@ -26,6 +26,8 @@ isn't user data and is out of scope.
 | `avatar_id` / `background_id` | User-uploaded profile images | Until replaced or account deletion |
 | `language`, `show_original_titles`, `theme`, `home_*`, `episode_label_style`, `*_color`, `countdown_colors`, `status_colors`, `has_seen_welcome` | Display/UX preferences, synced across the user's own devices | Until account deletion |
 | `premium_until`, `verified`, `verification_requested` | Premium/verification entitlement state | Until account deletion |
+| `tester_since` | When a closed-test tester got lifetime premium and the public tester mark | Until account deletion |
+| `tester_invites.email` | The address of an invited tester who has no confirmed account yet, so the perks reach them at sign-up | Until an account confirms the address, or the operator removes it |
 | `banned`, `ban_reason` | Moderation state | Until account deletion |
 | `deletion_requested_at` | Self-service deletion grace-period marker | Cleared on re-login (cancels); otherwise until the grace period elapses and the row is purged |
 | `total_watch_minutes` | Precomputed ranking/leaderboard metric, derived from the user's own watch data | Until account deletion |

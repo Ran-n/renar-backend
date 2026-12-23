@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/23 13:09:27.436389
+Revised: 2026/12/23 13:31:52.028976
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -46,7 +46,7 @@ from ..schemas import (
 )
 from ..site_settings import get_site_settings
 from ..social.reviewers import is_whitelisted_reviewer
-from ..users import accounts, admin_devices, authenticator, registration, sign_in
+from ..users import accounts, admin_devices, authenticator, registration, sign_in, testers
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
 from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
@@ -315,6 +315,7 @@ def _confirm_registration(user: User, db: Session) -> ConfirmEmailResult:
     # nothing was obligatory here, but once they've done it for real
     # the "never verified" caveat no longer applies.
     user.email_confirmation_bypassed = False
+    testers.claim(db, user)
     db.commit()
     return ConfirmEmailResult(status="confirmed")
 
@@ -339,6 +340,7 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
         cancel_email_change(db, user)
         db.commit()
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already taken") from None
+    testers.claim(db, user)
     db.commit()
     return ConfirmEmailResult(status="confirmed")
 

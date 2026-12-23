@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 13:25:45.003032
++ Revised: 	2026/12/23 13:31:51.897612
 -->
 
 # Design decisions
@@ -4024,6 +4024,24 @@ entry, not duplicated here. Re-run this kind of pass periodically rather
 than treating the tag as permanent once set — priorities shift as scope
 (mobile-first, Android-before-iOS, admin-granted-premium-before-real-IAP)
 gets clearer.
+
+### Closed-test testers: a list of waiting addresses, and a mark on the account
+
+The people who test Renar before its release get premium for life and a mark beside their name, shown as "First crew"
+(owner, 2026-12-23). `tester_invites` holds an address only until an account proves it owns it; the same transaction
+then deletes the row, sets `premium_until` to `PREMIUM_FOREVER` and stamps `users.tester_since`
+(`users/testers.py`).
+
+- **Only a proved address counts.** The perks come with the confirmed code, never at registration, and an account
+  confirmed without one (`email_confirmation_bypassed`) keeps waiting. Otherwise anyone who guessed a tester's address
+  could register it first and take the gift.
+- **The row goes when it is claimed**, so an address gives the perks once even if its account later moves to another
+  one, and the list holds no address longer than it needs.
+- **The mark is its own field**, `is_tester` in every payload `flair()` feeds, not a value of `User.badge`: that badge
+  shows one mark and disappears when premium lapses, and this one is a thank-you that stays. It isn't an achievement
+  badge either (`docs/badges-and-wrapped.md`): nobody can earn it later.
+- **The addresses are entered with `uv run tester-add` on the server**, never through a file or migration: they are
+  personal data and the repository is not the place for them. Logs name accounts by id only.
 
 ### Reviews restricted to a reviewer whitelist, not open to every user
 

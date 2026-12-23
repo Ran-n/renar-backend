@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/23 12:39:47.716585
+Revised: 2026/12/23 13:11:12.255885
 
 Admin user-management: list, detail, library drill-down, and the user
 action endpoints (premium, verify, edit, password, onboarding). Each action
@@ -120,6 +120,8 @@ def _premium_pills(user: User, size: int = 16) -> str:
     elif user.is_premium:
         svg = _PREMIUM_BADGE_SVG.format(size=size, uid=user.id)
         pills += f' <span style="margin-left:.4rem" title="premium">{svg}</span>'
+    if user.is_tester:
+        pills += ' <span class="pill" style="margin-left:.4rem">tester</span>'
     if user.verification_requested:
         pills += ' <span class="pill" style="margin-left:.4rem">verification requested</span>'
     return pills

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.254130
-Revised: 2026/12/15 02:31:19.066541
+Revised: 2026/12/23 13:11:12.530284
 
 User list and social feed schemas.
 """
@@ -96,6 +96,7 @@ class PublicUserOut(BaseModel):
     name_color: str | None = None
     background: str | None = None
     is_reviewer: bool = False
+    is_tester: bool = False
     created_at: datetime
     followers: int = 0
     following: int = 0
@@ -118,6 +119,7 @@ class FeedEntryOut(BaseModel):
     name_color: str | None = None
     background: str | None = None
     is_reviewer: bool = False
+    is_tester: bool = False
     item_id: int
     title_id: int
     media_type: str

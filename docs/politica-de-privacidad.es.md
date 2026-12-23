@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/23 13:25:45.066365
++ Revised: 	2026/12/23 13:31:51.929823
 -->
 
 # Política de privacidad — Renar
@@ -43,6 +43,12 @@ o más, y, si creas códigos de invitación, qué códigos creaste. De forma opc
 de perfil y una imagen de fondo que subas. Toda imagen subida se recodifica en nuestro
 servidor, lo que elimina los metadatos incrustados, como los datos de la cámara o la
 ubicación.
+
+**Testers de la prueba cerrada.** Si nos diste tu dirección de correo electrónico para probar
+Renar antes de su lanzamiento, la guardamos en una lista para que tu cuenta reciba el
+agradecimiento a los testers (premium de por vida y una marca junto a tu nombre, que los demás
+usuarios pueden ver) cuando confirmes esa dirección. Sale de la lista en ese momento, o cuando
+nos pidas que la quitemos. Tu cuenta conserva entonces la fecha en que te hiciste tester.
 
 **Autenticador.** Si activas un autenticador (obligatorio en las cuentas con rol de
 moderador o administrador), guardamos su secreto cifrado (AES-256-GCM, con una clave

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 13:25:44.908577
++ Revised: 	2026/12/23 13:31:51.799594
 -->
 
 # Renar Backend
@@ -542,6 +542,8 @@ unban needs a restart.
 | `user-reset-onboarding` | Show the welcome screens again | `uv run user-reset-onboarding ada` |
 | `user-verify` / `user-unverify` / `user-verify-deny` | Give or take the verified badge, or turn a request for it down | `uv run user-verify ada` |
 | `user-premium` | Add days, set an end date, give forever, or take premium away | `uv run user-premium ada --days 30` |
+| `tester-add` | Closed-test testers: lifetime premium and the tester mark for each address, given when its account confirms the e-mailed code, or at once if it already has | `uv run tester-add ada@example.com bea@example.com` |
+| `tester-list` / `tester-remove` | Show the testers and the addresses still waiting; take an address off, or the mark off its account (premium stays) | `uv run tester-remove ada@example.com` |
 | `user-ban` / `user-unban` | Suspend the account (signed out, reasons e-mailed) or lift it | `uv run user-ban ada --reason spam` |
 | `user-review-unwhitelist` / `user-review-whitelist` | Take or give back the right to post reviews | `uv run user-review-unwhitelist ada --reason spam` |
 | `comment-delete` / `review-delete` | Remove a comment or review and e-mail its author the reasons | `uv run comment-delete 42 --reason harassment` |

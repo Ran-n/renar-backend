@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/30 21:53:46.489587
-#+ Revised: 	2026/12/21 01:38:51.267947
+#+ Revised: 	2026/12/23 13:11:12.130095
 # ------------------------------------------------------------------------------
 
 [project]
@@ -49,6 +49,9 @@ user-verify = "renar_backend.user_status_cli:verify"
 user-unverify = "renar_backend.user_status_cli:unverify"
 user-verify-deny = "renar_backend.user_status_cli:verify_deny"
 user-premium = "renar_backend.user_status_cli:premium"
+tester-add = "renar_backend.tester_cli:add"
+tester-list = "renar_backend.tester_cli:list_testers"
+tester-remove = "renar_backend.tester_cli:remove"
 user-ban = "renar_backend.moderation_cli:ban"
 user-unban = "renar_backend.moderation_cli:unban"
 user-review-whitelist = "renar_backend.moderation_cli:review_whitelist"

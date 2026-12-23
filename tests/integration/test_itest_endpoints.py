@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:45.656080
-Revised: 2026/12/10 22:01:37.296937
+Revised: 2026/12/23 13:24:54.115926
 
 The live test server's own `_itest/*` shortcuts (_test_server.py). Both this
 repo's integration suite and renar-frontend's lean on them for state no real
@@ -44,6 +44,17 @@ def test_set_premium_makes_user_premium(http_client, live_server):
     r = http_client.post(f"/_itest/set_premium/{username}", params={"days": 3})
     assert r.json() == {"ok": True}
     assert http_client.get("/auth/me", headers=headers).json()["is_premium"] is True
+
+
+def test_make_tester_gives_the_mark_and_premium_for_life(http_client, live_server):
+    username, headers = _new_user(http_client, live_server)
+    assert http_client.post(f"/_itest/make_tester/{username}").json() == {"ok": True}
+    me = http_client.get("/auth/me", headers=headers).json()
+    assert (me["is_tester"], me["premium_until"][:4]) == (True, "9999")
+
+
+def test_make_tester_unknown_user(http_client):
+    assert http_client.post(f"/_itest/make_tester/{_MISSING_USER}").json() == {"ok": False}
 
 
 def test_set_premium_unknown_user(http_client):
