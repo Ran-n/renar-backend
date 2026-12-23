@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/15 18:39:38.885434
+Revised: 2026/12/23 01:29:25.498204
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -572,6 +572,10 @@ def make_headers_client() -> TestClient:
     def admin_no_store():
         return JSONResponse({"ok": True}, headers={"Cache-Control": "no-store"})
 
+    @app.get("/admin/raw")
+    def admin_no_transform():
+        return JSONResponse({"ok": True}, headers={"Cache-Control": "private, no-transform"})
+
     @app.get("/titles")
     def api_route():
         return {"ok": True}
@@ -604,6 +608,7 @@ def test_admin_pages_forbid_proxy_rewrites():
     client = make_headers_client()
     assert client.get("/admin/users").headers["Cache-Control"] == "no-transform"
     assert client.get("/admin/secret").headers["Cache-Control"] == "no-store, no-transform"
+    assert client.get("/admin/raw").headers["Cache-Control"] == "private, no-transform"
     assert "Cache-Control" not in client.get("/titles").headers
 
 
