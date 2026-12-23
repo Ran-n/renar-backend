@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 12:42:47.899991
++ Revised: 	2026/12/23 12:59:10.443904
 -->
 
 # Design decisions
@@ -1082,6 +1082,19 @@ outcome, in the same transaction. An account's deletion is different: see
 (≤100 top-level rows per target) don't justify materialized paths.
 Cascade delete over orphaned "deleted" placeholders keeps the model free
 of tombstone state; a reply without its context is worthless anyway.
+
+### One paging shape: `limit` and `offset` everywhere
+
+Decided by the owner on 2026-12-23. Every list endpoint that can grow pages through `routers/_paging.py`: `limit` 1 to
+500 (60 when omitted), `offset`, the size in `X-Page-Size`, and an order that ends in a unique column. `GET /media`
+keeps its smaller cap per plan and answers the capped page instead of refusing. `GET /upcoming`, which used to answer
+the whole library, sorts and cuts in SQL now. Left as they are: `GET /media/keys` (the "already in my library" marks
+need every key), `GET /upcoming/history` (its `before` cursor keeps whole days together), `GET /diary` (numbered
+pages with a total) and an entry's own histories (the same two parameters, 200 by default).
+
+**Why:** half the lists had a fixed page size only the server knew, so the app kept its own copy of each number and
+a change on one side silently cut lists short. After 1.0 the shape can't change without breaking released apps. With
+fixed pages for all, the other option, a screen that fits more or fewer rows still couldn't say so.
 
 ### Adding a title asks the catalogs first, then writes once
 

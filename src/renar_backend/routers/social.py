@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/15 10:08:44.835554
+Revised: 2026/12/23 12:59:10.780979
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -26,7 +26,7 @@ from ..social.errors import TargetGone
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
-from ._paging import DEFAULT_LIST_LIMIT
+from ._paging import ListPage, list_page
 from .reviews import reviewer_ids
 
 router = APIRouter(tags=["social"])
@@ -296,26 +296,17 @@ _FOLLOWERS = _FollowSide(owned="followed_id", shown="follower_id")
 @dataclass(frozen=True)
 class _FollowQuery:
     side: _FollowSide
-    limit: int | None
-    offset: int
-
-
-def _following_query(
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-) -> _FollowQuery:
-    return _FollowQuery(_FOLLOWING, limit, offset)
+    page: ListPage
 
 
 def _follow_list(db: Session, me: User, user_id: int, *, query: _FollowQuery) -> list[dict]:
     """One page of the users on one side of ``user_id``'s follows, newest
     follow first. Users blocked either way with ``me`` are left out."""
     visible_user_or_404(user_id, me, db)
-    limit = DEFAULT_LIST_LIMIT if query.limit is None else query.limit
     shown_column = getattr(Follow, query.side.shown)
     statement = db.query(Follow).filter(getattr(Follow, query.side.owned) == user_id)
     statement = statement.filter(hidden_filter(db, me.id, shown_column))
-    follows = statement.order_by(Follow.created_at.desc(), Follow.id.desc()).offset(query.offset).limit(limit).all()
+    follows = query.page.of(statement.order_by(Follow.created_at.desc(), Follow.id.desc())).all()
     shown_ids = [getattr(follow, query.side.shown) for follow in follows]
     users_by_id = _users_by_id(db, shown_ids)
     # an account deleted since its follow row was read is left out, not a KeyError
@@ -329,58 +320,45 @@ def _users_by_id(db: Session, user_ids: list[int]) -> dict[int, User]:
 @router.get("/users/{user_id}/following", response_model=list[PublicUserOut])
 def list_following(
     user_id: int = _USER_ID,
-    query: _FollowQuery = Depends(_following_query),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    return _follow_list(db, me, user_id, query=query)
-
-
-def _followers_query(
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
-) -> _FollowQuery:
-    return _FollowQuery(_FOLLOWERS, limit, offset)
+    return _follow_list(db, me, user_id, query=_FollowQuery(_FOLLOWING, page))
 
 
 @router.get("/users/{user_id}/followers", response_model=list[PublicUserOut])
 def list_followers(
     user_id: int = _USER_ID,
-    query: _FollowQuery = Depends(_followers_query),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    return _follow_list(db, me, user_id, query=query)
-
-
-USER_MEDIA_PAGE_SIZE = 100
-FEED_PAGE_SIZE = 50
+    return _follow_list(db, me, user_id, query=_FollowQuery(_FOLLOWERS, page))
 
 
 @router.get("/users/{user_id}/media", response_model=list[LibraryEntryOut])
 def user_media(
     user_id: int = _USER_ID,
-    offset: int = Query(default=0, ge=0),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
     visible_user_or_404(user_id, me, db)
-    entries = (
+    newest_first = (
         db.query(LibraryEntry)
         .options(*WITH_TITLE_GENRES)
         .filter(LibraryEntry.user_id == user_id)
         .order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
-        .offset(offset)
-        .limit(USER_MEDIA_PAGE_SIZE)
-        .all()
     )
+    entries = page.of(newest_first).all()
     prefetch_episode_cache(db, (e.title_id for e in entries))
     return [redact_for(me.id, e) for e in entries]
 
 
 @router.get("/feed", response_model=list[FeedEntryOut])
 def activity_feed(
-    offset: int = Query(default=0, ge=0),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
@@ -393,12 +371,7 @@ def activity_feed(
         .filter(LibraryEntry.user_id.in_(followed))
     )
     query = query.filter(hidden_filter(db, me.id, LibraryEntry.user_id))
-    entries = (
-        query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())
-        .offset(offset)
-        .limit(FEED_PAGE_SIZE)
-        .all()
-    )
+    entries = page.of(query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())).all()
     rev_ids = reviewer_ids(db, {owner.id for _, owner in entries})
     return [
         {

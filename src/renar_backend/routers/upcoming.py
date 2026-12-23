@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.990684
-Revised: 2026/12/15 10:24:17.461327
+Revised: 2026/12/23 12:59:11.395511
 
 Upcoming releases for tracked titles: next episodes and film premieres.
 """
@@ -14,7 +14,7 @@ from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from ..catalog.titles import WITH_TITLE_GENRES
@@ -23,6 +23,7 @@ from ..models import Episode, LibraryEntry, MediaType, Title, User, WatchStatus,
 from ..schemas import UpcomingItemOut
 from ..tmdb.tmdb_episodes import sync_show_episodes
 from ..users.auth import get_current_user
+from ._paging import ListPage, list_page
 
 router = APIRouter(prefix="/upcoming", tags=["upcoming"])
 _log = logging.getLogger(__name__)
@@ -37,10 +38,8 @@ _log = logging.getLogger(__name__)
 _HISTORY_SYNC_BUDGET_S = 3.0
 
 
-def _tv_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
+def _tv_entry(entry: LibraryEntry, title: Title, today: date) -> dict:
     when = title.next_episode_air_date
-    if when is None or when < today:
-        return None
     return {
         "item_id": entry.id,
         "media_type": "tv_show",
@@ -55,10 +54,8 @@ def _tv_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
     }
 
 
-def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
+def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict:
     when = title.release_date
-    if when is None or when < today:  # a film released today is upcoming, as an episode airing today is
-        return None
     return {
         "item_id": entry.id,
         "media_type": "film",
@@ -73,7 +70,21 @@ def _film_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
     }
 
 
-def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None, *, media_type: MediaType | None):
+# The day an entry is about: a show's next episode, or a film's release.
+_NEXT_DAY = case((Title.media_type == MediaType.tv_show, Title.next_episode_air_date), else_=Title.release_date)
+
+
+@dataclass(frozen=True)
+class _UpcomingFilter:
+    """The filters in the query string of GET /upcoming."""
+
+    status_filter: WatchStatus | None = None
+    media_type: MediaType | None = None
+
+
+def _upcoming_query(db: Session, user_id: int, wanted: _UpcomingFilter, *, today: date):
+    """What airs or opens today or later (today still counts), soonest first. One entry per title
+    and user, so the title id breaks a day's ties and pages never overlap."""
     query = (
         db.query(LibraryEntry, Title)
         .join(Title, LibraryEntry.title_id == Title.id)
@@ -81,6 +92,7 @@ def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None
         .filter(
             LibraryEntry.user_id == user_id,
             Title.tmdb_id.isnot(None),
+            _NEXT_DAY >= today,  # noqa: SIM300 a column, not a constant
             or_(
                 and_(
                     Title.media_type == MediaType.tv_show,
@@ -94,35 +106,29 @@ def _upcoming_query(db: Session, user_id: int, status_filter: WatchStatus | None
             ),
         )
     )
-    if status_filter is not None:
-        query = query.filter(LibraryEntry.status == status_filter)
-    if media_type is not None:
-        query = query.filter(Title.media_type == media_type)
-    return query
+    if wanted.status_filter is not None:
+        query = query.filter(LibraryEntry.status == wanted.status_filter)
+    if wanted.media_type is not None:
+        query = query.filter(Title.media_type == wanted.media_type)
+    return query.order_by(_NEXT_DAY, Title.id)
 
 
 @router.get("", response_model=list[UpcomingItemOut])
 def get_upcoming(
-    status_filter: WatchStatus | None = None,
-    media_type: MediaType | None = None,
+    wanted: _UpcomingFilter = Depends(),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    rows = _upcoming_query(db, user.id, status_filter, media_type=media_type).all()
     today = utc_today()
     # Next-episode/release-date data is synced onto Title in the background
     # (notifier.run_periodic) and on add/visit (refresh_title_details), so
     # this is a plain DB read — no per-title TMDB round trips on the request path.
-    out = []
-    for entry, title in rows:
-        found = _upcoming_entry(entry, title, today)
-        if found is not None:
-            out.append(found)
-    out.sort(key=lambda e: e["date"])
-    return out
+    soonest_first = _upcoming_query(db, user.id, wanted, today=today)
+    return [_upcoming_entry(entry, title, today) for entry, title in page.of(soonest_first)]
 
 
-def _upcoming_entry(entry: LibraryEntry, title: Title, today: date) -> dict | None:
+def _upcoming_entry(entry: LibraryEntry, title: Title, today: date) -> dict:
     """A show's next episode or a film's release. The query holds only those
     two types (a book has no TMDB id and nothing airs: item 74)."""
     match title.media_type:

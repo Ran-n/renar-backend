@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.681273
-Revised: 2026/12/15 10:08:45.038651
+Revised: 2026/12/23 12:59:11.868912
 
 Social graph: search, public profiles, follow/unfollow, feed.
 """
@@ -330,21 +330,16 @@ def test_user_media_query_count_does_not_grow_with_the_library(client, alice, bo
     assert queries() == one
 
 
-def test_feed_and_user_media_page_with_offset(client, alice, bob, monkeypatch):
-    from renar_backend.routers import social as social_router
-
-    monkeypatch.setattr(social_router, "FEED_PAGE_SIZE", 2)
-    monkeypatch.setattr(social_router, "USER_MEDIA_PAGE_SIZE", 2)
+def test_feed_and_user_media_page_with_offset(client, alice, bob):
     _, headers = alice
     bob_user, bob_headers = bob
     client.post(f"/users/{bob_user['id']}/follow", headers=headers)
     for name in ("Alien", "Aliens", "Alien 3"):
         payload = {"media_type": "film", "title": name, "status": "completed"}
         assert client.post("/media", json=payload, headers=bob_headers).status_code in (200, 201)
-    feed = [e["title"] for off in (0, 2) for e in client.get("/feed", params={"offset": off}, headers=headers).json()]
-    media_pages = (
-        client.get(f"/users/{bob_user['id']}/media", params={"offset": off}, headers=headers) for off in (0, 2)
-    )
+    pages = ({"limit": 2, "offset": 0}, {"limit": 2, "offset": 2})
+    feed = [e["title"] for page in pages for e in client.get("/feed", params=page, headers=headers).json()]
+    media_pages = (client.get(f"/users/{bob_user['id']}/media", params=page, headers=headers) for page in pages)
     media = [e["title"] for page in media_pages for e in page.json()]
     assert sorted(feed) == sorted(media) == ["Alien", "Alien 3", "Aliens"]
 

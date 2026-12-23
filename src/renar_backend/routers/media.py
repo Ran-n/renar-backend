@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 12:42:47.992291
+Revised: 2026/12/23 12:59:10.679033
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -132,7 +132,7 @@ from ._media_fields import (
     moves_last_watched,
     refuse_wrong_type_fields,
 )
-from ._paging import DEFAULT_LIST_LIMIT
+from ._paging import DEFAULT_LIST_LIMIT, PAGE_SIZE_HEADER, ListLimit, ListOffset
 from ._picture_sources import download_artwork
 from ._row_refresh import refresh_or_404
 from .title_query import TitleQuery, check_media_type, find_named_title, locked_title_for_reference
@@ -145,11 +145,9 @@ _log = logging.getLogger(__name__)
 # language for the first time; the rest warm up over subsequent requests.
 _MAX_WARMUP_PER_REQUEST = 15
 
-# DEFAULT_LIST_LIMIT (routers/_paging.py) is the page when `limit` is omitted: an omitted limit
-# used to mean "return the entire library".
 # Most entries a single GET /media returns, by plan. The page size is a
 # premium setting the app enforces, but a script with a free account could
-# otherwise make this 1 GB server build 2000 full entries per request. 240 is
+# otherwise make this 1 GB server build 500 full entries per request. 240 is
 # the largest size the app offers. Asking for more gets the capped page (not
 # a 422) so older apps keep working; X-Page-Size tells them the size used.
 _FREE_PAGE_CAP = 60
@@ -194,8 +192,8 @@ class _MediaListQuery:
     lang: Annotated[str | None, Query(pattern=APP_LANGUAGE)] = None
     favorites_only: bool = False
     order_by: str | None = None
-    limit: Annotated[int | None, Query(ge=1, le=2000)] = None
-    offset: Annotated[int, Query(ge=0)] = 0
+    limit: ListLimit = DEFAULT_LIST_LIMIT
+    offset: ListOffset = 0
 
 
 def _search_filter(db: Session, search: str):
@@ -233,8 +231,7 @@ def _filtered_media_query(db: Session, user_id: int, params: _MediaListQuery):
 
 def _page_size(params: _MediaListQuery, user: User) -> int:
     """The entries this page may hold: what was asked for, capped by the plan."""
-    asked = DEFAULT_LIST_LIMIT if params.limit is None else params.limit
-    return min(asked, _PREMIUM_PAGE_CAP if user.is_premium else _FREE_PAGE_CAP)
+    return min(params.limit, _PREMIUM_PAGE_CAP if user.is_premium else _FREE_PAGE_CAP)
 
 
 def _ordered_page(query, params: _MediaListQuery, limit: int) -> list[LibraryEntry]:
@@ -276,7 +273,7 @@ def list_media(
     user: User = Depends(get_current_user),
 ):
     limit = _page_size(params, user)
-    response.headers["X-Page-Size"] = str(limit)
+    response.headers[PAGE_SIZE_HEADER] = str(limit)
     entries = _ordered_page(_filtered_media_query(db, user.id, params), params, limit)
     prefetch_episode_cache(db, (e.title_id for e in entries))
     _localize_entries(db, background_tasks, entries, lang=params.lang)

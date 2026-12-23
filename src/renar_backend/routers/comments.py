@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/23 12:39:47.749604
+Revised: 2026/12/23 12:59:10.557699
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -41,14 +41,12 @@ from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, re
 from ..social.reports import ReportTarget, add_report, remove_report
 from ..users.auth import get_current_user
 from ..users.premium import flair
+from ._paging import ListPage, list_page
 from .reviews import reviewer_ids
 from .title_query import find_named_title, find_or_create_named_title
 
 router = APIRouter(prefix="/comments", tags=["comments"])
 _log = logging.getLogger(__name__)
-
-
-THREAD_PAGE_SIZE = 100  # top-level comments a page; their replies come along
 
 
 @dataclass(frozen=True)
@@ -165,7 +163,7 @@ _ROOT_ORDER = {
 
 @dataclass(frozen=True)
 class ThreadQuery:
-    """The query string of GET /comments: which thread, and which page of it.
+    """The query string of GET /comments that says which thread, and its order.
     A dataclass so the endpoint takes one parameter object, not seven."""
 
     title_id: Annotated[int | None, Query(ge=1, le=PG_INT32_MAX)] = None  # a catalog title, by its Renar id
@@ -174,7 +172,6 @@ class ThreadQuery:
     season: Annotated[int | None, Query(ge=0, le=MAX_SEASON_NUMBER)] = None
     episode: Annotated[int | None, Query(ge=0, le=MAX_EPISODE_NUMBER)] = None
     sort: Literal["asc", "desc"] = "desc"
-    offset: Annotated[int, Query(ge=0)] = 0
 
 
 def _check_thread_scope(q: ThreadQuery, media_type: MediaType | None) -> None:
@@ -192,8 +189,8 @@ def _check_thread_scope(q: ThreadQuery, media_type: MediaType | None) -> None:
         )
 
 
-def _root_page(db: Session, title_id: int, q: ThreadQuery, *, me_id: int) -> list[int]:
-    """The ids of one page of top-level comments, in ``q.sort`` order. Authors
+def _ordered_roots(db: Session, title_id: int, q: ThreadQuery, *, me_id: int):
+    """The ids of the thread's top-level comments, in ``q.sort`` order. Authors
     hidden from ``me_id`` (see hidden_filter) are filtered in SQL so the page
     limit counts visible comments only. A placeholder has no author to hide,
     and NOT IN would drop its NULL."""
@@ -206,14 +203,18 @@ def _root_page(db: Session, title_id: int, q: ThreadQuery, *, me_id: int) -> lis
     )
     # id breaks ties between comments stamped in the same instant, so the
     # two directions are exact mirrors of each other
-    ordered = roots.order_by(*_ROOT_ORDER[q.sort]).offset(q.offset).limit(THREAD_PAGE_SIZE)
-    return [cid for (cid,) in ordered.all()]
+    return roots.order_by(*_ROOT_ORDER[q.sort])
 
 
 @router.get("", response_model=list[CommentOut])
-def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me: User = Depends(get_current_user)):
-    """Top-level comments of one thread, replies nested under their parent,
-    THREAD_PAGE_SIZE roots a page from `offset` (older pages past the first).
+def list_comments(
+    q: ThreadQuery = Depends(),
+    page: ListPage = Depends(list_page),
+    db: Session = Depends(get_db),
+    me: User = Depends(get_current_user),
+):
+    """Top-level comments of one thread, a page at a time, each with its
+    replies nested under it (the page counts top-level comments only).
 
     `sort` orders the top-level comments by posting time: "desc" (default)
     is newest first, "asc" is oldest first (chronological). Replies always
@@ -225,7 +226,7 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     if target is None:  # nobody has tracked or commented on this title yet
         return []
     _check_thread_scope(q, target.media_type)
-    root_ids = _root_page(db, target.id, q, me_id=me.id)
+    root_ids = [cid for (cid,) in page.of(_ordered_roots(db, target.id, q, me_id=me.id))]
     if not root_ids:
         return []
     by_id, children_by_parent = load_thread(db, root_ids)

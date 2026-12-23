@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:19:54.799133
-Revised: 2026/12/14 04:46:10.414773
+Revised: 2026/12/23 12:59:10.522751
 
 Blocking other users: block, unblock, and the caller's own block list.
 What a block hides is decided in social/blocks.py and applied by the
@@ -15,7 +15,7 @@ a user id and answered with a 422.
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -24,7 +24,7 @@ from ..schemas import PublicUserOut
 from ..social.blocks import block_user, unblock_user
 from ..social.errors import TargetGone
 from ..users.auth import get_current_user
-from ._paging import DEFAULT_LIST_LIMIT
+from ._paging import ListPage, list_page
 from .social import public_users_batch
 
 router = APIRouter(tags=["social"])
@@ -33,24 +33,19 @@ _log = logging.getLogger(__name__)
 
 @router.get("/users/blocked", response_model=list[PublicUserOut])
 def list_blocked_users(
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    """The users the caller blocked, newest block first: a page of `limit` (60 when omitted)
-    from `offset`. A banned account is left out while it is banned, like every other list;
-    unbanning brings it back."""
-    users = (
+    """The users the caller blocked, newest block first, a page at a time. A banned
+    account is left out while it is banned, like every other list; unbanning brings it back."""
+    newest_first = (
         db.query(User)
         .join(UserBlock, UserBlock.blocked_id == User.id)
         .filter(UserBlock.blocker_id == me.id, User.banned.is_(False))
         .order_by(UserBlock.created_at.desc(), UserBlock.id.desc())
-        .offset(offset)
-        .limit(DEFAULT_LIST_LIMIT if limit is None else limit)
-        .all()
     )
-    return public_users_batch(users, me, db)
+    return public_users_batch(page.of(newest_first).all(), me, db)
 
 
 @router.post("/users/{user_id}/block", status_code=status.HTTP_204_NO_CONTENT)

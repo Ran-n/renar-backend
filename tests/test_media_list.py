@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 19:46:46.875395
-Revised: 2026/12/10 19:55:07.034562
+Revised: 2026/12/23 12:59:11.595956
 
 Media library listing: filters, search, pagination, plan caps and order_by=last_watched.
 """
@@ -99,18 +99,18 @@ def test_list_default_limit(client, alice):
 
 
 def test_list_limit_bounds(client, alice):
-    """limit must be 1..2000; out-of-range values are rejected with 422 (the
+    """limit must be 1..500; out-of-range values are rejected with 422 (the
     plan cap only shrinks valid requests, see the cap tests above)."""
     _, headers = alice
     # zero is below ge=1
     assert client.get("/media", params={"limit": 0}, headers=headers).status_code == 422
-    # 2001 is above le=2000
-    assert client.get("/media", params={"limit": 2001}, headers=headers).status_code == 422
+    # 501 is above le=500
+    assert client.get("/media", params={"limit": 501}, headers=headers).status_code == 422
     # negative offset is below ge=0
     assert client.get("/media", params={"offset": -1}, headers=headers).status_code == 422
     # boundary values are accepted
     assert client.get("/media", params={"limit": 1}, headers=headers).status_code == 200
-    assert client.get("/media", params={"limit": 2000}, headers=headers).status_code == 200
+    assert client.get("/media", params={"limit": 500}, headers=headers).status_code == 200
 
 
 def _titles_paged(client, headers, asked: int) -> list[str]:
@@ -131,7 +131,7 @@ def test_list_free_account_is_capped_at_60(client, alice):
     for i in range(65):
         _create(client, headers, title=f"Title {i}")
 
-    for asked in (61, 240, 2000):
+    for asked in (61, 240, 500):
         r = client.get("/media", params={"limit": asked}, headers=headers)
         assert r.status_code == 200
         assert len(r.json()) == 60
@@ -150,7 +150,7 @@ def test_list_premium_account_is_capped_at_240(client, alice):
 
     full = client.get("/media", params={"limit": 240}, headers=headers)
     assert len(full.json()) == 65 and full.headers["X-Page-Size"] == "240"
-    over = client.get("/media", params={"limit": 2000}, headers=headers)
+    over = client.get("/media", params={"limit": 500}, headers=headers)
     assert len(over.json()) == 65 and over.headers["X-Page-Size"] == "240"
 
 

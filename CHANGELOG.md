@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 12:42:47.803158
++ Revised: 	2026/12/23 12:59:10.280604
 -->
 
 # Changelog
@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `docs/badges-and-wrapped.md` holds the plan for badges and the yearly Wrapped, and the README says why admin replies carry `Cache-Control: no-transform`
 
 ### Changed
+- Every list endpoint pages with `limit` (1-500, default 60) and `offset`, and says its page size in `X-Page-Size`: `GET /comments`, `/notifications`, `/feed` and `/users/{id}/media` had fixed pages of 100, 50, 50 and 100. `GET /media` refuses a `limit` over 500 (it was 2000)
+- `GET /upcoming` is paged the same way instead of answering the whole library at once
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
 - `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`)
 

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 12:42:47.852026
++ Revised: 	2026/12/23 12:59:10.377980
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **23** | **35** |
+| **22** | **35** |
 
 Next item number: 102
 
@@ -43,7 +43,6 @@ Next item number: 102
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
 - [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
-- [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
 - [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
 - [95. Award badges for watching, with live badges, backfill and the badge API](#95-award-badges-for-watching-with-live-badges-backfill-and-the-badge-api)
 - [96. Award the history badges from real dates and the book pairs](#96-award-the-history-badges-from-real-dates-and-the-book-pairs)
@@ -878,39 +877,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The round-trip test passes for each of them.
 - [ ] The docs list exactly what an import leaves out.
 
-## 91. Give every list endpoint one paging shape, and page `GET /upcoming`
-
-**[Blocking for 1.0]** · Area: API · **Owner decision (2026-12-23): option A,** `limit` and `offset` everywhere. Found by the 2026-12-15 sweep.
-
-**Why:** list endpoints page two ways. `GET /notifications`, `GET /comments`, `GET /feed` and `GET /users/{id}/media` take only `offset` and return a fixed page (50 or 100, constants in each router); `GET /media`, `GET /lists`, `GET /users/blocked` and the follower/following lists take `limit` (1–500, 60 when omitted, `routers/_paging.py`) and `offset`, and `GET /media` also sends `X-Page-Size`. `GET /upcoming` (`src/renar_backend/routers/upcoming.py`, `get_upcoming`) is not paged at all: it returns every upcoming item of the library in one answer. After 1.0 a change of shape breaks released apps (no aliases before 1.0, none after without a version), so it has to be settled now.
-**Goal:** every list endpoint pages the same way, and none returns an unbounded list.
-
-### Behaviour
-- Option A (`limit` + `offset` everywhere): each list takes `limit` (1–500, default `DEFAULT_LIST_LIMIT` = 60) and `offset`, and answers `X-Page-Size`.
-- Option B (fixed pages): each list takes `offset` only, with one page size per endpoint, documented in README.
-- `GET /upcoming` takes the chosen shape too, ordered as today (soonest first, ties by title id so pages never overlap).
-
-### Out of scope
-- `GET /media/keys` (unpaged by design: the "already in my library" marks need every key).
-- `GET /upcoming/history` (already pages by its `before` cursor).
-
-### Implementation
-1. Ask the owner for A or B; record it in `docs/design-decisions.md` (a new entry "One paging shape").
-2. Change the routers named above to that shape, reusing `routers/_paging.py`.
-3. Add a stable `order_by` (with `id` last) to `_upcoming_query` and page it.
-4. renar-frontend: update every caller of these endpoints to the shape.
-
-### Tests
-- One test per changed endpoint: the default page size, a `limit`/`offset` (or `offset`) walk that returns every row once, and 422 for a value out of range.
-
-### Docs
-- README "Endpoints": the paging of each list. Changelog: "Every list endpoint pages with `limit` and `offset`" (A) or "… pages with `offset` and a fixed page size" (B), plus "`GET /upcoming` is paged".
-
-### Done when
-- [ ] The owner chose A or B, and the design decision says so.
-- [ ] Every list endpoint above, `GET /upcoming` included, pages that way, with tests.
-- [ ] renar-frontend reads the new shape.
-
 ## 94. Record how popular a title was when it was added
 
 [Blocking for 1.0]
@@ -1184,7 +1150,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - A public list can be read by anyone who may see its owner (`visible_user_or_404`, `src/renar_backend/routers/social.py` line 47): blocks and banned accounts behave as they do for profiles. A private list answers 404 to anyone but the owner, as now.
 - `PUT /lists/{id}/save` saves a public list of another user. It is idempotent: saving again changes nothing and answers 200. Saving your own list answers 422 "You own this list". A list you can't see answers 404.
 - `DELETE /lists/{id}/save` removes the save. Idempotent.
-- `GET /lists/saved` lists the caller's saved lists, paged with the list-endpoint paging chosen in item 91 (its `limit` and `offset`, or the fixed page size).
+- `GET /lists/saved` lists the caller's saved lists, paged as every list is (`routers/_paging.py`) (its `limit` and `offset`, or the fixed page size).
 - `GET /users/{user_id}/lists` lists another user's public lists (owner-visible rules above), paged the same way.
 - `save_count` (the number of users who saved the list) is part of every list the owner sees, and of the public list response. It counts every save, whoever the saver is, because it is the owner's own number.
 - Notification: the first save of a list by a user notifies its owner: kind `list_saved`, `media_item_id` NULL. A later save/unsave/save again creates no second notification, because `list_saves` is unique per (user, list) and the notification is written only when that insert returns a row.
@@ -1215,7 +1181,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
   - Alice makes the list private: bob's `GET /lists/saved` no longer shows it; it reappears when public again.
   - A block (`POST` through `tests/test_social*.py` helpers) between alice and bob makes the save 404 and hides alice's lists from bob.
   - A banned alice answers 410 on `GET /users/{id}/lists`.
-  - Paging: `limit`/`offset` walk returns each saved list once; out-of-range `limit` answers 422 (matching item 91).
+  - Paging: `limit`/`offset` walk returns each saved list once; out-of-range `limit` answers 422 (as every list).
 - `tests/test_list_saves_race.py` (races): two concurrent saves by the same user give one row and one notification (`commit_elsewhere`).
 - `tests/test_list_saves_contract.py` (contract): every new route's `response_model` matches its handler.
 - `tests/test_migration_list_saves.py` (new): up and down; existing lists come out private.

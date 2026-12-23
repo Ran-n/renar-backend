@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 12:38:11.574885
++ Revised: 	2026/12/23 12:59:10.330403
 -->
 
 # Renar Backend
@@ -275,9 +275,8 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `POST /auth/change_password` — change password; an account with an authenticator also sends a current
   `code`. The web account-deletion page (`/auth/account-deletion`) asks for the code too
 - `GET /media` — list your items (filters: `media_type`, `status_filter`,
-  `search`, `favorites_only`; `limit`/`offset` for pagination, `limit`
-  capped at 60 per page for free accounts and 240 for premium ones, with the
-  size used in the `X-Page-Size` header; optional `lang` (`en`, `gl`, `pt`, `es` or `eo`, 422 otherwise)
+  `search`, `favorites_only`; [paged](#paging), at most 60 a page for free
+  accounts and 240 for premium ones; optional `lang` (`en`, `gl`, `pt`, `es` or `eo`, 422 otherwise)
   returns localized title display names from cached TMDB translations,
   warming missing translations in the background)
 - `POST /media` — save a film, series or book (`media_type` `film`, `tv_show` or `book`): a catalog title by its
@@ -366,13 +365,13 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
   the caller's own; `lang` takes the same languages as `GET /media`
 - `GET /users/search`, `GET /users/{id}[/followers|/following|/media]`,
   `POST/DELETE /users/{id}/follow`, `GET /feed` — social graph and activity feed
-  (`/media` and `/feed` page with `offset`: 100 and 50 entries a page). A banned
+  (`/media` and `/feed` are [paged](#paging)). A banned
   account's profile and sub-endpoints answer `410 Gone` ("This account is suspended"),
   and it is left out of search, the feed, follower and following lists
 - `POST/DELETE /users/{id}/block`, `GET /users/blocked` — block a user (neither
   side sees the other's comments, reviews, profile or library, and a blocked
-  profile answers 404 like a missing one), undo it, and list your own blocks (`limit` 1-500, default
-  60, and `offset`)
+  profile answers 404 like a missing one), undo it, and list your own blocks
+  ([paged](#paging))
 - `POST/DELETE /users/{id}/report`, `POST/DELETE /media/reviews/{id}/report` —
   report a profile or a review to the moderators (optional `reason`), or take
   the report back; `reported_by_me` on the profile and review responses
@@ -381,8 +380,8 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
   with likes, nested replies and retractable reports; a reply's title/season/episode
   scope is resolved from its thread root, not stored per-reply. A comment on a film or book takes
   no `season` or `episode`; one on a show names both or neither (422 otherwise). `GET /comments`
-  takes `sort=desc|asc` (newest or oldest thread first; default `desc`) and
-  `offset` (100 top-level comments a page, with at most 1000 of their replies, oldest first).
+  takes `sort=desc|asc` (newest or oldest thread first; default `desc`) and is [paged](#paging) by top-level
+  comment, each page with at most 1000 of their replies, oldest first.
   Comments, reviews, ratings and list items answer 422 "That title is of another media type" for a
   `title_id` whose title has another media type than the request's
 - `GET/POST /media/reviews?title_id=...` (or `media_type` and `title`), `PATCH/DELETE /media/reviews/{id}` —
@@ -393,8 +392,8 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `GET/POST /lists`, `GET/PATCH/DELETE /lists/{id}`, `POST /lists/{id}/items`,
   `DELETE /lists/{id}/items/{item_id}`, `PUT /lists/{id}/items/reorder` — the account's own lists (`name` up to
   100 characters; an item is a catalog `title_id`, or `media_type` and `title`; 409 for a title already in the
-  list); reorder takes every `item_ids` of the list in the new order, at most 2000. `GET /lists` takes
-  `limit` 1-500 (default 60) and `offset`
+  list); reorder takes every `item_ids` of the list in the new order, at most 2000. `GET /lists` is
+  [paged](#paging)
 - `GET /favicon.ico` — the renar icon, for the browser tab on the API root and
   the admin panel
 - `GET /premium/palette` — suggested color swatches for every premium color picker
@@ -408,11 +407,12 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
   request (withdrawal needs no active premium; granting is admin-only, see below)
 - `GET /notifications` (+ `/unread_count`, `POST /{id}/read`, `POST /read_all`,
   `DELETE /{id}`, `DELETE /notifications` for all of them) — new-episode notifications for tracked shows,
-  newest first, 50 a page (`offset` for older ones)
+  newest first, [paged](#paging)
 - `GET /events` — server-sent events for the caller's other sessions; the
   token is checked again every 5 minutes, at most 10 streams per account
 - `GET /upcoming` (+ `/history`) — countdown feed: next episodes and film premieres
-  for tracked titles, plus a history of past ones
+  for tracked titles, soonest first and [paged](#paging), plus a history of past ones (its pages go back by date:
+  `before`)
 - `POST /export/data` (202; 409 while one is being built), `GET /export/data/status`, `GET /export/data/download`
   — build the account's Renar export in the background, follow it, and download it while it is ready (404
   otherwise; the download is the whole file, no HTTP range requests); works for a banned account too
@@ -484,6 +484,13 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
     optional `notes` and `signature` (at most 2048 characters, kept as sent); 201 new, 200 identical re-upload
     (a missing signature is filled in, a stored one is kept), 409 same version with
     different bytes, 413 over 200 MiB, 422 not an APK).
+
+#### Paging
+
+Every list that can grow takes `limit` (1-500, default 60) and `offset` (default 0), answers 422 outside those
+bounds, and says the size it used in the `X-Page-Size` header. A page shorter than that is the last one. An entry's
+own short histories (`/media/{id}/status-history`, `/media/{id}/rewatch-events`) take the same two, up to 200 at a
+time and 200 by default. `GET /diary` has numbered pages (`page`, `page_size`) because the app shows their count.
 
 #### Setting up admin sign-in
 

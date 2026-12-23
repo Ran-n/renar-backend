@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.125706
-Revised: 2026/12/14 19:58:18.218712
+Revised: 2026/12/23 12:59:11.511215
 
 Comments on titles: create, list, like/unlike, delete, replies, reports.
 """
@@ -621,13 +621,10 @@ def test_blank_comment_rejected_and_padding_trimmed(client, alice):
     assert (r.status_code, r.json()["text"]) == (201, "Classic")
 
 
-def test_older_root_comments_are_reachable_page_by_page(client, alice, monkeypatch):
-    from renar_backend.routers import comments as comments_router
-
-    monkeypatch.setattr(comments_router, "THREAD_PAGE_SIZE", 2)
+def test_older_root_comments_are_reachable_page_by_page(client, alice):
     _, headers = alice
     texts = [_post_comment(client, headers, text=f"c{i}")["text"] for i in range(5)]
-    params = {"media_type": "film", "title_id": catalog_title_id("film", 949)}
+    params = {"media_type": "film", "title_id": catalog_title_id("film", 949), "limit": 2}
     seen = []
     for offset in (0, 2, 4):
         page = client.get("/comments", params={**params, "offset": offset}, headers=headers).json()

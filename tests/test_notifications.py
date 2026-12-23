@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:17.529415
-Revised: 2026/12/15 10:04:37.664883
+Revised: 2026/12/23 12:59:11.702100
 
 Notification center + the new-episode checker (with an injected TMDB fetch).
 """
@@ -393,13 +393,10 @@ def test_film_check_goes_on_after_a_failing_title(client, alice, monkeypatch):
     assert sorted(seen) == [1, 2]
 
 
-def test_older_notifications_are_reachable_page_by_page(client, alice, monkeypatch):
-    from renar_backend.routers import notifications as notifications_router
-
-    monkeypatch.setattr(notifications_router, "NOTIFICATION_PAGE_SIZE", 2)
+def test_older_notifications_are_reachable_page_by_page(client, alice):
     user, headers = alice
     ids = [_seed_notification(user["id"]) for _ in range(3)]
-    first = client.get("/notifications", headers=headers).json()
-    rest = client.get("/notifications", params={"offset": 2}, headers=headers).json()
+    first = client.get("/notifications", params={"limit": 2}, headers=headers).json()
+    rest = client.get("/notifications", params={"limit": 2, "offset": 2}, headers=headers).json()
     assert sorted(n["id"] for n in first + rest) == sorted(ids)
     assert len(first) == 2 and len(rest) == 1

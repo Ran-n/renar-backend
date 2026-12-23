@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/24 12:36:14.018888
-Revised: 2026/12/15 08:40:07.431530
+Revised: 2026/12/23 12:59:10.637599
 
 Custom lists: user-made collections of titles, independent of LibraryEntry's
 own tracking status. See models.py's List/ListItem docstrings.
@@ -10,7 +10,7 @@ own tracking status. See models.py's List/ListItem docstrings.
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
@@ -22,7 +22,7 @@ from ..models import List, ListItem, User
 from ..schemas import ListCreate, ListDetailOut, ListItemCreate, ListItemOut, ListItemReorder, ListOut, ListUpdate
 from ..schemas.lists import MAX_ITEMS_PER_LIST
 from ..users.auth import get_current_user
-from ._paging import DEFAULT_LIST_LIMIT
+from ._paging import ListPage, list_page
 from ._row_refresh import refresh_or_404
 from .title_query import find_or_create_named_title
 
@@ -85,23 +85,15 @@ def _get_owned_list_with_items(db: Session, list_id: int, me: User) -> List:
 
 @router.get("", response_model=list[ListOut])
 def list_lists(
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    page: ListPage = Depends(list_page),
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    """The caller's lists, newest first: a page of `limit` (60 when omitted) from `offset`.
+    """The caller's lists, newest first, a page at a time.
     Counted in SQL: the overview needs how many items, never the items."""
     count = select(func.count(ListItem.id)).where(ListItem.list_id == List.id).scalar_subquery()
-    rows = (
-        db.query(List, count)
-        .filter(List.user_id == me.id)
-        .order_by(List.created_at.desc(), List.id.desc())
-        .offset(offset)
-        .limit(DEFAULT_LIST_LIMIT if limit is None else limit)
-        .all()
-    )
-    return [_list_out(lst, n) for lst, n in rows]
+    newest_first = db.query(List, count).filter(List.user_id == me.id).order_by(List.created_at.desc(), List.id.desc())
+    return [_list_out(lst, n) for lst, n in page.of(newest_first)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED, response_model=ListOut)
