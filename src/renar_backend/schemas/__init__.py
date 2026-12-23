@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:50.927671
-Revised: 2026/12/14 04:44:43.767515
+Revised: 2026/12/23 12:38:11.719416
 
 Pydantic request and response schemas, grouped by domain.
 
@@ -38,6 +38,7 @@ from .authenticator import (
     AuthenticatorStatus,
     LoginCodeRequest,
     RecoveryCodes,
+    SetUpBegin,
 )
 from .catalog import (
     ArtworkKind,
@@ -255,6 +256,7 @@ __all__ = [
     "SafeStr",
     "SeasonRatingOut",
     "SeasonRatingSet",
+    "SetUpBegin",
     "StatsOut",
     "StatusChangeOut",
     "StreamingProviderOut",

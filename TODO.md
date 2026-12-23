@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 12:18:33.532641
++ Revised: 	2026/12/23 12:38:11.608761
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **26** | **35** |
+| **25** | **35** |
 
 Next item number: 102
 
@@ -42,7 +42,6 @@ Next item number: 102
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
-- [88. Require the password before turning on an authenticator in the app](#88-require-the-password-before-turning-on-an-authenticator-in-the-app)
 - [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
 - [90. Decide what happens to other people's replies when an account deletes itself](#90-decide-what-happens-to-other-peoples-replies-when-an-account-deletes-itself)
 - [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
@@ -848,42 +847,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The latest release on all three forges carries its `.minisig`, and `minisign -Vm` accepts it.
 - [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
 - [ ] The full suite passes with the coverage gate.
-
-## 88. Require the password before turning on an authenticator in the app
-
-[Blocking for 1.0]
-
-**Owner decision (2026-12-23): approved.** It changes the request the app sends (renar-frontend must ask for the password), so the two repos ship it together. Found by the 2026-12-13 release sweep.
-
-**Why:** `POST /auth/authenticator/begin` and `POST /auth/authenticator/confirm` (`src/renar_backend/routers/auth_authenticator.py`, `_set_up_caller`) accept a signed-in user's access token alone. Access tokens live 7 days (`ACCESS_TOKEN_EXPIRE_MINUTES`). Whoever holds a stolen token can turn on an authenticator of their own, receive the ten recovery codes, and from then on the owner's password no longer signs in: only `uv run admin-reset-totp` gets the account back. `POST /auth/change_password` already asks for the current password for the same reason.
-**Goal:** turning on an authenticator from a signed-in session needs the account's current password; the set-up a sign-in challenge opens (`authenticator_required`) stays as it is, since that challenge already came from the password.
-
-### Behaviour
-- `POST /auth/authenticator/begin` with an access token takes JSON `{"current_password": "..."}`; a wrong or missing password is 400 "Wrong password" (never 401, which signs the app out) and counts in the password budget like `change_password`'s.
-- `POST /auth/authenticator/confirm` with an access token needs nothing more: `begin` already checked the password, and only the secret it made can be confirmed.
-- With an `enrol` challenge (a role without an authenticator signing in) neither route asks for the password.
-
-### Out of scope
-- Turning an authenticator off or making new recovery codes (both already need a current code).
-
-### Implementation
-1. `src/renar_backend/schemas/authenticator.py`: a `SetUpBegin` body with an optional `current_password` (at most 128 characters, as `schemas/auth.py` `PasswordChange`'s new password).
-2. `src/renar_backend/routers/auth_authenticator.py` `begin_set_up`: when `_set_up_caller` says it isn't a challenge, call `users/credentials.py` `require_current_password(user, body.current_password or "", client_ip(request))` before `authenticator.begin`.
-3. renar-frontend: the "Turn on" step of the authenticator screen asks for the password first and sends it; its error text for 400 "Wrong password" in every locale.
-
-### Tests
-- `tests/test_app_authenticator_manage.py`: begin without a password is 400 and makes no pending secret; with a wrong one 400 and one password failure counted; with the right one the secret; through an `enrol` challenge no password is asked.
-- renar-frontend: the rendered test of the set-up screen with the password step, light and dark.
-
-### Docs
-- `README.md`: the `POST /auth/authenticator/begin` line names `current_password`.
-- `docs/design-decisions.md`, "One authenticator per account": why the password is asked. Changelog: "Turning on an authenticator in the app asks for the account's password".
-
-### Done when
-- [ ] The owner approved the API change.
-- [ ] A stolen access token alone can't turn on an authenticator (test above).
-- [ ] The app's set-up works end to end against the dev server.
-- [ ] The whole suite passes in both repos.
 
 ## 89. Decide what a Renar export restores, and restore it
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/14 18:42:22.039584
+Revised: 2026/12/23 12:38:11.765719
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -36,6 +36,8 @@ from .security import (
 from .username_key import username_key
 
 _log = logging.getLogger(__name__)
+
+WRONG_CURRENT_PASSWORD = "Current password is incorrect"
 
 
 def normalize_email(email: str) -> str:
@@ -117,14 +119,18 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
     return user
 
 
-def require_current_password(user: User, password: str, ip: str) -> None:
+def require_current_password(
+    user: User, password: str, ip: str, *, refused_status: int = status.HTTP_401_UNAUTHORIZED
+) -> None:
     """A signed-in user proving the password again. A stolen token must not
     give unlimited guesses at it; the budget is not the sign-in one, which
-    anybody can run out to keep the owner from changing the password."""
+    anybody can run out to keep the owner from changing the password.
+    ``refused_status`` answers a wrong password: 400 on a route where the app
+    reads a 401 as an ended session."""
     subject = _password_change_subject(user)
     check_guess_allowed(subject, ip)
     if not verify_password(password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Current password is incorrect")
+        raise HTTPException(status_code=refused_status, detail=WRONG_CURRENT_PASSWORD)
     note_login_success(subject, ip)
 
 

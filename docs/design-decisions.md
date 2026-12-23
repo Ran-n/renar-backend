@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/20 21:22:45.696600
++ Revised: 	2026/12/23 12:38:11.668745
 -->
 
 # Design decisions
@@ -4889,6 +4889,13 @@ The password alone signs nothing in on such an account, anywhere: `/auth/login` 
 (its own JWT audience, `users/login_challenge.py`) instead of a token, and only the last step cancels a pending deletion
 or records the login. `change_password` and the web account-deletion page ask for a current code too; the deletion
 page asks only once the password is right, so it never tells who has one.
+
+Turning one on from a signed-in session asks for the account's password again (decided 2026-12-23): an access token
+lives seven days, and with a stolen one alone somebody could have put their own authenticator on the account, taken its
+recovery codes and locked the owner out until `admin-reset-totp`. Only `begin` asks: `confirm` can only confirm the
+secret `begin` made. A set-up opened by a sign-in's challenge doesn't ask, since that challenge already came from the
+password. A wrong password is answered 400, never 401, which the app reads as an ended session, and counts in the same
+budget as `change_password`'s.
 
 A wrong code on a route used while signed in (set-up, new recovery codes, turning it off, `change_password`) is 400,
 not 401: the app reads any 401 as an ended session and signs out, which a typo must not do. Only the sign-in's own

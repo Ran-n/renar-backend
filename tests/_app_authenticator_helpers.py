@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 04:03:59.207979
-Revised: 2026/12/10 04:08:20.679862
+Revised: 2026/12/23 12:38:11.789436
 
 Shared helpers for the tests of the app's authenticator (routers/auth_authenticator.py,
 users/sign_in.py): the password step, turning an authenticator on through the
@@ -27,11 +27,16 @@ def bearer(token: str) -> dict:
     return {"Authorization": f"Bearer {token}"}
 
 
+def begin(client, headers: dict, password: str = PASSWORD):
+    """The set-up's first step for a signed-in caller, who proves the password."""
+    return client.post("/auth/authenticator/begin", json={"current_password": password}, headers=headers)
+
+
 def turn_on(client, headers: dict, clock) -> tuple[pyotp.TOTP, list[str]]:
     """Set up an authenticator for the caller of ``headers``; it and the
     recovery codes the set-up ends with. The confirming code's step is used up,
     so the next sign-in needs clock.tick() first."""
-    r = client.post("/auth/authenticator/begin", headers=headers)
+    r = begin(client, headers)
     assert r.status_code == 200, r.text
     totp = pyotp.TOTP(r.json()["secret"])
     r = client.post("/auth/authenticator/confirm", json={"code": totp.at(clock.now)}, headers=headers)

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 04:03:59.313118
-Revised: 2026/12/15 18:58:47.422651
+Revised: 2026/12/23 12:38:11.822213
 
 Managing the app's authenticator while signed in (routers/auth_authenticator.py):
 its status, set-up, new recovery codes and turning it off, and the routes that
@@ -13,6 +13,7 @@ page), plus ``admin-reset-totp`` for any account.
 import pyotp
 import pytest
 from _app_authenticator_helpers import (
+    begin,
     password_step,
     set_columns,
     signed_in,
@@ -26,6 +27,7 @@ from renar_backend.database import SessionLocal
 from renar_backend.models import User
 from renar_backend.routers.auth_authenticator import ALREADY_ON, NONE_ON, ROLE_KEEPS_IT, START_AGAIN
 from renar_backend.users import admin_accounts, admin_crypto, recovery_codes
+from renar_backend.users.credentials import WRONG_CURRENT_PASSWORD
 from renar_backend.users.sign_in import CODE_REQUIRED, WRONG_CODE
 
 pytestmark = pytest.mark.regression
@@ -56,21 +58,43 @@ def test_an_admin_is_told_it_is_required(client, ada, clock):
 
 def test_a_second_set_up_is_refused_while_one_is_on(client, armed, clock):
     headers = signed_in(client, armed[0], clock)
-    r = client.post("/auth/authenticator/begin", headers=headers)
+    r = begin(client, headers)
     assert (r.status_code, r.json()["detail"]) == (409, ALREADY_ON)
 
 
 def test_begin_again_replaces_the_secret_being_set_up(client, clock):
     register(client, "alice")
     headers = login(client, "alice")
-    first = client.post("/auth/authenticator/begin", headers=headers).json()["secret"]
-    second = client.post("/auth/authenticator/begin", headers=headers).json()["secret"]
+    first = begin(client, headers).json()["secret"]
+    second = begin(client, headers).json()["secret"]
     assert first != second
 
     stale = client.post("/auth/authenticator/confirm", json={"code": pyotp.TOTP(first).at(clock.now)}, headers=headers)
     assert (stale.status_code, stale.json()["detail"]) == (400, WRONG_CODE)
     done = client.post("/auth/authenticator/confirm", json={"code": pyotp.TOTP(second).at(clock.now)}, headers=headers)
     assert done.status_code == 200 and set(done.json()) == {"recovery_codes"}
+
+
+@pytest.mark.parametrize("body", [None, {}, {"current_password": ""}, {"current_password": "not-the-password"}])
+def test_begin_without_the_right_password_makes_no_secret(client, body):
+    """A stolen token alone can't put someone else's authenticator on the account."""
+    register(client, "alice")
+    headers = login(client, "alice")
+
+    r = client.post("/auth/authenticator/begin", json=body, headers=headers)
+
+    assert (r.status_code, r.json()["detail"]) == (400, WRONG_CURRENT_PASSWORD)
+    confirm = client.post("/auth/authenticator/confirm", json={"code": "123456"}, headers=headers)
+    assert (confirm.status_code, confirm.json()["detail"]) == (400, START_AGAIN)  # nothing is being set up
+    assert client.get("/auth/me", headers=headers).status_code == 200  # a 400 keeps the session
+
+
+def test_wrong_passwords_at_begin_run_out_the_change_password_budget(client, guard_on):
+    register(client, "alice")
+    headers = login(client, "alice")
+    answers = [begin(client, headers, "not-the-password").status_code for _ in range(30)]
+    assert answers[0] == 400 and answers[-1] == 429
+    assert begin(client, headers).status_code == 429  # out of budget: the right one isn't tested either
 
 
 def test_confirm_without_begin_is_refused(client):
@@ -219,7 +243,7 @@ def test_resetting_an_ordinary_accounts_authenticator(client, armed, capsys):
 
 def test_a_secret_being_set_up_needs_the_key_file_too(client, clock, tmp_path, monkeypatch):
     register(client, "alice")
-    client.post("/auth/authenticator/begin", headers=login(client, "alice"))
+    begin(client, login(client, "alice"))
     monkeypatch.setattr(admin_accounts.settings, "admin_key_file", str(tmp_path / "gone.key"))
     with SessionLocal() as db, pytest.raises(admin_crypto.AdminKeyError, match="gone.key"):
         admin_accounts.secret_key(db)

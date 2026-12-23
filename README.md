@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 08:51:02.316989
++ Revised: 	2026/12/23 12:38:11.574885
 -->
 
 # Renar Backend
@@ -253,8 +253,9 @@ API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by 
 - `POST /auth/login/code` — the second step: JSON `{"challenge", "code"}` (6 digits, or one recovery code
   `xxxx-xxxx-xxxx`) gives the token; a wrong or reused code is `401 "Wrong authenticator code"`, a dead
   challenge `401 "This sign-in has expired; sign in again"`, and spent code guesses 429
-- `POST /auth/authenticator/begin` — a new secret to set up (`secret`, `otpauth_uri`), with the access token or
-  an `authenticator_required` challenge; 409 while one is on. `POST /auth/authenticator/confirm` with a code
+- `POST /auth/authenticator/begin` — a new secret to set up (`secret`, `otpauth_uri`), with the access token
+  and the account's `current_password` (400 when it's wrong or missing), or an `authenticator_required` challenge
+  alone; 409 while one is on. `POST /auth/authenticator/confirm` with a code
   from it turns it on: the ten recovery codes, shown once, plus `access_token` when it finishes a sign-in
 - `GET /auth/authenticator` — `enabled`, `required` (the account has a role) and `recovery_codes_left`;
   `POST /auth/authenticator/recovery-codes` (a current code) makes ten new ones;

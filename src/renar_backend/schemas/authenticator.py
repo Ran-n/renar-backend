@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 03:53:25.234387
-Revised: 2026/12/10 03:53:25.234387
+Revised: 2026/12/23 12:38:11.742407
 
 Authenticator schemas: the app's second sign-in step and the set-up and
 management routes (routers/auth_authenticator.py).
@@ -14,6 +14,8 @@ from pydantic import BaseModel, Field
 AUTHENTICATOR_CODE_MAX = 32
 # A challenge is a short JWT; anything much longer isn't one.
 _CHALLENGE_MAX = 2048
+# As long as a password may be (schemas/auth.py).
+_PASSWORD_MAX = 128
 
 
 class LoginCodeRequest(BaseModel):
@@ -22,6 +24,13 @@ class LoginCodeRequest(BaseModel):
 
     challenge: str = Field(max_length=_CHALLENGE_MAX)
     code: str = Field(max_length=AUTHENTICATOR_CODE_MAX)
+
+
+class SetUpBegin(BaseModel):
+    """POST /auth/authenticator/begin: the account's password, needed with an
+    access token and ignored with a sign-in's challenge (which already took it)."""
+
+    current_password: str = Field(default="", max_length=_PASSWORD_MAX)
 
 
 class AuthenticatorCode(BaseModel):

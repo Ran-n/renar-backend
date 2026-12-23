@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 12:18:33.559174
++ Revised: 	2026/12/23 12:38:11.551102
 -->
 
 # Changelog
@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `docs/badges-and-wrapped.md` holds the plan for badges and the yearly Wrapped, and the README says why admin replies carry `Cache-Control: no-transform`
+
+### Security
+- Turning on an authenticator in the app asks for the account's password: `POST /auth/authenticator/begin` takes `current_password` with an access token (400 when it's wrong), so a stolen session alone can't lock the owner out
 
 ## [0.31.0] - 2026-12-23
 

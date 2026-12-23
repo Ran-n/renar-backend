@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 03:55:10.819043
-Revised: 2026/12/14 03:43:41.051906
+Revised: 2026/12/23 12:38:11.695785
 
 The app's authenticator routes: the sign-in's code step, setting one up, and
 managing it while signed in (users/authenticator.py, users/sign_in.py).
@@ -11,8 +11,10 @@ The set-up routes (begin, confirm) take either a signed-in user's access token
 or an ``enrol`` challenge: an account with a role and no authenticator yet,
 which /auth/login sent here instead of giving it a token. Confirming with a
 challenge finishes that sign-in. Everything else takes the access token only.
+With an access token begin also asks for the account's password, so a stolen
+token alone can't put someone else's authenticator on the account.
 
-A wrong code on a signed-in route is answered 400, never 401: the app reads a
+A wrong code or password on a signed-in route is answered 400, never 401: the app reads a
 401 as an ended session and signs out.
 """
 
@@ -30,11 +32,13 @@ from ..schemas import (
     AuthenticatorStatus,
     LoginCodeRequest,
     RecoveryCodes,
+    SetUpBegin,
     Token,
 )
 from ..users import authenticator, login_challenge, recovery_codes, sign_in
 from ..users.admin_accounts import has_role
 from ..users.auth import get_current_user, oauth2_scheme
+from ..users.credentials import require_current_password
 from ..users.security import authenticator_code_subject, check_guess_allowed, client_ip
 
 _log = logging.getLogger(__name__)
@@ -70,12 +74,21 @@ def _set_up_caller(token: str = Depends(oauth2_scheme), db: Session = Depends(ge
 
 
 @router.post("/authenticator/begin", response_model=AuthenticatorSecret)
-def begin_set_up(caller: tuple[User, bool] = Depends(_set_up_caller), db: Session = Depends(get_db)):
+def begin_set_up(
+    request: Request,
+    data: SetUpBegin | None = None,
+    caller: tuple[User, bool] = Depends(_set_up_caller),
+    db: Session = Depends(get_db),
+):
     """A new secret to set up, shown once; nothing changes until a code from
-    it confirms it."""
-    user, _ = caller
+    it confirms it. A signed-in caller proves the password first; confirm
+    needs no more, since only the secret made here can be confirmed."""
+    user, through_challenge = caller
     if authenticator.is_enabled(db, user.id):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=ALREADY_ON)
+    if not through_challenge:
+        password = data.current_password if data else ""
+        require_current_password(user, password, client_ip(request), refused_status=status.HTTP_400_BAD_REQUEST)
     secret = authenticator.begin(db, user.id)
     return AuthenticatorSecret(secret=secret, otpauth_uri=authenticator.provisioning_uri(secret, user.username))
 
