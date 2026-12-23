@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.884450
-Revised: 2026/12/15 02:31:19.034111
+Revised: 2026/12/23 12:39:47.774588
 
 Review, comment, report and notification schemas.
 """
@@ -92,12 +92,14 @@ class CommentOut(BaseModel):
     """Public shape returned by GET /comments and POST /comments. Mirrors
     _comment_out() in routers/comments.py field-for-field — see that
     function for the per-field semantics. Replies are nested recursively;
-    model_rebuild() below resolves the forward reference."""
+    model_rebuild() below resolves the forward reference. A placeholder, left
+    by a deleted account while others' replies hang from it, has no user_id,
+    no username and an empty text."""
 
     id: int
-    user_id: int
+    user_id: int | None
     parent_id: int | None = None
-    username: str
+    username: str | None
     avatar: str | None = None
     # premium flair fields (from users/premium.py's flair())
     badge: str | None = None

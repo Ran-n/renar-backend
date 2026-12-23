@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:23.565215
-Revised: 2026/12/14 04:33:16.626709
+Revised: 2026/12/23 12:39:47.664133
 
 Decisions on reported content: remove a comment or a review, or dismiss the
 reports on a comment, a review or a profile (no rule broken, and each
@@ -32,6 +32,7 @@ from ..models import (
     UserReport,
 )
 from ..refusal import ActionRefused
+from ..social.comment_placeholders import prune_placeholders
 from .decisions import (
     Measure,
     Recipient,
@@ -87,16 +88,20 @@ def delete_comment(db: Session, comment: Comment, ruling: Ruling, *, background_
     reply gets its own decision and its author and reporters are told. Returns
     the comment's author's id. Refused (404) when it's already gone."""
     target = lock_row(db, Comment, comment.id)
-    if target is None:
+    if target is None or target.user_id is None:  # a deleted account's placeholder has nothing to remove
         raise ActionRefused(404, "Comment not found")
     measure = _comment_measure(db, target, ModerationAction.comment_removed, ruling=ruling)
     author_id = measure.user.id
+    parent_id = target.parent_id
     replies = _reply_tree(db, target.id)
     with moderation_transaction(db, background_tasks) as ledger:
         ledger.record(measure)
         for reply in replies:
-            ledger.record(_removed_reply_measure(db, reply, ruling))
+            if reply.user_id is not None:  # a placeholder has no author to tell
+                ledger.record(_removed_reply_measure(db, reply, ruling))
         db.delete(target)  # ORM delete cascades the likes, reports and reply subtree
+        db.flush()
+        prune_placeholders(db, [parent_id])
     return author_id
 
 

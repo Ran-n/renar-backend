@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/08/20 00:00:00.000000 )
-[//]: # (+ Revised: 	2026/11/24 08:23:37.844830 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/08/20 00:00:00.000000
++ Revised: 	2026/12/23 12:39:47.613060
+-->
 
 # Terms of Service — Renar
 
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/terms/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 23 November 2026_
+_Last updated: 23 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -97,8 +97,10 @@ hosting provider we are not liable for content other users post unless we
 know it is illegal and don't act promptly to remove it (article 16
 LSSI-CE, article 6 DSA).
 
-Deleting one of your comments, or your whole account, also deletes the
-replies other users posted under your comments. Comments you bring in with
+Deleting one of your comments also deletes the replies other users posted
+under it. Deleting your whole account doesn't: a comment of yours that others
+replied to loses your name and its text and is shown as a deleted comment, so
+their replies stay. Comments you bring in with
 a TV Time import are published on Renar as your comments, visible to other
 users like any comment you write.
 

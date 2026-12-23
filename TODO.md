@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 12:38:11.608761
++ Revised: 	2026/12/23 12:39:47.435441
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **25** | **35** |
+| **24** | **35** |
 
 Next item number: 102
 
@@ -43,7 +43,6 @@ Next item number: 102
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
 - [89. Decide what a Renar export restores, and restore it](#89-decide-what-a-renar-export-restores-and-restore-it)
-- [90. Decide what happens to other people's replies when an account deletes itself](#90-decide-what-happens-to-other-peoples-replies-when-an-account-deletes-itself)
 - [91. Give every list endpoint one paging shape, and page `GET /upcoming`](#91-give-every-list-endpoint-one-paging-shape-and-page-get-upcoming)
 - [92. Save a new library entry and its first watch in one transaction](#92-save-a-new-library-entry-and-its-first-watch-in-one-transaction)
 - [94. Record how popular a title was when it was added](#94-record-how-popular-a-title-was-when-it-was-added)
@@ -879,37 +878,6 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The owner chose the parts.
 - [ ] The round-trip test passes for each of them.
 - [ ] The docs list exactly what an import leaves out.
-
-## 90. Decide what happens to other people's replies when an account deletes itself
-
-**Owner decision (2026-12-23): option A, keep them** under a "Deleted comment" placeholder. Found by the 2026-12-14 release sweep.
-
-**Why:** deleting an account (`src/renar_backend/users/accounts.py`, `_comment_depths` and `_delete_comments`, run by the `account_purge` task after the grace period, by `DELETE /auth/me`, `user-delete` and the admin panel) deletes the account's comments together with every reply beneath them, written by anyone, and every report and like on those replies. The authors of those replies are not told, and the reporters of those replies never hear an outcome. `docs/design-decisions.md` ("Comment replies: adjacency list, whole-subtree cascade delete") chose the cascade because "a reply without its context is worthless", but it was written for one comment's deletion by its owner or a moderator, not for an account taking every thread it started with it. A moderator's deletion now records a decision for each removed reply by another author and tells its reporters (`moderation/content_measures.py`, 2026-12-14 sweep).
-**Goal:** an account deleting itself never removes another person's writing without a rule the owner chose and the privacy policy states.
-
-### Behaviour
-- Option A (keep): the deleted account's comments become placeholders ("Deleted comment", no author, no text) that hold their replies; a placeholder with no replies left is deleted.
-- Option B (delete and tell): the replies go as today, and each reply author is told by e-mail that their reply was removed because the thread's author deleted their account; each open report on a removed reply is answered.
-- Either way, an account deletion still deletes every comment the account wrote.
-
-### Out of scope
-- A moderator's deletion of one comment: it already records decisions for the replies it removes.
-
-### Implementation
-1. Ask the owner for A or B, and write the answer in `docs/design-decisions.md` under the comment-replies entry.
-2. For A: add a nullable author and a `deleted` flag to `comments` in a new Alembic revision (with a working downgrade), make `_delete_comments` blank the account's own comments that have replies by others instead of deleting them, and make `GET /comments` and the feed show placeholders.
-3. For B: collect the reply authors and the reporters in `_delete_comments` before deleting, and send them their notices after the commit (reuse `moderation/mail.py`).
-
-### Tests
-- `tests/test_accounts*.py`: an account with a comment that has another user's reply and a report on it. Deleting the account leaves the reply under a placeholder (A), or removes it and sends one notice to its author and one to its reporter (B).
-
-### Docs
-- `docs/design-decisions.md`, `docs/privacy-policy.md` and `docs/politica-de-privacidad.es.md` (what happens to replies when an account is deleted). Changelog: "Deleting an account keeps other people's replies" (A) or "… tells the authors of the replies it removes" (B).
-
-### Done when
-- [ ] The owner chose A or B.
-- [ ] The test for the chosen option passes.
-- [ ] The design decision and both privacy policies say what happens.
 
 ## 91. Give every list endpoint one paging shape, and page `GET /upcoming`
 

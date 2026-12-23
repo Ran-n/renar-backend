@@ -1,8 +1,8 @@
-[//]: # ( ---------------------------------------------------------------------- )
-[//]: # (+ Authors: 	Ran# <ran.hash@proton.me> )
-[//]: # (+ Created: 	2026/11/22 01:35:03.008587 )
-[//]: # (+ Revised: 	2026/11/24 08:23:38.019411 )
-[//]: # ( ---------------------------------------------------------------------- )
+<!--
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/11/22 01:35:03.008587
++ Revised: 	2026/12/23 12:39:47.580444
+-->
 
 # Términos del servicio — Renar
 
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/terms/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 23 de noviembre de 2026_
+_Última actualización: 23 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -95,8 +95,10 @@ contenido que otras personas usuarias publiquen, salvo que tengamos conocimiento
 de que es ilícito y no actuemos con diligencia para retirarlo (artículo 16 de la
 LSSI-CE, artículo 6 del DSA).
 
-Eliminar uno de tus comentarios, o toda tu cuenta, también elimina las
-respuestas que otras personas usuarias han publicado bajo tus comentarios. Los
+Eliminar uno de tus comentarios también elimina las respuestas que otras
+personas usuarias han publicado bajo él. Eliminar toda tu cuenta no: un
+comentario tuyo con respuestas de otras personas pierde tu nombre y su texto y
+se muestra como comentario eliminado, para que sus respuestas se conserven. Los
 comentarios que incorpores mediante una importación de TV Time se publican en
 Renar como comentarios tuyos, visibles para las demás personas usuarias como
 cualquier comentario que escribas.

@@ -2,27 +2,24 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 03:02:57.798569
-Revised: 2026/12/15 08:06:49.890088
+Revised: 2026/12/23 12:39:47.799593
 
 Account deletion: the one purge path, shared by self-service
 (DELETE /auth/me) and the admin panel's delete-user action.
 
 Nothing social cascades from User at the DB level, so every dependent row
-is cleared explicitly, in FK-safe order. The user's comments go in bulk,
-leaves first: the replies other users attached to them go with them, and
-so do their likes and reports. The tree is found by walking parent_id in SQL.
+is cleared explicitly, in FK-safe order. The user's comments go too, but not
+the replies other people wrote under them (social/comment_placeholders.py).
 """
 
 import logging
-from collections import defaultdict
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..media.image_service import gc_image
 from ..models import (
-    Comment,
     CommentLike,
     CommentReport,
     EmailConfirmationCode,
@@ -49,6 +46,7 @@ from ..models import (
     utcnow,
 )
 from ..moderation.decisions import LASTING_ACTIONS, end_measure
+from ..social.comment_placeholders import remove_comments_of
 from .admin_accounts import refuse_if_last_admin
 from .export import delete_export
 
@@ -59,47 +57,12 @@ class AccountPurgeError(RuntimeError):
     """Some due accounts could not be deleted (each one is logged)."""
 
 
-# Rows per bulk DELETE: bounds each statement's IN list and how long it holds its locks.
-_DELETE_BATCH = 500
-
-
-def _comment_depths(db: Session, user_id: int) -> dict[int, int]:
-    """Every comment the deletion takes out (the user's own, and every reply
-    beneath them by anyone), mapped to its depth below the user's comments.
-    A comment reached by several paths keeps its deepest one, so each comment
-    always sorts after every comment hanging from it."""
-    base = select(Comment.id.label("id"), literal(0).label("depth")).where(Comment.user_id == user_id)
-    walk = base.cte("comment_tree", recursive=True)
-    below = select(Comment.id, (walk.c.depth + 1).label("depth")).join(walk, Comment.parent_id == walk.c.id)
-    tree = walk.union_all(below)
-    rows = db.execute(select(tree.c.id, func.max(tree.c.depth)).group_by(tree.c.id)).all()
-    return dict(rows)
-
-
-def _delete_comments(db: Session, user_id: int) -> None:
-    """Bulk-delete the user's comments with their replies, likes and reports.
-
-    Leaves go first: a batch only ever holds comments at one depth, deepest
-    first, so no parent is deleted while a reply still points at it. Likes and
-    reports go with their comments in the same batch."""
-    by_depth: dict[int, list[int]] = defaultdict(list)
-    for comment_id, depth in _comment_depths(db, user_id).items():
-        by_depth[depth].append(comment_id)
-    for depth in sorted(by_depth, reverse=True):
-        ids = by_depth[depth]
-        for start in range(0, len(ids), _DELETE_BATCH):
-            batch = ids[start : start + _DELETE_BATCH]
-            db.query(CommentLike).filter(CommentLike.comment_id.in_(batch)).delete(synchronize_session=False)
-            db.query(CommentReport).filter(CommentReport.comment_id.in_(batch)).delete(synchronize_session=False)
-            db.query(Comment).filter(Comment.id.in_(batch)).delete(synchronize_session=False)
-
-
 def _delete_activity(db: Session, user_id: int) -> None:
     # Likes and reports the user made on anyone's comments; likes/reports ON the
     # user's own comments fall with the comments.
     db.query(CommentLike).filter(CommentLike.user_id == user_id).delete(synchronize_session=False)
     db.query(CommentReport).filter(CommentReport.user_id == user_id).delete(synchronize_session=False)
-    _delete_comments(db, user_id)
+    remove_comments_of(db, user_id)
     db.query(Follow).filter((Follow.follower_id == user_id) | (Follow.followed_id == user_id)).delete(
         synchronize_session=False
     )

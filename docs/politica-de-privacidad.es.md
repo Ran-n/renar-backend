@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/20 21:22:46.495121
++ Revised: 	2026/12/23 12:39:47.508292
 -->
 
 # Política de privacidad — Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 20 de diciembre de 2026_
+_Última actualización: 23 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -169,7 +169,7 @@ peticiones.
 
 ## Cuánto tiempo los conservamos
 
-- **Cuenta, biblioteca, contenido social y preferencias:** mientras exista tu cuenta. Al eliminar tu cuenta (en la aplicación, en nuestra página web de eliminación de cuentas o mediante una solicitud a privacy@renar.app) se inicia un período de gracia de 30 días, durante el cual tu cuenta permanece activa y visible para los demás, y volver a iniciar sesión cancela la eliminación. Después, eliminamos tu registro de usuario y todas las entradas de biblioteca, el historial de visionado, las valoraciones, las reseñas, los comentarios (con las respuestas que haya bajo ellos), las listas, los seguimientos, los bloqueos, las denuncias hechas por ti o sobre ti, las notificaciones, los registros de inicio de sesión y de uso, las imágenes y las preferencias.
+- **Cuenta, biblioteca, contenido social y preferencias:** mientras exista tu cuenta. Al eliminar tu cuenta (en la aplicación, en nuestra página web de eliminación de cuentas o mediante una solicitud a privacy@renar.app) se inicia un período de gracia de 30 días, durante el cual tu cuenta permanece activa y visible para los demás, y volver a iniciar sesión cancela la eliminación. Después, eliminamos tu registro de usuario y todas las entradas de biblioteca, el historial de visionado, las valoraciones, las reseñas, los comentarios (uno con respuestas de otras personas queda como «comentario eliminado» vacío y sin tu nombre, para conservar esas respuestas), las listas, los seguimientos, los bloqueos, las denuncias hechas por ti o sobre ti, las notificaciones, los registros de inicio de sesión y de uso, las imágenes y las preferencias.
 - **Cuentas no confirmadas:** se eliminan a los 14 días si la dirección de correo electrónico nunca se confirma.
 - **Exportaciones de datos** que solicites: se eliminan automáticamente a los 7 días (1 día para las cuentas premium).
 - **Denuncias:** hasta que la persona denunciante las retire, se elimine el contenido denunciado o se elimine cualquiera de las dos cuentas.

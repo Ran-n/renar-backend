@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/15 15:38:09.932646
+Revised: 2026/12/23 12:39:47.716585
 
 Admin user-management: list, detail, library drill-down, and the user
 action endpoints (premium, verify, edit, password, onboarding). Each action
@@ -718,7 +718,7 @@ def _site_totals(db: Session, total_users: int) -> dict[str, int]:
         "users": total_users,
         "items": db.query(func.count(LibraryEntry.id)).scalar() or 0,
         "watches": db.query(func.count(EpisodeWatch.id)).scalar() or 0,
-        "comments": db.query(func.count(Comment.id)).scalar() or 0,
+        "comments": db.query(func.count(Comment.user_id)).scalar() or 0,
         "active_today": db.query(func.count(User.id)).filter(User.last_active_at >= now - timedelta(days=1)).scalar()
         or 0,
         "active_7d": db.query(func.count(User.id)).filter(User.last_active_at >= now - timedelta(days=7)).scalar() or 0,

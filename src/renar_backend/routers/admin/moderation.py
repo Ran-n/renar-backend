@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/19 23:05:10.511343
+Revised: 2026/12/23 12:39:47.691558
 
 Admin moderation: comment review/deletion and banned-IP management. The
 decisions themselves are in moderation/content_measures.py and the unban in
@@ -222,7 +222,8 @@ def list_comments(
     _: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
-    query = db.query(Comment).options(joinedload(Comment.author))
+    # a deleted account's placeholders have no author or text to moderate
+    query = db.query(Comment).options(joinedload(Comment.author)).filter(Comment.user_id.isnot(None))
     filter_user = None
     if user_id is not None:
         filter_user = db.get(User, user_id)

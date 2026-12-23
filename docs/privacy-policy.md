@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/20 21:22:46.977443
++ Revised: 	2026/12/23 12:39:47.543250
 -->
 
 # Privacy Policy — Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 20 December 2026_
+_Last updated: 23 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -213,7 +213,9 @@ own privacy policies govern those requests.
   30-day grace period, during which your account stays active and visible
   to others and logging back in cancels the deletion. After it, we delete
   your user record and all associated library entries, watch history,
-  ratings, reviews, comments (with the replies under them), lists,
+  ratings, reviews, comments (one that others
+  replied to stays as an empty "deleted comment" without your name, so
+  their replies are kept), lists,
   follows, blocks, reports by and about you, notifications, login and
   usage records, images and preferences.
 - **Unconfirmed accounts:** deleted after 14 days if the email address is

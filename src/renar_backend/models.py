@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/20 17:56:48.499360
+Revised: 2026/12/23 12:39:47.638400
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1949,6 +1949,10 @@ class Comment(Base):
     storing a copy on every reply would be a transitive dependency (BCNF).
     comment_threads.resolve_root_scope() derives it by walking parent_id up
     to the root instead. Deleting a comment deletes its whole reply subtree.
+
+    A row without a user_id is a placeholder: its author deleted their account
+    while other people's replies hung from it (social/comment_placeholders.py).
+    It holds no text, likes or reports, only the replies.
     """
 
     __tablename__ = "comments"
@@ -1960,10 +1964,12 @@ class Comment(Base):
             "parent_id IS NULL OR (title_id IS NULL AND season IS NULL AND episode IS NULL)",
             name="ck_comments_reply_unscoped",
         ),
+        CheckConstraint("user_id IS NOT NULL OR text = ''", name="ck_comments_placeholder_empty"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    # NULL only on a placeholder — see class docstring.
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
     # Non-null only on root comments (parent_id is NULL) — see class docstring.
     title_id: Mapped[int | None] = mapped_column(ForeignKey("titles.id"), nullable=True)
     parent_id: Mapped[int | None] = mapped_column(ForeignKey("comments.id"), nullable=True, index=True)
@@ -1972,7 +1978,7 @@ class Comment(Base):
     text: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
-    author: Mapped[User] = relationship()
+    author: Mapped[User | None] = relationship()
     title_ref: Mapped[Title | None] = relationship()
     likes: Mapped[list[CommentLike]] = relationship(back_populates="comment", cascade="all, delete-orphan")
     reports: Mapped[list[CommentReport]] = relationship(back_populates="comment", cascade="all, delete-orphan")

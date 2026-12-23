@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 12:38:11.668745
++ Revised: 	2026/12/23 12:39:47.474997
 -->
 
 # Design decisions
@@ -1074,14 +1074,27 @@ which walks `parent_id` alone — never the scope columns), chronologically.
 Deleting a comment (owner or admin) deletes its entire reply subtree. A
 moderator's deletion records a decision for each removed reply and sends its
 author a statement of reasons (reason `parent_removed`) and its reporters the
-outcome, in the same transaction; what an account's own deletion does to other
-people's replies is TODO item 90.
+outcome, in the same transaction. An account's deletion is different: see
+[below](#deleting-an-account-keeps-other-peoples-replies).
 
 **Why:** an adjacency list is the simplest tree encoding that supports
 "reply to a reply, and so on" without a depth cap, and thread sizes here
 (≤100 top-level rows per target) don't justify materialized paths.
 Cascade delete over orphaned "deleted" placeholders keeps the model free
 of tombstone state; a reply without its context is worthless anyway.
+
+### Deleting an account keeps other people's replies
+
+Decided by the owner on 2026-12-23. When an account is deleted, each of its comments with somebody else's reply
+beneath it, at any depth, stays as a placeholder: `user_id` NULL, `text` empty (`ck_comments_placeholder_empty`), its
+likes and reports gone. Every other comment of the account is deleted. The app shows a placeholder as "Deleted
+comment"; nobody can like, report, answer or delete it, and the admin page doesn't list it. It goes with the last
+reply beneath it, whoever deletes that one, and so do the placeholders above it (`social/comment_placeholders.py`).
+
+**Why:** the cascade above was written for one comment, removed by its author or a moderator. An account taking whole
+threads with it erased other people's writing without telling them. Deleting and telling them by e-mail was the
+alternative; keeping the text needs no e-mail and loses nobody's words. There is no `deleted` column: a comment
+without an author is the same fact, and a second column for it would break BCNF.
 
 ### Only root comments store title_id/season/episode; replies derive it
 

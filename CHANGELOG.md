@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 12:38:11.551102
++ Revised: 	2026/12/23 12:39:47.400112
 -->
 
 # Changelog
@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - `docs/badges-and-wrapped.md` holds the plan for badges and the yearly Wrapped, and the README says why admin replies carry `Cache-Control: no-transform`
+
+### Changed
+- Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
+- `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`)
 
 ### Security
 - Turning on an authenticator in the app asks for the account's password: `POST /auth/authenticator/begin` takes `current_password` with an access token (400 when it's wrong), so a stolen session alone can't lock the owner out

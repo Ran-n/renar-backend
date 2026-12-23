@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.875365
-Revised: 2026/12/15 01:11:11.843787
+Revised: 2026/12/23 12:39:47.749604
 
 Comments on titles (global across users), with likes, nested replies and
 user reports.
@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -33,6 +34,7 @@ from ..models import (
 from ..schemas import PG_INT32_MAX, CommentCreate, CommentOut, ReportCreate
 from ..schemas.common import MAX_EPISODE_NUMBER, MAX_SEASON_NUMBER
 from ..social.blocks import hidden_among, hidden_filter, is_hidden
+from ..social.comment_placeholders import prune_placeholders
 from ..social.comment_threads import ancestor_depth, load_thread, resolve_root_scope
 from ..social.errors import TargetGone
 from ..social.reactions import DISLIKE, LIKE, ReactionTarget, clear_reaction, reaction_counts, set_reaction
@@ -113,6 +115,16 @@ class _ThreadView:
     reviewer_id_set: set[int] | None
 
 
+# What a placeholder (social/comment_placeholders.py) answers where a comment has its author's name, looks and marks.
+_NO_AUTHOR = {"username": None, "avatar": None}
+
+
+def _author_fields(author: User | None, reviewer_id_set: set[int] | None) -> dict:
+    if author is None:
+        return _NO_AUTHOR
+    return {"username": author.username, "avatar": author.avatar, **flair(author, reviewer_id_set or ())}
+
+
 def _comment_out(c: Comment, view: _ThreadView, depth: int = 0) -> dict:
     replies = view.children_by_parent.get(c.id, [])
     seen, author_rating = (view.watch_info or {}).get(c.user_id, (False, None))
@@ -120,9 +132,7 @@ def _comment_out(c: Comment, view: _ThreadView, depth: int = 0) -> dict:
         "id": c.id,
         "user_id": c.user_id,
         "parent_id": c.parent_id,
-        "username": c.author.username,
-        "avatar": c.author.avatar,
-        **flair(c.author, view.reviewer_id_set or ()),
+        **_author_fields(c.author, view.reviewer_id_set),
         "text": c.text,
         "created_at": c.created_at,
         **reaction_counts(c.likes, view.me.id),
@@ -182,16 +192,17 @@ def _check_thread_scope(q: ThreadQuery, media_type: MediaType | None) -> None:
         )
 
 
-def _root_page(db: Session, title_id: int, q: ThreadQuery, *, hidden) -> list[int]:
-    """The ids of one page of top-level comments, in ``q.sort`` order. Hidden
-    authors (see hidden_filter) are filtered in SQL so the page limit counts
-    visible comments only."""
+def _root_page(db: Session, title_id: int, q: ThreadQuery, *, me_id: int) -> list[int]:
+    """The ids of one page of top-level comments, in ``q.sort`` order. Authors
+    hidden from ``me_id`` (see hidden_filter) are filtered in SQL so the page
+    limit counts visible comments only. A placeholder has no author to hide,
+    and NOT IN would drop its NULL."""
     roots = db.query(Comment.id).filter(
         Comment.title_id == title_id,
         Comment.season == q.season,
         Comment.episode == q.episode,
         Comment.parent_id.is_(None),  # replies come nested under their parent
-        hidden,
+        or_(Comment.user_id.is_(None), hidden_filter(db, me_id, Comment.user_id)),
     )
     # id breaks ties between comments stamped in the same instant, so the
     # two directions are exact mirrors of each other
@@ -214,18 +225,15 @@ def list_comments(q: ThreadQuery = Depends(), db: Session = Depends(get_db), me:
     if target is None:  # nobody has tracked or commented on this title yet
         return []
     _check_thread_scope(q, target.media_type)
-    root_ids = _root_page(db, target.id, q, hidden=hidden_filter(db, me.id, Comment.user_id))
+    root_ids = _root_page(db, target.id, q, me_id=me.id)
     if not root_ids:
         return []
     by_id, children_by_parent = load_thread(db, root_ids)
-    hidden_authors = hidden_among(db, me.id, {c.user_id for c in by_id.values()})
-    if hidden_authors:
+    author_ids = {c.user_id for c in by_id.values()} - {None}
+    if hidden_authors := hidden_among(db, me.id, author_ids):
         children_by_parent = _without_authors(children_by_parent, hidden_authors)
-    all_comments = list(by_id.values())
-    scope = _ThreadScope(target.id, q.season, q.episode)
-    watch_info = _build_watch_info(db, {c.user_id for c in all_comments}, scope)
-    rev_ids = reviewer_ids(db, {c.user_id for c in all_comments})
-    view = _ThreadView(me, children_by_parent, watch_info, rev_ids)
+    watch_info = _build_watch_info(db, author_ids, _ThreadScope(target.id, q.season, q.episode))
+    view = _ThreadView(me, children_by_parent, watch_info, reviewer_ids(db, author_ids))
     # a root deleted between the page read and the thread load is left out, not a KeyError
     return [_comment_out(by_id[cid], view) for cid in root_ids if cid in by_id]
 
@@ -236,8 +244,9 @@ def _check_reply_parent(db: Session, me: User, data: CommentCreate, *, target: T
     # Locked (FOR KEY SHARE) until the commit: a delete of the parent waits for this reply.
     parent = db.query(Comment).filter(Comment.id == data.parent_id).with_for_update(read=True, key_share=True).first()
     # A blocked pair can't reply to each other; same answer as a comment
-    # that doesn't exist, so a block can't be detected by probing.
-    if parent is None or is_hidden(db, me.id, parent.user_id):
+    # that doesn't exist, so a block can't be detected by probing. A
+    # placeholder says nothing to reply to.
+    if parent is None or parent.user_id is None or is_hidden(db, me.id, parent.user_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Parent comment not found")
     root_title_id, root_season, root_episode = resolve_root_scope(db, parent)
     if root_title_id != target.id or root_season != data.season or root_episode != data.episode:
@@ -314,18 +323,27 @@ def delete_comment(
     comment = db.get(Comment, comment_id)
     if comment is None or comment.user_id != me.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    parent_id = comment.parent_id
     db.delete(comment)
+    db.flush()
+    prune_placeholders(db, [parent_id])  # the last reply under a deleted account's comment takes it along
     db.commit()
     publish_event(me.id, "comment_changed")
 
 
+def _reachable_or_404(db: Session, comment_id: int, me: User) -> Comment:
+    """A comment the caller may react to or report. One hidden by a block, or
+    a placeholder (nobody's any more), answers like a missing one."""
+    comment = db.get(Comment, comment_id)
+    if comment is None or comment.user_id is None or is_hidden(db, me.id, comment.user_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    return comment
+
+
 def _set_reaction(db: Session, comment_id: int, me: User, *, value: int) -> None:
     """Set the caller's reaction (see social/reactions.py) on a comment that
-    must exist, and tell the caller's other sessions when it changed. A
-    comment hidden by a block answers like a missing one."""
-    comment = db.get(Comment, comment_id)
-    if comment is None or is_hidden(db, me.id, comment.user_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    must be reachable, and tell the caller's other sessions when it changed."""
+    _reachable_or_404(db, comment_id, me)
     target = ReactionTarget(CommentLike, CommentLike.comment_id, comment_id, "uq_comment_like")
     try:
         changed = set_reaction(db, target, me.id, value=value)
@@ -384,10 +402,7 @@ def report_comment(
     db: Session = Depends(get_db),
     me: User = Depends(get_current_user),
 ):
-    comment = db.get(Comment, comment_id)
-    # A comment hidden by a block answers like a missing one, as for reactions.
-    if comment is None or is_hidden(db, me.id, comment.user_id):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
+    comment = _reachable_or_404(db, comment_id, me)
     if comment.user_id == me.id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="You can't report your own comment")
     target = ReportTarget(
