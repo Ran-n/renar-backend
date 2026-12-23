@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 21:54:52.240131
++ Revised: 	2026/12/23 23:15:19.558979
 -->
 
 <div align="center">
@@ -19,7 +19,6 @@ libraries and the ratings, and every Renar app talks to it. Use Renar's own serv
 
 [![GitHub-releases](assets/badges/github-releases.svg)](https://github.com/Ran-n/renar-backend/releases)
 [![GitLab-releases](assets/badges/gitlab-releases.svg)](https://gitlab.com/Ran-n/renar-backend/-/releases)
-[![Codeberg-releases](assets/badges/codeberg-releases.svg)](https://codeberg.org/ran-n/renar-backend/releases)
 
 [![Latest version](https://img.shields.io/github/v/release/Ran-n/renar-backend?label=version)](https://github.com/Ran-n/renar-backend/releases/latest)
 [![Runs on Linux and Windows](assets/badges/platforms.svg)](#install-on-a-server)
@@ -219,8 +218,7 @@ is in [the name and the mark](https://github.com/Ran-n/renar-frontend/blob/maste
 <details><summary><b>How do I report a problem?</b></summary>
 
 See [Reporting Bugs](CONTRIBUTING.md#reporting-bugs) and open an issue on
-[GitHub](https://github.com/Ran-n/renar-backend/issues), [GitLab](https://gitlab.com/Ran-n/renar-backend/-/issues) or
-[Codeberg](https://codeberg.org/ran-n/renar-backend/issues).
+[GitHub](https://github.com/Ran-n/renar-backend/issues) or [GitLab](https://gitlab.com/Ran-n/renar-backend/-/issues).
 
 </details>
 

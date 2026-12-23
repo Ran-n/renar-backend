@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 00:49:54.197286
-Revised: 2026/12/15 15:46:36.409261
+Revised: 2026/12/23 23:15:20.479331
 
 The latest release, as the forges report it: GitHub's "latest release" JSON and
 GitLab's "latest release permalink" JSON (`settings.update_feeds`, in that order), read
@@ -105,7 +105,7 @@ def _page(value: object) -> str:
 
 
 def _github(data: dict, forge: str) -> Release:
-    """GitHub's shape, which Forgejo/Codeberg share: assets is a list of {name, browser_download_url}."""
+    """GitHub's shape, which Forgejo shares: assets is a list of {name, browser_download_url}."""
     assets = {
         a["name"]: a["browser_download_url"]
         for a in _list_of(data.get("assets"))

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 17:53:36.345086
++ Revised: 	2026/12/23 23:15:19.600622
 -->
 
 # TODO
@@ -799,7 +799,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Behaviour
 - Release side: every release attaches `renar_backend-<version>.tar.gz.minisig` next to the
-  tarball and its `.b3`, on GitHub, GitLab and Codeberg.
+  tarball and its `.b3`, on GitHub and GitLab.
 - `check()`: a release without the `.minisig` asset is blocked, not retryable, like a missing `.b3`
   today (`test_release_without_checksum_blocks`).
 - `prepare()`: the `.minisig` (capped at 1 KiB) is fetched and checked against the BLAKE3 sum and

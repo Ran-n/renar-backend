@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/12/13 21:45:37.012333
+Revised: 2026/12/23 23:15:20.073487
 """
 
 from pathlib import Path
@@ -120,8 +120,8 @@ class Settings(BaseSettings):
     # means the endpoints stay 404 to everyone, same as an unset admin panel.
     internal_service_secret: str = Field(default="", repr=False)
     # The admin panel's Server Update reads the latest release from every one of
-    # these forges (release_feeds.py): GitHub's "latest release" JSON (Forgejo and
-    # Codeberg share its shape) and GitLab's "latest release permalink". The forges
+    # these forges (release_feeds.py): GitHub's "latest release" JSON (Forgejo
+    # shares its shape) and GitLab's "latest release permalink". The forges
     # must agree on the newest tag; one that can't be reached is left out. The update
     # installs that release's signed renar_backend-<version>.tar.gz (tarball mode) or
     # moves a git checkout to its tag once the tag matches that tarball (git mode).

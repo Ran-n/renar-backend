@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/23 17:53:35.058052
++ Revised: 	2026/12/23 23:15:19.469944
 -->
 
 # Backlog
@@ -1014,8 +1014,8 @@ the header, and a test fails when a new one doesn't.
 
 **Added:** 2026-11-21 · Area: Repository
 **Why:** `~/.claude/memory/feedback_git_remotes.md` says repositories use
-`main`. This one uses `master` locally and on GitHub (`origin`), GitLab and
-Codeberg, while `CONTRIBUTING.md` (lines 65 and 68) already tells
+`main`. This one uses `master` locally and on GitHub (`origin`) and
+GitLab, while `CONTRIBUTING.md` (lines 65 and 68) already tells
 contributors to branch from and open pull requests against `main`. The
 self-update's git mode hard-codes the branch: `update_check.py`
 (`BRANCH = "master"`, line 62, and its docstring), and so do `docs/user-guide.md`
@@ -1092,7 +1092,7 @@ the app, a "Test account" badge next to the username tells other users it isn't 
 **Added:** 2026-11-29 · Area: tests, tooling
 **Why:** `~/.claude/memory/feedback_clean_code.md` ("Enforcement") and `feedback_tests.md` want linters and tests to
 fail CI on a violation. There is no `.github/workflows/` and no `.gitlab-ci.yml`: `ruff`, the suite and its 100 %
-coverage gate run only when someone remembers. (Codeberg stays without CI, `feedback_push_all_remotes.md`.)
+coverage gate run only when someone remembers.
 **Goal:** every push runs `ruff format --check`, `ruff check` and `uv run pytest -m "not security" --cov` on GitHub
 Actions and GitLab CI, and a failure shows on the commit.
 

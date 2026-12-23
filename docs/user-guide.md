@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/23 17:53:32.557730
++ Revised: 	2026/12/23 23:15:20.031391
 -->
 
 # User guide
@@ -389,7 +389,6 @@ request. They contain IP addresses and may contain usernames: remove those befor
 
 ## Help
 
-Open an issue on [GitHub](https://github.com/Ran-n/renar-backend/issues),
-[GitLab](https://gitlab.com/Ran-n/renar-backend/-/issues) or
-[Codeberg](https://codeberg.org/ran-n/renar-backend/issues); [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) says
+Open an issue on [GitHub](https://github.com/Ran-n/renar-backend/issues) or
+[GitLab](https://gitlab.com/Ran-n/renar-backend/-/issues); [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) says
 what to include.

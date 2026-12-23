@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/23 17:53:32.681853
++ Revised: 	2026/12/23 23:15:19.768258
 -->
 
 # Development guide
@@ -19,7 +19,6 @@ How to set up, change, test and release the server. New here? Read [Repository l
 |---|---|---|
 | GitHub | `https://github.com/Ran-n/renar-backend.git` | `git@github.com:Ran-n/renar-backend.git` |
 | GitLab | `https://gitlab.com/Ran-n/renar-backend.git` | `git@gitlab.com:Ran-n/renar-backend.git` |
-| Codeberg | `https://codeberg.org/ran-n/renar-backend.git` | `git@codeberg.org:ran-n/renar-backend.git` |
 
 The browser tests of [renar-frontend](https://github.com/Ran-n/renar-frontend) start this server from a sibling
 folder, so clone both side by side.
@@ -143,8 +142,8 @@ from a plain PowerShell/cmd shell.
 ## Releases and their signature
 
 A release attaches `renar_backend-<version>.tar.gz` (from `uv build
---sdist`), its `.b3` (`b3sum`) and its `.minisig` on GitHub, GitLab and
-Codeberg. Sign from the release's checkout; the signing key is decrypted in
+--sdist`), its `.b3` (`b3sum`) and its `.minisig` on GitHub and
+GitLab. Sign from the release's checkout; the signing key is decrypted in
 memory only:
 
 ```bash
