@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.215537
-Revised: 2026/12/14 23:41:42.380246
+Revised: 2026/12/23 02:06:29.636382
 
 Degraded paths of the cached settings/task-state readers and the TMDB/TVDB
 stores: a failed settings or task-state load (fall back, keep the last good
@@ -11,6 +11,7 @@ mid-loop, and the post-response episode sync failing or finding nothing.
 """
 
 import logging
+from types import SimpleNamespace
 
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
@@ -44,12 +45,21 @@ def _broken_session(*args, **kwargs):
     raise RuntimeError("database unreachable")
 
 
+def _freeze_site_settings_clock(monkeypatch) -> float:
+    """Stop site_settings' clock, so the 1-second negative cache can't run out
+    on a slow machine between two calls (seen with the disk saturated)."""
+    now = 1_000_000.0
+    monkeypatch.setattr(site_settings, "time", SimpleNamespace(time=lambda: now))
+    return now
+
+
 # ---------------------------------------------------------------------------
 # site_settings.current()
 # ---------------------------------------------------------------------------
 
 
 def test_site_settings_fall_back_to_config_defaults_when_never_loaded(client, monkeypatch, caplog):
+    _freeze_site_settings_clock(monkeypatch)
     monkeypatch.setattr(site_settings, "_cached", None)
     monkeypatch.setattr(site_settings, "_cache_ts", 0.0)
     monkeypatch.setattr(site_settings, "SessionLocal", _broken_session)
@@ -63,6 +73,7 @@ def test_site_settings_fall_back_to_config_defaults_when_never_loaded(client, mo
 
 
 def test_site_settings_failed_load_is_not_retried_within_the_failure_ttl(client, monkeypatch):
+    now = _freeze_site_settings_clock(monkeypatch)
     monkeypatch.setattr(site_settings, "_cached", None)
     monkeypatch.setattr(site_settings, "_cache_ts", 0.0)
     attempts = []
@@ -77,7 +88,7 @@ def test_site_settings_failed_load_is_not_retried_within_the_failure_ttl(client,
         site_settings.current()
     assert len(attempts) == 1  # the database is hit once, not once per call
 
-    monkeypatch.setattr(site_settings, "_cache_ts", site_settings.time.time() - 10)  # negative stamp expired
+    monkeypatch.setattr(site_settings, "_cache_ts", now - 10)  # negative stamp expired
     site_settings.current()
     assert len(attempts) == 2
 
