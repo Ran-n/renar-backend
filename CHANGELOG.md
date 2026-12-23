@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/23 21:18:17.419026
++ Revised: 	2026/12/23 21:54:52.168710
 -->
 
 # Changelog
@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Adding a title records how many Renar users had it and its TMDB vote count at that moment (nothing shows them yet)
 - Badges for watching: On air, Binge, Premiere night, Finale and the daily streak, in bronze, silver and gold, each announced by a notification. The shelf is public on the profile; tier progress and choosing which badges come first are premium. `badge-backfill` on the server awards what people had already earned, without telling them; a watch saved before it runs tells only what is new. The data export has them in `badges.json`, to keep: an import never gives a badge. Imported watches never count, and one account that fails does not stop the rest (new routes under `/badges`, and `GET /users/{id}/badges`)
 - The tests cover badge progress over several shows, where a later show with a smaller count changes nothing
+- `docs/user-guide.md` (installing, updating, backups, the admin panel, every command, troubleshooting), `docs/development.md` and `docs/api.md` hold what the README used to, and every document links to the others
 
 ### Changed
 - The license is now PBL v2.1; earlier releases stay under v2.0
@@ -29,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Deleting an account keeps other people's replies: a comment they replied to stays as an empty placeholder (`user_id` and `username` null in `GET /comments`) until the last reply beneath it goes. The Terms and the privacy policy say so
 - `alembic upgrade head` is needed: `comments.user_id` may be null (`5e2a9d74c1b8`), `media_items` gains `wanted_edition_id` (`8c3f1a6e2d97`), testers have their list and mark (`b41d7e29c5a0`), `media_items` and `titles` keep the counts at add (`2f7b9c4d1e65`), and badges have their tables (`6c1e8a3b5d92`)
 - The reviewer whitelist check (`social/reviewers.py`) and the picture size limits (`media/image_utils.py`) moved out of the routes, for the import to share
+- The README opens with what the server is and how to run your own; the technical detail moved to `docs/`
 
 ### Fixed
 - A tapped watch in an imported Renar export comes in as an imported one, so an edited file can't earn badges

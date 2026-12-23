@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/21 18:57:56.370303
-#+ Revised: 	2026/11/21 18:57:56.370303
+#+ Revised: 	2026/12/23 17:53:39.502377
 # ------------------------------------------------------------------------------
 
 # Nightly dump of the renar database on the prod VPS, run as root by
@@ -11,7 +11,7 @@
 # Writes /var/backups/renar/renar-<UTC date>.dump (pg_dump custom format) and
 # a .b3 (BLAKE3) next to it, then deletes dumps older than KEEP_DAYS. The off-host
 # copy (dumps + uploaded images) is pulled from the build PC by
-# `uv run backup-pull`; see README "Backups". A failure exits non-zero, so the
+# `uv run backup-pull`; see docs/user-guide.md "Backups". A failure exits non-zero, so the
 # unit shows in `systemctl --failed`.
 set -euo pipefail
 umask 077  # dumps hold every account: readable by postgres and root only

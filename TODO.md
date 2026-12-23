@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 15:00:39.595200
++ Revised: 	2026/12/23 17:53:36.345086
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **35** |
+| **19** | **34** |
 
 Next item number: 102
 
@@ -195,7 +195,7 @@ Update button updates and rolls back for real.
    tarball deploy (no git): the page installs release tarballs. The first
    release with the tarball updater has to be deployed by hand, since 0.20.0
    still carries the git-based one.
-5. Build PC: store the publish credentials per README "Build" (renar-frontend)
+5. Build PC: store the publish credentials per renar-frontend's `docs/development.md` "Build"
    for `api.dev.renar.app` (`api.renar.app` is stored): `<host>:api_token`
    and `<host>:admin_path`.
 6. One real update on prod across a release that adds a migration; one with
@@ -211,8 +211,8 @@ Update button updates and rolls back for real.
   `test_self_update.py` and `test_admin_update.py`.
 
 ### Docs
-- None, unless a step differs from README "Setting up admin sign-in" /
-  "Updating the server": then fix the README.
+- None, unless a step differs from `docs/user-guide.md` "Setting up admin
+  sign-in" / "Updating the server": then fix that guide.
 
 ### Done when
 - [ ] Both panels show the login page, and a live authenticator code signs in.
@@ -281,7 +281,7 @@ password and TOTP code stand between them and the panel. Prod
 Cloudflare's IP ranges (ufw rules), so Cloudflare can check who someone is
 before a request ever reaches the server. The code side is done:
 renar-frontend's `--publish` sends an Access service token when one is in
-the keyring (README "Build"). What is left is in Cloudflare's dashboard,
+the keyring (renar-frontend's `docs/development.md`). What is left is in Cloudflare's dashboard,
 which only the operator can do. After item 29.
 **Goal:** opening `https://api.renar.app/<ADMIN_PATH>` first shows
 Cloudflare's sign-in (a one-time code mailed to the operator's address); only
@@ -583,7 +583,7 @@ nowhere else that is known, but a key that was shown should be replaced.
 - None: no code. The checks in step 3 stand in.
 
 ### Docs
-- `README.md` deploy section, where it names how the legal site is deployed.
+- `docs/user-guide.md` update section, where it names how the legal site is deployed.
 
 ### Done when
 - [ ] The old key gets a 4xx from `GET /user`.
@@ -741,7 +741,7 @@ beforehand.
    prod without that answer (project memory "Ask before prod").
 2. Send the notice: an admin announcement in the app plus one mail per existing user through Brevo, in each user's
    language (all 5 locales).
-3. On the wipe day, run `uv run backup-pull` with the `--dest` folder the scheduled task uses (README backup section) and check that the new dump
+3. On the wipe day, run `uv run backup-pull` with the `--dest` folder the scheduled task uses (`docs/user-guide.md` "Backups") and check that the new dump
    reads with `pg_restore -l`. Also copy the uploaded images folder. Why: the only way back if something kept was
    wiped by mistake.
 4. Stop the backend service on the VPS (systemd) so no request writes during the wipe.
@@ -760,7 +760,7 @@ beforehand.
 
 ### Docs
 - `docs/release-1.0-wipe.sql`: the reviewed statement.
-- `README.md` backup section: name the final pre-1.0 dump.
+- `docs/user-guide.md` "Backups": name the final pre-1.0 dump.
 - Changelog for 1.0: "Removed all pre-release accounts and their data from the production database".
 - Project memory "Wipe the DB at 1.0": mark it done.
 
@@ -780,7 +780,7 @@ beforehand.
 
 **Copies for the backup (2026-12-02):** every renar key still waiting for KeePass is also in `~/Desktop/claudeshareme/renar-release-keys/` (admin, backend and frontend minisign keys, the admin keystore and its `.pass.gpg`). After saving them in KeePass, delete that folder as well (`shred -u ~/Desktop/claudeshareme/renar-release-keys/*`, then remove the folder).
 
-Code, tests and docs are done (`release_signature.py`, `release_sign.py`, `update_check.py`, README "Releases and
+Code, tests and docs are done (`release_signature.py`, `release_sign.py`, `update_check.py`, `docs/development.md` "Releases and
 their signature"), and the key pair is made: the signing key is encrypted at
 `~/.release-keys/renar-backend-release-signing.key.gpg` (checked byte-identical). Left for the owner: save both plain
 files, `~/.release-keys/renar-backend-release-signing.key` and `~/.release-keys/renar-backend-release-backup.key`, in
@@ -825,7 +825,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
    dependency through PyJWT? check `uv tree`; add it if not).
 3. `src/renar_backend/update_check.py`: `check()` requires the `.minisig` asset; `prepare()` fetches
    it, verifies it, then downloads and compares as today.
-4. The release step (the `/dbp` flow and `README.md`'s release section): sign the tarball after
+4. The release step (the `/dbp` flow and `docs/development.md`'s release section): sign the tarball after
    `uv build --sdist`, attach `.minisig` beside `.b3` on all three forges.
 5. `README.md`: publish the public key and the `minisign -Vm <file> -P <key>` command, as the
    standard requires.
@@ -1014,7 +1014,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - `tests/test_accounts*.py`: deleting alice removes her list, its saves; deleting bob removes his saves only.
 
 ### Docs
-- `README.md` "Endpoints": the new routes and `is_public`.
+- `docs/api.md`: the new routes and `is_public`.
 - `docs/design-decisions.md`: the entry in Implementation 9.
 - Changelog: "Lists can be public; other users can save a public list".
 
@@ -1049,7 +1049,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 3. `src/renar_backend/schemas/media.py` `LibraryEntryCreate` (line 101): optional `added_from` with a `kind` enum (list, review) and `id` (positive int); its validator refuses any other shape.
 4. `src/renar_backend/catalog/entry_snapshot.py` (item 94): not changed; `src/renar_backend/routers/media.py` `create_media` (line 435) and `_add_entry` resolve the source with `social/list_saves.py` (item 98) for lists and a new `social/review_source.py` (new) for reviews, then store the id.
 5. `src/renar_backend/routers/media.py` `refuse_wrong_type_fields` (already called in `create_media`): add the `added_from` checks alongside it, so every 422 for a bad body is in one place.
-6. Frontend contract: the field is optional, so existing clients keep working. Document it in `README.md`.
+6. Frontend contract: the field is optional, so existing clients keep working. Document it in `docs/api.md`.
 7. `docs/design-decisions.md`: "Where an add came from": one source, nullable, deleted-source safe, and why the source owner isn't stored.
 
 ### Tests
@@ -1067,7 +1067,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - `tests/test_media*.py` (existing): the add tests still pass without the field.
 
 ### Docs
-- `README.md`: `POST /media` line names `added_from`.
+- `docs/api.md`: `POST /media` line names `added_from`.
 - `docs/design-decisions.md`: the entry in Implementation 7.
 - Changelog: "Adding a title can say which list or review it came from".
 
@@ -1162,7 +1162,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 8. `src/renar_backend/users/accounts.py` `delete_account` (line 169) and the item 68 wipe list: `wrapped_results` and `user_wrapped_settings` are per-user data, so they are deleted with the account and listed in `docs/release-1.0-wipe.sql` (item 68).
 9. `src/renar_backend/wrapped/export` is not changed; item 89 decides whether an export restores Wrapped (it doesn't: it is derived).
 10. `docs/design-decisions.md`: "Wrapped": the windows, the local-year rule, the stored snapshot and its BCNF exception, the Year badge rule, the rank card premium gate, and "no 2026 Wrapped".
-11. `README.md`: the endpoints.
+11. `docs/api.md`: the endpoints.
 
 ### Tests
 - `tests/test_wrapped_windows.py` (unit): the preview opens 1 December and not 30 November; the full result opens 1 January; a `utc_offset_minutes` of +540 moves a watch at 23:30 UTC on 31 December into the next local year; NULL uses UTC.
@@ -1179,7 +1179,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 ### Docs
 - `docs/design-decisions.md`: the entry in Implementation 10.
 - `docs/badges-and-wrapped.md`: no change in this item.
-- `README.md`: the endpoints.
+- `docs/api.md`: the endpoints.
 - Changelog: "Wrapped: the year in numbers, previewed in December and complete after 31 December; the Year badge".
 
 ### Done when

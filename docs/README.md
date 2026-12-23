@@ -1,11 +1,17 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 13:30:58.253707
-+ Revised: 	2026/12/13 21:26:04.376871
++ Revised: 	2026/12/23 17:53:36.541079
 -->
 
 # Docs
 
+[README](../README.md)
+
+- [user-guide.md](user-guide.md) — installing, updating, backing up and
+  administering a server, with every server command.
+- [development.md](development.md) — setting up, testing and releasing.
+- [api.md](api.md) — every endpoint.
 - [environment-variables.md](environment-variables.md) — what every `.env`
   setting does, grouped by area (core, external APIs, storage, admin,
   anti-abuse).
@@ -21,7 +27,3 @@
   [terms-of-service.md](terms-of-service.md) /
   [terminos-del-servicio.es.md](terminos-del-servicio.es.md) — the legal
   texts users accept, in English and Spanish.
-
-For setup, running the server, updating it (the admin panel's Server
-Update page and the manual commands) and the endpoint list, see the
-[top-level README](../README.md).

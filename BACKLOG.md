@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/23 15:00:38.899847
++ Revised: 	2026/12/23 17:53:35.058052
 -->
 
 # Backlog
@@ -14,7 +14,7 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **35** |
+| **19** | **34** |
 
 Next backlog number: 41
 
@@ -48,7 +48,6 @@ Next backlog number: 41
 - [B30. Choose a source-tree skeleton for Python FastAPI backends and move to it](#b30-choose-a-source-tree-skeleton-for-python-fastapi-backends-and-move-to-it)
 - [B31. Add the file header to the 48 files that lack it](#b31-add-the-file-header-to-the-48-files-that-lack-it)
 - [B32. Rename the default branch from `master` to `main` on every forge](#b32-rename-the-default-branch-from-master-to-main-on-every-forge)
-- [B33. Rewrite the README as a landing page](#b33-rewrite-the-readme-as-a-landing-page)
 - [B35. Warn when the server's own address is listed as a Turnstile dev hostname](#b35-warn-when-the-servers-own-address-is-listed-as-a-turnstile-dev-hostname)
 - [B36. Count only recent episodes as new on Home](#b36-count-only-recent-episodes-as-new-on-home)
 - [B37. Mark test accounts and keep them apart from real users](#b37-mark-test-accounts-and-keep-them-apart-from-real-users)
@@ -828,7 +827,7 @@ the shape the code parses.
 - Found by the standards audit (former item 38).
 - Needs the API keys from `.env`; skip with a clear reason when a key is
   missing, never pass silently. Add `live` to `addopts`' exclusions and to
-  `pyproject.toml`'s `markers`, and list the command in `README.md`'s Tests.
+  `pyproject.toml`'s `markers`, and list the command in `docs/development.md`'s Tests.
 - Brevo: use its account/sender endpoint, not a real send. Turnstile: the
   documented always-pass test secret.
 
@@ -1019,7 +1018,7 @@ the header, and a test fails when a new one doesn't.
 Codeberg, while `CONTRIBUTING.md` (lines 65 and 68) already tells
 contributors to branch from and open pull requests against `main`. The
 self-update's git mode hard-codes the branch: `update_check.py`
-(`BRANCH = "master"`, line 62, and its docstring), and so do `README.md`
+(`BRANCH = "master"`, line 62, and its docstring), and so do `docs/user-guide.md`
 (lines 35, 38, 68, 245) and `docs/environment-variables.md`
 (`UPDATE_RELEASE_URL` row).
 **Goal:** `main` is the default branch everywhere, the self-update follows
@@ -1032,32 +1031,6 @@ self-update's git mode hard-codes the branch: `update_check.py`
   one-click update refuses. renar-frontend may need the same; check it.
 - `docs/design-decisions.md` "Self-update: git checkouts fast-forward" says
   `origin/master` (lines 1155-1172).
-
-## B33. Rewrite the README as a landing page
-
-**Added:** 2026-11-21 · Area: Docs
-**Why:** `~/.claude/memory/reference_readme_layout.md` sets the README
-layout for every repo: a centred header with logo and tagline, a primary
-call to action, a few badges, the main sections in public-first order
-(adapted for a server: "Install on a server" in place of a download
-table), technical material lower down, the License line with its version,
-and Breren's original logo (`breren-logo.svg`) in the footer; every
-`docs/*.md` starts with a links line to the others. `README.md` today
-opens with `# Renar Backend` and goes straight into Setup, Run, HTTPS,
-Endpoints (a long list), Tests and License, with no header block, badges,
-FAQ, contents line or footer.
-**Goal:** a README that tells a visitor what the Renar backend is and how
-to run their own in its first screen, with the developer material kept
-below and in `docs/`.
-
-### Notes
-- Found by the standards audit (former item 38).
-- The rule is "on trial" (tested first on Orin); check it is still current
-  before promoting.
-- The Endpoints list can move to `docs/` (or the OpenAPI schema when
-  `ENABLE_DOCS=true`).
-- Copy `breren-logo.svg` unchanged from the `breren` repo's
-  `public/icons/` into the repo's own assets.
 
 ## B35. Warn when the server's own address is listed as a Turnstile dev hostname
 

@@ -1,10 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/15 08:33:53.631181
++ Revised: 	2026/12/23 17:53:37.032322
 -->
 
 # Anti-abuse system
+
+[README](../README.md) · [User guide](user-guide.md) · [Development guide](development.md) · [API reference](api.md) · [Environment variables](environment-variables.md) · **Anti-abuse** · [Design decisions](design-decisions.md) · [Data safety audit](data-safety-audit.md)
 
 Implemented in `src/renar_backend/users/security.py`, wired in as middleware in
 `main.py`. This exists because the API is exposed to the open internet and
@@ -240,7 +242,7 @@ reaches the server. The APK upload (`uv run build apk --split --publish` in
 renar-frontend) can't read mail, so it sends a service token
 (`renar-apk-publish`, Access → Service credentials) that a second policy
 (action Service Auth) lets through; its two halves live in the build PC's
-keyring (renar-frontend README, "Build").
+keyring (renar-frontend's development guide, "Build").
 
 The server checks Access's work when `CF_ACCESS_TEAM_DOMAIN` and
 `CF_ACCESS_AUD` are set ([environment-variables.md](environment-variables.md#admin-panel)):

@@ -1,10 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/15 15:46:15.317845
++ Revised: 	2026/12/23 17:53:39.140757
 -->
 
 # Environment variables
+
+[README](../README.md) · [User guide](user-guide.md) · [Development guide](development.md) · [API reference](api.md) · **Environment variables** · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md) · [Data safety audit](data-safety-audit.md)
 
 All settings live in `.env` (copy `.env.example` to start) and are read by
 `src/renar_backend/config.py`. Most variables have a safe default baked

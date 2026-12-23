@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/30 21:53:46.489587
-#+ Revised: 	2026/12/23 15:00:41.582479
+#+ Revised: 	2026/12/23 17:53:39.283157
 # ------------------------------------------------------------------------------
 
 [project]
@@ -169,7 +169,7 @@ patch = ["subprocess"]
 
 [tool.coverage.report]
 # Gated on a full run, which also measures the integration tests' live
-# server: `uv run pytest -m "not security" --cov` (see README.md's Tests).
+# server: `uv run pytest -m "not security" --cov` (see docs/development.md, Tests).
 # Not in addopts, so running one test file isn't held to the floor. Never
 # lower fail_under: test new code, or delete it if it can't run.
 fail_under = 100
