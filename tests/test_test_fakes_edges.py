@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/11 22:11:36.185046
-Revised: 2026/12/15 18:39:38.917536
+Revised: 2026/12/23 16:13:26.431015
 
 The test-only upstream fakes answer every path they don't know with a 404, and the test server wires the TMDB
 fake in only when ITEST_FAKE_TMDB=1: the edges test_test_tmdb.py and test_test_upstreams.py don't reach.
@@ -81,7 +81,7 @@ def test_the_test_server_wires_the_tmdb_fake_only_when_asked(monkeypatch, flag, 
     _test_server._install_fake_upstreams()
     for name in ("_register_schema_route", "_register_user_routes", "_register_library_routes"):
         monkeypatch.setattr(_test_server, name, lambda *a: None)
-    for name in ("_register_review_routes", "_register_authenticator_routes"):
+    for name in ("_register_review_routes", "_register_authenticator_routes", "_register_tester_route"):
         monkeypatch.setattr(_test_server, name, lambda *a: None)
     _test_server._register_test_routes(None, "schema")
     assert calls == (["upstreams", "install", "routes"] if wired else ["upstreams"])
