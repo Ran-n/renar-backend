@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/24 19:16:43.488829
-Revised: 2026/12/24 19:16:43.488829
+Revised: 2026/12/24 22:16:50.236660
 
 What the server keeps in memory from one request to the next, forgotten between tests (conftest.py, _fresh_db).
 
@@ -18,6 +18,7 @@ def _reset_outside_caches() -> None:
     from renar_backend.openlibrary import openlibrary_api, openlibrary_http
     from renar_backend.routers import catalog_images
     from renar_backend.tmdb import tmdb_http, watch_providers
+    from renar_backend.tvdb import tvdb_http
     from renar_backend.wikidata import wikidata_http
 
     wikidata_http._cache.clear()
@@ -28,16 +29,20 @@ def _reset_outside_caches() -> None:
     openlibrary_http._cache.clear()
     openlibrary_api._editions_cache.clear()
     watch_providers._cached = None
+    tvdb_http._token = None
+    tvdb_http._token_expiry = tvdb_http._login_failed_until = 0.0
 
 
 def _reset_marks_by_id() -> None:
-    """Marks of work going on and of recent attempts, kept in memory by account,
+    """Open event streams, and marks of work going on and of recent attempts, kept in memory by account,
     decision or title id. Ids restart at 1 in every test, so one left behind
     would refuse the next test's own send, import or sign-in."""
+    from renar_backend import events
     from renar_backend.moderation import decisions
     from renar_backend.routers import catalog_adaptations, imports
     from renar_backend.users import email_confirmation, login_challenge, renar_import, security, tvtime_import
 
+    events._subscribers.clear()
     decisions._claims.clear()
     catalog_adaptations._refreshing.clear()
     imports._claimed_users.clear()
@@ -47,6 +52,16 @@ def _reset_marks_by_id() -> None:
     login_challenge._spent.clear()
     security._login_failures_by_key.clear()
     security._login_failures_by_account.clear()
+
+
+def _reset_once_per_process() -> None:
+    """What the server says or does once and then remembers: warned proxies, the last notice run, strike clean-ups."""
+    from renar_backend import legal_notices
+    from renar_backend.users import proxy_networks, security
+
+    proxy_networks._warned_peers.clear()
+    legal_notices.last_outcome = None
+    security._last_strike_cleanup = 0.0
 
 
 def reset() -> None:
@@ -73,6 +88,7 @@ def reset() -> None:
     svc._auth_failures.clear()
     _reset_outside_caches()
     _reset_marks_by_id()
+    _reset_once_per_process()
     # Temp bans queued by a failed admin sign-in (users/security.py) wait in a
     # module-level dict for the next AbuseGuardMiddleware to pick up; a test
     # building its own guarded app would inherit an earlier test's ban. The

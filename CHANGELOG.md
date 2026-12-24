@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 21:52:41.701082
++ Revised: 	2026/12/24 22:16:50.208348
 -->
 
 # Changelog
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
 - The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
-- Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: sends, imports and sign-in attempts in progress), so the order the tests run in no longer matters to them
+- Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: open event streams, sends, imports and sign-in attempts in progress, the TVDB sign-in), so the order the tests run in no longer matters to them
 - The tests wait up to two minutes for a database connection, a thread or a child process, so a busy computer no longer fails them; the server still gives up on a connection after 5 seconds
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
