@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 20:21:42.059662
+Revised: 2026/12/24 21:52:41.555295
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -647,7 +647,18 @@ def test_turnstile_widget_csp_allows_cloudflare_script():
     csp = r.headers["Content-Security-Policy"]
     assert "https://challenges.cloudflare.com" in csp
     assert "'unsafe-inline'" in csp
-    assert "frame-ancestors 'none'" in csp
+
+
+def test_only_the_turnstile_widget_may_be_framed():
+    """The app shows the widget page inside its sign-up screen; framing any other page is refused."""
+    client = make_headers_client()
+    widget = client.get("/auth/turnstile-widget/some-session")
+    assert "X-Frame-Options" not in widget.headers
+    assert widget.headers["Content-Security-Policy"].endswith("frame-ancestors *")
+    for path in ("/", "/titles"):
+        other = client.get(path)
+        assert other.headers["X-Frame-Options"] == "DENY"
+        assert other.headers["Content-Security-Policy"].endswith("frame-ancestors 'none'")
 
 
 # ---------------------------------------------------------------------------

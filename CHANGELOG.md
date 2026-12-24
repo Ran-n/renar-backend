@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 20:26:49.450752
++ Revised: 	2026/12/24 21:52:41.701082
 -->
 
 # Changelog
@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
 
 ### Changed
+- The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
 - The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
 - Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: sends, imports and sign-in attempts in progress), so the order the tests run in no longer matters to them
 - The tests wait up to two minutes for a database connection, a thread or a child process, so a busy computer no longer fails them; the server still gives up on a connection after 5 seconds

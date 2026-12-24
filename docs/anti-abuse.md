@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/23 17:53:37.032322
++ Revised: 	2026/12/24 22:02:54.894621
 -->
 
 # Anti-abuse system
@@ -218,7 +218,9 @@ holds a copy of active bans in memory.
   policy scoped to `ADMIN_PATH` since that panel is server-rendered HTML. The
   Turnstile widget page and the web account-deletion page
   (`/auth/account-deletion`: its own inline style and a form posting to
-  itself, no scripts) each get their own narrow policy.
+  itself, no scripts) each get their own narrow policy. The widget page is also
+  the only one another page may frame: the app shows it inside its sign-up
+  screen, and it has no session or action worth clickjacking.
 - **Picture budget** (`media/fetch_budget.py`) — `/images/...` (the catalog's
   pictures) is public and stores every image it fetches, so each IP may make it fetch
   at most 2000 images it doesn't have yet per hour (`IMAGE_FETCHES_PER_HOUR`

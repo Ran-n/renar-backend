@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/15 08:33:53.521835
+Revised: 2026/12/24 21:52:40.612991
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -852,7 +852,10 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     Turnstile widget page (users/turnstile.py's widget_html) is also
     server-rendered HTML — it needs its own inline <style>/<script> plus
     Cloudflare's own https://challenges.cloudflare.com script and iframe —
-    so it gets a third, narrowly-scoped CSP; the account-deletion page
+    so it gets a third, narrowly-scoped CSP, and it alone may be framed: the
+    app shows it inside its own sign-up screen, whose origin differs per
+    platform, and the page has no session or action worth clickjacking. The
+    account-deletion page
     (routers/auth.py) is server-rendered HTML too and gets a fourth. Every
     other route is JSON-only and gets the strict `default-src 'none'`.
 
@@ -883,12 +886,13 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
             )
         elif request.url.path.startswith("/auth/turnstile-widget/"):
             response.headers["Referrer-Policy"] = "no-referrer"
+            del response.headers["X-Frame-Options"]
             response.headers["Content-Security-Policy"] = (
                 "default-src 'none'; style-src 'unsafe-inline'; "
                 "script-src 'unsafe-inline' https://challenges.cloudflare.com; "
                 "frame-src https://challenges.cloudflare.com; "
                 "connect-src 'self' https://challenges.cloudflare.com; "
-                "frame-ancestors 'none'"
+                "frame-ancestors *"
             )
         elif request.url.path == "/auth/account-deletion":
             # The web deletion page Google Play links to: its own inline
