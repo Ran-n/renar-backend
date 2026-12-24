@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/24 11:34:40.161817
++ Revised: 	2026/12/24 14:09:12.110958
 -->
 
 # Development guide
@@ -83,9 +83,14 @@ pre-push hook runs it on the pushed commit, in a clean clone with a throwaway
 PostgreSQL server, and refuses the push if it fails. No forge runs it.
 
 ```bash
-bash scripts/ci.sh         # format, lint and the default test run
+bash scripts/ci.sh         # format, lint and the default test run without tests/test_migration_*.py
 bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
 ```
+
+The whole default run took 54 minutes on the dev PC while other builds kept it
+busy, so its slowest group, the tests of single migrations, runs only in `full`.
+Run it yourself after touching a migration: `uv run pytest tests/test_migration*.py -n 4`.
+`tests/test_migrations.py`, which replays every migration, stays in both.
 
 The default test run alone:
 

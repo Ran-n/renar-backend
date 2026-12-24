@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 11:36:33.593707
++ Revised: 	2026/12/24 14:01:01.632180
 -->
 
 # Changelog
@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
 
 ### Changed
+- The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 
 ### Removed

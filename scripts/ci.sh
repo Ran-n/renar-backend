@@ -2,17 +2,18 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/24 11:34:40.105320
+#+ Revised: 	2026/12/24 14:09:12.022361
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
 #
-#   scripts/ci.sh        lint and the default test run
+#   scripts/ci.sh        lint and the default test run, without the tests of single migrations
 #   scripts/ci.sh full   before a release: lint, every test under the 100% coverage gate, the timing tests alone,
 #                        then the security scan (needs the network)
 #
 # The database: the tests' own default (docs/development.md), or, when RENAR_TEST_DATABASE_URL is set, the throwaway
-# server whose administrator it names, as the hook does; the tests' account is made there. PYTEST_WORKERS sets how many run side by side (default 4: each holds a full copy of the app).
+# server whose administrator it names, as the hook does; the tests' account is made there.
+# PYTEST_WORKERS sets how many run side by side (default 4: each holds a full copy of the app).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
@@ -56,7 +57,8 @@ fi
 check format uv run --no-sync ruff format --check
 check lint uv run --no-sync ruff check
 if [[ "$mode" == quick ]]; then
-    check tests uv run --no-sync pytest -q -n "$workers"
+    # The slowest group. tests/test_migrations.py stays: it replays every migration and compares the result with the models.
+    check tests uv run --no-sync pytest -q -n "$workers" --ignore-glob='*/test_migration_*.py'
 else
     check "tests with coverage" uv run --no-sync pytest -q -m "not security and not timing" --cov -n "$workers"
     check timing uv run --no-sync pytest -q -m timing -n 0

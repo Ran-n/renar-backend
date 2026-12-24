@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/15 13:36:12.713972
+Revised: 2026/12/24 14:01:01.680593
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -67,6 +67,11 @@ from renar_backend.config import settings  # noqa: E402 after the test environme
 from renar_backend.database import Base, SessionLocal, engine  # noqa: E402 after the test environment above is set
 from renar_backend.main import app  # noqa: E402 after the test environment above is set
 from renar_backend.models import User  # noqa: E402 after the test environment above is set
+
+# Every registration and sign-in hashes a few times, at about 0.27 s each with bcrypt's real cost: half of the
+# suite's time. Its cheapest cost checks the same code.
+_REAL_GENSALT = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _REAL_GENSALT(4, prefix)
 
 # Own the schema (an advisory lock held until this process ends) before
 # making it, then clear what killed runs left; a run in another window holds
