@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 08:57:18.153451
++ Revised: 	2026/12/24 11:34:40.201472
 -->
 
 # Changelog
@@ -11,6 +11,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- `scripts/ci.sh` holds the checks that run before every push to `master`, and `scripts/ci.sh full` the ones before a release
+- `ruff` is locked at 0.12.3, so every machine lints with the same version
 
 ### Changed
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23

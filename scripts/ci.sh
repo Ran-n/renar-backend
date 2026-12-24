@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/24 11:33:52.794550
+#+ Revised: 	2026/12/24 11:34:40.105320
+# ------------------------------------------------------------------------------
+
+# The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
+#
+#   scripts/ci.sh        lint and the default test run
+#   scripts/ci.sh full   before a release: lint, every test under the 100% coverage gate, the timing tests alone,
+#                        then the security scan (needs the network)
+#
+# The database: the tests' own default (docs/development.md), or, when RENAR_TEST_DATABASE_URL is set, the throwaway
+# server whose administrator it names, as the hook does; the tests' account is made there. PYTEST_WORKERS sets how many run side by side (default 4: each holds a full copy of the app).
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+mode="${1:-quick}"
+case "$mode" in quick | full) ;; *) echo "usage: scripts/ci.sh [full]" >&2; exit 2 ;; esac
+workers="${PYTEST_WORKERS:-4}"
+
+results=()
+failed=0
+check() { # check <name> <command...>
+    local name="$1" started=$SECONDS outcome=ok
+    shift
+    echo "== $name: $*"
+    "$@" || { outcome=FAILED; failed=1; }
+    results+=("$name: $outcome ($((SECONDS - started)) s)")
+}
+
+uv sync --locked || exit 1
+
+# The suite runs as `reska`, an account that owns its database and nothing else: a superuser owns pg_catalog too, and
+# the ownership check before a migration would find nothing to refuse.
+if [[ -n "${RENAR_TEST_DATABASE_URL:-}" ]]; then
+    RENAR_TEST_DATABASE_URL="$(
+        uv run --no-sync python - <<'PY'
+import os
+
+import psycopg
+from sqlalchemy.engine import make_url
+
+server = make_url(os.environ["RENAR_TEST_DATABASE_URL"].replace("postgres://", "postgresql://", 1))
+with psycopg.connect(server.render_as_string(hide_password=False), autocommit=True) as conn:
+    conn.execute("CREATE ROLE reska LOGIN PASSWORD 'reska'")
+    conn.execute("CREATE DATABASE reska OWNER reska")
+print(f"postgresql+psycopg://reska:reska@{server.host}:{server.port}/reska")
+PY
+    )" || exit 1
+    RENAR_TEST_DATABASE_URL="${RENAR_TEST_DATABASE_URL%$'\r'}"
+    export RENAR_TEST_DATABASE_URL
+fi
+
+check format uv run --no-sync ruff format --check
+check lint uv run --no-sync ruff check
+if [[ "$mode" == quick ]]; then
+    check tests uv run --no-sync pytest -q -n "$workers"
+else
+    check "tests with coverage" uv run --no-sync pytest -q -m "not security and not timing" --cov -n "$workers"
+    check timing uv run --no-sync pytest -q -m timing -n 0
+    check security uv run --no-sync pytest -q -m security
+fi
+
+printf '%s\n' "== results" "${results[@]}"
+exit "$failed"

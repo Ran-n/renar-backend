@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/24 09:05:16.831452
++ Revised: 	2026/12/24 11:34:40.275755
 -->
 
 # Backlog
@@ -14,7 +14,7 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **20** | **34** |
+| **19** | **34** |
 
 Next backlog number: 41
 

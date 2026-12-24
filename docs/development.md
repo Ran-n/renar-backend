@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/23 23:15:19.768258
++ Revised: 	2026/12/24 11:34:40.161817
 -->
 
 # Development guide
@@ -77,6 +77,17 @@ migration on an empty schema and fails if the result differs from the
 models or from the triggers `create_all()` installs.
 
 ## Tests
+
+`scripts/ci.sh` must pass before a push to `master`. On the maintainer's PC a git
+pre-push hook runs it on the pushed commit, in a clean clone with a throwaway
+PostgreSQL server, and refuses the push if it fails. No forge runs it.
+
+```bash
+bash scripts/ci.sh         # format, lint and the default test run
+bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
+```
+
+The default test run alone:
 
 ```powershell
 uv run pytest
