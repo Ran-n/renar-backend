@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/23 23:15:19.600622
++ Revised: 	2026/12/24 00:47:30.302061
 -->
 
 # TODO
@@ -603,6 +603,10 @@ approves it or asks for changes; (2) deploy to prod (asks first); (3) the owner 
 **Why:** new Terms and a new privacy policy went live on 2026-11-23 (<https://renar.app/terms/> and `/privacy/`). Both
 say users are told about material changes; the privacy policy says in the app or by e-mail, before they take effect.
 Nobody was told: people who signed up before that day were never asked or informed.
+Both texts changed again and went live on 2026-12-23 with 0.32.0 (badges, the tester mark, what an import reads, replies
+that stay when an account is deleted), also without a notice. `DOCUMENT_DATE` in `legal_notices.py` still says
+2026-11-23, so as it is, accounts made between the two dates would not be told, and the notice doesn't name those
+changes. Settle both before the owner approves the text.
 **Goal:** everyone who had an account before that day has been told in the app and by e-mail, with the links.
 
 ### Behaviour
@@ -710,13 +714,14 @@ beforehand.
 - Done once, as its own step of the 1.0 release, after the 1.0 backend is deployed and before the 1.0 apps are
   published (the release gate holds the in-app updater and stores until prod is ready).
 - Users who exist on prod when 1.0 is planned get told at least 7 days before the wipe, by mail and in the app, that
-  their account and data will be removed, and that "Export my data" keeps a copy for them. Why 7 days: enough to see
+  their account and data will be removed, and that "Export my data" keeps a copy for them. The notice must also say
+  that importing that copy later brings back no badges and no streak: the file can be edited, so an import never gives any. Why 7 days: enough to see
   the notice and export; there are only a few, mostly test, accounts.
 - Wiped: every user and everything that hangs off one (`users`, `episode_watches`, `watch_events`, `season_ratings`,
   `episode_custom_stills`, `follows`, `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`,
   `review_reports`, `review_whitelist`, `comments`, `comment_likes`, `comment_reports`, `notifications`,
   `import_jobs`, `export_jobs`, `invite_codes`, `email_confirmation_codes`, `login_events`, `released_usernames`,
-  `moderation_decisions`, `tester_invites`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
+  `moderation_decisions`, `tester_invites`, `user_badges`, `user_streaks`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
   stats (`endpoint_stats`, `request_days`), `app_counters` reset, and the uploaded user images and stored exports on
   disk.
 - The closed-test testers keep their thank-you: they were promised lifetime premium and the tester mark (owner,
