@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 14:33:20.294880
-Revised: 2026/12/23 13:24:53.777049
+Revised: 2026/12/24 11:36:01.253004
 
 Opt-in server for integration tests that need the real app reachable over
 real HTTP, not the in-process ASGI transport TestClient uses: this repo's
@@ -223,6 +223,30 @@ def _write_next_episode(item_id: int, q: _NextEpisode) -> bool:
         db.close()
 
 
+def _write_episodes(item_id: int, seasons: list[int]) -> bool:
+    """Give the entry's title a catalog of episodes, ``seasons`` holding each season's size; False when the entry
+    doesn't exist. The title must have none yet."""
+    from renar_backend.database import SessionLocal
+    from renar_backend.models import Episode, LibraryEntry
+
+    db = SessionLocal()
+    try:
+        entry = db.get(LibraryEntry, item_id)
+        if entry is None:
+            return False
+        db.add_all(
+            Episode(title_id=entry.title_id, season=season, episode_number=number)
+            for season, size in enumerate(seasons, 1)
+            for number in range(1, size + 1)
+        )
+        entry.title_ref.total_episodes = sum(seasons)
+        entry.title_ref.total_seasons = len(seasons)
+        db.commit()
+        return True
+    finally:
+        db.close()
+
+
 def _register_library_routes(app: FastAPI) -> None:
     from renar_backend.database import SessionLocal
     from renar_backend.models import Notification
@@ -257,6 +281,11 @@ def _register_library_routes(app: FastAPI) -> None:
         # Writing it directly here is the same TMDB-free shortcut, for E2E
         # tests driving the real UI instead of the backend test client.
         return {"ok": _write_next_episode(item_id, q)}
+
+    @app.post("/_itest/set_episodes/{item_id}", include_in_schema=False)
+    def _set_episodes(item_id: int, seasons: list[int]) -> dict:
+        # The episode catalog is synced from TMDB too; without it a show has no next episode and no season progress.
+        return {"ok": _write_episodes(item_id, seasons)}
 
 
 def _register_review_routes(app: FastAPI) -> None:

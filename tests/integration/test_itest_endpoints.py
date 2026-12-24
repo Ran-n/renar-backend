@@ -2,12 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:45.656080
-Revised: 2026/12/23 13:24:54.115926
+Revised: 2026/12/24 11:36:01.289334
 
 The live test server's own `_itest/*` shortcuts (_test_server.py). Both this
 repo's integration suite and renar-frontend's lean on them for state no real
 API can reach yet (email confirmation, premium, reviewer whitelist, seeded
-notifications, next-episode data, an authenticator and its codes, a role),
+notifications, next-episode data, episode catalogs, an authenticator and its codes, a role),
 so a shortcut that silently stopped working would make every downstream test
 that uses it lie. Each one is checked for its visible effect through the real
 API, plus its
@@ -110,6 +110,23 @@ def test_set_next_episode_feeds_upcoming(http_client, live_server):
 def test_set_next_episode_unknown_item(http_client):
     r = http_client.post("/_itest/set_next_episode/2147483647", params={"days_until": 1})
     assert r.json() == {"ok": False}
+
+
+def test_set_episodes_gives_a_show_its_next_episode_and_totals(http_client, live_server):
+    _, headers = _new_user(http_client, live_server)
+    show = http_client.post(
+        "/media", json={"title": "Itest Seasons", "media_type": "tv_show", "status": "watching"}, headers=headers
+    ).json()
+    assert http_client.post(f"/_itest/set_episodes/{show['id']}", json=[2, 5]).json() == {"ok": True}
+    watched = {"current_season": 2, "current_episode": 1}
+    assert http_client.patch(f"/media/{show['id']}", json=watched, headers=headers).status_code == 200
+    item = http_client.get(f"/media/{show['id']}", headers=headers).json()
+    assert (item["next_season"], item["next_episode"], item["next_season_total_episodes"]) == (2, 2, 5)
+    assert (item["total_seasons"], item["total_episodes"]) == (2, 7)
+
+
+def test_set_episodes_unknown_item(http_client):
+    assert http_client.post("/_itest/set_episodes/2147483647", json=[1]).json() == {"ok": False}
 
 
 def _password_step(http_client, username: str):
