@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/24 14:09:12.110958
++ Revised: 	2026/12/24 15:00:14.041632
 -->
 
 # Development guide
@@ -83,7 +83,7 @@ pre-push hook runs it on the pushed commit, in a clean clone with a throwaway
 PostgreSQL server, and refuses the push if it fails. No forge runs it.
 
 ```bash
-bash scripts/ci.sh         # format, lint and the default test run without tests/test_migration_*.py
+bash scripts/ci.sh         # format, lint and the default test run without tests/test_migration_*.py, up to the first failure
 bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
 ```
 

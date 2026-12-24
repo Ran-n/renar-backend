@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 14:01:01.632180
++ Revised: 	2026/12/24 15:00:29.167986
 -->
 
 # Changelog
@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
-- `scripts/ci.sh` holds the checks that run before every push to `master`, and `scripts/ci.sh full` the ones before a release
+- `scripts/ci.sh` holds the checks that run before every push to `master`, up to the first failure, and `scripts/ci.sh full` the ones before a release
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
 
 ### Changed
