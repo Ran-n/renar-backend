@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 19:16:43.552807
+Revised: 2026/12/24 19:54:02.378653
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -87,10 +87,11 @@ bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _REAL_GENSALT(4, prefix)
 
 
 @event.listens_for(engine, "do_connect")
-def _wait_longer_for_the_database(_dialect, _record, _cargs, cparams) -> None:
+def _wait_longer_for_the_database(*connection) -> None:
     """The server gives up on a new connection after 5 seconds (database.py). Every test opens new ones, and on a
     busy PC Postgres can take longer than that to start the process behind each."""
-    cparams["connect_timeout"] = 120
+    *_, parameters = connection
+    parameters["connect_timeout"] = 120
 
 
 # Own the schema (an advisory lock held until this process ends) before

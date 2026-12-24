@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/24 16:10:02.698339
+#+ Revised: 	2026/12/24 19:54:02.422624
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -56,6 +56,11 @@ fi
 
 check format uv run --no-sync ruff format --check
 check lint uv run --no-sync ruff check
+check "size limits" uv run --no-sync pytest -q tests/test_code_limits.py
+if ((failed)); then # seconds so far: the long run would only repeat the refusal
+    printf '%s\n' "== results" "${results[@]}"
+    exit 1
+fi
 if [[ "$mode" == quick ]]; then
     # -x: a broken push is refused at its first failure, with the test's name, not at the end of a long run.
     # --maxschedchunk: each worker otherwise takes hundreds of tests at once and finishes them before it stops.

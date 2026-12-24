@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/24 15:00:14.041632
++ Revised: 	2026/12/24 19:54:02.478788
 -->
 
 # Development guide
@@ -87,6 +87,7 @@ bash scripts/ci.sh         # format, lint and the default test run without tests
 bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
 ```
 
+Format, lint and the size limits run first, and a failure there ends the run.
 The whole default run took 54 minutes on the dev PC while other builds kept it
 busy, so its slowest group, the tests of single migrations, runs only in `full`.
 Run it yourself after touching a migration: `uv run pytest tests/test_migration*.py -n 4`.
