@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/24 15:00:13.935116
+#+ Revised: 	2026/12/24 16:10:02.698339
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -58,8 +58,9 @@ check format uv run --no-sync ruff format --check
 check lint uv run --no-sync ruff check
 if [[ "$mode" == quick ]]; then
     # -x: a broken push is refused at its first failure, with the test's name, not at the end of a long run.
+    # --maxschedchunk: each worker otherwise takes hundreds of tests at once and finishes them before it stops.
     # Left out is the slowest group. tests/test_migrations.py stays: it replays every migration and compares the result with the models.
-    check tests uv run --no-sync pytest -q -x -n "$workers" --ignore-glob='*/test_migration_*.py'
+    check tests uv run --no-sync pytest -q -x --maxschedchunk 4 -n "$workers" --ignore-glob='*/test_migration_*.py'
 else
     check "tests with coverage" uv run --no-sync pytest -q -m "not security and not timing" --cov -n "$workers"
     check timing uv run --no-sync pytest -q -m timing -n 0

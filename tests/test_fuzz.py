@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:42:31.539562
-Revised: 2026/12/14 03:52:47.841309
+Revised: 2026/12/24 16:10:02.816722
 
 Fuzz tests (hypothesis): throw a wide range of malformed/random input at a
 few request-parsing endpoints and assert the server never 500s — a 4xx
@@ -23,7 +23,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
-from hypothesis import HealthCheck, assume, given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from renar_backend.database import SessionLocal
@@ -33,10 +33,7 @@ from renar_backend.routers.admin.users import PREMIUM_FOREVER
 
 pytestmark = pytest.mark.fuzz
 
-# deadline=None: these hit a real Postgres schema through TestClient, and
-# per-example timing varies enough (connection setup, first-query warmup)
-# that a wall-clock deadline flakes on timing, not correctness.
-_fuzz_settings = settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+_fuzz_settings = settings(max_examples=50)
 
 # BMP text including the codepoints most likely to trip something up at the
 # DB layer or in string handling — NUL and other C0 controls — but not lone

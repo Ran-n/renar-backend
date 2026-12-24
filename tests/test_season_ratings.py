@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:44.159221
-Revised: 2026/12/10 20:23:07.859384
+Revised: 2026/12/24 16:10:02.913514
 
 Season completeness: a season is complete once every aired episode of it is watched.
 """
@@ -22,7 +22,7 @@ from _season_helpers import (
     _watch,
     make_show,
 )
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from renar_backend.catalog.progress import completed_seasons, season_is_complete
@@ -111,9 +111,6 @@ def test_completed_seasons_lists_every_finished_season_in_order(client, show):
 
 
 @pytest.mark.property
-# deadline=None: each example writes to a real Postgres schema, and the first one can take
-# several times the 200 ms default on a loaded machine (seen in a four-worker coverage run).
-@settings(deadline=None)
 @given(
     aired=st.sets(st.integers(min_value=1, max_value=8), max_size=8),
     watched=st.sets(st.integers(min_value=1, max_value=8), max_size=8),

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/14 00:22:43.927158
-Revised: 2026/12/13 21:56:42.790054
+Revised: 2026/12/24 16:10:02.775249
 
 GET /diary: the caller's watched episodes and films, newest first, with
 type and date filters and paging.
@@ -13,7 +13,7 @@ from typing import NamedTuple
 
 import pytest
 from _catalog_helpers import catalog_title_id
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from renar_backend.database import SessionLocal
@@ -351,7 +351,7 @@ def test_diary_localizes_titles_from_cache_and_warms_the_rest(client, alice, mon
 
 
 @pytest.mark.property
-@settings(max_examples=15, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@settings(max_examples=15)
 @given(
     offsets=st.lists(st.integers(min_value=0, max_value=5), min_size=1, max_size=8),
     page_size=st.integers(min_value=1, max_value=4),

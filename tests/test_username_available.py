@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 16:04:59.885673
-Revised: 2026/12/09 16:10:40.284573
+Revised: 2026/12/24 16:10:02.942194
 
 GET /auth/username-available: the signup's live check answers by the same rule
 as the register route (users/registration.py), never cached, and has its own
@@ -13,7 +13,7 @@ import pytest
 from conftest import PASSWORD, hard_delete, register
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from hypothesis import HealthCheck, given
+from hypothesis import given
 from hypothesis import settings as hypothesis_settings
 from hypothesis import strategies as st
 
@@ -76,7 +76,7 @@ _NAMES = st.one_of(
 )
 
 
-@hypothesis_settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+@hypothesis_settings(max_examples=40)
 @given(name=_NAMES)
 def test_available_exactly_when_the_register_route_takes_the_name(client, name):
     if _user_id("bob") is None:

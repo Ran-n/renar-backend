@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 14:01:01.680593
+Revised: 2026/12/24 16:10:02.736515
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -60,6 +60,8 @@ import bcrypt  # noqa: E402 after the test environment above is set
 import httpx  # noqa: E402 after the test environment above is set
 import pytest  # noqa: E402 after the test environment above is set
 from fastapi.testclient import TestClient  # noqa: E402 after the test environment above is set
+from hypothesis import HealthCheck  # noqa: E402 after the test environment above is set
+from hypothesis import settings as hypothesis_settings  # noqa: E402 after the test environment above is set
 from sqlalchemy import create_engine, text  # noqa: E402 after the test environment above is set
 
 from renar_backend import _test_leftovers  # noqa: E402 after the test environment above is set
@@ -67,6 +69,15 @@ from renar_backend.config import settings  # noqa: E402 after the test environme
 from renar_backend.database import Base, SessionLocal, engine  # noqa: E402 after the test environment above is set
 from renar_backend.main import app  # noqa: E402 after the test environment above is set
 from renar_backend.models import User  # noqa: E402 after the test environment above is set
+
+# Hypothesis fails a test whose examples are slow to make or to run: on a busy PC that measures the load, not the code.
+# The third check warns that a fixture isn't remade per example, which the tests that write to the database allow for.
+hypothesis_settings.register_profile(
+    "renar",
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture],
+)
+hypothesis_settings.load_profile("renar")
 
 # Every registration and sign-in hashes a few times, at about 0.27 s each with bcrypt's real cost: half of the
 # suite's time. Its cheapest cost checks the same code.

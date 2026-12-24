@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.977474
-Revised: 2026/12/01 11:22:08.536017
+Revised: 2026/12/24 16:10:02.974288
 
 Fuzz (hypothesis) for the watch clock and date routes (items 59 and 60): any
 X-UTC-Offset header still records the watch, and any body or id on
@@ -11,12 +11,12 @@ answers 200, 404 or 422, never a 500.
 """
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 pytestmark = pytest.mark.fuzz
 
-_fuzz_settings = settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+_fuzz_settings = settings(max_examples=40)
 _ANSWERS = (200, 404, 422)
 _printable = st.characters(min_codepoint=0x20, max_codepoint=0x7E)
 _header_values = st.text(alphabet=_printable, max_size=30) | st.integers(-(10**12), 10**12).map(str)

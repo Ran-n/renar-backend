@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.270007
-Revised: 2026/12/15 18:25:52.546945
+Revised: 2026/12/24 16:10:02.851305
 
 Fuzz tests (hypothesis) for the three JSON routes a paired phone calls
 without a session: whatever it sends, the answer is a refusal (401) or a
@@ -11,12 +11,12 @@ challenge request gets a challenge, real or decoy.
 """
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 pytestmark = pytest.mark.fuzz
 
-_fuzz_settings = settings(max_examples=50, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+_fuzz_settings = settings(max_examples=50)
 
 _text = st.text(alphabet=st.characters(blacklist_categories=("Cs",), max_codepoint=0xFFFF), max_size=600)
 _value = st.one_of(st.none(), st.booleans(), st.integers(), st.floats(allow_nan=False, allow_infinity=False), _text)

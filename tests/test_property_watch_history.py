@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 11:22:01.937725
-Revised: 2026/12/07 15:39:17.518414
+Revised: 2026/12/24 16:10:02.883139
 
 Property-based tests (hypothesis) for the watch history items:
 - 58: for any sequence of statuses, the stored history is that sequence without
@@ -19,7 +19,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from renar_backend.constants import MAX_UTC_OFFSET_MINUTES
@@ -29,7 +29,7 @@ from renar_backend.routers.stats import _local
 
 pytestmark = pytest.mark.property
 
-_db_settings = settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+_db_settings = settings(max_examples=25)
 _moments = st.datetimes(min_value=datetime(1900, 1, 2), max_value=datetime(2100, 1, 1), timezones=st.just(UTC))
 _offsets = st.integers(min_value=-MAX_UTC_OFFSET_MINUTES, max_value=MAX_UTC_OFFSET_MINUTES)
 
