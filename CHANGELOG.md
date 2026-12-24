@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 16:10:02.663274
++ Revised: 	2026/12/24 17:43:23.243524
 -->
 
 # Changelog
@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
+- Every test starts without the marks an earlier one left in memory (sends, imports and sign-in attempts in progress), so the order the tests run in no longer matters to them
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 

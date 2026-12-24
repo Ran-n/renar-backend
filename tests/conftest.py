@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 16:10:02.736515
+Revised: 2026/12/24 17:43:23.183195
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -157,7 +157,7 @@ def _reset_outside_caches() -> None:
     and misses (items 73, 76); Wikidata's cached answers (item 75)."""
     from renar_backend.openlibrary import openlibrary_api, openlibrary_http
     from renar_backend.routers import catalog_images
-    from renar_backend.tmdb import tmdb_http
+    from renar_backend.tmdb import tmdb_http, watch_providers
     from renar_backend.wikidata import wikidata_http
 
     wikidata_http._cache.clear()
@@ -167,6 +167,26 @@ def _reset_outside_caches() -> None:
     catalog_images._missing.clear()
     openlibrary_http._cache.clear()
     openlibrary_api._editions_cache.clear()
+    watch_providers._cached = None
+
+
+def _reset_marks_by_id() -> None:
+    """Marks of work going on and of recent attempts, kept in memory by account,
+    decision or title id. Ids restart at 1 in every test, so one left behind
+    would refuse the next test's own send, import or sign-in."""
+    from renar_backend.moderation import decisions
+    from renar_backend.routers import catalog_adaptations, imports
+    from renar_backend.users import email_confirmation, login_challenge, renar_import, security, tvtime_import
+
+    decisions._claims.clear()
+    catalog_adaptations._refreshing.clear()
+    imports._claimed_users.clear()
+    renar_import._active_users.clear()
+    tvtime_import._active_users.clear()
+    email_confirmation._resend_attempts.clear()
+    login_challenge._spent.clear()
+    security._login_failures_by_key.clear()
+    security._login_failures_by_account.clear()
 
 
 def _reset_process_state() -> None:
@@ -192,6 +212,7 @@ def _reset_process_state() -> None:
     tvtime_import._progress.clear()
     svc._auth_failures.clear()
     _reset_outside_caches()
+    _reset_marks_by_id()
     # Temp bans queued by a failed admin sign-in (users/security.py) wait in a
     # module-level dict for the next AbuseGuardMiddleware to pick up; a test
     # building its own guarded app would inherit an earlier test's ban. The
