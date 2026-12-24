@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/24 00:47:30.302061
++ Revised: 	2026/12/24 09:05:16.786017
 -->
 
 # TODO
@@ -23,9 +23,9 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **34** |
+| **20** | **34** |
 
-Next item number: 102
+Next item number: 103
 
 ## Index
 
@@ -48,6 +48,7 @@ Next item number: 102
 - [99. Record where a library entry was added from](#99-record-where-a-library-entry-was-added-from)
 - [100. Award the social badges with high bars](#100-award-the-social-badges-with-high-bars)
 - [101. Build Wrapped and award the Year badge](#101-build-wrapped-and-award-the-year-badge)
+- [102. Check every push to master on the PC with one script](#102-check-every-push-to-master-on-the-pc-with-one-script)
 
 ## Adding an item
 
@@ -1193,3 +1194,44 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The Year badge needs 10 of 12 months and is awarded to every qualifying user.
 - [ ] Free users get the latest Wrapped only; premium users get past years and themes.
 - [ ] The full suite passes with the 100% branch coverage gate.
+
+## 102. Check every push to master on the PC with one script
+
+[Blocking for 1.0]
+
+**Why:** the maintainer's git pre-push hook tests a pushed commit only when the repository has a check script, and
+this one has none, so a push to `master` goes out with only the leak scan. The full suite takes from 27 to 80 minutes, too long for every push.
+**Goal:** one script holds the checks, and a push to `master` that breaks one is refused on the PC.
+
+### Behaviour
+- `scripts/ci.sh` with no argument runs the quick checks; the hook runs exactly that, on a clean clone of the pushed
+  commit, so the script may not rely on `.env` or any other ignored file.
+- `scripts/ci.sh full` adds the slow groups, run by hand before a release.
+- Each check's name and result are printed, and any failure makes the script exit non-zero.
+
+### Out of scope
+- GitHub or GitLab pipelines.
+- Making the slow groups faster.
+
+### Implementation
+1. `scripts/ci.sh`, executable in git (`git update-index --chmod=+x`):
+   - quick: `uv sync --locked`, `uv run ruff format --check`, `uv run ruff check`, `uv run pytest -n 4`;
+   - full: the same lint, then `uv run pytest -m "not security and not timing" --cov -n 4` (100% branch coverage),
+     `uv run pytest -m timing -n 0` and `uv run pytest -m security`.
+   The suite needs a PostgreSQL server. The hook starts a scratch one and passes its address in every
+   `..._DATABASE_URL` variable the script names: name `RENAR_TEST_DATABASE_URL`, which `tests/conftest.py` and
+   `_test_server.py` read, and turn its `postgres://` into the `postgresql+psycopg://` they expect.
+2. Time the quick run on a clean clone and write the figure in `docs/development.md`. If it takes over 15 minutes, move
+   its slowest group to `full` and say so there.
+
+### Tests
+- Run it on a clean clone with no `.env`.
+- Commit a failing test on a throwaway branch, run the hook's check on it and see it refused; delete the branch.
+
+### Docs
+- `docs/development.md`, Tests: name the script as the way to run the checks, with what each mode covers.
+- Changelog: "`scripts/ci.sh` holds the checks that run before every push to `master`".
+
+### Done when
+- [ ] A push to `master` that breaks a test or the lint is refused on the PC.
+- [ ] `scripts/ci.sh full` passes.
