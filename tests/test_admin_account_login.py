@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:08:39.260928
-Revised: 2026/12/10 03:56:46.522537
+Revised: 2026/12/24 20:21:41.340245
 
 Signing in to the admin panel with a renar account that has a role
 (users/admin_login.py, users/authenticator.py, routers/admin/login.py and
@@ -17,6 +17,7 @@ import threading
 
 import pytest
 from _admin_account_helpers import enrol, grant, sign_in, strikes
+from _waits import PATIENCE_S
 
 from renar_backend import admin_cli
 from renar_backend.database import SessionLocal
@@ -146,7 +147,7 @@ def test_two_sign_ins_with_one_code_at_once_let_one_in(client, ada, clock):
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=30)
+        thread.join(timeout=PATIENCE_S)
 
     assert sorted(isinstance(r, admin_login.SignIn) for r in results) == [False, True]
     assert authenticator.CodeCheck.REUSED in results

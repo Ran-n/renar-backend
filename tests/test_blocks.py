@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 00:21:52.614876
-Revised: 2026/12/10 19:52:09.204879
+Revised: 2026/12/24 20:21:41.504271
 
 Blocking users: block/unblock/list, and everything a block hides, both ways
 (profile, library, follow, search, follower lists, comments with their reply
@@ -18,6 +18,7 @@ import py7zr
 import pytest
 from _catalog_helpers import catalog_title_id
 from _race_helpers import unique_violation
+from _waits import PATIENCE_S
 from conftest import hard_delete
 from sqlalchemy import text
 
@@ -421,7 +422,7 @@ def test_a_follow_waiting_on_a_block_sees_it_and_is_refused(client, alice, bob):
         follower.join(timeout=1)
         assert follower.is_alive()  # waiting on the lock
         assert blocks.block_user(blocking, bob_user["id"], alice_user["id"]) is True  # commits, freeing the lock
-    follower.join(timeout=10)
+    follower.join(timeout=PATIENCE_S)
     assert result == {"status": 404}
     with SessionLocal() as db:
         assert db.query(Follow).count() == 0

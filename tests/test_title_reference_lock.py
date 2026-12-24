@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 04:45:27.633387
-Revised: 2026/12/14 18:06:26.669395
+Revised: 2026/12/24 20:21:42.295056
 
 A title a request finds for a new reference (catalog/titles.py
 lock_for_reference) is locked for the request's transaction, so the title
@@ -18,6 +18,7 @@ from types import SimpleNamespace
 
 import pytest
 from _catalog_helpers import seed_title
+from _waits import PATIENCE_S
 from fastapi import HTTPException
 
 from renar_backend.catalog.title_gc import purge_unreferenced_titles
@@ -61,7 +62,7 @@ def test_a_title_found_for_a_new_entry_is_kept_when_the_cleanup_starts_meanwhile
         assert cleanup.is_alive(), "the cleanup must wait for the request's lock on the title"
         request.add(LibraryEntry(user_id=user["id"], title_id=title.id))
         request.commit()
-        cleanup.join(timeout=10)
+        cleanup.join(timeout=PATIENCE_S)
         assert not cleanup.is_alive()
     finally:
         request.close()
@@ -113,7 +114,7 @@ def test_an_add_by_title_id_keeps_the_title_when_the_cleanup_starts_during_it(cl
     monkeypatch.setattr(media, "refresh_title_details", cleanup_starts_meanwhile)
     response = client.post("/media", json={"media_type": "film", "title_id": title_id}, headers=headers)
     for cleanup in cleanups:
-        cleanup.join(timeout=10)
+        cleanup.join(timeout=PATIENCE_S)
     assert blocked == [True], "the cleanup must wait for the add's lock"
     assert response.status_code == 201, response.text
     assert not cleanups[0].is_alive()

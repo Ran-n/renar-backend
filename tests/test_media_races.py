@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.542093
-Revised: 2026/12/14 03:00:19.079910
+Revised: 2026/12/24 20:21:41.812665
 
 Image store and APK store fallbacks: concurrent inserts of the same image
 row or external-image mapping, an upload racing the collection of the same
@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 
 import pytest
 from _race_helpers import commit_elsewhere, hide_selects
+from _waits import PATIENCE_S
 from sqlalchemy import create_engine, delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.pool import StaticPool
@@ -117,7 +118,7 @@ def test_collection_sees_an_upload_that_found_the_row_before_the_commit(db, alic
         wait([commit], timeout=1)
         other.get(User, bob[0]["id"]).avatar_id = image_id
         other.commit()
-        commit.result(timeout=20)
+        commit.result(timeout=PATIENCE_S)
 
     assert _avatar_path(bob[0]["id"]).is_file()
 
@@ -138,7 +139,7 @@ def test_upload_during_the_collection_stores_the_file_again(db, alice, bob, monk
 
         monkeypatch.setattr(image_service, "delete_image", delete_during_an_upload)
         db.commit()
-        uploads[0].result(timeout=20)
+        uploads[0].result(timeout=PATIENCE_S)
 
     path = _avatar_path(bob[0]["id"])
     assert path == storage.image_path(image.hash)

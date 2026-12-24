@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/09/01 00:00:00.000000
-Revised: 2026/12/07 15:39:16.523439
+Revised: 2026/12/24 20:21:41.847633
 
 Unit tests for the media utility modules:
   media/http_cache.py   — TTLCache get/put with eviction
@@ -21,6 +21,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from _waits import PATIENCE_S
 from fastapi import HTTPException
 from PIL import Image as PILImage
 
@@ -450,7 +451,7 @@ def test_ttlcache_survives_threads_evicting_at_once():
     barrier = threading.Barrier(8)
 
     def hammer(worker: int) -> None:
-        barrier.wait(timeout=10)
+        barrier.wait(timeout=PATIENCE_S)
         for n in range(3000):
             cache.put((worker, n), n)
             cache.get((worker, n - 1))

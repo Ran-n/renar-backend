@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/12 02:43:36.784037
-Revised: 2026/11/25 09:29:35.299686
+Revised: 2026/12/24 20:21:41.567372
 
 Dev-server guards (_devserver.py): the port-in-use probe and the
 orphaned-reload-worker watchdog, plus the repo-root anchoring of
@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from _waits import PATIENCE_S
 
 from renar_backend import _devserver
 from renar_backend._devserver import ensure_port_free, exit_when_orphaned
@@ -289,7 +290,7 @@ def test_watchdog_exits_process_when_parent_dies(monkeypatch):
     monkeypatch.setattr(_devserver.os, "_exit", exits.append)
     watchdog = exit_when_orphaned()
     assert watchdog is not None
-    watchdog.join(timeout=5)
+    watchdog.join(timeout=PATIENCE_S)
     assert not watchdog.is_alive()
     assert exits == [1]
 
@@ -338,11 +339,11 @@ def test_orphaned_worker_exits_with_parent(tmp_path):
         [sys.executable, str(script)],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=PATIENCE_S,
         check=False,
     )
     pid = int(result.stdout.strip())
-    deadline = time.time() + 15
+    deadline = time.time() + PATIENCE_S
     while time.time() < deadline and _pid_alive(pid):
         time.sleep(0.5)
     assert not _pid_alive(pid), f"orphaned worker {pid} survived its dead parent"

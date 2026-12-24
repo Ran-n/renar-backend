@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 19:48:31.445412
-Revised: 2026/12/14 18:47:03.710139
+Revised: 2026/12/24 20:21:41.633508
 
 Episode and whole-title rewatches, rewatch rating and the undo of a rewatch.
 """
@@ -12,6 +12,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 from _episode_helpers import _show, _watched
+from _waits import PATIENCE_S
 
 from renar_backend.routers import media as media_router
 
@@ -312,19 +313,19 @@ def test_two_undos_at_once_each_remove_one_rewatch(client, alice, monkeypatch):
         row = real_latest(*args, **kwargs)
         if not first_read.is_set():
             first_read.set()
-            release.wait(timeout=20)
+            release.wait(timeout=PATIENCE_S)
         return row
 
     monkeypatch.setattr(media_router, "latest_rewatch", _hold_the_first_read)
     with ThreadPoolExecutor(max_workers=2) as pool:
         try:
             first = pool.submit(_undo, client, headers, film["id"])
-            assert first_read.wait(timeout=20)
+            assert first_read.wait(timeout=PATIENCE_S)
             second = pool.submit(_undo, client, headers, film["id"])
             time.sleep(0.5)  # with the lock the second undo waits here; without it, it finishes now
             release.set()
-            assert first.result(timeout=30).status_code == 200
-            assert second.result(timeout=30).status_code == 200
+            assert first.result(timeout=PATIENCE_S).status_code == 200
+            assert second.result(timeout=PATIENCE_S).status_code == 200
         finally:
             release.set()
     events = client.get(f"/media/{film['id']}/rewatch-events", headers=headers).json()

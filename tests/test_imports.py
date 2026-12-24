@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/09 14:29:25.931212
-Revised: 2026/12/15 02:17:34.001872
+Revised: 2026/12/24 20:21:41.781023
 
 TV Time import reconciliation: merging into titles the user already tracks
 (manually or from a prior import), instead of skipping them outright.
@@ -18,6 +18,7 @@ import time
 import pytest
 from _catalog_helpers import catalog_title_id
 from _gdpr_zip import build_gdpr_zip, make_list_row
+from _waits import PATIENCE_S
 
 import renar_backend.users.renar_import as renar_mod
 import renar_backend.users.tvtime_import as imports_mod
@@ -1273,7 +1274,7 @@ class _WorkerThatCannotStart:
         raise RuntimeError("can't start new thread")
 
 
-def _wait_until(condition, seconds: float = 10.0) -> None:
+def _wait_until(condition, seconds: float = PATIENCE_S) -> None:
     deadline = time.monotonic() + seconds
     while not condition():
         assert time.monotonic() < deadline, "the import worker did not finish in time"

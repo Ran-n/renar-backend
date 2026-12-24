@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:01:03.175434
-Revised: 2026/12/14 03:43:42.647844
+Revised: 2026/12/24 20:21:42.111597
 
 Saving the site settings holds the settings row's lock for the whole save, so
 two admins saving at once take turns (src/renar_backend/site_settings_edit.py)."""
@@ -10,6 +10,7 @@ two admins saving at once take turns (src/renar_backend/site_settings_edit.py)."
 import threading
 
 import pytest
+from _waits import PATIENCE_S
 
 from renar_backend import site_settings, site_settings_edit
 from renar_backend.database import SessionLocal
@@ -40,5 +41,5 @@ def test_a_second_save_waits_while_another_holds_the_settings_row():
     finally:
         holder.rollback()
         holder.close()
-    assert finished.wait(10)
-    worker.join(10)
+    assert finished.wait(PATIENCE_S)
+    worker.join(PATIENCE_S)

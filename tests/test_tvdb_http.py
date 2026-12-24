@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/27 11:17:50.133869
-Revised: 2026/12/15 15:15:01.441798
+Revised: 2026/12/24 20:21:42.329098
 
 HTTP layer for TheTVDB v4 (tvdb_http.py) — previously the lowest-coverage
 module in the backend (35%, per TODO.md's Testing entry). Covers
@@ -18,6 +18,7 @@ import threading
 
 import httpx
 import pytest
+from _waits import PATIENCE_S
 
 from renar_backend import upstream_retry
 from renar_backend.config import settings
@@ -168,7 +169,7 @@ def test_a_caller_with_a_usable_token_does_not_wait_for_a_login_in_progress(monk
     tvdb_http._login_lock.acquire()  # a login is in progress
     try:
         worker.start()
-        worker.join(timeout=5)
+        worker.join(timeout=PATIENCE_S)
         assert results == ["tok1"]
     finally:
         tvdb_http._login_lock.release()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/28 21:20:00.000000
-Revised: 2026/12/02 18:54:53.957433
+Revised: 2026/12/24 20:21:41.663571
 
 Covers events.py's in-process pub/sub directly: subscribe, publish from
 any thread, full queues and closed loops. The GET /events stream that reads
@@ -14,6 +14,7 @@ import logging
 import threading
 
 from _events_helpers import InlineLoop
+from _waits import PATIENCE_S
 
 from renar_backend import events
 
@@ -68,7 +69,7 @@ def test_publish_from_a_worker_thread_runs_on_the_readers_loop(monkeypatch):
         queue = events.subscribe(7, asyncio.get_running_loop())
         try:
             await asyncio.to_thread(events.publish, 7, "library_changed")
-            return await asyncio.wait_for(queue.get(), timeout=5)
+            return await asyncio.wait_for(queue.get(), timeout=PATIENCE_S)
         finally:
             events.unsubscribe(7, queue)
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 22:59:18.260521
-Revised: 2026/12/14 23:29:58.748576
+Revised: 2026/12/24 20:21:41.989342
 
 Regression tests for reply placement in the Renar and TV Time comment imports:
 a reply that arrives before its parent is placed once its parent is, in one pass
@@ -65,9 +65,9 @@ def test_a_reversed_renar_reply_chain_places_in_order_and_cuts_at_the_depth_cap(
         job = _renar_job(db, user["id"])
         job.keep({"id": "r"}, root.id, 0)
         pending = list(reversed(_chain_rows(CHAIN, "r")))
-        started = time.perf_counter()
+        started = time.process_time()
         orphans = job.replies(pending)
-        elapsed = time.perf_counter() - started
+        elapsed = time.process_time() - started
         placed = db.query(Comment).filter(Comment.parent_id.isnot(None)).order_by(Comment.id).all()
     assert orphans == []
     assert job.done == CHAIN  # one step per reply: a pass per level would visit the chain again and again
@@ -122,9 +122,9 @@ def test_a_reversed_tvtime_reply_chain_places_in_order_and_cuts_at_the_depth_cap
     settled = []
     real_settle = stub._settle_reply
     monkeypatch.setattr(stub, "_settle_reply", lambda row, mapping: (settled.append(row), real_settle(row, mapping)))
-    started = time.perf_counter()
+    started = time.process_time()
     stub._resolve_pending_replies(list(reversed(pending)), mapping)
-    elapsed = time.perf_counter() - started
+    elapsed = time.process_time() - started
     assert len(settled) == CHAIN  # one step per reply: a pass per level would settle the chain again and again
     assert elapsed < 5, f"{CHAIN} reversed replies took {elapsed:.2f}s"
     assert stub.summary["comments"] == MAX_REPLY_DEPTH - 1

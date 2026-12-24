@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 19:55:03.452239
-Revised: 2026/12/10 20:22:52.235633
+Revised: 2026/12/24 20:21:42.020508
 
 Season ratings across deletes, export and import.
 """
@@ -15,6 +15,7 @@ import py7zr
 import pytest
 from _catalog_helpers import catalog_title_id
 from _season_helpers import _EpisodeRef, _episodes, _rate, _SeasonRef, _show, _watch, make_show
+from _waits import PATIENCE_S
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import SeasonRating
@@ -64,7 +65,7 @@ def test_deleting_the_account_removes_its_season_ratings(client, show, alice):
 
 
 def _wait(client, headers, url: str, *, done) -> dict:
-    deadline = time.monotonic() + 60.0
+    deadline = time.monotonic() + PATIENCE_S
     while time.monotonic() < deadline:
         body = client.get(url, headers=headers).json()
         if done(body):

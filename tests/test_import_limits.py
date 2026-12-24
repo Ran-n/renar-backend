@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.709970
-Revised: 2026/12/15 10:08:44.964149
+Revised: 2026/12/24 20:21:41.721834
 
 Uploaded imports are hostile input: archives that unpack to far more than
 they weigh, damaged ones, cells asking for billions of rows, and values the
@@ -30,6 +30,7 @@ from unittest.mock import MagicMock
 
 import py7zr
 import pytest
+from _waits import PATIENCE_S
 from py7zr import archiveinfo
 from test_imports import _build_zip, _episode_keys, _patch_tmdb, _watch_event_count
 
@@ -241,12 +242,12 @@ def test_a_worker_that_cannot_start_is_an_error(client, alice, worker_code, capl
 def test_a_worker_that_takes_too_long_is_ended(client, alice, monkeypatch, worker_code):
     user, _ = alice
     monkeypatch.setitem(archive_reader.LIMITS, "seconds", 1)
-    worker_code("import time; time.sleep(60)")
+    worker_code("import time; time.sleep(600)")
     started = time.monotonic()
     with pytest.raises(import_limits.ImportTooLargeError):
         renar_import.detect(_export())
     assert _import(user["id"])["error"] == "This file is too large to import."
-    assert time.monotonic() - started < 30
+    assert time.monotonic() - started < PATIENCE_S
     assert archive_reader._workers._running == set()
 
 
@@ -264,14 +265,14 @@ def test_a_shutdown_waits_for_no_worker(monkeypatch, worker_code):
     try:
         for thread in uploads:
             thread.start()
-        deadline = time.monotonic() + 20
+        deadline = time.monotonic() + PATIENCE_S
         while not archive_reader._workers._running and time.monotonic() < deadline:
             time.sleep(0.05)
         time.sleep(1)  # time for a second one to start, were it allowed to
         assert len(archive_reader._workers._running) == 1  # the server has 1 GB, each may use 512 MiB
         archive_reader.stop()
         for thread in uploads:
-            thread.join(20)
+            thread.join(PATIENCE_S)
         assert outcomes == ["stopped"] * 3
     finally:
         archive_reader.allow()
@@ -457,10 +458,10 @@ def test_only_the_known_columns_are_kept():
 def test_a_repeated_column_is_read_once():
     """6 million of one column took every row minutes."""
     wide = _zip("id," * 200_000 + "id\n" + "x\n" * 2_000 + "," * 200_000 + "last\n")
-    started = time.monotonic()
+    started = time.process_time()  # not the clock: other programs' load isn't this code's
     rows = tvtime_export.read_csv(zipfile.ZipFile(io.BytesIO(wide)), "user_tv_show_data.csv")
     assert rows == [{"id": None}] * 2_000 + [{"id": "last"}]
-    assert time.monotonic() - started < 20  # 400 million steps took minutes
+    assert time.process_time() - started < 20  # 400 million steps took minutes
 
 
 def test_every_column_the_importer_asks_for_is_kept():

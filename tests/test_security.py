@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/23 01:29:25.498204
+Revised: 2026/12/24 20:21:42.059662
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -22,6 +22,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from _waits import PATIENCE_S
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -349,7 +350,7 @@ def test_wrong_password_waits_nothing_while_the_guard_is_disabled(monkeypatch):
 
 
 def _wait_until_parked(entered: list[float], count: int) -> None:
-    deadline = time.monotonic() + 5
+    deadline = time.monotonic() + PATIENCE_S
     while len(entered) < count and time.monotonic() < deadline:
         time.sleep(0.01)
 
@@ -363,7 +364,7 @@ def test_penalty_waits_are_capped_and_past_the_cap_the_answer_is_not_delayed(mon
 
     def parked_sleep(seconds: float) -> None:
         entered.append(seconds)
-        release.wait(5)
+        release.wait(PATIENCE_S)
 
     monkeypatch.setattr(security, "time", SimpleNamespace(time=time.time, sleep=parked_sleep))
     subject = f"capped-{uuid.uuid4()}"
@@ -380,7 +381,7 @@ def test_penalty_waits_are_capped_and_past_the_cap_the_answer_is_not_delayed(mon
         assert len(entered) == security._MAX_PENALTY_WAITS
         release.set()
         for waiter in waiters:
-            waiter.join(5)
+            waiter.join(PATIENCE_S)
         note_login_failure(subject, db)  # the places came back: this one waits again
         assert len(entered) == security._MAX_PENALTY_WAITS + 1
     finally:

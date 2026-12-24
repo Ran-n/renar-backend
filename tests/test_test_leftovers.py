@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:55:43.738485
-Revised: 2026/12/14 03:00:18.401288
+Revised: 2026/12/24 20:21:42.261213
 
 The sweep of what killed test runs left (renar_backend/_test_leftovers.py),
 on the real database: a schema nobody owns goes, one a live run owns stays,
@@ -18,6 +18,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from _waits import PATIENCE_S
 from conftest import _PG_BASE_URL
 from sqlalchemy import create_engine, text
 
@@ -109,7 +110,7 @@ def test_a_schema_a_live_run_owns_stays(made):
 def test_a_schema_whose_owner_was_killed_goes(made):
     made.append(schema := _create(_name()))
     _stop(_owner(schema))  # killed: Postgres lets go of its lock
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + PATIENCE_S
     while _exists(schema) and time.monotonic() < deadline:
         leftovers.sweep_schemas(_PG_BASE_URL)
     assert not _exists(schema)

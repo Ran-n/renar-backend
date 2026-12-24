@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.265832
-Revised: 2026/12/14 03:05:56.670656
+Revised: 2026/12/24 20:21:41.752522
 
 Renar-export import corners (an airing show exported as completed, an entry
 deleted mid-import, long reply threads, re-imported and empty replies),
@@ -17,6 +17,7 @@ import py7zr
 import pytest
 from _catalog_helpers import catalog_title_id
 from _race_helpers import commit_elsewhere
+from _waits import PATIENCE_S
 from sqlalchemy import event, false
 
 from renar_backend.database import SessionLocal
@@ -36,7 +37,7 @@ def _export(*, library=None, comments=None) -> bytes:
     return buf.getvalue()
 
 
-def _import(client, headers, data: bytes, *, timeout: float = 60.0) -> dict:
+def _import(client, headers, data: bytes, *, timeout: float = PATIENCE_S) -> dict:
     r = client.post("/import", files={"file": ("x.7z", data, "application/x-7z-compressed")}, headers=headers)
     assert r.status_code == 202, r.text
     deadline = time.time() + timeout

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 19:48:31.748143
-Revised: 2026/12/15 02:38:59.975007
+Revised: 2026/12/24 20:21:41.599365
 
 Films and specials, progress and rewatches, and writes that race each other.
 """
@@ -14,6 +14,7 @@ from datetime import timedelta
 from _catalog_helpers import catalog_title_id
 from _episode_helpers import _entry, _show, _watched
 from _events_helpers import InlineLoop
+from _waits import PATIENCE_S
 
 from renar_backend import events
 from renar_backend.catalog.progress import aired_episode_total, regular_episode_count
@@ -173,7 +174,7 @@ def test_simultaneous_marks_take_turns(client, alice):
     barrier = threading.Barrier(6)
 
     def mark(episode: int) -> int:
-        barrier.wait(timeout=10)
+        barrier.wait(timeout=PATIENCE_S)
         url = f"/media/{show['id']}/episodes/1/{episode}"
         return client.put(url, json={"watched": True}, headers=headers).status_code
 

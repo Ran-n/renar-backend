@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/21 00:00:00.000000
-Revised: 2026/12/01 10:28:33.651211
+Revised: 2026/12/24 20:21:41.693046
 
 Personal-data export (GDPR Art. 20): request/status/download flow and the
 priority queue that orders premium requests ahead of free ones without
@@ -17,6 +17,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import py7zr
+from _waits import PATIENCE_S
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import ExportJob, User, utcnow
@@ -45,7 +46,7 @@ def _backdate_completed_at(user_id: int, days: float) -> None:
         db.close()
 
 
-def _wait_for_ready(client, headers, timeout: float = 60.0) -> dict:
+def _wait_for_ready(client, headers, timeout: float = PATIENCE_S) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         r = client.get("/export/data/status", headers=headers)
@@ -130,7 +131,7 @@ def test_conflict_while_already_queued(client, alice, monkeypatch):
 
     def _blocking_run(user_id):
         export_queue._progress[user_id] = {"state": "processing"}
-        gate.wait(timeout=2)
+        gate.wait(timeout=PATIENCE_S)
 
     monkeypatch.setattr(export_queue, "_run", _blocking_run)
     _, headers = alice

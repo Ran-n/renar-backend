@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:46:49.418067
-Revised: 2026/12/07 16:08:30.242675
+Revised: 2026/12/24 20:21:42.399125
 
 Item 63, races: concurrent marks and a runtime change on the same show, each in its own
 session and transaction, must leave the trigger-kept total equal to the recomputed one."""
@@ -11,6 +11,7 @@ import threading
 
 import pytest
 from _correction_helpers import assert_agrees, make_entry, make_show, make_user, make_watches
+from _waits import PATIENCE_S
 
 from renar_backend.database import SessionLocal
 from renar_backend.models import Episode, LibraryEntry, User
@@ -69,7 +70,7 @@ def test_concurrent_marks_and_a_runtime_change_leave_the_total_right():
     for worker in workers:
         worker.start()
     for worker in workers:
-        worker.join(timeout=60)
+        worker.join(timeout=PATIENCE_S)
     assert all(not worker.is_alive() for worker in workers), "a worker is stuck"
     assert errors == []
     db = SessionLocal()

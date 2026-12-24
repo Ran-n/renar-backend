@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/24 19:54:02.522901
++ Revised: 	2026/12/24 20:26:49.450752
 -->
 
 # Changelog
@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
 - Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: sends, imports and sign-in attempts in progress), so the order the tests run in no longer matters to them
-- The tests wait up to two minutes for a database connection, so a busy computer no longer fails them; the server still gives up after 5 seconds
+- The tests wait up to two minutes for a database connection, a thread or a child process, so a busy computer no longer fails them; the server still gives up on a connection after 5 seconds
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 

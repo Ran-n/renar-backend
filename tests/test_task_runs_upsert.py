@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/15 15:42:46.585740
-Revised: 2026/12/15 15:42:46.585740
+Revised: 2026/12/24 20:21:42.220703
 
 task_runs writes a task's row with one INSERT ... ON CONFLICT, so two first
 writes of the same row (an admin toggle and a run's record, or two runs) can't
@@ -11,6 +11,8 @@ both insert it and fail on its key, and each write keeps the other's columns.
 
 import threading
 from datetime import UTC, datetime
+
+from _waits import PATIENCE_S
 
 from renar_backend import task_runs
 from renar_backend.database import SessionLocal
@@ -63,7 +65,7 @@ def test_concurrent_first_writes_all_land():
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=30)
+        thread.join(timeout=PATIENCE_S)
     assert errors == []
     row = _row()
     assert (row.enabled, row.interval_minutes) == (True, 30)

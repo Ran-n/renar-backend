@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 15:39:03.311925
-Revised: 2026/12/14 03:05:56.702474
+Revised: 2026/12/24 20:21:42.365319
 
 Usernames are unique by their key (users/username_key.py): signup, the app's
 rename and the panel's rename refuse a name that differs from a taken one only
@@ -14,6 +14,7 @@ import threading
 from datetime import timedelta
 
 import pytest
+from _waits import PATIENCE_S
 from conftest import PASSWORD, hard_delete, login, register
 from fastapi.testclient import TestClient
 
@@ -113,7 +114,7 @@ def test_the_index_decides_a_rename_whose_check_passed(client, alice, bob, monke
 
 
 def test_two_signups_racing_for_bob_and_BOB_create_one_account(monkeypatch):
-    checked = threading.Barrier(2, timeout=10)
+    checked = threading.Barrier(2, timeout=PATIENCE_S)
     real = registration.identity_taken
 
     def both_checked(*args):

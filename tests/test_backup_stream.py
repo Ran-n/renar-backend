@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/13 21:58:49.047710
-Revised: 2026/12/14 03:00:18.862091
+Revised: 2026/12/24 20:21:41.443763
 
 backup_remote.stream_tar: the tar stream behind backup-pull's image copy.
 A stalled or failed transfer, chatty stderr, a long file list, output that
@@ -15,6 +15,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from _waits import PATIENCE_S
 
 from renar_backend import backup_remote
 from renar_backend.backup_remote import BackupError
@@ -29,14 +30,14 @@ def test_stream_tar_ends_a_stalled_transfer_at_the_deadline(monkeypatch, tmp_pat
     """A link that stays up but never sends a byte used to hold the task forever."""
     monkeypatch.setattr(backup_remote, "COPY_SECONDS", 1)
     with pytest.raises(BackupError, match="gave no answer in 1 s"):
-        backup_remote.stream_tar(_python("import time; time.sleep(60)"), ["p/x"], tmp_path)
+        backup_remote.stream_tar(_python("import time; time.sleep(600)"), ["p/x"], tmp_path)
 
 
 @pytest.mark.regression
 def test_stream_tar_drains_stderr_while_the_tar_streams(monkeypatch, tmp_path):
     """stderr written ahead of the tar used to fill its pipe and deadlock the
-    transfer; the 30 s deadline turns any such stall into a failure, not a hang."""
-    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 30)
+    transfer; the deadline turns any such stall into a failure, not a hang."""
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", PATIENCE_S)
     script = "import sys; sys.stderr.write('e' * 300000); sys.stdout.buffer.write(bytes(1024))"
     backup_remote.stream_tar(_python(script), ["p/x"], tmp_path)
 
@@ -53,7 +54,7 @@ _ANSWER_FIRST = (
 def test_stream_tar_sends_a_long_file_list_while_the_tar_streams(monkeypatch, tmp_path):
     """tar answers before it has read every name: a list larger than the pipe
     buffer, written before reading the answer, left both sides waiting."""
-    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 30)
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", PATIENCE_S)
     names = [f"media/images/{n:064x}" for n in range(20000)]
     backup_remote.stream_tar(_python(_ANSWER_FIRST), names, tmp_path)
     assert (tmp_path / "p" / "x").stat().st_size == 300000
@@ -102,11 +103,11 @@ def test_stream_tar_kills_the_child_when_unpacking_fails_outside_tar_and_os_erro
 
     monkeypatch.setattr(backup_remote.subprocess, "Popen", recording_popen)
     monkeypatch.setattr(backup_remote, "_unpack", broken_unpack)
-    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 120)
+    monkeypatch.setattr(backup_remote, "COPY_SECONDS", 5 * PATIENCE_S)
     started = time.monotonic()
     with pytest.raises(type(error)):
-        backup_remote.stream_tar(_python("import time; time.sleep(60)"), ["p/x"], tmp_path)
-    assert time.monotonic() - started < 30
+        backup_remote.stream_tar(_python("import time; time.sleep(600)"), ["p/x"], tmp_path)
+    assert time.monotonic() - started < PATIENCE_S
     assert children[0].poll() is not None
 
 
@@ -120,13 +121,13 @@ def test_unpack_frees_the_list_writer_when_tar_fails_outside_tar_and_os_errors(m
     monkeypatch.setattr(backup_remote.tarfile, "open", refuse)
     names = [f"media/images/{n:064x}" for n in range(20000)]  # more than a pipe holds: the writer blocks
     with subprocess.Popen(
-        _python("import time; time.sleep(120)"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        _python("import time; time.sleep(600)"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     ) as proc:
         started = time.monotonic()
         with pytest.raises(ValueError, match="tar refused"):
             backup_remote._unpack(proc, names, tmp_path)
-        assert time.monotonic() - started < 30
-        assert proc.poll() is not None
+        assert time.monotonic() - started < PATIENCE_S
+        proc.wait(timeout=PATIENCE_S)  # killed: Windows ends it a moment after the call returns
 
 
 def test_a_file_list_the_child_refuses_is_recorded_for_the_caller():

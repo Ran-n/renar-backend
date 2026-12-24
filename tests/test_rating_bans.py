@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/09 12:00:00.000000
-Revised: 2026/12/10 19:52:09.064329
+Revised: 2026/12/24 20:21:41.918874
 
 Banned accounts leave ratings out of every average and count (film ratings,
 episode ratings, the show's episode list): the rating triggers skip a banned
@@ -15,6 +15,7 @@ import time
 
 import pytest
 from _catalog_helpers import catalog_title_id
+from _waits import PATIENCE_S
 from conftest import hard_delete
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -197,7 +198,7 @@ def test_a_rating_written_while_a_ban_is_in_flight_is_counted_exactly_once(clien
         time.sleep(0.5)
         assert worker.is_alive(), "the ban should wait for the in-flight rating write"
         rater.commit()
-        worker.join(10)
+        worker.join(PATIENCE_S)
         assert not worker.is_alive()
     finally:
         rater.rollback()
@@ -221,7 +222,7 @@ def test_the_owner_check_holds_the_owner_row_until_its_transaction_ends(bob):
         time.sleep(0.5)
         assert worker.is_alive(), "the ban must wait for the owner check's lock"
         checker.commit()
-        worker.join(10)
+        worker.join(PATIENCE_S)
         assert not worker.is_alive()
     finally:
         checker.rollback()

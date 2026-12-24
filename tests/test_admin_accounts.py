@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:49:38.276483
-Revised: 2026/12/10 03:56:46.550784
+Revised: 2026/12/24 20:21:41.377045
 
 Admin roles on renar accounts (users/admin_accounts.py and the admin-grant,
 admin-revoke and admin-list commands): each change and each refusal, the
@@ -13,6 +13,7 @@ also when two revokes race.
 import threading
 
 import pytest
+from _waits import PATIENCE_S
 from conftest import PASSWORD, hard_delete
 
 from renar_backend import admin_cli
@@ -142,7 +143,7 @@ def test_two_concurrent_revokes_of_the_last_two_admins_leave_one(alice, bob):
     for thread in threads:
         thread.start()
     for thread in threads:
-        thread.join(timeout=30)
+        thread.join(timeout=PATIENCE_S)
 
     refused = [name for name, outcome in outcomes.items() if outcome.startswith("refused")]
     assert len(outcomes) == 2 and len(refused) == 1

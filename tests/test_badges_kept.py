@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:54:24.905508
-Revised: 2026/12/23 18:34:40.035911
+Revised: 2026/12/24 20:21:41.473546
 
 What happens to badges around the watch itself: the backfill, two saves at
 once, a merged or cleaned-up title, and a deleted account.
@@ -15,6 +15,7 @@ import pytest
 from _badge_helpers import EVENING, add_episodes, notices, rows, streak_row, write_binge, write_watch
 from _cli_helpers import refusal
 from _episode_helpers import _show
+from _waits import PATIENCE_S
 from conftest import hard_delete
 
 from renar_backend.badge_models import UserBadge
@@ -107,14 +108,14 @@ def test_two_saves_at_once_award_once(client, alice):
 
     def save() -> None:
         with SessionLocal() as db:
-            together.wait(timeout=10)
+            together.wait(timeout=PATIENCE_S)
             hooks.after_watch(db, alice[0]["id"])
 
     savers = [threading.Thread(target=save) for _ in range(2)]
     for saver in savers:
         saver.start()
     for saver in savers:
-        saver.join(timeout=30)
+        saver.join(timeout=PATIENCE_S)
     assert rows(alice[0]["id"]) == {("binge", 1)}
     assert len(notices(alice[0]["id"])) == 1
 

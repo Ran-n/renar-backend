@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:01:03.016507
-Revised: 2026/12/14 04:33:17.009482
+Revised: 2026/12/24 20:21:41.537369
 
 A report filed while a moderation action runs. The target is locked first
 (decisions.lock_row), so the report waits for the action's commit: a report on
@@ -17,6 +17,7 @@ import time
 import pytest
 from _catalog_helpers import seed_title
 from _race_helpers import commit_elsewhere
+from _waits import PATIENCE_S
 from sqlalchemy.exc import IntegrityError
 from starlette.background import BackgroundTasks
 
@@ -54,7 +55,7 @@ class _ReportInFlight:
 
     def finish(self) -> None:
         assert self._thread is not None
-        self._thread.join(timeout=10)
+        self._thread.join(timeout=PATIENCE_S)
         assert not self._thread.is_alive()
 
 

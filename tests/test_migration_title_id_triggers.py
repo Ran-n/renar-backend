@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.577257
-Revised: 2026/12/14 03:00:18.211891
+Revised: 2026/12/24 20:21:41.881873
 
 Migration c4f1a8d2e6b3 on a database that already holds what it guards
 against: rows that break the new CHECK constraints and totals that drifted.
@@ -25,6 +25,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from _waits import PATIENCE_S
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from conftest import _PG_BASE_URL
@@ -201,7 +202,7 @@ def _wait_for_a_blocked_migration(database: _Database, done: Future) -> None:
     WHERE n.nspname = :s AND NOT l.granted
     UNION ALL SELECT 1 FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted
     """
-    deadline = time.monotonic() + 20
+    deadline = time.monotonic() + PATIENCE_S
     while not database.rows(waiting):
         assert not done.done(), done.exception()
         assert time.monotonic() < deadline
@@ -219,7 +220,7 @@ def _under(database: _Database, step: str, request: Callable[[Connection], Itera
         _wait_for_a_blocked_migration(database, done)
         next(steps, None)
         conn.commit()
-        done.result(timeout=60)
+        done.result(timeout=PATIENCE_S)
 
 
 def _delete_entry(conn: Connection) -> Iterator[None]:

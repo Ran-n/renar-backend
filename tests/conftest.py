@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 19:54:02.378653
+Revised: 2026/12/24 20:21:41.309332
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -60,6 +60,7 @@ import _process_state  # noqa: E402 after the test environment above is set
 import bcrypt  # noqa: E402 after the test environment above is set
 import httpx  # noqa: E402 after the test environment above is set
 import pytest  # noqa: E402 after the test environment above is set
+from _waits import PATIENCE_S  # noqa: E402 after the test environment above is set
 from fastapi.testclient import TestClient  # noqa: E402 after the test environment above is set
 from hypothesis import HealthCheck  # noqa: E402 after the test environment above is set
 from hypothesis import settings as hypothesis_settings  # noqa: E402 after the test environment above is set
@@ -173,7 +174,7 @@ def _fresh_db(monkeypatch):
     from renar_backend.users import export_queue
 
     # An export an earlier test queued would still read the tables dropped below.
-    assert export_queue.drain(timeout=30), "an earlier test's export build never ended"
+    assert export_queue.drain(timeout=PATIENCE_S), "an earlier test's export build never ended"
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     engine.dispose()

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/27 00:00:00.000000
-Revised: 2026/12/15 12:12:39.860784
+Revised: 2026/12/24 20:21:41.954967
 
 Import a Renar export (.7z) back into an account: the round trip half of
 GDPR Art. 20 that users/export.py builds, exercised end-to-end through the
@@ -18,6 +18,7 @@ import time
 
 import py7zr
 from _catalog_helpers import catalog_title_id
+from _waits import PATIENCE_S
 from conftest import login, register
 
 from renar_backend.database import SessionLocal
@@ -42,7 +43,7 @@ def _library_7z(rows: list[dict]) -> bytes:
     return buf.getvalue()
 
 
-def _wait_for_ready(client, headers, timeout: float = 60.0) -> dict:
+def _wait_for_ready(client, headers, timeout: float = PATIENCE_S) -> dict:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         r = client.get("/import/status", headers=headers)
@@ -57,7 +58,7 @@ def _wait_for_ready(client, headers, timeout: float = 60.0) -> dict:
 def _download_export(client, headers) -> bytes:
     r = client.post("/export/data", headers=headers)
     assert r.status_code == 202, r.text
-    deadline = time.monotonic() + 5.0
+    deadline = time.monotonic() + PATIENCE_S
     while time.monotonic() < deadline:
         st = client.get("/export/data/status", headers=headers).json()
         if st["state"] in ("ready", "failed"):
@@ -93,7 +94,7 @@ def _assert_patch_blocks_then_lands(session: tuple, entry_id: int, body: dict, *
     patch_thread.join(timeout=0.5)
     assert patch_thread.is_alive(), "concurrent PATCH did not block on the locked row"
     proceed.set()
-    patch_thread.join(timeout=5)
+    patch_thread.join(timeout=PATIENCE_S)
     assert not patch_thread.is_alive()
     assert result["response"].status_code == 200
 
@@ -240,14 +241,14 @@ def test_concurrent_edit_during_reconcile_is_not_lost(client, alice, monkeypatch
 
     def gated(entry_obj, incoming):
         started.set()
-        proceed.wait(timeout=5)
+        proceed.wait(timeout=PATIENCE_S)
         return original(entry_obj, incoming)
 
     monkeypatch.setattr(renar_import_library, "_reconcile_library_entry", gated)
 
     archive = _library_7z([{"source": "series", "ref": "555", "title": "Dark", "status": "watching", "rating": 90}])
     _post_import(client, headers, archive)
-    assert started.wait(timeout=60), "import never reached the reconcile gate"
+    assert started.wait(timeout=PATIENCE_S), "import never reached the reconcile gate"
 
     _assert_patch_blocks_then_lands((client, headers), entry["id"], {"is_favorite": True}, proceed=proceed)
 
@@ -278,7 +279,7 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
 
     def gated(item, db):
         started.set()
-        proceed.wait(timeout=5)
+        proceed.wait(timeout=PATIENCE_S)
         return original(item, db)
 
     monkeypatch.setattr(renar_import_library, "_sync_progress", gated)
@@ -293,7 +294,7 @@ def test_concurrent_edit_during_progress_sync_is_not_lost(client, alice, monkeyp
         }
     ])
     _post_import(client, headers, archive)
-    assert started.wait(timeout=60), "import never reached the progress-sync gate"
+    assert started.wait(timeout=PATIENCE_S), "import never reached the progress-sync gate"
 
     _assert_patch_blocks_then_lands((client, headers), entry["id"], {"notes": "concurrent edit"}, proceed=proceed)
 
@@ -332,7 +333,7 @@ class _HoldTheSecondRow:
         self.calls += 1
         if self.calls == 2:
             self.reached.set()
-            self.release.wait(timeout=5)
+            self.release.wait(timeout=PATIENCE_S)
         return self.original(entry_obj, incoming)
 
 
@@ -352,7 +353,7 @@ def test_reconcile_commits_incrementally_row_by_row(client, alice, monkeypatch):
     ])
 
     _post_import(client, headers, archive)
-    assert gate.reached.wait(timeout=60), "import never reached the second row"
+    assert gate.reached.wait(timeout=PATIENCE_S), "import never reached the second row"
 
     with SessionLocal() as db:
         assert db.get(LibraryEntry, first["id"]).rating == 90, (
@@ -374,7 +375,7 @@ def test_conflict_while_already_running(client, alice, monkeypatch):
 
     def _blocking_run(user_id, archive_bytes):
         renar_import._progress[user_id] = {"finished": False, "stage": "Importing library"}
-        gate.wait(timeout=2)
+        gate.wait(timeout=PATIENCE_S)
 
     monkeypatch.setattr(renar_import, "run", _blocking_run)
     _, headers = alice
@@ -745,7 +746,7 @@ def test_import_comments_progress_counter_at_100_roots(client, alice):
         "/import", files={"file": ("x.7z", _full_7z(comments=comments), "application/x-7z-compressed")}, headers=headers
     )
     assert r.status_code == 202, r.text
-    body = _wait_for_ready(client, headers, timeout=15.0)
+    body = _wait_for_ready(client, headers, timeout=PATIENCE_S)
     assert body["error"] is None
     assert body["summary"]["comments"] == 105
 

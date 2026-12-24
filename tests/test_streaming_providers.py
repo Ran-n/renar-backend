@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 10:24:01.673372
-Revised: 2026/12/23 22:48:07.088762
+Revised: 2026/12/24 20:21:42.172067
 
 Item 66: GET /streaming/providers (TMDB's movie and TV lists merged by id, in display order,
 kept 24 hours) and ensure_provider, which stores a service an import names."""
@@ -11,6 +11,7 @@ import threading
 from types import SimpleNamespace
 
 import pytest
+from _waits import PATIENCE_S
 from fastapi import HTTPException
 
 from renar_backend.config import settings
@@ -78,7 +79,7 @@ def test_an_expired_cache_is_refetched_once_for_concurrent_callers(monkeypatch):
 
     def held_fetch():
         # Every caller looks once and finds nothing, and the one fetching looks again: only then is the fetch let go.
-        assert all(looks.acquire(timeout=30) for _ in range(9))
+        assert all(looks.acquire(timeout=PATIENCE_S) for _ in range(9))
         return real_fetch()
 
     monkeypatch.setattr(watch_providers, "_fresh", counted_fresh)
