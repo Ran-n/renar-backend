@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:55:43.738485
-Revised: 2026/12/24 20:21:42.261213
+Revised: 2026/12/24 23:17:45.482061
 
 The sweep of what killed test runs left (renar_backend/_test_leftovers.py),
 on the real database: a schema nobody owns goes, one a live run owns stays,
@@ -46,6 +46,23 @@ def _create(schema: str) -> str:
 
 def _exists(schema: str) -> bool:
     return bool(_exec("SELECT nspname FROM pg_namespace WHERE nspname = :n", n=schema))
+
+
+_TURN_CLASS = 0x52454E54  # an advisory-lock namespace beside the ones in _test_leftovers.py
+
+
+@pytest.fixture(autouse=True)
+def _one_sweep_at_a_time():
+    """Every sweep here clears the whole database, so one worker's would drop, or be blocked by, what a test of this
+    file has just made in another. They take turns; closing the connection ends the turn."""
+    engine = create_engine(_PG_BASE_URL)
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT pg_advisory_lock(:a, 0)"), {"a": _TURN_CLASS})
+            yield
+            conn.execute(text("SELECT pg_advisory_unlock(:a, 0)"), {"a": _TURN_CLASS})
+    finally:
+        engine.dispose()
 
 
 @pytest.fixture
@@ -98,9 +115,10 @@ def test_a_migration_schema_held_by_owned_stays_until_the_block_ends(made):
 
 
 def test_a_schema_a_live_run_owns_stays(made):
-    made.append(schema := _create(_name()))
-    owner = _owner(schema)
+    made.append(schema := _name())
+    owner = _owner(schema)  # owned before it exists: a sweep of another test run can't take it
     try:
+        _create(schema)
         assert schema not in leftovers.sweep_schemas(_PG_BASE_URL)
         assert _exists(schema)
     finally:
