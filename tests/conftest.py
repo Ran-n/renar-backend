@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 17:43:23.183195
+Revised: 2026/12/24 19:16:43.552807
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -56,13 +56,14 @@ os.environ["CF_ACCESS_AUD"] = ""
 # test_security.py builds its own app to exercise the middleware.
 os.environ["ABUSE_GUARD_ENABLED"] = "false"
 
+import _process_state  # noqa: E402 after the test environment above is set
 import bcrypt  # noqa: E402 after the test environment above is set
 import httpx  # noqa: E402 after the test environment above is set
 import pytest  # noqa: E402 after the test environment above is set
 from fastapi.testclient import TestClient  # noqa: E402 after the test environment above is set
 from hypothesis import HealthCheck  # noqa: E402 after the test environment above is set
 from hypothesis import settings as hypothesis_settings  # noqa: E402 after the test environment above is set
-from sqlalchemy import create_engine, text  # noqa: E402 after the test environment above is set
+from sqlalchemy import create_engine, event, text  # noqa: E402 after the test environment above is set
 
 from renar_backend import _test_leftovers  # noqa: E402 after the test environment above is set
 from renar_backend.config import settings  # noqa: E402 after the test environment above is set
@@ -83,6 +84,14 @@ hypothesis_settings.load_profile("renar")
 # suite's time. Its cheapest cost checks the same code.
 _REAL_GENSALT = bcrypt.gensalt
 bcrypt.gensalt = lambda rounds=4, prefix=b"2b": _REAL_GENSALT(4, prefix)
+
+
+@event.listens_for(engine, "do_connect")
+def _wait_longer_for_the_database(_dialect, _record, _cargs, cparams) -> None:
+    """The server gives up on a new connection after 5 seconds (database.py). Every test opens new ones, and on a
+    busy PC Postgres can take longer than that to start the process behind each."""
+    cparams["connect_timeout"] = 120
+
 
 # Own the schema (an advisory lock held until this process ends) before
 # making it, then clear what killed runs left; a run in another window holds
@@ -151,93 +160,6 @@ def admin_enabled():
     settings.admin_api_token = ""
 
 
-def _reset_outside_caches() -> None:
-    """The image proxy's per-IP fetch budget and its remembered TMDB 404s; Open
-    Library's cached answers and edition lists, and the cover proxy's budget
-    and misses (items 73, 76); Wikidata's cached answers (item 75)."""
-    from renar_backend.openlibrary import openlibrary_api, openlibrary_http
-    from renar_backend.routers import catalog_images
-    from renar_backend.tmdb import tmdb_http, watch_providers
-    from renar_backend.wikidata import wikidata_http
-
-    wikidata_http._cache.clear()
-    tmdb_http._cache.clear()
-
-    catalog_images._fetches.clear()
-    catalog_images._missing.clear()
-    openlibrary_http._cache.clear()
-    openlibrary_api._editions_cache.clear()
-    watch_providers._cached = None
-
-
-def _reset_marks_by_id() -> None:
-    """Marks of work going on and of recent attempts, kept in memory by account,
-    decision or title id. Ids restart at 1 in every test, so one left behind
-    would refuse the next test's own send, import or sign-in."""
-    from renar_backend.moderation import decisions
-    from renar_backend.routers import catalog_adaptations, imports
-    from renar_backend.users import email_confirmation, login_challenge, renar_import, security, tvtime_import
-
-    decisions._claims.clear()
-    catalog_adaptations._refreshing.clear()
-    imports._claimed_users.clear()
-    renar_import._active_users.clear()
-    tvtime_import._active_users.clear()
-    email_confirmation._resend_attempts.clear()
-    login_challenge._spent.clear()
-    security._login_failures_by_key.clear()
-    security._login_failures_by_account.clear()
-
-
-def _reset_process_state() -> None:
-    """Forget what the previous test left in process memory: caches, live
-    progress, bans and pairing codes keyed by ids the fresh schema reuses."""
-    from renar_backend import site_settings, task_runs
-    from renar_backend.routers import svc
-    from renar_backend.users import export_queue, renar_import, tvtime_import
-
-    task_runs._state_cache = None  # each test gets a fresh schema; don't leak a prior test's cache
-    task_runs._state_cache_ts = 0.0
-    site_settings._cache_ts = 0.0  # same: don't serve a cached row from the just-dropped schema
-    # Every importer/exporter keeps LIVE progress in a process-global dict,
-    # keyed by user_id, that survives independently of the DB (a server
-    # restart shouldn't lose in-flight status just because a request happens
-    # to land mid-drop_all). But the schema above just reset — and since ids
-    # restart at 1 each test, the next test's alice reuses the same user_id a
-    # PREVIOUS test's entry is still keyed under. Without this, a status
-    # check the very next test would see a stale "still running"/"done" from
-    # a completely unrelated earlier test.
-    export_queue._progress.clear()
-    renar_import._progress.clear()
-    tvtime_import._progress.clear()
-    svc._auth_failures.clear()
-    _reset_outside_caches()
-    _reset_marks_by_id()
-    # Temp bans queued by a failed admin sign-in (users/security.py) wait in a
-    # module-level dict for the next AbuseGuardMiddleware to pick up; a test
-    # building its own guarded app would inherit an earlier test's ban. The
-    # in-memory permaban set is process-wide too: a test that permabans
-    # "testclient" would make the next guarded app answer 403 to everything.
-    from renar_backend.users import security
-
-    security._external_temp_bans.clear()
-    from renar_backend.users import admin_devices
-
-    admin_devices.reset()  # pairing codes and challenges live in memory
-    security._permabanned.clear()
-    security._permabans_loaded = False
-    # A test that runs the app's lifespan ends with its shutdown, which stops
-    # the 7z reader for the whole process; the next startup would allow it again.
-    from renar_backend.users import archive_reader
-
-    archive_reader.allow()
-    # Requests counted by an earlier test and not written yet would land in this test's tables.
-    from renar_backend.users import usage_counts
-
-    usage_counts._pending.take()
-    usage_counts._kept.clear()
-
-
 @pytest.fixture(autouse=True)
 def _fresh_db(monkeypatch):
     """Every test starts from an empty schema.
@@ -254,7 +176,7 @@ def _fresh_db(monkeypatch):
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
     engine.dispose()
-    _reset_process_state()
+    _process_state.reset()
     # The admin toggle defaults to on (production). The suite's register() calls
     # expect no Turnstile check, so the seed starts off; test_turnstile.py switches
     # it on. Only the seed: writing the row here would create it before a test's
