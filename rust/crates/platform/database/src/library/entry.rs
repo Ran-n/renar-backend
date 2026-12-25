@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.974496
-+ Revised: 	2026/12/25 17:08:54.079144
++ Revised: 	2026/12/25 17:55:30.219855
 */
 
 //! An entry: what someone keeps about one title.

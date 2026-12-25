@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 16:38:25.813909
++ Revised: 	2026/12/25 17:23:23.814931
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -184,6 +184,22 @@ impl Fields {
         self.problems.push(Problem::refused(reason, whole));
     }
 
+    /// Refuses every member that no rule read, for a body that takes no others. Call it once
+    /// all of its own are read: a field that was null counts as read.
+    pub fn refuse_others(&mut self) {
+        let others: Vec<(String, Value)> = self
+            .members
+            .iter()
+            .filter(|(name, _)| !self.present.contains(&name.as_str()))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        for (name, value) in others {
+            let msg = "Extra inputs are not permitted";
+            let problem = Problem::new("extra_forbidden", msg, value);
+            self.problems.push(problem.under(name));
+        }
+    }
+
     /// Whether every field read so far can be used. A rule about several together is only asked
     /// then.
     #[must_use]
@@ -239,5 +255,31 @@ impl<T: Default> Rule for Nested<T> {
         } else {
             Err(fields.placed())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::Fields;
+    use crate::{ApiError, Flag};
+
+    #[test]
+    fn a_member_no_rule_read_is_refused() {
+        let body = json!({"known": true, "empty": null, "other": 1});
+        let mut fields = Fields::of_body(Some(body));
+        fields.optional("known", &Flag);
+        fields.optional("empty", &Flag);
+        fields.refuse_others();
+        let Err(ApiError::Invalid(problems)) = fields.finish() else {
+            panic!("the other member was taken");
+        };
+        let told = serde_json::to_value(problems).expect("problems serialise");
+        assert_eq!(
+            told,
+            json!([{"type": "extra_forbidden", "loc": ["body", "other"],
+                    "msg": "Extra inputs are not permitted", "input": 1}])
+        );
     }
 }

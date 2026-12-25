@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/25 16:38:48.805326
++ Revised: 	2026/12/25 17:23:04.168421
 */
 
 //! What someone watched, and when.
@@ -135,18 +135,24 @@ impl Work {
         self.copy_grade((entry, scope), rating).await
     }
 
-    async fn copy_grade(
+    /// Gives the entry or the episode a copy of a grade, or takes it off.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn copy_grade(
         &mut self,
         (entry, scope): (i32, Scope),
         rating: Option<i32>,
     ) -> Result<()> {
         let copy = match scope {
-            Scope::Whole => {
-                sqlx::query("UPDATE media_items SET rating = $2, updated_at = $3 WHERE id = $1")
-                    .bind(entry)
-                    .bind(rating)
-                    .bind(Utc::now())
-            }
+            Scope::Whole => sqlx::query(
+                "UPDATE media_items SET rating = $2, updated_at = $3
+                    WHERE id = $1 AND rating IS DISTINCT FROM $2",
+            )
+            .bind(entry)
+            .bind(rating)
+            .bind(Utc::now()),
             Scope::Episode(season, episode) => sqlx::query(
                 "UPDATE episode_watches SET rating = $2
                 WHERE media_item_id = $1 AND season = $3 AND episode = $4",
@@ -181,12 +187,18 @@ impl Work {
             is_airing: !has_ended(entry.title.show_status.as_deref()),
         };
         let write = "UPDATE media_items SET episodes_watched = $2, status = $3::watchstatus,
-                updated_at = $4, current_season = last.season, current_episode = last.episode,
-                last_watched_at = greatest(
+                current_season = last.season, current_episode = last.episode,
+                last_watched_at = last.at,
+                updated_at = CASE WHEN (episodes_watched, status, current_season, current_episode,
+                        last_watched_at) IS DISTINCT FROM
+                    ($2, $3::watchstatus, last.season, last.episode, last.at)
+                    THEN $4 ELSE updated_at END
+            FROM (SELECT season, episode, greatest(
                     (SELECT max(watched_at) FROM episode_watches WHERE media_item_id = $1),
-                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = $1))
-            FROM (SELECT 1) AS one LEFT JOIN LATERAL (SELECT season, episode FROM episode_watches
-                WHERE media_item_id = $1 ORDER BY season DESC, episode DESC LIMIT 1) AS last ON true
+                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = $1)) AS at
+                FROM (SELECT 1) AS one LEFT JOIN LATERAL (SELECT season, episode FROM episode_watches
+                    WHERE media_item_id = $1 ORDER BY season DESC, episode DESC LIMIT 1) AS top
+                    ON true) AS last
             WHERE id = $1";
         let write = sqlx::query(write)
             .bind(entry.id)

@@ -1546,6 +1546,9 @@ dependencies = [
  "renar-model-titles",
  "renar-outside-open-library",
  "renar-platform-database",
+ "renar-platform-pictures",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 
@@ -1748,6 +1751,9 @@ dependencies = [
 [[package]]
 name = "renar-model-library"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+]
 
 [[package]]
 name = "renar-model-titles"

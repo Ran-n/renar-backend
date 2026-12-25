@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 17:25:11.740172
++ Revised: 	2026/12/25 17:55:29.966303
 -->
 
 # The Rust server
@@ -21,8 +21,8 @@ gets banned.
 | Accounts | all of `/auth`: signing up, confirming an address, signing in, the authenticator, the profile, the password, deleting the account and its web page |
 | Pictures people uploaded | `GET /images/{hash}` |
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
-| The library | `POST /media` and `GET /media/{item_id}`; the rest of `/media` is [still to port](#what-is-left) |
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
+| The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -181,6 +181,12 @@ On purpose, and only where no client can depend on it:
 - A follow, block, reaction or report the database refuses because what it
   names is gone answers 404, whatever rule refused it. The Python server
   answers 500 for any refusal but that one.
+- Every catalogue is asked before an entry is held, so linking an entry to a
+  catalogue title is kept even when the episodes or the edition asked for in the
+  same request then fail. An entry deleted twice at the same moment answers 404
+  to the second request.
+- A name missing in the reader's language is fetched with the request for a title's full details, so its credits
+  in that language are stored too. The Python server asks for the plain details.
 
 ## What is left
 

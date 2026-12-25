@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 17:30:08.919037
++ Revised: 	2026/12/25 17:52:06.817219
 -->
 
 # Changelog
@@ -21,6 +21,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A test of the Rust server can hold a connection whose answer doesn't end
 - Tests of the Rust server check who sees whose colours, blocked accounts and notifications
 - The Rust server's areas share one statement that reads library entries with their titles
+- The Rust server has the whole library (`/media`, without reviews), `/lists`, `/upcoming` and `/diary`: entries, episodes and seasons, rewatches, dates, places, grades and custom pictures, with the same answer to all recorded cases of the library and of lists and to the diary and upcoming cases of the statistics. Tests of its own cover what the cases do not reach: other people's entries and lists, two requests at once, limits, unaired episodes, the diary's days and a catalogue that is away
+- The Rust server's database layer works out the home page's watch order, dates and re-dates watches as the Python server does, and reads and writes an entry's status history, which its imports will build on
+- The Rust server can refuse the members a request body does not take, with the Python server's answer
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
