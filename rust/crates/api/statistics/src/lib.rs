@@ -9,6 +9,7 @@
 pub mod badges;
 mod counts;
 mod premium;
+pub mod releases;
 mod stats;
 mod streak;
 mod style;
@@ -26,6 +27,7 @@ pub fn routes() -> Vec<Route> {
     let mut routes = stats_routes();
     routes.extend(badge_routes());
     routes.extend(premium_routes());
+    routes.extend(release_routes());
     routes.extend(service_routes());
     routes
 }
@@ -70,5 +72,13 @@ fn service_routes() -> Vec<Route> {
         Route::new(Method::GET, "/svc/bans", svc::bans),
         Route::new(Method::POST, "/svc/bans", svc::ban),
         Route::new(Method::POST, "/svc/strikes", svc::strike),
+    ]
+}
+
+fn release_routes() -> Vec<Route> {
+    let file = "/app-releases/{release_id}/download";
+    vec![
+        Route::new(Method::GET, "/app-releases/latest", releases::latest),
+        Route::new(Method::GET, file, releases::download),
     ]
 }

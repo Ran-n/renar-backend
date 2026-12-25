@@ -8,6 +8,7 @@
 
 mod badges;
 mod premium;
+mod releases;
 mod shelf;
 mod stats;
 mod svc;

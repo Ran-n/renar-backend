@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server has the statistics and the ranking (`GET /stats`, `/stats/ranking`), with the numbers the Python server gives for the same rows
 - The Rust server has the badges (`/badges`, `GET /users/{user_id}/badges`): a saved watch earns them at once, with the same awards, notifications and streak as the Python server
 - The Rust server has every route of `/premium` and `/svc`, so the website's bans and its own are one list
+- The Rust server serves the newest app release and its download, which resumes where it broke off (`/app-releases`)
+- `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
