@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.982942
-+ Revised: 	2026/12/25 15:41:03.536766
++ Revised: 	2026/12/25 18:34:04.209797
 */
 
 //! Which names are free.
@@ -36,6 +36,10 @@ pub fn new_username() -> Text {
 
 /// Whether a name with this key can't be had now: an account has it, or one deleted not long ago
 /// had it.
+///
+/// # Errors
+///
+/// When the database fails.
 pub async fn name_is_held(app: &App, work: &mut Work, key: &str) -> Result<bool, ApiError> {
     let since = Utc::now() - TimeDelta::days(app.site().username_cooldown_days.into());
     Ok(work.name_is_taken(key).await? || work.name_is_cooling(key, since).await?)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.334446
-+ Revised: 	2026/12/25 14:35:53.334446
++ Revised: 	2026/12/25 18:34:04.573043
 */
 
 //! Who is let in: the bans in force and the hits of every address.
@@ -137,6 +137,11 @@ impl Door {
     /// Bans addresses for good.
     pub fn ban(&self, ips: impl IntoIterator<Item = String>) {
         self.state().banned.extend(ips);
+    }
+
+    /// Lifts an address's ban for good. One for a while stays until it ends.
+    pub fn pardon(&self, ip: &str) {
+        self.state().banned.remove(ip);
     }
 
     /// Bans an address until a moment, or longer if it already was.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.823931
-+ Revised: 	2026/12/25 14:35:53.823931
++ Revised: 	2026/12/25 18:34:04.615102
 */
 
 use renar_model_guard::{Barred, Door, Pass, Visit};
@@ -58,6 +58,10 @@ fn a_ban_ends_when_it_says_and_one_for_good_never_does() {
     assert_eq!(door.barred(IP, at(100)), None);
     door.ban([IP.to_owned()]);
     assert_eq!(door.barred(IP, at(1_000_000)), Some(Barred::ForGood));
+    door.ban_until(IP, at(2_000_000));
+    door.pardon(IP);
+    let still = Some(Barred::For(1_000_001));
+    assert_eq!(door.barred(IP, at(1_000_000)), still);
 }
 
 #[test]

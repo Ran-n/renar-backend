@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 18:19:00.792322
++ Revised: 	2026/12/25 18:34:04.367586
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -157,6 +157,12 @@ impl App {
         self.database.ban_ip(ip, reason).await?;
         tracing::warn!("PERMABANNED {ip}: {reason}");
         Ok(())
+    }
+
+    /// Lifts the ban for good that this server remembers of an address. The stored one is the
+    /// caller's.
+    pub fn pardon(&self, ip: &str) {
+        self.door.pardon(ip);
     }
 
     async fn ban_for_good(&self, ip: &str, reason: &str) {
