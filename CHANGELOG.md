@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:51:47.139155
++ Revised: 	2026/12/25 18:51:57.481391
 -->
 
 # Changelog
@@ -41,6 +41,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server finds a film or series at TMDB by a name another app wrote (a year at its end, spaces inside a Japanese name, a slip of the keyboard), as the Python server's importers do
 - The Rust server can end every open session of `/events` at once, so a stop doesn't wait for readers that never go
 - The Rust server's logging can leave out the daily files, for a command that runs beside the server
+- The Rust server's database layer deletes an account with everything of its, and leaves a placeholder where others answered a comment
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
