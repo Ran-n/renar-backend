@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 17:18:15.058582
++ Revised: 	2026/12/25 17:30:08.919037
 -->
 
 # Changelog
@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server adds titles to a library (`POST /media`) and reads an entry back (`GET /media/{item_id}`)
 - The Rust server has the routes between accounts: profiles, following, blocking and the feed, reviews, comments, reactions, reports, notifications and the live event stream
 - A test of the Rust server can hold a connection whose answer doesn't end
+- Tests of the Rust server check who sees whose colours, blocked accounts and notifications
 - The Rust server's areas share one statement that reads library entries with their titles
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have

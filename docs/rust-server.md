@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 17:07:48.929922
++ Revised: 	2026/12/25 17:25:11.740172
 -->
 
 # The Rust server
@@ -178,6 +178,9 @@ On purpose, and only where no client can depend on it:
 - Following, blocking, reviewing and reporting look before they insert and also
   say `ON CONFLICT DO NOTHING`, so a request that loses a race with its own twin
   has nothing to recover from.
+- A follow, block, reaction or report the database refuses because what it
+  names is gone answers 404, whatever rule refused it. The Python server
+  answers 500 for any refusal but that one.
 
 ## What is left
 

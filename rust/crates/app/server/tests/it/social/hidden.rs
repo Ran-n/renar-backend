@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:14.645785
-+ Revised: 	2026/12/25 17:08:54.686275
++ Revised: 	2026/12/25 17:25:11.658229
 */
 
 //! What a block and a suspension hide, asked from both sides.
@@ -130,6 +130,13 @@ async fn a_suspended_account_is_left_out_of_everything() {
     let theirs = acquainted(&server).await;
     let like = format!("POST /comments/{}/like", theirs.0);
     assert_eq!(status(&server, PLAIN, &like).await, 204);
+    // Another of the reader's follows and blocks, to see the suspended one leave the list.
+    let block = format!("POST /users/{OTHER}/block");
+    assert_eq!(status(&server, PLAIN, &block).await, 204);
+    let suspend = format!("UPDATE users SET banned = true WHERE id = {OTHER}");
+    let (_, listed) = ask(&server, PLAIN, ("GET /users/blocked", "")).await;
+    assert_eq!(each(&listed, "id"), [json!(OTHER)]);
+    server.schema.run(&suspend).await;
     server
         .schema
         .run(&format!("UPDATE users SET banned = true WHERE id = {FULL}"))
@@ -145,6 +152,77 @@ async fn a_suspended_account_is_left_out_of_everything() {
     assert_eq!((&me["followers"], &me["following"]), (&json!(0), &json!(0)));
     let (_, blocked) = ask(&server, PLAIN, ("GET /users/blocked", "")).await;
     assert_eq!(blocked, json!([]));
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn colours_and_the_banner_show_only_while_premium_lasts() {
+    let server = server().await;
+    server
+        .schema
+        .run(&format!(
+            "UPDATE users SET name_color = '#112233' WHERE id = {FULL}"
+        ))
+        .await;
+    let profile = async || {
+        ask(&server, PLAIN, (&format!("GET /users/{FULL}"), ""))
+            .await
+            .1
+    };
+    let flair = |of: &Value| {
+        let has = |field: &str| !of[field].is_null();
+        json!([
+            of["badge"],
+            of["ring_color"].is_null(),
+            of["name_color"],
+            has("background"),
+            of["is_tester"],
+            of["is_reviewer"]
+        ])
+    };
+    let premium = json!(["verified", false, "#112233", true, true, true]);
+    assert_eq!(flair(&profile().await), premium);
+    let lapse = format!("UPDATE users SET premium_until = '2020-01-01' WHERE id = {FULL}");
+    server.schema.run(&lapse).await;
+    let lapsed = json!([null, true, null, false, true, true]);
+    assert_eq!(flair(&profile().await), lapsed);
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn reading_and_clearing_notifications_touches_only_ones_own() {
+    let server = server().await;
+    let made = format!(
+        "INSERT INTO notifications (user_id, kind, title, body, read, created_at)
+        VALUES ({PLAIN}, 'new_episode', 'a', 'b', false, now()),
+            ({FULL}, 'new_episode', 'c', 'd', false, now())"
+    );
+    server.schema.run(&made).await;
+    let theirs = async || {
+        ask(&server, FULL, ("GET /notifications/unread_count", ""))
+            .await
+            .1
+    };
+    let read_all = "POST /notifications/read_all";
+    assert_eq!(status(&server, PLAIN, read_all).await, 204);
+    assert_eq!(theirs().await, json!({"count": 1}));
+    assert_eq!(status(&server, PLAIN, "DELETE /notifications").await, 204);
+    assert_eq!(theirs().await, json!({"count": 1}));
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn watch_minutes_at_the_largest_counts_do_not_overflow() {
+    let server = server().await;
+    let largest = format!(
+        "UPDATE titles SET runtime_minutes = 100000 WHERE id = 2;
+        INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite,
+            pages_read, created_at, updated_at)
+        VALUES (50, {FULL}, 2, 'watching', 100000, false, 0, now(), now());"
+    );
+    server.schema.run(&largest).await;
+    let (_, profile) = ask(&server, PLAIN, (&format!("GET /users/{FULL}"), "")).await;
+    assert_eq!(profile["total_watch_minutes"], 10_000_000_000_i64);
     server.stop().await.remove().await;
 }
 
