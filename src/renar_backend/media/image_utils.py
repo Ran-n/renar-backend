@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 00:00:00.000000
-Revised: 2026/12/25 19:50:20.468801
+Revised: 2026/12/25 21:01:47.188375
 
 Shared image-normalization helpers used by routers/auth.py and routers/media.py.
 
@@ -36,9 +36,9 @@ _FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 # A tiny file can declare a huge canvas (a 13000x13000 PNG is ~20 KB), and
 # decoding allocates for the canvas. 50 Mpx fits the largest phone photos.
 _MAX_PIXELS = 50_000_000
-# A 50 Mpx picture takes some 300 MB while it is worked on: two at once, the
+# A 50 Mpx picture takes some 300 MB while it is worked on: one at a time, the
 # others wait, so a request gives its database connection back before it asks.
-_DECODES_AT_ONCE = 2
+_DECODES_AT_ONCE = 1
 _decoding = threading.BoundedSemaphore(_DECODES_AT_ONCE)
 # What a corrupt, truncated or oversized image raises while Pillow decodes it.
 # Anything else is a bug here and is not hidden behind a 422.

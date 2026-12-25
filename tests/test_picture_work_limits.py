@@ -2,9 +2,9 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 19:42:35.541739
-Revised: 2026/12/25 19:50:21.180282
+Revised: 2026/12/25 21:01:47.434361
 
-Pictures are decoded at most two at a time and never while the request holds a
+Pictures are decoded one at a time and never while the request holds a
 database connection; unused images are collected one at a time.
 """
 
@@ -47,12 +47,12 @@ class _Busiest:
         return self.answer
 
 
-def test_at_most_two_pictures_are_decoded_at_once(monkeypatch):
+def test_pictures_are_decoded_one_at_a_time(monkeypatch):
     decode = _Busiest(b"jpeg")
     monkeypatch.setattr(image_utils, "_normalized", decode)
     with ThreadPoolExecutor(8) as pool:
         assert list(pool.map(lambda _: image_utils.normalize_jpeg(b"", (1, 1)), range(8))) == [b"jpeg"] * 8
-    assert decode.most == 2
+    assert decode.most == 1
 
 
 def test_a_refused_picture_frees_its_turn():

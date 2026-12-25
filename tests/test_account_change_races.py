@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 19:42:35.450022
-Revised: 2026/12/25 19:50:21.117313
+Revised: 2026/12/25 21:01:47.721832
 
 Two requests changing one account at once: an address is only confirmed by the
 code mailed to it, and nobody signs in with a password that was just replaced.
@@ -19,7 +19,7 @@ from conftest import PASSWORD, hard_delete, register
 from sqlalchemy.exc import OperationalError
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import LoginEvent, User, utcnow
+from renar_backend.models import List, LoginEvent, User, utcnow
 from renar_backend.users import account_admin, credentials, email_confirmation, sign_in
 from renar_backend.users.auth import create_access_token
 from renar_backend.users.login_challenge import EXPIRED
@@ -136,6 +136,20 @@ def test_an_account_deleted_meanwhile_is_refused(alice):
 
 
 # ---------------------------------------------------------------- passwords
+
+
+def test_rows_an_import_is_still_writing_hold_up_no_sign_in(client, alice):
+    """An import may wait for TMDB with rows of the user not committed yet."""
+    uid = alice[0]["id"]
+    sign_in_data = {"username": "alice", "password": PASSWORD}
+    with SessionLocal() as importing, ThreadPoolExecutor(1) as pool:
+        importing.add(List(user_id=uid, name="imported"))
+        importing.flush()
+        answer = pool.submit(client.post, "/auth/login", data=sign_in_data)
+        done, _ = wait([answer], timeout=PATIENCE_S / 4)
+        importing.rollback()
+    assert done, "the sign-in waited for the import"
+    assert answer.result().status_code == 200
 
 
 def _replace_after(monkeypatch, module, name: str, *, uid: int) -> None:

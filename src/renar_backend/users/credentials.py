@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/25 19:50:20.802376
+Revised: 2026/12/25 21:01:46.889990
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -126,9 +126,11 @@ def lock_unchanged(user: User, db: Session, refused_detail: str = WRONG_CREDENTI
     caller checks and writes from here on can't cross another request's change to
     the account. 401 ``refused_detail`` when the account is gone or its password is
     no longer the one this request was let in with. Call it before changing
-    anything on ``user``: a change not written yet would be lost."""
+    anything on ``user``: a change not written yet would be lost. ``key_share``
+    lets it past the rows an import of theirs is still writing: each refers to the
+    account, and the import may wait for TMDB before it commits them."""
     let_in_with = user.password_hash
-    current = db.query(User).filter(User.id == user.id).populate_existing().with_for_update().first()
+    current = db.query(User).filter(User.id == user.id).populate_existing().with_for_update(key_share=True).first()
     if current is None or current.password_hash != let_in_with:
         _log.warning("user id=%s: the password changed during the request; refused", user.id)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refused_detail)
