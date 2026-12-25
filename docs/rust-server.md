@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 16:45:12.778557
++ Revised: 	2026/12/25 16:51:03.669362
 -->
 
 # The Rust server
@@ -163,6 +163,12 @@ On purpose, and only where no client can depend on it:
   (502). The Python server reads any size, and some wrong types.
 - A date an outside service writes in the compact or the week form (`20190102`, `2019-W01-3`) counts as missing.
 - Making a title that others keep making at the same moment answers 503 at the end, not 500.
+- An e-mail address whose domain has an `xn--` part that can't be decoded is refused with other words.
+- An address kept for special uses, which the Python server can store for an operator but not send, is sent by
+  `/auth/me` instead of answering 500.
+- What counts as a letter in the name before an e-mail address (`Ana <ana@example.com>`) follows Rust's tables, which
+  differ from Python's in a few rare scripts.
+- `titles.updated_at` is set on every write to a title, also when nothing in it changed.
 - Whether someone is a person is only believed when Turnstile's `success` is
   `true` itself.
 
@@ -174,7 +180,13 @@ with its routes, one module of `rust/crates/platform/database/src/` for its SQL,
 workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
 
 Whoever merges puts together what everyone does touch: `CHANGELOG.md`, the table at the top of this page, `Cargo.lock`,
-and `rust/Cargo.toml` when an area needs a library nobody used yet.
+and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. Two places outside the
+areas have one owner: `api/shared/src/server.rs`, where Cloudflare Access becomes a layer, is Panel's, and
+`app/server/` is Upkeep's. Transfers asks Upkeep for a line in `run.rs` if reading an archive has to be stopped with
+the server.
+
+A case file is named after what it is about, so some of its cases call another area's routes. They pass once that area
+is in too; the numbers below say which.
 
 | Area | Crate | SQL module | Python lines | Contract areas |
 |---|---|---|---|---|
@@ -204,7 +216,9 @@ Paths of Python files are under `src/renar_backend/`.
 uv run python tests/contract/check.py http://127.0.0.1:8011 --area library
 ```
 
-A piece two areas need goes in a shared crate in a commit of its own, before either uses it. These are there:
+A piece two areas need goes in a shared crate in a commit of its own, before either uses it. These are there. No
+recorded case reaches `Page`, `NamedTitle` by name, `EntryOut::for_others`, `EntryOut::named` or `Work::notify` yet:
+they are written from the Python code, so whoever calls one first checks it.
 
 | Need | Use |
 |---|---|
@@ -231,7 +245,8 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 - **Python:** `routers/media.py`, `seasons.py`, `lists.py`, `upcoming.py`, `diary.py`, `_book_editions.py`,
   `_book_entries.py`, `_media_fields.py`, `_row_refresh.py`; `catalog/progress.py`, `watch_dates.py`, `watch_next.py`,
   `watch_places.py`, `status_history.py`; `list_locks.py`; `schemas/media.py`, `watch.py`, `lists.py`.
-- **Cases:** `library.json` (233), `lists.json` (50).
+- **Cases:** `library.json` (233), `lists.json` (50), and in `stats.json` the 28 of `/diary` and `/upcoming`.
+- `GET /media` has a page size of its own (`_page_size` in `media.py`), which depends on who asks: not `Page`.
 - **Uses:** titles, editions, episodes, entries and watches. It owns `library/` of the database crate and
   `renar-model-library`; the watch order (`watch_next.py`) and the watch dates it adds there are what Transfers needs.
 
@@ -241,7 +256,8 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
   `/feed`, `/comments`, `/notifications`, `/events`.
 - **Python:** `routers/reviews.py`, `social.py`, `blocks.py`, `comments.py`, `notifications.py`, `events.py`;
   `social/` but for `notifier.py`; `schemas/community.py`.
-- **Cases:** `social.json` (69), `comments.json` (106), `notifications.json` (27).
+- **Cases:** `social.json` (69), `comments.json` (106, of them 43 of reviews), `notifications.json` (27). Those of
+  another person's badges are in `stats.json`, those of a premium profile in `premium.json`.
 - **Uses:** `NamedTitle`, `EntryOut::for_others`, `Page`, `App::events`. Its routes come before the library's, or
   `/media/{item_id}` would take `/media/reviews`.
 
@@ -251,8 +267,9 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 - **Python:** `routers/stats.py`, `badges.py`, `premium.py`, `app_releases.py`, `svc.py`; `badges/`;
   `catalog/book_stats.py`, `watch_corrections.py`; `app_releases.py`; `users/premium.py`; `schemas/stats.py`,
   `badges.py`, `premium.py`.
-- **Cases:** `stats.json` (68), `premium.json` (33), `server.json` (47), and `wrong-service-secret` of the guarded
-  profile.
+- **Cases:** `stats.json` (68, of them 28 Library's), `premium.json` (33, of them one Library's and two of a profile),
+  `server.json` (47: 10 of `/app-releases` and 13 of `/svc` are this area's, 10 of `/admin/app-releases` Panel's, the
+  rest pass), and `wrong-service-secret` of the guarded profile.
 - **Uses:** entries and watches, `Work::notify`, the guard's bans. `badges/hooks.py` becomes a function in `WATCHERS`.
 
 ### Transfers
@@ -260,7 +277,7 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 - **Routes:** `/import`, `/export`.
 - **Python:** `routers/imports.py`, `export.py`; `users/renar_import*.py`, `tvtime_import.py`, `tvtime_export.py`,
   `import_*.py`, `export*.py`, `archive_reader.py`, `archive_worker.py`.
-- **Cases:** `transfers.json` (30). They reach little of the importers: the Python tests of the importers are the
+- **Cases:** `transfers.json` (30, of them six that look at the result through other areas' routes). They reach little of the importers: the Python tests of the importers are the
   better list of what must hold.
 - **Uses:** titles, entries, watches (`Origin::Imported` and `Assumed`), pictures. Export and the readers can start at
   once; the importers' last step waits for Library's watch order and dates.
@@ -270,7 +287,8 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 - **Routes:** everything under `ADMIN_PATH`.
 - **Python:** `routers/admin/`; `moderation/`; `users/admin_*.py`, `account_*.py`, `cf_access.py`; `invite_codes.py`;
   `legal_notices.py`, `legal_notice_texts.py`; `site_settings_edit.py`.
-- **Cases:** `admin.json` (75), `moderation.json` (46).
+- **Cases:** `admin.json` (75), `moderation.json` (46, of them four of Social's routes), and the 10 of
+  `/admin/app-releases` in `server.json`, which upload a version with the token.
 - **Uses:** accounts, roles, authenticator codes, the site's settings, bans, `Work::notify`, the mailer.
 - It is the largest. Once the frame, the sign-in and the role check are in, `moderation/` with its four pages (2,200
   lines: `account_moderation.py`, `decisions.py`, `moderation.py`, `reports.py`) can go to a second person.
