@@ -34,7 +34,7 @@
           <td class="td-count">{% if user.comments > 0 %}<a class="td-link" href="{{ own }}/comments?user_id={{ user.id }}">{{ user.comments }}</a>{% else %}0{% endif %}</td>
           <td class="td-count">{{ user.logins }}</td>
           <td class="td-count">{{ user.requests }}</td>
-          {% for at in row.moments() %}<td class="td-ts" data-sort="{{ self::sortable(at.as_ref()) }}">{{ crate::html::some_stamp(at.as_ref()) }}</td>
+          {% for at in row.moments() %}<td class="td-ts" data-sort="{{ crate::html::sortable(at.as_ref()) }}">{{ crate::html::some_stamp(at.as_ref()) }}</td>
           {% endfor %}<td><div class="td-actions">
             {% if user.banned %}<form method="post" action="{{ own }}/users/{{ user.id }}/unban" style="display:contents">
               <button class="btn-sm" type="submit">Unban</button>

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.291070
-+ Revised: 	2026/12/25 18:34:04.489353
++ Revised: 	2026/12/25 19:06:54.265367
 */
 
 //! What each role may open: every route of the panel is in the table below, kept apart from the
@@ -59,6 +59,27 @@ const ROUTES: &[(&str, Open)] = &[
     ("POST /admin/users/999/delete", Open::Admins),
     ("GET /admin/bans", Open::Admins),
     ("POST /admin/bans/999/delete", Open::Admins),
+    ("GET /admin/settings", Open::Admins),
+    ("POST /admin/settings", Open::Admins),
+    ("GET /admin/invites", Open::Admins),
+    ("POST /admin/invites/create", Open::Admins),
+    ("POST /admin/invites/999/revoke", Open::Admins),
+    ("POST /admin/invites/999/restore", Open::Admins),
+    ("POST /admin/invites/999/restore-expiry", Open::Admins),
+    ("POST /admin/invites/999/reset-uses", Open::Admins),
+    ("POST /admin/invites/999/delete", Open::Admins),
+    ("GET /admin/periodic-tasks", Open::Admins),
+    ("POST /admin/periodic-tasks/toggle", Open::Admins),
+    ("POST /admin/periodic-tasks/interval", Open::Admins),
+    ("GET /admin/premium", Open::Admins),
+    ("POST /admin/premium/toggle", Open::Admins),
+    ("GET /admin/legal-notices", Open::Admins),
+    ("POST /admin/legal-notices/send", Open::Admins),
+    ("GET /admin/usage", Open::Admins),
+    ("GET /admin/usage/endpoint", Open::Admins),
+    ("GET /admin/app-releases", Open::Admins),
+    ("POST /admin/app-releases", Open::Admins),
+    ("POST /admin/app-releases/999/delete", Open::Admins),
 ];
 
 /// Every route but the steps of the sign-in, which are open to all.

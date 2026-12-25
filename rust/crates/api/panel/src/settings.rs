@@ -1,0 +1,184 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 18:34:03.384712
++ Revised: 	2026/12/25 18:34:03.384712
+*/
+
+//! `/admin/settings`: who may sign up, the guard's limits, the e-mail and the accounts' terms,
+//! with the card about this server below them.
+
+mod about;
+mod fields;
+mod hosts;
+
+use askama::Template;
+use axum::http::StatusCode;
+use renar_api_shared::{ApiError, App, Fields, Flag, Route, load_site_settings};
+use renar_platform_database::Work;
+use renar_platform_database::panel::StoredSettings;
+use serde_json::Value;
+
+use crate::html::{Frame, show_ok};
+use crate::route::{Visit, form, page};
+use crate::session::Admin;
+use crate::stop::{Shown, Stop};
+use about::About;
+use fields::{Submitted, bounds};
+use hosts::{checked_addresses, checked_hosts};
+
+const HOSTS: &str = "turnstile_dev_hostnames";
+const ADDRESSES: &str = "exempt_ips";
+const CONFIRMATION: &str = "email_confirmation_enabled";
+
+pub fn routes() -> [Route; 2] {
+    [page("/admin/settings", read), form("/admin/settings", save)]
+}
+
+/// The stored settings, as the page shows them.
+struct Stored(StoredSettings);
+
+/// A number that the form asks for.
+struct NumberField {
+    name: &'static str,
+    value: i64,
+    least: i64,
+    most: i64,
+}
+
+impl Stored {
+    fn is_on(&self, name: &str) -> bool {
+        self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
+    }
+
+    fn number(&self, name: &'static str) -> NumberField {
+        let (least, most) = bounds(name);
+        let value = self.0.get(name).and_then(Value::as_i64).unwrap_or(least);
+        NumberField {
+            name,
+            value,
+            least,
+            most,
+        }
+    }
+
+    fn text(&self, name: &str) -> &str {
+        self.0.get(name).and_then(Value::as_str).unwrap_or_default()
+    }
+
+    fn list(&self, name: &str) -> Vec<&str> {
+        listed(&self.0, name).collect()
+    }
+}
+
+fn listed<'a>(settings: &'a StoredSettings, name: &str) -> impl Iterator<Item = &'a str> {
+    let list = settings.get(name).and_then(Value::as_array);
+    list.into_iter().flatten().filter_map(Value::as_str)
+}
+
+#[derive(Template)]
+#[template(path = "site/settings.html")]
+struct SettingsPage<'a> {
+    frame: Frame<'a>,
+    site: Stored,
+    is_saved: bool,
+    has_turnstile_keys: bool,
+    has_mail_key: bool,
+    about: About,
+}
+
+/// The stored settings, held. A database without them gets them first.
+pub async fn hold(app: &App) -> Result<(Work, StoredSettings), Stop> {
+    app.database.site_settings(&app.settings.seeds).await?;
+    let mut work = app.database.begin().await?;
+    let stored = work.hold_settings().await?;
+    Ok((work, stored))
+}
+
+/// Keeps what was changed, and has this server follow it from its next request on.
+pub async fn keep(app: &App, work: Work) -> Result<(), Stop> {
+    work.commit().await?;
+    // It stays in the database, so a failure here only means that it is followed in a moment.
+    drop(load_site_settings(app).await);
+    Ok(())
+}
+
+async fn read(visit: Visit, _admin: Admin) -> Shown {
+    let mut query = visit.call.query();
+    let is_saved = query.or("saved", &Flag, false);
+    query.finish()?;
+    let settings = &visit.app.settings;
+    let (work, stored) = hold(&visit.app).await?;
+    drop(work);
+    let keys = &settings.turnstile;
+    show_ok(&SettingsPage {
+        frame: Frame {
+            root: visit.root(),
+            title: "Site Settings",
+            icon: "&#x2699;",
+        },
+        site: Stored(stored),
+        is_saved,
+        has_turnstile_keys: !keys.site_key.is_empty() && !keys.secret_key.expose().is_empty(),
+        has_mail_key: !settings.brevo_api_key.expose().is_empty(),
+        about: About::of(visit.app.version),
+    })
+}
+
+fn explained(why: String) -> Stop {
+    ApiError::Explained(StatusCode::UNPROCESSABLE_ENTITY, why).into()
+}
+
+/// What the form brings that isn't stored yet, in the form's order.
+fn changes(
+    submitted: Submitted,
+    stored: &StoredSettings,
+) -> Result<Vec<(&'static str, Value)>, Stop> {
+    let mut values = submitted.0;
+    for (name, checked) in [
+        (HOSTS, checked_hosts as fn(&str, &[&str]) -> _),
+        (ADDRESSES, checked_addresses),
+    ] {
+        let known: Vec<&str> = listed(stored, name).collect();
+        for (_, value) in values.iter_mut().filter(|(given, _)| *given == name) {
+            let entries = checked(value.as_str().unwrap_or_default(), &known);
+            *value = Value::from(entries.map_err(explained)?);
+        }
+    }
+    values.retain(|(name, value)| stored.get(*name) != Some(value));
+    Ok(values)
+}
+
+async fn save(visit: Visit, admin: Admin) -> Shown {
+    let mut form = visit.form.quoting_all();
+    let submitted = Submitted::read(&mut form);
+    Fields::finish(form)?;
+    let app = &visit.app;
+    let (mut work, stored) = hold(app).await?;
+    let changed = changes(submitted, &stored)?;
+    let is_confirmation_off = changed
+        .iter()
+        .any(|(name, value)| *name == CONFIRMATION && *value == Value::Bool(false));
+    let mut confirmed = 0;
+    if is_confirmation_off {
+        confirmed = work.confirm_all_addresses().await?;
+    }
+    let new = changed
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), value.clone()));
+    work.store_settings(new.collect()).await?;
+    keep(app, work).await?;
+    let who = &admin.username;
+    if confirmed > 0 {
+        tracing::info!(
+            "admin={who} disabled email confirmation: bulk-confirmed {confirmed} accounts"
+        );
+    }
+    for (name, new) in changed {
+        let old = stored.get(name).unwrap_or(&Value::Null);
+        tracing::info!("admin={who} changed site setting {name}: {old} -> {new}");
+    }
+    let root = app.settings.admin.root();
+    Ok(renar_api_shared::see_other(&format!(
+        "{root}/settings?saved=1"
+    )))
+}

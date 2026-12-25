@@ -1,0 +1,20 @@
+    .ln-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; }
+    .ln-fact { background: var(--bg); border: 1px solid var(--border-sub); border-radius: 8px; padding: .6rem .75rem; }
+    .ln-fact span { display: block; color: var(--text-3); font-size: .68rem; text-transform: uppercase;
+      letter-spacing: .06em; margin-bottom: .2rem; }
+    .ln-fact strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+    .ln-confirm { display: flex; gap: .55rem; align-items: center; color: var(--text); font-size: .86rem;
+      cursor: pointer; }
+    .ln-confirm input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+    form:has(.ln-confirm input:not(:checked)) .pu-btn { opacity: .38; cursor: not-allowed; }
+    .ln-lang { border: 1px solid var(--border-sub); border-radius: 8px; background: var(--bg); }
+    .ln-lang summary { cursor: pointer; padding: .6rem .8rem; color: var(--text); font-size: .86rem;
+      display: flex; gap: .6rem; align-items: center; }
+    .ln-lang summary .pill { text-transform: uppercase; }
+    .ln-lang[open] summary { border-bottom: 1px solid var(--border-sub); }
+    .ln-lang-body { padding: .7rem .8rem .8rem; display: flex; flex-direction: column; gap: .45rem; }
+    .ln-label { color: var(--text-3); font-size: .7rem; text-transform: uppercase; letter-spacing: .06em;
+      margin-top: .3rem; }
+    .ln-preview { white-space: pre-wrap; background: var(--surface); border: 1px solid var(--border-sub);
+      color: var(--text); border-radius: 8px; padding: .7rem .8rem; font-size: .82rem; line-height: 1.55; }
+    @media (max-width: 560px) { .ln-facts { grid-template-columns: 1fr; } }

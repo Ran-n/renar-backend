@@ -1,0 +1,33 @@
+{% extends "document.html" %}
+{% block css %}{% include "css/releases.css" %}{% endblock %}
+{% block body %}
+    {% for (platform, releases) in platforms %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">{{ platform }}</h2>
+        <span class="pill">{{ releases.len() }} releases</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr>
+          <th>Version</th><th>Size</th><th>Uploaded (UTC)</th><th>Notes</th><th>BLAKE3</th><th></th>
+        </tr></thead>
+        <tbody>{% for release in releases %}
+        <tr>
+          <td class="td-label">{{ release.version }}{% if loop.first %}<span class="pill pill-latest">Latest</span>{% endif %}{% if release.signature.is_none() %}<span class="pill pill-unsigned">unsigned</span>{% endif %}</td>
+          <td class="td-count">{{ self::megabytes(*release.size_bytes) }}</td>
+          <td class="td-ts">{{ crate::html::stamp(release.uploaded_at) }}</td>
+          <td class="td-notes">{% if let Some(notes) = release.notes %}{{ notes }}{% endif %}</td>
+          <td class="td-hash" title="{{ release.blake3 }}">{{ release.blake3.get(..12).unwrap_or_default() }}</td>
+          <td><div class="td-actions">
+            <form method="post" action="{{ frame.root }}/app-releases/{{ release.id }}/delete"
+                  onsubmit="{{ self::question(release) }}"
+                  style="display:contents">
+              <button class="btn-sm btn-purge" type="submit">Delete</button>
+            </form>
+          </div></td>
+        </tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </div>{% else %}<div class="card"><div class="empty">No releases uploaded yet. Publish one with <code>uv run build apk --split --publish</code> in renar-frontend.</div></div>{% endfor %}
+  {% endblock %}

@@ -1,0 +1,221 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 18:39:09.351296
++ Revised: 	2026/12/25 18:39:09.351296
+*/
+
+//! What an admin sets for the whole site.
+
+use super::accounts::{refused, went_to};
+use super::browser::{Browser, header, server, text};
+use crate::running::Running;
+
+/// Every number of the form, as the page has them.
+const NUMBERS: [&str; 18] = [
+    "rate_limit_per_minute=600",
+    "flood_ban_per_minute=6000",
+    "auth_rate_limit_per_minute=60",
+    "register_per_hour_per_ip=50",
+    "username_check_per_minute=60",
+    "login_backoff_threshold=5",
+    "login_backoff_account_threshold=20",
+    "login_backoff_minutes=15",
+    "probe_ban_threshold=10",
+    "probe_window_minutes=10",
+    "ban_minutes=60",
+    "strike_ban_threshold=3",
+    "tmdb_db_cache_hours=24",
+    "confirmation_code_ttl_minutes=15",
+    "email_confirmation_grace_days=7",
+    "unconfirmed_account_cleanup_days=14",
+    "username_cooldown_days=30",
+    "deletion_grace_days=30",
+];
+const SENDER: &str = "email_sender_name=Renar&email_sender_address=noreply%40example.com";
+const SAVED: &str = "/admin/settings?saved=1";
+
+fn form(more: &str) -> String {
+    format!("{}&{SENDER}{more}", NUMBERS.join("&"))
+}
+
+/// One column of the settings, as text.
+async fn stored(server: &Running, column: &str) -> String {
+    let read = format!("SELECT {column}::text FROM site_settings");
+    server.schema.lines(&read).await.remove(0)
+}
+
+#[tokio::test]
+async fn settings_are_saved_at_once_and_followed_by_the_next_request() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let more = "&registration_open=1&email_confirmation_enabled=1&turnstile_dev_hostnames=a.example%2C+b.example\
+        &exempt_ips=0%3A0%3A0%3A0%3A0%3A0%3A0%3A1%2C+192.0.2.1";
+    let answer = browser.post("/admin/settings", &form(more)).await;
+    went_to(&answer, SAVED);
+    assert_eq!(
+        stored(&server, "exempt_ips").await,
+        r#"["::1", "192.0.2.1"]"#
+    );
+    let hosts = r#"["a.example", "b.example"]"#;
+    assert_eq!(stored(&server, "turnstile_dev_hostnames").await, hosts);
+    let page = text(&browser.get(SAVED).await);
+    assert!(page.contains("Settings saved") && page.contains(r#"value="::1, 192.0.2.1""#));
+    assert!(page.contains(r#"id="ban_minutes" name="ban_minutes" value="60" min="1" max="1440""#));
+    assert!(page.contains("PayBack License (PBL) v") && page.contains("<td>sqlx</td>"));
+    // Closed, for the very next request.
+    went_to(
+        &browser
+            .post("/admin/settings", &form("&email_confirmation_enabled=1"))
+            .await,
+        SAVED,
+    );
+    let body =
+        r#"{"username": "newcomer", "email": "new@example.com", "password": "correct horse 1"}"#;
+    let answer = server.ask("POST /auth/register", "", body).await;
+    assert_eq!(answer.status, 403, "{}", text(&answer));
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn every_field_that_cant_be_used_is_told_at_once() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let answer = browser
+        .post(
+            "/admin/settings",
+            "ban_minutes=0&email_sender_name=+&invite_only=maybe",
+        )
+        .await;
+    let told: serde_json::Value = serde_json::from_slice(&answer.body).expect("JSON");
+    let told = told["detail"].as_array().expect("problems").clone();
+    assert_eq!((answer.status, told.len()), (422, 21));
+    let kinds: Vec<&str> = [0, 1, 11, 14]
+        .into_iter()
+        .filter_map(|place| told[place]["type"].as_str())
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "bool_parsing",
+            "missing",
+            "greater_than_equal",
+            "string_too_short"
+        ]
+    );
+    let whole =
+        serde_json::json!({"ban_minutes": "0", "email_sender_name": " ", "invite_only": "maybe"});
+    assert_eq!(
+        (&told[1]["input"], &told[14]["input"]),
+        (&whole, &serde_json::json!(""))
+    );
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn a_host_or_an_address_that_is_none_changes_nothing() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let before = stored(&server, "site_settings").await;
+    for (more, why) in [
+        (
+            "&turnstile_dev_hostnames=a%3A80&exempt_ips=x",
+            "Turnstile dev hostnames: 'a:80' isn't a host name",
+        ),
+        (
+            "&exempt_ips=127.0.0.1%2C+x",
+            "Exempt IPs: 'x' isn't an IP address",
+        ),
+    ] {
+        refused(
+            &browser.post("/admin/settings", &form(more)).await,
+            422,
+            why,
+        );
+    }
+    assert_eq!(stored(&server, "site_settings").await, before);
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn without_the_confirmation_nobody_waits_for_it() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let waiting = "SELECT count(*)::text FROM users WHERE NOT email_confirmed";
+    assert_ne!(server.schema.lines(waiting).await, ["0"]);
+    went_to(
+        &browser
+            .post("/admin/settings", &form("&email_confirmation_enabled=on"))
+            .await,
+        SAVED,
+    );
+    assert_ne!(server.schema.lines(waiting).await, ["0"]);
+    went_to(&browser.post("/admin/settings", &form("")).await, SAVED);
+    assert_eq!(server.schema.lines(waiting).await, ["0"]);
+    let passed = "SELECT id::text FROM users WHERE email_confirmation_bypassed ORDER BY id";
+    assert_eq!(server.schema.lines(passed).await, ["5", "6"]);
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn a_perk_is_switched_for_everyone() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let page = "/admin/premium/toggle";
+    refused(
+        &browser.post(page, "feature=wings&value=1").await,
+        422,
+        "Unknown premium feature",
+    );
+    assert_eq!(browser.post(page, "feature=themes").await.status, 422);
+    went_to(
+        &browser.post(page, "feature=themes&value=0").await,
+        "/admin/premium",
+    );
+    assert_eq!(stored(&server, "premium_themes_enabled").await, "false");
+    assert!(text(&browser.get("/admin/premium").await).contains("8/9 on"));
+    went_to(
+        &browser.post(page, "feature=themes&value=1").await,
+        "/admin/premium",
+    );
+    assert_eq!(stored(&server, "premium_themes_enabled").await, "true");
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn a_chore_is_turned_off_and_spaced() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let (switch, space) = (
+        "/admin/periodic-tasks/toggle",
+        "/admin/periodic-tasks/interval",
+    );
+    let list = "/admin/periodic-tasks";
+    refused(
+        &browser.post(switch, "task_key=x&value=1").await,
+        422,
+        "Unknown periodic task",
+    );
+    refused(
+        &browser.post(space, "task_key=x&minutes=5").await,
+        422,
+        "Unknown periodic task",
+    );
+    for minutes in ["0", "10081", "x"] {
+        let form = format!("task_key=title_gc&minutes={minutes}");
+        assert_eq!(browser.post(space, &form).await.status, 422, "{minutes}");
+    }
+    went_to(
+        &browser.post(space, "task_key=title_gc&minutes=10080").await,
+        list,
+    );
+    went_to(
+        &browser.post(switch, "task_key=title_gc&value=0").await,
+        list,
+    );
+    let set = "SELECT enabled || ' ' || interval_minutes FROM periodic_task_runs
+        WHERE task_key = 'title_gc'";
+    assert_eq!(server.schema.lines(set).await, ["false 10080"]);
+    let shown = browser.get(list).await;
+    assert!(text(&shown).contains("Disabled") && header(&shown, "location").is_empty());
+    server.stop().await.remove().await;
+}

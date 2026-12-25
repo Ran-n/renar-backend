@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 18:34:04.530738
++ Revised: 	2026/12/25 18:59:37.561292
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -25,7 +25,7 @@ const LONGEST_WAIT: Duration = Duration::from_mins(1);
 /// A server of the test's own, on a schema of its own.
 pub struct Running {
     pub schema: TestSchema,
-    address: SocketAddr,
+    pub address: SocketAddr,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<std::io::Result<()>>,
     /// Where its files are, those of `media` among them.
@@ -49,7 +49,7 @@ pub struct Answer {
 }
 
 impl Answer {
-    fn read(bytes: &[u8]) -> Self {
+    pub fn read(bytes: &[u8]) -> Self {
         let middle = bytes
             .windows(4)
             .position(|four| four == b"\r\n\r\n")

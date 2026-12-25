@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.521649
-+ Revised: 	2026/12/25 17:57:58.521649
++ Revised: 	2026/12/25 19:06:52.606895
 */
 
 //! How a request reaches a route of the panel: through the check of its role and its session.
@@ -12,7 +12,8 @@
 
 use std::sync::Arc;
 
-use axum::http::Method;
+use axum::http::header::AUTHORIZATION;
+use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use renar_api_shared::{ApiError, App, Asked, Call, Fields, Route, see_other};
@@ -25,6 +26,8 @@ use crate::session::{Admin, full_session, require_configured};
 use crate::stop::{Shown, Stop, answered};
 
 const ROOT: &str = "/admin";
+/// What the log calls a script with the API token.
+const SCRIPT: &str = "api-token";
 
 /// A request at a route of the panel.
 pub struct Visit {
@@ -110,12 +113,42 @@ pub async fn admitted(visit: &Visit, (method, route): (&Method, &str)) -> Result
         require_configured(&mut work).await?;
         return Err(signed_out(visit));
     };
-    if refused_by_role(&mut work, &admin, (&visit.call, method, route)).await? {
+    check_role(visit, (&mut work, &admin), (method, route)).await?;
+    Ok(admin)
+}
+
+async fn check_role(
+    visit: &Visit,
+    (work, admin): (&mut Work, &Admin),
+    (method, route): (&Method, &str),
+) -> Result<(), Stop> {
+    if refused_by_role(work, admin, (&visit.call, method, route)).await? {
         let (name, role, path) = (&admin.username, admin.role.name(), &visit.asked.path);
         tracing::warn!("admin {name} ({role}) refused: {method} {path}");
         return Err(admins_only(visit.root()).map_or_else(|stop| stop, Stop::from));
     }
-    Ok(admin)
+    Ok(())
+}
+
+/// The name of whoever calls a route that scripts may call too: with the panel's API token, or
+/// signed in as anywhere else. A token that is wrong is refused, whoever is signed in.
+async fn known(visit: &Visit, (method, route): (&Method, &str)) -> Result<String, Stop> {
+    let (app, asked) = (&visit.app, &visit.asked);
+    if asked.header(AUTHORIZATION).unwrap_or_default().is_empty() {
+        let admin = admitted(visit, (method, route)).await?;
+        return Ok(admin.username);
+    }
+    let mut work = app.database.begin().await?;
+    if let Some(admin) = full_session(app, &mut work, asked).await? {
+        check_role(visit, (&mut work, &admin), (method, route)).await?;
+    }
+    if app.has_api_token(asked) {
+        return Ok(SCRIPT.to_owned());
+    }
+    let path = &asked.path;
+    tracing::warn!("admin API token rejected for {method} {path}");
+    let why = "Invalid admin API token";
+    Err(ApiError::Refused(StatusCode::UNAUTHORIZED, why).into())
 }
 
 async fn refused_by_role(
@@ -175,6 +208,23 @@ where
     F: Future<Output = Shown> + Send + 'static,
 {
     guarded((Method::POST, template), Brings::Nothing, run)
+}
+
+/// Where a script sends something too. The route itself reads what it brings, once it is known
+/// who asks.
+pub fn scripted<F>(template: &'static str, run: fn(Visit, String) -> F) -> Route
+where
+    F: Future<Output = Shown> + Send + 'static,
+{
+    let route = template.strip_prefix(ROOT).unwrap_or(template);
+    Route::new(Method::POST, template, move |call| async move {
+        let visit = Visit::of(call, Brings::Nothing).await?;
+        let shown = match known(&visit, (&Method::POST, route)).await {
+            Ok(who) => run(visit, who).await,
+            Err(stop) => Err(stop),
+        };
+        answered(shown)
+    })
 }
 
 /// A step of the sign-in, open to everyone.

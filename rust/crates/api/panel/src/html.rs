@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.424677
-+ Revised: 	2026/12/25 18:34:04.286068
++ Revised: 	2026/12/25 19:06:52.378637
 */
 
 //! Writing pages. Whatever a person wrote is escaped, because the templates escape everything
@@ -99,6 +99,13 @@ pub fn stamp(at: &DateTime<Utc>) -> String {
 /// The same for one that may never have come.
 pub fn some_stamp(at: Option<&DateTime<Utc>>) -> String {
     at.map_or_else(|| "—".to_owned(), stamp)
+}
+
+/// A moment as a table sorts it.
+pub fn sortable(at: Option<&DateTime<Utc>>) -> String {
+    at.map_or_else(String::new, |at| {
+        at.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string()
+    })
 }
 
 /// What a form asks before it is sent, for its `onsubmit`; `[]` in it is filled with a name. The

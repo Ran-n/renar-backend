@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.181741
-+ Revised: 	2026/12/25 18:17:14.181741
++ Revised: 	2026/12/25 19:06:52.948041
 */
 
 //! `GET /admin/users`: every account, a page of them at a time.
@@ -40,13 +40,6 @@ struct ListPage<'a> {
     totals: SiteTotals,
     page: i64,
     pages: i64,
-}
-
-/// A moment as the table sorts it.
-fn sortable(at: Option<&DateTime<Utc>>) -> String {
-    at.map_or_else(String::new, |at| {
-        at.format("%Y-%m-%dT%H:%M:%S%.6f+00:00").to_string()
-    })
 }
 
 pub async fn read(visit: Visit, _admin: Admin) -> Shown {

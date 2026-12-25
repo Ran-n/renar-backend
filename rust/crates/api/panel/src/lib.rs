@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/25 18:34:04.325687
++ Revised: 	2026/12/25 19:06:52.477940
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -16,6 +16,8 @@ mod confirm;
 mod dashboard;
 mod enrol;
 mod html;
+mod invites;
+mod legal;
 mod moderation;
 mod next;
 mod one_use;
@@ -23,14 +25,19 @@ mod pages;
 mod phone_keys;
 mod phone_sign_in;
 mod phones;
+mod premium;
 mod qr;
+mod releases;
 mod roles;
 mod route;
 mod security;
 mod session;
+mod settings;
 mod sign_in;
 mod stop;
 mod target;
+mod tasks;
+mod usage;
 mod users;
 
 use renar_api_shared::Route;
@@ -48,6 +55,13 @@ pub fn routes() -> Vec<Route> {
     routes.extend(phones::routes());
     routes.extend(phone_sign_in::routes());
     routes.extend(users::routes());
+    routes.extend(usage::routes());
     routes.extend(moderation::routes());
+    routes.extend(settings::routes());
+    routes.extend(invites::routes());
+    routes.extend(tasks::routes());
+    routes.extend(premium::routes());
+    routes.extend(releases::routes());
+    routes.extend(legal::routes());
     routes
 }

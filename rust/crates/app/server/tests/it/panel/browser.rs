@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.161476
-+ Revised: 	2026/12/25 18:34:04.448200
++ Revised: 	2026/12/25 18:54:10.404853
 */
 
 //! A browser that keeps the panel's cookie, and the accounts it signs in to.
@@ -17,10 +17,12 @@ use crate::running::{Answer, Running};
 
 /// The authenticator secret of the seed's account with one, see `scripts/contract_seed.py`.
 const SECRET: &str = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
+/// What scripts that call the panel carry.
+pub const API_TOKEN: &str = "a-made-up-token-of-a-script";
 const PASSWORD: &str = "correct+horse+1";
 /// The admin has an authenticator, the moderator (`seed_role`) has none yet. Sign-ins wait for no
 /// guard here: what it does with an offence is tested apart.
-const ROLES: &str = "INSERT INTO admin_accounts (user_id, role, granted_at)
+pub const ROLES: &str = "INSERT INTO admin_accounts (user_id, role, granted_at)
     VALUES (9, 'admin', now());";
 
 /// A server with an admin, after `first` was run on its database.
@@ -35,6 +37,7 @@ pub async fn beside(outside: Outside, first: &str) -> Running {
     let quiet = [
         ("ABUSE_GUARD_ENABLED", "false"),
         ("EXEMPT_IPS", r#"["192.0.2.1"]"#),
+        ("ADMIN_API_TOKEN", API_TOKEN),
     ];
     Running::with((outside, &first), &quiet).await
 }

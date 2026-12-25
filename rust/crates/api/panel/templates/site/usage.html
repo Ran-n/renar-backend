@@ -1,0 +1,4 @@
+{% extends "subpage.html" %}
+{% import "parts/charts.html" as charts %}
+{% macro total(label, value) %}<div class="stat"><div class="stat-label">{{ label }}</div><div class="stat-value">{{ value }}</div></div>{% endmacro %}
+{% block body %}<div class="stats">{% call total("API requests", totals.requests) %}{% endcall %}{% call total("Logins", totals.logins) %}{% endcall %}{% call total("Users", totals.users) %}{% endcall %}{% call total("Active today", totals.active_today) %}{% endcall %}{% call total("Active (7d)", totals.active_week) %}{% endcall %}</div><div class="charts-grid">{% call charts::daily(logins) %}{% endcall %}{% call charts::daily(sign_ups) %}{% endcall %}</div><div style="margin-top:1.25rem">{% call charts::endpoints(endpoints) %}{% endcall %}</div>{% endblock %}

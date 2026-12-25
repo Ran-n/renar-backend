@@ -1,0 +1,131 @@
+{% extends "document.html" %}
+{% block css %}{% include "css/settings.css" %}{% include "css/invites.css" %}{% endblock %}
+{% macro pill(state) %}<span class="status-pill" style="color:var({{ state.colour() }});background:var({{ state.colour() }}-bg)">{{ state.label() }}</span>{% endmacro %}
+{% macro ways() %}<button type="button" class="chip active" data-hours="24">24 hours</button>
+            <button type="button" class="chip" data-hours="168">7 days</button>
+            <button type="button" class="chip" data-hours="720">30 days</button>
+            <button type="button" class="chip" data-hours="">Never</button>
+            <button type="button" class="chip" data-custom="1">Custom&hellip;</button>{% endmacro %}
+{% macro act(id, action, label, kind) %}<form method="post" action="{{ self.frame.root }}/invites/{{ id }}/{{ action }}" style="display:contents"><button class="btn-sm {{ kind }}" type="submit">{{ label }}</button></form>{% endmacro %}
+{% macro ask(id, action, label, kind, question) %}<form method="post" action="{{ self.frame.root }}/invites/{{ id }}/{{ action }}" onsubmit="{{ question }}" style="display:contents"><button class="btn-sm {{ kind }}" type="submit">{{ label }}</button></form>{% endmacro %}
+{% block body %}
+    {% if let Some(code) = new_code %}<div class="just-generated"><span class="just-generated-label">&#x2713; Generated</span><span class="just-generated-code">{{ code }}</span><button class="btn-copy" type="button" data-code="{{ code }}">Copy</button></div>{% endif %}
+    <div class="stats" id="invites-stats">{% for (state, count) in self.counts() %}<div class="stat"><div class="stat-label">{{ state.label() }}</div><div class="stat-value sm">{{ count }}</div></div>{% endfor %}</div>
+
+    <div class="gen-card">
+      <div class="gen-head">
+        <div class="gen-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8
+                     a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+            <line x1="12" y1="22.08" x2="12" y2="12"/>
+          </svg>
+        </div>
+        <div>
+          <div class="gen-title">Generate invite code</div>
+          <div class="gen-sub">Create a link that lets someone register while invite-only mode is on.</div>
+        </div>
+      </div>
+      <form method="post" action="{{ frame.root }}/invites/create" id="invite-form">
+        <div class="gen-field">
+          <div class="gen-label">Uses</div>
+          <div class="chip-group" data-for="max_uses">
+            <button type="button" class="chip active" data-value="1">Single use</button>
+            <button type="button" class="chip" data-value="5">5 uses</button>
+            <button type="button" class="chip" data-value="10">10 uses</button>
+            <button type="button" class="chip" data-value="25">25 uses</button>
+            <button type="button" class="chip" data-value="">Unlimited</button>
+            <button type="button" class="chip" data-custom="1">Custom&hellip;</button>
+          </div>
+          <input class="gen-custom-input" type="number" id="max_uses" name="max_uses"
+                 value="1" min="1" max="10000" aria-label="Number of uses" hidden>
+        </div>
+        <div class="gen-field">
+          <div class="gen-label">Expires</div>
+          <div class="chip-group" data-for="expires_at">
+            {% call ways() %}{% endcall %}
+          </div>
+          <input class="gen-custom-input" type="datetime-local" id="expires_at" name="expires_at"
+                 aria-label="Expiry" hidden>
+        </div>
+        <button class="gen-submit" type="submit">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="5" x2="12" y2="19"/>
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+          Generate invite code
+        </button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        {% let refresh = "Refresh invite codes" %}{% include "parts/refresh.html" %}
+        <h2 class="card-title">All invite codes</h2>
+        <span class="pill" id="pill-invites">{{ rows.len() }} total</span>
+      </div>
+      <div class="invites-toolbar">
+        <input class="invites-search" type="text" id="invite-search" aria-label="Search code or admin"
+               placeholder="Search code or admin&hellip;">
+        <div class="filter-group" id="invite-status-filter">
+          <button type="button" class="chip active" data-status-filter="">All</button>
+          <button type="button" class="chip" data-status-filter="active">Active</button>
+          <button type="button" class="chip" data-status-filter="exhausted">Exhausted</button>
+          <button type="button" class="chip" data-status-filter="expired">Expired</button>
+          <button type="button" class="chip" data-status-filter="revoked">Revoked</button>
+        </div>
+      </div>
+      <div style="overflow-x:auto">
+      <table id="invites-table">
+        <thead>
+          <tr>
+            <th data-col="0" data-type="text">Code</th>
+            <th data-col="1" data-type="text">Status</th>
+            <th data-col="2" data-type="num">Uses</th>
+            <th data-col="3" data-type="text">Expires</th>
+            <th data-col="4" data-type="text">Created</th>
+            <th data-col="5" data-type="text">Created by</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="invites-tbody">
+          {% for row in rows %}{% let invite = row.invite %}{% let pills = row.pills() %}
+        <tr data-status="{{ row.state.key() }}" data-search="{{ row.searched() }}">
+          <td class="td-label"><div class="code-cell"><span>{{ invite.code }}</span>
+            <button class="btn-copy" type="button" data-code="{{ invite.code }}">Copy</button></div></td>
+          <td>{% if pills.len() > 1 %}<div class="status-pills">{% for state in pills %}{% call pill(state) %}{% endcall %}{% endfor %}</div>{% else %}{% call pill(row.state) %}{% endcall %}{% endif %}</td>
+          <td class="td-count" data-sort="{{ invite.uses }}"><div class="uses-cell">{% if let (Some(most), Some(percent)) = (invite.max_uses, row.percent()) %}<span>{{ invite.uses }} / {{ most }}</span><div class="uses-track"><div class="uses-fill" style="width:{{ percent }}%;background:var({{ row.state.colour() }})"></div></div>{% else %}<span>{{ invite.uses }} / &infin;</span>{% endif %}</div></td>
+          <td class="td-ts" data-sort="{{ crate::html::sortable(invite.expires_at.as_ref()) }}">{{ crate::html::some_stamp(invite.expires_at.as_ref()) }}</td>
+          <td class="td-ts" data-sort="{{ crate::html::sortable(Some(&invite.created_at)) }}">{{ crate::html::stamp(invite.created_at) }}</td>
+          <td class="td-email">{% if invite.maker.is_empty() %}&mdash;{% else %}{{ invite.maker }}{% endif %}</td>
+          <td><div class="td-actions">
+            {%- if !invite.revoked && !row.is_expired %}{% call ask(invite.id, "revoke", "Revoke", "btn-warn", crate::html::confirm("Revoke invite []?", invite.code)) %}{% endcall %}{% endif %}
+            {%- if invite.revoked %}{% call ask(invite.id, "restore", "Restore", "btn-good", crate::html::confirm("Restore invite []?", invite.code)) %}{% endcall %}{% endif %}
+            {%- if row.is_exhausted && !row.is_expired %}{% call act(invite.id, "reset-uses", "Reset uses", "btn-good") %}{% endcall %}{% endif %}
+            {%- if row.is_expired %}
+            <details class="restore-expiry">
+              <summary class="btn-sm btn-good">Restore</summary>
+              <div class="restore-expiry-panel">
+                <form method="post" action="{{ frame.root }}/invites/{{ invite.id }}/restore-expiry" class="expiry-picker-form">
+                  <div class="chip-group expiry-chip-group" data-for="restore_expires_{{ invite.id }}">
+                    {% call ways() %}{% endcall %}
+                  </div>
+                  <input class="gen-custom-input" type="datetime-local"
+                         id="restore_expires_{{ invite.id }}" name="expires_at" aria-label="New expiry" hidden>
+                  <button class="btn-sm btn-good" type="submit">Confirm</button>
+                </form>
+              </div>
+            </details>{% endif %}
+            {%- call ask(invite.id, "delete", "Delete", "btn-purge", crate::html::confirm("Permanently delete invite []? This cannot be undone.", invite.code)) %}{% endcall %}</div></td>
+        </tr>{% else %}<tr><td colspan="7" class="empty">No invite codes yet</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+  {% endblock %}
+{% block script %}  <script>
+{% include "js/invites_copy.js" %}{% include "js/table.js" %}
+{% include "js/invites_table.js" %}</script>{% endblock %}

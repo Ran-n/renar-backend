@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:06:54.887342
++ Revised: 	2026/12/25 19:09:43.304761
 -->
 
 # Changelog
@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's panel lists the accounts and changes them: names, addresses, passwords, premium, the check mark, bans and deletion, which the last admin is kept from
 - The Rust server has moderation: comments, reports and banned addresses, a recorded decision with its reason for each measure, and the letters about it in the reader's language, which can be sent again when they failed
 - The Rust server can write a form's file to disk as it arrives, and takes a body over 20 MB only for an import and for the upload of an app release
+- The Rust server's panel has its other pages: site settings, premium perks, periodic tasks, invite codes, legal notices, app releases and usage. Only the page of server updates is missing
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else

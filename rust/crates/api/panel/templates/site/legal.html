@@ -1,0 +1,23 @@
+{% extends "document.html" %}
+{% import "parts/cards.html" as cards %}
+{% block css %}{% include "css/cards.css" %}{% include "css/legal.css" %}{% endblock %}
+{% block body %}{% let to_tell_said = self.left() %}{% let languages = previews.len().to_string() %}<div class="pu-stack">{% call cards::card("Send the notice", to_tell_said) %}{% call cards::notice(note) %}{% endcall %}{% call cards::notice(last_run) %}{% endcall %}
+      <div class="ln-facts">
+        <div class="ln-fact"><span>Texts dated</span><strong>{{ dated }}</strong></div>
+        <div class="ln-fact"><span>Accounts to tell</span><strong>{{ to_tell }}</strong></div>
+        <div class="ln-fact"><span>E-mails due</span><strong>{{ due }}</strong></div>
+      </div>
+      <p>Accounts created before then and not told yet: <strong>{{ to_tell }}</strong>. Each is told once, in its
+        language, in the app (not banned accounts) and by e-mail (confirmed addresses). The texts apply to it
+        {{ days }} days after. A failed e-mail is tried again on the next send.</p>
+      <form class="pu-row" method="post" action="{{ frame.root }}/legal-notices/send" style="align-items:center">
+        <label class="ln-confirm"><input type="checkbox" name="confirm" value="yes" required>
+          The owner approved this text</label>
+        <button class="pu-btn" type="submit">Send</button>
+      </form>{% endcall %}{% call cards::card("Preview", languages) %}<p>What each account gets, in its language.</p>{% for preview in previews %}{% let message = preview.message %}<details class="ln-lang"{% if loop.first %} open{% endif %}>
+              <summary><span class="pill">{{ preview.language }}</span>{{ message.subject }}</summary>
+              <div class="ln-lang-body">
+                <div class="ln-label">E-mail</div><div class="ln-preview">{{ message.text }}</div>
+                <div class="ln-label">In the app: {{ message.title }}</div>
+                <div class="ln-preview">{{ message.body }}</div>
+              </div></details>{% endfor %}{% endcall %}</div>{% endblock %}

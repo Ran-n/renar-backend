@@ -1,0 +1,32 @@
+{% extends "document.html" %}
+{% import "parts/switch.html" as switch %}
+{% block css %}{% include "css/switch.css" %}{% include "css/tasks.css" %}{% endblock %}
+{% block body %}{% for (group, cards) in groups %}<div class="task-section"><div class="task-section-title">{{ group }}</div><div class="task-grid">{% for card in cards %}
+      <div class="task-card{% if !card.is_on %} disabled{% endif %}">
+        <div class="task-card-head">
+          <div>
+            <div class="task-label">{{ card.task.label }}</div>
+            <div class="task-desc">{{ card.task.about }}</div>
+          </div>
+          <form method="post" action="{{ frame.root }}/periodic-tasks/toggle" style="display:contents">
+            <input type="hidden" name="task_key" value="{{ card.task.key }}">
+            <input type="hidden" name="value" value="{% if card.is_on %}0{% else %}1{% endif %}">
+            {% call switch::of_form(card.task.label, card.is_on) %}{% endcall %}
+          </form>
+        </div>
+        <div class="task-card-sep"></div>
+        <div class="task-status-row"><span class="task-dot" style="background:var({{ card.colour }})"></span>{{ card.status }}
+          <span class="task-ts">&middot; {{ card.last }}</span>
+        </div>
+        {% if !card.detail.is_empty() %}<div class="task-detail">{{ card.detail }}</div>{% endif %}
+        <div class="task-card-sep"></div>
+        <form class="task-interval-row" method="post" action="{{ frame.root }}/periodic-tasks/interval">
+          <input type="hidden" name="task_key" value="{{ card.task.key }}">
+          <label for="interval-{{ card.task.key }}">Every</label>
+          <input class="task-interval-input" type="number" id="interval-{{ card.task.key }}" name="minutes"
+                 value="{{ card.minutes }}" min="{{ least }}" max="{{ most }}" required>
+          <span class="unit">min</span>
+          <button class="task-btn-save" type="submit">Save</button>
+        </form>
+      </div>{% endfor %}</div></div>{% endfor %}
+  {% endblock %}

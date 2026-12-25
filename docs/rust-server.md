@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 18:07:28.258475
++ Revised: 	2026/12/25 18:54:39.524662
 -->
 
 # The Rust server
@@ -24,6 +24,7 @@ gets banned.
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
+| The panel | everything under `ADMIN_PATH` but the server's own update (`/admin/update`, Upkeep's): signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage and app releases, with Cloudflare Access before it when it is set up |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -53,6 +54,7 @@ rust/
     │   ├── open-library/    books
     │   ├── wikidata/        which film a book became
     │   ├── tvdb/            episodes TMDB doesn't have
+    │   ├── access/          Cloudflare Access: whether a request to the panel came through it
     │   ├── mail/            e-mail, through Brevo
     │   └── turnstile/       the check that a person signs up
     ├── api/
@@ -64,7 +66,9 @@ rust/
     │   ├── catalogue/       the routes of `/catalog`
     │   ├── library/         the routes of `/media`
     │   ├── social/          the routes between accounts: profiles, reviews, comments, notifications, events
-    │   └── statistics/ transfers/ panel/    empty: see "What is left"
+    │   ├── statistics/      the routes of `/stats`, `/badges`, `/premium`, `/svc` and the app's releases
+    │   ├── panel/           the routes under `ADMIN_PATH`, and the pages in its `templates/`
+    │   └── transfers/       empty: see "What is left"
     ├── app/
     │   ├── server/          the program
     │   └── upkeep/          empty: see "What is left"
@@ -196,18 +200,28 @@ On purpose, and only where no client can depend on it:
   a download, is answered as by the Python server.
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
+- A body over 20 MB is read for one route of the panel, the upload of an app release, and only from a full session or
+  the right token. The Python server lets a signed-in browser send 200 MB to any page of the panel.
+- That upload is refused for its session, role or token before the form is read, so a broken form from a stranger is a
+  401, not a 400.
+- A moderator can't act on an account with a role however its number is written. The Python server's check misses
+  `5.0`, which its routes take for 5.
+- The uses of an invite code and the parts of a version are digits 0 to 9 only.
+- Letters outside ASCII are written as they are in the panel's confirmation questions, not as `\u00e9`.
+- The settings page's "About" lists the crates this server is made of, and tells a git checkout from a release by the
+  folder it is started from.
+- A failed run of legal notices says what went wrong without the name of a Python class.
 
 ## What is left
 
-Six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
+Six areas, which six people can port at the same time (Library, Social, Statistics and Panel are done): no file with code belongs to two of them. An area is a crate
 with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its name in each of
 `app/server/tests/it/` and `platform/database/tests/it/`. All of that exists already, empty, and is named in the
 workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
 
 Whoever merges puts together what everyone does touch: `CHANGELOG.md`, the table at the top of this page, `Cargo.lock`,
-and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. Two places outside the
-areas have one owner: `api/shared/src/server.rs`, where Cloudflare Access becomes a layer, is Panel's, and
-`app/server/` is Upkeep's. Transfers asks Upkeep for a line in `run.rs` if reading an archive has to be stopped with
+and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. `app/server/` is Upkeep's.
+Transfers asks Upkeep for a line in `run.rs` if reading an archive has to be stopped with
 the server.
 
 A case file is named after what it is about, so some of its cases call another area's routes. They pass once that area
@@ -309,14 +323,17 @@ Ported. What other areas call:
 
 ### Panel
 
-- **Routes:** everything under `ADMIN_PATH`.
-- **Python:** `routers/admin/`; `moderation/`; `users/admin_*.py`, `account_*.py`, `cf_access.py`; `invite_codes.py`;
-  `legal_notices.py`, `legal_notice_texts.py`; `site_settings_edit.py`.
-- **Cases:** `admin.json` (75), `moderation.json` (46, of them four of Social's routes), and the 10 of
-  `/admin/app-releases` in `server.json`, which upload a version with the token.
-- **Uses:** accounts, roles, authenticator codes, the site's settings, bans, `Work::notify`, the mailer.
-- It is the largest. Once the frame, the sign-in and the role check are in, `moderation/` with its four pages (2,200
-  lines: `account_moderation.py`, `decisions.py`, `moderation.py`, `reports.py`) can go to a second person.
+Ported. What to know when changing it, and what other areas call:
+
+- `api/panel/src/roles.rs` says what a moderator may open; everything else is for admins. A route also needs a line in the
+  table of `app/server/tests/it/panel/roles.rs`, or a test fails.
+- What a person wrote is escaped by the templates. `templates/` is askama's: a filter that turns that off stands only
+  on markup the server made itself.
+- `uv run python rust/scripts/crate_licences.py` writes `api/panel/data/crates.json`, the list "About" shows. Run it
+  when `Cargo.lock` changes: a test compares them.
+- **Upkeep** brings `/admin/update` and `/admin/update/status`, which rest on `update_check.py` and `self_update.py`.
+  The dashboard has their tile already, and it leads to a 404 until then. The commands that grant roles, delete
+  accounts, decide on reports and send legal notices call the same modules as the pages.
 
 ### Upkeep
 
@@ -330,5 +347,5 @@ Ported. What other areas call:
   `app/server` too, where the tasks start (`run.rs`). The commands that change accounts or decide on reports come after
   Panel's modules for the same.
 
-Not there yet: HTTPS, the admin panel with Cloudflare Access and the other
+Not there yet: HTTPS, the panel's page of server updates and the other
 periodic tasks.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.954028
-+ Revised: 	2026/12/25 18:17:13.954028
++ Revised: 	2026/12/25 19:06:52.826818
 */
 
 //! The name, address and password of an account, and the smaller things an admin resets in one.
@@ -66,7 +66,7 @@ async fn new_name(
 }
 
 /// Whether it reads as an address: one `@`, a dot in what follows, and no space.
-fn is_address(text: &str) -> bool {
+pub fn is_address(text: &str) -> bool {
     let is_part = |part: &str| !part.is_empty() && !part.contains(renar_model_auth::is_space);
     text.split_once('@').is_some_and(|(name, place)| {
         let dotted = place.char_indices().filter(|(_, sign)| *sign == '.');

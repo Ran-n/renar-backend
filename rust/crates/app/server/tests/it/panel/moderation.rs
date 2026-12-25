@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.840854
-+ Revised: 	2026/12/25 18:34:04.889675
++ Revised: 	2026/12/25 19:06:54.139217
 */
 
 //! What a moderator decides about accounts and comments, and the letters that tell people.
@@ -25,7 +25,7 @@ const DECISIONS: &str = "SELECT concat_ws(' ', username, action, reason, from_re
     FROM moderation_decisions ORDER BY id";
 
 /// Waits for the letters of a decision, which go out after the answer.
-async fn until(server: &Running, query: &str, expected: &[&str]) {
+pub async fn until(server: &Running, query: &str, expected: &[&str]) {
     for _ in 0..400 {
         if server.schema.lines(query).await == expected {
             return;

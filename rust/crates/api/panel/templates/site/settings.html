@@ -1,0 +1,170 @@
+{% extends "document.html" %}
+{% block css %}{% include "css/switch.css" %}{% include "css/settings.css" %}{% include "css/about.css" %}{% endblock %}
+{% macro chip(label, colour, value) %}
+      <div class="status-chip">
+        <span class="status-dot" style="background:var({{ colour }})"></span>
+        <span class="status-chip-label">{{ label }}</span>
+        <span class="status-chip-value">{{ value }}</span>
+      </div>{% endmacro %}
+{% macro toggle(name, label, about) %}
+        <div class="toggle-row">
+          <label class="switch"><input type="checkbox" aria-label="{{ label }}" name="{{ name }}" id="{{ name }}" value="1" aria-describedby="{{ name }}_desc" {% if self.site.is_on(name) %}checked{% endif %}><span class="switch-slider"></span></label>
+          <div class="toggle-copy">
+            <span class="toggle-label">{{ label }}</span>
+            <span class="toggle-desc" id="{{ name }}_desc">{{ about }}</span>
+          </div>
+        </div>{% endmacro %}
+{% macro number(name, label) %}{% let field = self.site.number(name) %}
+          <div class="settings-field"><label for="{{ field.name }}">{{ label }}</label><input type="number" id="{{ field.name }}" name="{{ field.name }}" value="{{ field.value }}" min="{{ field.least }}" max="{{ field.most }}" required></div>{% endmacro %}
+{% macro tags(name, label, hint) %}{% let entries = self.site.list(name) %}
+        <div class="settings-grid" style="margin-top:.9rem">
+          <div class="settings-field" style="grid-column: 1 / -1">
+            <label for="{{ name }}_input">{{ label }}</label>
+            <div class="tag-input" id="{{ name }}_tags">
+              {% for entry in entries.iter() %}<span class="tag-pill" data-value="{{ entry }}">{{ entry }}<button type="button" class="tag-remove" aria-label="Remove {{ entry }}">&times;</button></span>{% endfor %}
+              <input type="text" id="{{ name }}_input" placeholder="{{ hint }}">
+            </div>
+            <input type="hidden" id="{{ name }}" name="{{ name }}" value="{{ entries.join(", ") }}">
+          </div>
+        </div>{% endmacro %}
+{% macro no_mail_key() %}{% if !self.has_mail_key %}<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server's .env &mdash; no e-mail is sent (confirmation codes included; the log only says so, never the code). Set it in .env and restart to send real e-mails.</p>{% endif %}{% endmacro %}
+{% block body %}{% if is_saved %}<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>{% endif %}
+    <div class="status-row">
+      {%- if site.is_on("registration_open") %}{% call chip("Registration", "--green", "Open") %}{% endcall %}{% else %}{% call chip("Registration", "--red", "Closed") %}{% endcall %}{% endif %}
+      {%- if site.is_on("invite_only") %}{% call chip("Invite only", "--accent", "On") %}{% endcall %}{% else %}{% call chip("Invite only", "--off", "Off") %}{% endcall %}{% endif %}
+      {%- if site.is_on("turnstile_enabled") %}{% call chip("Turnstile captcha", "--green", "On") %}{% endcall %}{% else %}{% call chip("Turnstile captcha", "--off", "Off") %}{% endcall %}{% endif %}
+      {%- if site.is_on("email_confirmation_enabled") %}{% call chip("Email confirmation", "--green", "On") %}{% endcall %}{% else %}{% call chip("Email confirmation", "--off", "Off") %}{% endcall %}{% endif %}
+    </div>
+
+    <form method="post" action="{{ frame.root }}/settings" id="settings-form">
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
+        {% call toggle("registration_open", "Registration open", "New accounts can be created at all. Off closes signups completely.") %}{% endcall %}
+        {% call toggle("invite_only", "Invite only", "Require a valid invite code to register (see the Invite Codes page).") %}{% endcall %}
+        {% call toggle("turnstile_enabled", "Turnstile captcha", "Require a passed Cloudflare Turnstile check to register. Off falls back to IP rate-limiting only.") %}{% endcall %}
+        {% call toggle("email_confirmation_enabled", "Email confirmation", "Require a confirmation code before an account counts toward /stats/ranking, and before login past the grace period. Turning this off immediately confirms every currently-unconfirmed account.") %}{% endcall %}
+        <p class="settings-hint">
+          When <em>invite only</em> is on, <em>registration open</em> must also be on &mdash;
+          otherwise registration is closed entirely regardless of invite codes.
+        </p>
+        {% if !has_turnstile_keys %}<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY are not set in this server's .env &mdash; turning this on has no effect until both are configured and the server is restarted.</p>{% endif %}
+        {% call tags("turnstile_dev_hostnames", "Turnstile dev hostnames", "Add a hostname, press Enter") %}{% endcall %}
+        <p class="settings-hint">
+          A request whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
+          DEV_TURNSTILE_SECRET_KEY instead of the PROD_TURNSTILE_* pair &mdash; e.g. <code>api.dev.renar.app</code>.
+          Empty means every request gets the prod pair.
+        </p>
+        {% call no_mail_key() %}{% endcall %}
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F30A;</span>Rate limits &amp; flood protection</div>
+        <div class="settings-grid">
+          {%- call number("rate_limit_per_minute", "General req / IP / min (soft throttle)") %}{% endcall %}
+          {%- call number("flood_ban_per_minute", "Flood ban threshold / IP / min") %}{% endcall %}
+          {%- call number("auth_rate_limit_per_minute", "Auth req / IP / min (login + register)") %}{% endcall %}
+          {%- call number("register_per_hour_per_ip", "New accounts / IP / hour") %}{% endcall %}
+          {%- call number("username_check_per_minute", "Username checks / IP / min (signup, as typed)") %}{% endcall %}
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x23F3;</span>Login backoff</div>
+        <div class="settings-grid">
+          {%- call number("login_backoff_threshold", "Failures per (account, IP) before backoff") %}{% endcall %}
+          {%- call number("login_backoff_account_threshold", "Failures per account (all IPs) before backoff") %}{% endcall %}
+          {%- call number("login_backoff_minutes", "Backoff duration (minutes)") %}{% endcall %}
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F50D;</span>Probe detection &amp; temp bans</div>
+        <div class="settings-grid">
+          {%- call number("probe_ban_threshold", "Unknown paths before temp ban") %}{% endcall %}
+          {%- call number("probe_window_minutes", "Probe detection window (minutes)") %}{% endcall %}
+          {%- call number("ban_minutes", "First-offense ban duration (minutes)") %}{% endcall %}
+          {%- call number("strike_ban_threshold", "Offenses before permanent ban") %}{% endcall %}
+        </div>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F310;</span>Network &amp; exemptions</div>
+        {% call toggle("trust_proxy_headers", "Trust X-Forwarded-For", "Only turn this on when there's an actual reverse proxy/CDN in front of this server.") %}{% endcall %}
+        <p class="settings-warning">
+          &#x26A0; Without a real proxy, that header is entirely client-supplied &mdash;
+          turning this on lets anyone spoof their IP to dodge every limit above,
+          or get an innocent IP (the proxy's own) banned.
+        </p>
+        {%- call tags("exempt_ips", "Exempt IPs", "Add an IP, press Enter") %}{% endcall %}
+        <p class="settings-hint">
+          These IPs skip rate limiting, probing detection, and bans entirely &mdash;
+          reserve this for monitoring or local tooling, never a shared/public IP.
+        </p>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F3AC;</span>TMDB cache</div>
+        <div class="settings-grid">
+          {%- call number("tmdb_db_cache_hours", "Cache freshness (hours)") %}{% endcall %}
+        </div>
+        <p class="settings-hint">
+          How long a persisted TMDB payload (details/season/credits of a tracked
+          title) is served without re-contacting TMDB. Older copies refresh on
+          access and are served stale only while TMDB is unreachable.
+        </p>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x2709;</span>Email</div>
+        <div class="settings-grid">
+          <div class="settings-field">
+            <label for="email_sender_name">Sender name</label>
+            <input type="text" id="email_sender_name" name="email_sender_name"
+                   value="{{ site.text("email_sender_name") }}" maxlength="100" required>
+          </div>
+          <div class="settings-field">
+            <label for="email_sender_address">Sender address</label>
+            <input type="email" id="email_sender_address" name="email_sender_address"
+                   value="{{ site.text("email_sender_address") }}" maxlength="200" required>
+          </div>
+          {%- call number("confirmation_code_ttl_minutes", "Confirmation code lifetime (minutes)") %}{% endcall %}
+          {%- call number("email_confirmation_grace_days", "Login grace period (days)") %}{% endcall %}
+          {%- call number("unconfirmed_account_cleanup_days", "Unconfirmed account cleanup (days)") %}{% endcall %}
+        </div>
+        <p class="settings-hint">
+          Grace period: how long an unconfirmed account can still log in before being blocked.
+          Cleanup: how long an unconfirmed account is kept before being deleted entirely. Cleanup
+          should stay longer than the grace period, or accounts get deleted before ever being blocked.
+        </p>
+        {% call no_mail_key() %}{% endcall %}
+        <p class="settings-hint">
+          Sender address must be on a domain verified with Brevo, or delivery will fail.
+        </p>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x1F464;</span>Accounts</div>
+        <div class="settings-grid">
+          {%- call number("username_cooldown_days", "Username cooldown (days)") %}{% endcall %}
+          {%- call number("deletion_grace_days", "Deletion grace period (days)") %}{% endcall %}
+        </div>
+        <p class="settings-hint">
+          Cooldown: how long a released username stays blocked from re-registration after its
+          account is deleted. Grace period: how long a self-requested account deletion stays
+          pending &mdash; logging back in during the window cancels it &mdash; before the
+          account is permanently purged.
+        </p>
+      </div>
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x23F1;</span>Periodic background tasks</div>
+        <p class="settings-hint">
+          Every background task has its own enable switch and poll interval on the
+          <a href="{{ frame.root }}/periodic-tasks">Periodic Tasks</a> page.
+        </p>
+      </div>
+
+      <div class="settings-section">
+        <div class="settings-title"><span class="icon">&#x2728;</span>Premium features</div>
+        <p class="settings-hint">
+          Every premium feature has its own on/off switch on the
+          <a href="{{ frame.root }}/premium">Premium Features</a> page.
+        </p>
+      </div>
+
+      <button class="settings-save" type="submit">Save all settings</button>
+    </form>
+{% include "site/about.html" %}{% endblock %}
+{% block script %}  <script>{% include "js/settings.js" %}</script>{% endblock %}

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.133558
-+ Revised: 	2026/12/25 18:01:51.133558
++ Revised: 	2026/12/25 18:54:10.486773
 */
 
 //! What an account did, for its page in the panel.
@@ -136,14 +136,16 @@ impl Work {
         Ok(count.fetch_all(&mut *self.0).await?)
     }
 
-    /// How many titles of each status are in a library, in the statuses' own order.
+    /// How many titles of each status are in a library, in the order people go through them.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn library_by_status(&mut self, id: i32) -> Result<Vec<(String, i64)>> {
         let count = "SELECT status::text, count(*) FROM media_items WHERE user_id = $1
-            GROUP BY status ORDER BY status";
+            GROUP BY status ORDER BY array_position(
+                ARRAY['want_to_watch', 'watching', 'paused', 'completed', 'dropped'],
+                media_items.status::text)";
         let count = sqlx::query_as(count).bind(id);
         Ok(count.fetch_all(&mut *self.0).await?)
     }
