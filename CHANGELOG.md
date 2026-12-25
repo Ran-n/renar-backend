@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:52:21.414471
++ Revised: 	2026/12/25 19:52:39.710854
 -->
 
 # Changelog
@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
 - Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 - The Rust server can take a form with a large file straight to the disk, holding no more than a piece of it in memory, and let a banned account through where a route says so
+- The Rust server's account and statistics areas read an account's settings back from an export, by the rules a request is held to
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it

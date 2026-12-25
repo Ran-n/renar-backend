@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:31:07.001719
-+ Revised: 	2026/12/25 16:38:48.509397
++ Revised: 	2026/12/25 19:45:11.393609
 */
 
 //! What was watched, when and where: what `watches.rs` writes down.
@@ -43,7 +43,22 @@ pub enum Origin {
 }
 
 impl Origin {
-    pub(super) const fn name(self) -> &'static str {
+    /// The origin of this name. None when there is none.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        let every = [
+            Self::Marked,
+            Self::Bulk,
+            Self::Edited,
+            Self::Imported,
+            Self::Assumed,
+        ];
+        every.into_iter().find(|origin| origin.name() == name)
+    }
+
+    /// Its name in the database and in an export.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Marked => "marked",
             Self::Bulk => "bulk",
