@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 15:41:01.153522
++ Revised: 	2026/12/25 17:08:53.987293
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -132,6 +132,17 @@ impl Running {
             serving,
             folder: ground.folder,
         }
+    }
+
+    /// Sends the bytes and leaves the connection open, for an answer that doesn't end.
+    pub async fn connect(&self, request: &[u8]) -> TcpStream {
+        let opened = async {
+            let mut connection = TcpStream::connect(self.address).await?;
+            connection.write_all(request).await?;
+            Ok::<_, std::io::Error>(connection)
+        };
+        let opened = tokio::time::timeout(LONGEST_WAIT, opened).await;
+        opened.expect("in time").expect("a connection")
     }
 
     /// Sends the bytes and reads until the server closes.
