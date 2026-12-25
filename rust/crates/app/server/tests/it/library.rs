@@ -1,11 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.566161
-+ Revised: 	2026/12/25 16:38:34.540743
++ Revised: 	2026/12/25 17:44:04.800862
 */
 
-//! Adding to a library in the cases the recorded contract can't show: at the same moment, and with
-//! the catalogue away.
+//! The library in the cases the recorded contract can't show: at the same moment, someone else's
+//! things, and with the catalogue away.
+
+mod away;
+mod others;
+mod rules;
+mod twice;
 
 use chrono::Utc;
 use renar_model_auth::access_token;
@@ -15,19 +20,21 @@ use crate::around::nobody;
 use crate::running::{KEY, Running};
 
 /// A series the catalogue knows, with two episodes that were shown and one that wasn't.
-const TITLES: &str = "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at)
+pub(super) const TITLES: &str =
+    "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at)
     VALUES (1, 'tv_show', 5, 'Larkhollow', now(), now());
     SELECT setval('titles_id_seq', 10);
     INSERT INTO episodes (title_id, season, episode_number, air_date, updated_at)
     VALUES (1, 1, 1, '2020-01-01', now()), (1, 1, 2, '2020-01-08', now()),
         (1, 1, 3, '2900-01-01', now());";
-const FILM: &str = r#"{"media_type": "film", "title": "The Amber Tide", "status": "completed"}"#;
+pub(super) const FILM: &str =
+    r#"{"media_type": "film", "title": "The Amber Tide", "status": "completed"}"#;
 
-fn token(user: i32) -> String {
+pub(super) fn token(user: i32) -> String {
     access_token(user, KEY, (Utc::now(), 5))
 }
 
-fn read(body: &[u8]) -> Value {
+pub(super) fn read(body: &[u8]) -> Value {
     serde_json::from_slice(body).expect("JSON")
 }
 

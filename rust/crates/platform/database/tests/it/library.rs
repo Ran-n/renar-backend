@@ -6,6 +6,9 @@
 
 //! Entries, and what their owners watched.
 
+mod dates;
+mod order;
+
 use chrono::{NaiveDate, Utc};
 use renar_model_library::Status;
 use renar_model_titles::Kind;
@@ -15,12 +18,12 @@ use renar_platform_database::{
 
 use crate::{done, made};
 
-const PEOPLE: &str =
+pub(super) const PEOPLE: &str =
     "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
     VALUES (1, 'ana', 'ana', 'ana@example.com', 'x', now()),
         (2, 'bea', 'bea', 'bea@example.com', 'x', now());";
 
-fn episode(number: i32, year: i32) -> NewEpisode {
+pub(super) fn episode(number: i32, year: i32) -> NewEpisode {
     NewEpisode {
         season: 1,
         number,
@@ -31,7 +34,7 @@ fn episode(number: i32, year: i32) -> NewEpisode {
 }
 
 /// A series with two episodes that were shown and one that wasn't yet.
-async fn a_series(work: &mut Work) -> i32 {
+pub(super) async fn a_series(work: &mut Work) -> i32 {
     let spec = TitleSpec {
         kind: Kind::Series,
         title: "Larkhollow".to_owned(),
@@ -44,7 +47,7 @@ async fn a_series(work: &mut Work) -> i32 {
     title
 }
 
-fn new(user_id: i32, title_id: i32) -> NewEntry {
+pub(super) fn new(user_id: i32, title_id: i32) -> NewEntry {
     NewEntry {
         user_id,
         title_id,
@@ -53,7 +56,7 @@ fn new(user_id: i32, title_id: i32) -> NewEntry {
     }
 }
 
-async fn add(work: &mut Work, new: &NewEntry) -> Entry {
+pub(super) async fn add(work: &mut Work, new: &NewEntry) -> Entry {
     let id = work.add_entry(new).await.expect("an entry").expect("one");
     work.lock_entry(id).await.expect("a look").expect("it")
 }

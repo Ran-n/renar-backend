@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 18:17:06.315563
++ Revised: 	2026/12/25 18:19:00.792322
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -103,22 +103,28 @@ impl App {
         }
     }
 
-    /// Counts an offence and bans the address: for a while, or for good after enough of them.
     async fn punish(&self, ip: &str, reason: &str) {
         let Some(_banning) = self.door.start_banning(ip) else {
             return;
         };
-        self.strike(ip, reason).await;
+        let punished = self.offence(ip, reason).await;
+        self.note_unstored(ip, punished.map(drop));
     }
 
     /// Counts a wrong sign-in to the panel as an offence, unless the address is exempt.
     pub async fn note_panel_offence(&self, ip: &str) {
         if !self.site().exempt_ips.iter().any(|exempt| exempt == ip) {
-            self.strike(ip, "admin login failed").await;
+            let punished = self.offence(ip, "admin login failed").await;
+            self.note_unstored(ip, punished.map(drop));
         }
     }
 
-    async fn strike(&self, ip: &str, reason: &str) {
+    /// Counts an offence and bans the address: for a while, or for good after enough of them.
+    ///
+    /// # Errors
+    ///
+    /// When a ban for good can't be stored. It holds until a restart all the same.
+    pub async fn offence(&self, ip: &str, reason: &str) -> Result<Strike, Failure> {
         let limits = &self.site().limits;
         let struck = self.database.strike(ip, reason, limits).await;
         let strike = struck.unwrap_or_else(|failure| {
@@ -135,21 +141,33 @@ impl App {
             self.door.ban_until(ip, until);
             tracing::warn!("BANNED {ip} until {until} (offence #{count}): {reason}");
         } else {
-            self.ban_for_good(ip, &format!("{count} repeated offenses: {reason}"))
-                .await;
+            self.ban_address(ip, &format!("{count} repeated offenses: {reason}"))
+                .await?;
         }
+        Ok(strike)
+    }
+
+    /// Bans an address for good: at once, and then stored.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be stored. It holds until a restart all the same.
+    pub async fn ban_address(&self, ip: &str, reason: &str) -> Result<(), Failure> {
+        self.door.ban([ip.to_owned()]);
+        self.database.ban_ip(ip, reason).await?;
+        tracing::warn!("PERMABANNED {ip}: {reason}");
+        Ok(())
     }
 
     async fn ban_for_good(&self, ip: &str, reason: &str) {
-        self.door.ban([ip.to_owned()]);
-        match self.database.ban_ip(ip, reason).await {
-            Ok(()) => tracing::warn!("PERMABANNED {ip}: {reason}"),
-            Err(failure) => {
-                self.database.heal(&failure);
-                tracing::error!(
-                    "the ban of {ip} can't be stored, it lasts until a restart: {failure}"
-                );
-            }
+        let banned = self.ban_address(ip, reason).await;
+        self.note_unstored(ip, banned);
+    }
+
+    fn note_unstored(&self, ip: &str, banned: Result<(), Failure>) {
+        if let Err(failure) = banned {
+            self.database.heal(&failure);
+            tracing::error!("the ban of {ip} can't be stored, it lasts until a restart: {failure}");
         }
     }
 }

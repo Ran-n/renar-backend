@@ -1840,6 +1840,9 @@ dependencies = [
  "renar-model-titles",
  "renar-outside-open-library",
  "renar-platform-database",
+ "renar-platform-pictures",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 
@@ -1929,13 +1932,19 @@ name = "renar-api-statistics"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "blake3",
  "chrono",
+ "data-encoding",
+ "futures-util",
+ "renar-api-account",
  "renar-api-shared",
- "renar-api-titles",
- "renar-model-library",
  "renar-model-titles",
- "renar-outside-open-library",
  "renar-platform-database",
+ "serde",
+ "serde_json",
+ "sha2",
+ "subtle",
+ "tokio",
  "tracing",
 ]
 
@@ -2050,6 +2059,9 @@ dependencies = [
 [[package]]
 name = "renar-model-library"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+]
 
 [[package]]
 name = "renar-model-titles"

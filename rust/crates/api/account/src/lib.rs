@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 18:17:05.700360
++ Revised: 	2026/12/25 18:19:00.718693
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -35,6 +35,8 @@ pub use enrolment::{
 
 use axum::http::Method;
 use renar_api_shared::Route;
+
+pub use me::account_as_stored;
 
 /// The routes of this area, in the order of the Python server's `routers/auth.py` and
 /// `routers/auth_authenticator.py`.

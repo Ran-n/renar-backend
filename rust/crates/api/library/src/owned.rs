@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.336073
-+ Revised: 	2026/12/25 16:38:31.491778
++ Revised: 	2026/12/25 17:23:03.999921
 */
 
 //! An entry of whoever is signed in.
@@ -13,6 +13,19 @@ use renar_platform_database::{Account, Entry, Work};
 
 /// The answer when there is no such entry, or it is someone else's: who asks isn't told which.
 pub const NOT_FOUND: ApiError = ApiError::Refused(StatusCode::NOT_FOUND, "Not found");
+
+/// A number that its rule kept within what fits.
+pub fn number(read: i64) -> i32 {
+    i32::try_from(read).unwrap_or(i32::MAX)
+}
+
+/// The same entry, held until the transaction ends.
+pub async fn held(work: &mut Work, account: &Account, id: i32) -> Result<Entry, ApiError> {
+    let entry = work.lock_entry(id).await?;
+    entry
+        .filter(|entry| entry.user_id == account.id)
+        .ok_or(NOT_FOUND)
+}
 
 /// An entry of an account.
 pub async fn owned(work: &mut Work, account: &Account, id: i64) -> Result<Entry, ApiError> {
