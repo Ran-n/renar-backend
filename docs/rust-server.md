@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 18:54:55.800112
++ Revised: 	2026/12/25 20:46:48.756250
 -->
 
 # The Rust server
@@ -252,6 +252,10 @@ On purpose, and only where no client can depend on it:
   whose owner came back in that moment stays.
 - A caller that never finishes the handshake of HTTPS is dropped after a minute, and holds nobody up meanwhile.
 - `site-task` and the others don't read a `.env` file, as the server doesn't.
+- An ordinary body may have 1 MB, and JSON at most 100,000 values. `PATCH /auth/profile` and the three routes that
+  take a picture for an entry take 20 MB from someone with a token; without one, more than 1 MB is answered with the 401
+  before the body is read. More is refused as ever (413); too many values are answered like JSON nested too deep (400).
+- For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
 
 ## What is left
 
@@ -315,6 +319,7 @@ they are written from the Python code, so whoever calls one first checks it.
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
 | Work for after the answer | `App::later` |
+| A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person (an import: 210 MB); the panel brings its own for its session or API token |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.

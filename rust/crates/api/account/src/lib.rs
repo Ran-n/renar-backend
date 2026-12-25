@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 17:24:58.474768
++ Revised: 	2026/12/25 20:36:49.572253
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -25,7 +25,7 @@ mod setup;
 mod sign_up;
 
 use axum::http::Method;
-use renar_api_shared::Route;
+use renar_api_shared::{App, PICTURES, Route};
 
 pub use me::account_as_stored;
 
@@ -75,7 +75,8 @@ fn confirmation_routes() -> Vec<Route> {
 fn account_routes() -> Vec<Route> {
     vec![
         Route::new(Method::GET, "/auth/me", me::me),
-        Route::new(Method::PATCH, "/auth/profile", profile::update),
+        Route::new(Method::PATCH, "/auth/profile", profile::update)
+            .long_bodies(PICTURES, App::has_token),
         Route::new(Method::POST, "/auth/change_password", password::change),
         Route::new(Method::DELETE, "/auth/me", deletion::ask),
         Route::new(Method::POST, "/auth/me/cancel-deletion", deletion::cancel),

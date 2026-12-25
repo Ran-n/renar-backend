@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.596455
-+ Revised: 	2026/12/25 15:41:00.473933
++ Revised: 	2026/12/25 20:36:55.259186
 */
 
 //! Reading a JSON body the way `FastAPI` does, down to what it says of one that isn't JSON.
@@ -17,11 +17,13 @@ use serde_json::{Value, json};
 
 pub(crate) use reader::parse;
 
-use crate::{ApiError, Call, Fields, Problem};
+use crate::{ApiError, Call, Fields, Problem, aside};
 
 /// The answer to a body that can't even be looked at.
 pub(crate) const UNREADABLE: &str = "There was an error parsing the body";
 const BYTE_ORDER_MARK: char = '\u{FEFF}';
+/// A longer body is read away from the threads that answer requests.
+const LONG: usize = 64 * 1024;
 
 /// Why a text isn't JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +32,8 @@ pub(crate) enum Broken {
     At(&'static str, usize),
     /// It is nested deeper than anything real.
     TooDeep,
+    /// It has more values than anything real.
+    TooMany,
 }
 
 /// Whether a `Content-Type` says JSON: `application/json`, or `application/…+json`.
@@ -63,6 +67,20 @@ impl Sent {
     }
 }
 
+fn read(body: &[u8]) -> Result<Value, ApiError> {
+    let unreadable = || ApiError::Refused(StatusCode::BAD_REQUEST, UNREADABLE);
+    let text = std::str::from_utf8(body).map_err(|_| unreadable())?;
+    let text = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
+    parse(text).map_err(|broken| match broken {
+        Broken::TooDeep | Broken::TooMany => unreadable(),
+        Broken::At(what, place) => {
+            let problem = Problem::new("json_invalid", "JSON decode error", json!({}));
+            let problem = problem.with("error", what).under(place).under("body");
+            ApiError::Invalid(vec![problem])
+        }
+    })
+}
+
 impl Call {
     /// The body's JSON. One sent under another type is a text, which no route takes.
     ///
@@ -74,21 +92,15 @@ impl Call {
         if body.is_empty() {
             return Ok(Sent(None));
         }
-        let unreadable = || ApiError::Refused(StatusCode::BAD_REQUEST, UNREADABLE);
         if !is_json(&self.asked.header(CONTENT_TYPE).unwrap_or_default()) {
             let text = String::from_utf8_lossy(&body).into_owned();
             return Ok(Sent(Some(Value::String(text))));
         }
-        let text = std::str::from_utf8(&body).map_err(|_| unreadable())?;
-        let text = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
-        let read = parse(text).map_err(|broken| match broken {
-            Broken::TooDeep => unreadable(),
-            Broken::At(what, place) => {
-                let problem = Problem::new("json_invalid", "JSON decode error", json!({}));
-                let problem = problem.with("error", what).under(place).under("body");
-                ApiError::Invalid(vec![problem])
-            }
-        });
+        let read = if body.len() > LONG {
+            aside(move || read(&body)).await?
+        } else {
+            read(&body)
+        };
         read.map(|body| Sent(Some(body)))
     }
 }

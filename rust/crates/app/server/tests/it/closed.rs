@@ -1,12 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.010987
-+ Revised: 	2026/12/25 15:41:04.534099
++ Revised: 	2026/12/25 20:36:57.262249
 */
 
 //! What the server people run doesn't answer.
 
-use crate::running::Running;
+use chrono::Utc;
+use renar_model_auth::access_token;
+
+use crate::running::{KEY, Running};
 
 /// The test-only routes of `crates/tools/contract-server` and of the Python tests.
 const TEST_ONLY: [&str; 18] = [
@@ -64,5 +67,37 @@ async fn a_long_body_nobody_wants_doesnt_hide_the_refusal() {
     assert_eq!(answer.status, 401);
     let answer = server.ask("POST /nowhere", "", &long).await;
     assert_eq!(answer.status, 404);
+    server.stop().await.remove().await;
+}
+
+fn picture(length: usize) -> String {
+    format!(r#"{{"avatar_b64":"{}"}}"#, "A".repeat(length))
+}
+
+/// Only the routes of pictures take more than 1 MB, and only from someone with a token.
+#[tokio::test]
+async fn a_long_body_is_taken_where_pictures_are_sent() {
+    let server = Running::new("", &[]).await;
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let long = picture(7_000_000);
+    let answer = server.ask("PATCH /auth/profile", &token, &long).await;
+    // Looked at, and found to be no picture.
+    let told = br#"{"detail":"Could not read that image file"}"#.as_slice();
+    assert_eq!((answer.status, answer.body.as_slice()), (422, told));
+    let too_large = br#"{"detail":"Request body too large"}"#.as_slice();
+    for (call, token) in [("POST /auth/register", ""), ("POST /lists", &token)] {
+        let refused = server.ask(call, token, &picture(1024 * 1024)).await;
+        assert_eq!((refused.status, refused.body.as_slice()), (413, too_large));
+    }
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn a_body_of_endlessly_many_values_isnt_read() {
+    let server = Running::new("", &[]).await;
+    let body = format!("[{}0]", "0,".repeat(200_000));
+    let refused = server.ask("POST /auth/register", "", &body).await;
+    let told = br#"{"detail":"There was an error parsing the body"}"#.as_slice();
+    assert_eq!((refused.status, refused.body.as_slice()), (400, told));
     server.stop().await.remove().await;
 }

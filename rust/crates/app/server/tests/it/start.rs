@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.025505
-+ Revised: 	2026/12/25 16:38:26.843546
++ Revised: 	2026/12/25 20:36:57.612007
 */
 
 use std::path::Path;
@@ -101,7 +101,7 @@ async fn a_body_without_a_length_is_measured_while_it_comes() {
         Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n";
     let small = [head.as_bytes(), b"2\r\n{}\r\n0\r\n\r\n"].concat();
     assert_eq!(server.send(&small).await.status, 422);
-    let size = 20 * 1024 * 1024 + 1;
+    let size = 1024 * 1024 + 1;
     let big = [
         head.as_bytes(),
         format!("{size:x}\r\n").as_bytes(),

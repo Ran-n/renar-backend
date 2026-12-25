@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:10:17.551769
++ Revised: 	2026/12/25 20:46:48.696959
 -->
 
 # Changelog
@@ -72,6 +72,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
+
+### Security
+- The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB from someone with a token. A route can set a larger limit of its own (`Route::long_bodies`)
+- The Rust server reads JSON and lists the problems of a request without copying the body several times
 
 ## [0.32.0] - 2026-12-23
 

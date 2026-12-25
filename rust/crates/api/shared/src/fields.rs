@@ -1,14 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 17:23:23.814931
++ Revised: 	2026/12/25 20:36:53.637629
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
 //! words are pydantic's, because the Python server's answers have them.
 
+use std::sync::Arc;
+
 use serde_json::{Map, Value};
 
+use crate::failure::Input;
 use crate::{ApiError, Problem, Rule};
 
 /// What a missing field's problem quotes.
@@ -43,7 +46,7 @@ impl<T> Given<T> {
 
 /// The fields of one part of a request.
 pub struct Fields {
-    members: Map<String, Value>,
+    members: Arc<Map<String, Value>>,
     /// `body`, `query`, `path`; none for something nested.
     part: Option<&'static str>,
     quoted: Quoted,
@@ -54,19 +57,19 @@ pub struct Fields {
     present: Vec<&'static str>,
 }
 
-fn not_an_object(input: &Value) -> Problem {
+fn not_an_object(input: Value) -> Problem {
     let msg = "Input should be a valid dictionary or object to extract fields from";
-    Problem::new("model_attributes_type", msg, input.clone())
+    Problem::new("model_attributes_type", msg, input)
 }
 
-fn missing(input: Value) -> Problem {
+fn missing(input: impl Into<Input>) -> Problem {
     Problem::new("missing", "Field required", input)
 }
 
 impl Fields {
     fn new(part: Option<&'static str>, members: Map<String, Value>, quoted: Quoted) -> Self {
         Self {
-            members,
+            members: Arc::new(members),
             part,
             quoted,
             is_refused: false,
@@ -111,7 +114,7 @@ impl Fields {
     pub(crate) fn of_body(body: Option<Value>) -> Self {
         let (members, problem) = match body {
             Some(Value::Object(members)) => (members, None),
-            Some(other) => (Map::new(), Some(not_an_object(&other))),
+            Some(other) => (Map::new(), Some(not_an_object(other))),
             None => (Map::new(), Some(missing(Value::Null))),
         };
         let mut fields = Self::new(Some("body"), members, Quoted::Whole);
@@ -147,11 +150,11 @@ impl Fields {
             return value;
         }
         if !self.is_refused {
-            let input = match self.quoted {
-                Quoted::Whole => Value::Object(self.members.clone()),
-                Quoted::Nothing => Value::Null,
+            let problem = match self.quoted {
+                Quoted::Whole => missing(Arc::clone(&self.members)),
+                Quoted::Nothing => missing(Value::Null),
             };
-            self.note(name, vec![missing(input)]);
+            self.note(name, vec![problem]);
         }
         R::Out::default()
     }
@@ -180,7 +183,7 @@ impl Fields {
 
     /// Notes a problem of the fields together.
     pub fn refuse(&mut self, reason: &str) {
-        let whole = Value::Object(self.members.clone());
+        let whole = Arc::clone(&self.members);
         self.problems.push(Problem::refused(reason, whole));
     }
 
@@ -246,7 +249,7 @@ impl<T: Default> Rule for Nested<T> {
 
     fn read(&self, given: &Value) -> Result<T, Vec<Problem>> {
         let Value::Object(members) = given else {
-            return Err(vec![not_an_object(given)]);
+            return Err(vec![not_an_object(given.clone())]);
         };
         let mut fields = Fields::new(None, members.clone(), Quoted::Whole);
         let value = (self.0)(&mut fields);

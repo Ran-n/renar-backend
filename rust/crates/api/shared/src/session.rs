@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.279215
-+ Revised: 	2026/12/25 15:41:00.680352
++ Revised: 	2026/12/25 20:36:56.129046
 */
 
 //! Who is signed in: the bearer token of a request.
@@ -45,6 +45,17 @@ impl App {
         let read = read_access(token, self.settings.secret_key.expose(), Utc::now());
         read.inspect_err(|error| tracing::debug!("a bearer token isn't usable: {error}"))
             .ok()
+    }
+
+    /// Whether a request has a token that is good by itself, without asking the database about its
+    /// account: who may send a long body ([`crate::Route::long_bodies`]).
+    ///
+    /// # Errors
+    ///
+    /// When it has none, or one that isn't good.
+    pub fn has_token(&self, asked: &Asked) -> Result<(), ApiError> {
+        let access = self.access(&Self::bearer(asked)?);
+        access.map(drop).ok_or(ApiError::SignedOut(NO_LONGER))
     }
 
     /// The account a request's token names, without asking the database whether it exists.

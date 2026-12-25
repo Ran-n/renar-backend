@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.727788
-+ Revised: 	2026/12/25 14:35:50.727788
++ Revised: 	2026/12/25 20:36:55.584383
 */
 
 use serde_json::json;
 
 use super::Broken;
-use super::reader::{DEEPEST, parse};
+use super::reader::{DEEPEST, MOST_VALUES, parse};
 
 #[test]
 fn values_are_what_python_makes_of_them() {
@@ -54,6 +54,10 @@ fn mistakes_are_found_where_python_finds_them() {
         ("1e+", "Extra data", 1),
         ("--1", "Expecting value", 0),
         ("nulL", "Expecting value", 0),
+        ("\"é\u{1}\"", "Invalid control character at", 2),
+        (r#""é\é""#, "Invalid \\escape", 2),
+        (r#""\u00é9""#, "Invalid \\uXXXX escape", 2),
+        ("[\"é😀\" é]", "Expecting ',' delimiter", 6),
     ];
     for (text, what, place) in texts {
         assert_eq!(parse(text), Err(Broken::At(what, place)), "{text}");
@@ -65,4 +69,12 @@ fn endless_nesting_is_refused_before_it_hurts() {
     assert_eq!(parse(&"[".repeat(1_000_000)), Err(Broken::TooDeep));
     let deep = format!("{}{}", "[".repeat(DEEPEST), "]".repeat(DEEPEST));
     assert!(parse(&deep).is_ok());
+}
+
+#[test]
+fn more_values_than_any_route_takes_are_refused() {
+    let list = |count: usize| format!("[{}0]", "0,".repeat(count - 1));
+    // The list is a value too.
+    assert!(parse(&list(MOST_VALUES - 1)).is_ok());
+    assert_eq!(parse(&list(MOST_VALUES)), Err(Broken::TooMany));
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.202183
-+ Revised: 	2026/12/25 15:41:00.602146
++ Revised: 	2026/12/25 20:36:56.017997
 */
 
 //! A request's way through the server, from the outside in:
@@ -12,8 +12,9 @@
 //! 4. the security headers;
 //! 5. the guard: bans, bait and limits;
 //! 6. the count of calls;
-//! 7. the limit on bodies;
-//! 8. the route.
+//! 7. the route is found;
+//! 8. its limit on bodies;
+//! 9. the route answers.
 
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
@@ -109,12 +110,12 @@ impl Server {
     }
 
     async fn dispatched(&self, asked: &Arc<Asked>, body: Body) -> Result<Response, Crashed> {
-        let limit = match body_limit(&self.app, asked) {
-            Ok(limit) => limit,
-            Err(refusal) => return Ok(refusal),
-        };
         match self.routes.find(asked) {
             Found::Route(route) => {
+                let limit = match body_limit(&self.app, asked, route) {
+                    Ok(limit) => limit,
+                    Err(refusal) => return refusal.answer(asked, route.template),
+                };
                 let asked = Arc::clone(asked);
                 self.run(
                     route,
