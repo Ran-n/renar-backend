@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/25 16:38:25.364765
+#+ Revised: 	2026/12/25 18:17:05.415583
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -22,6 +22,7 @@ renar-model-auth = { path = "crates/model/auth" }
 renar-model-guard = { path = "crates/model/guard" }
 renar-model-library = { path = "crates/model/library" }
 renar-model-titles = { path = "crates/model/titles" }
+renar-outside-access = { path = "crates/outside/access" }
 renar-outside-http = { path = "crates/outside/http" }
 renar-outside-mail = { path = "crates/outside/mail" }
 renar-outside-open-library = { path = "crates/outside/open-library" }
@@ -47,6 +48,7 @@ renar-api-catalogue = { path = "crates/api/catalogue" }
 renar-test-database = { path = "crates/tools/test-database" }
 renar-fake-service = { path = "crates/tools/fake-service" }
 aes-gcm = "0.11"
+askama = { version = "0.16", default-features = false, features = ["config", "derive", "std"] }
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
 bcrypt = "0.19"
 blake3 = "1.8"
@@ -60,11 +62,17 @@ http-body-util = "0.1"
 idna = "1.1"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 multer = "3.1"
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 percent-encoding = "2.3"
+qrcodegen = "1.8"
 rand = "0.10"
 regex = "1.13"
 # ring instead of the default cryptography, which needs a C toolchain of its own.
 reqwest = { version = "0.13", default-features = false, features = ["form", "gzip", "http2", "json", "query", "rustls-no-provider", "socks", "system-proxy"] }
+ring = "0.17"
+# Tests only: it makes the keys they sign with, which ring can't.
+rqrr = { version = "0.11", default-features = false }
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

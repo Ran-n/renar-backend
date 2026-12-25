@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 16:38:25.620359
++ Revised: 	2026/12/25 18:17:06.064037
 */
 
 //! The server's parts, shared by every request.
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use renar_model_auth::{Hasher, Spent};
 use renar_model_guard::{Budgets, Door};
+use renar_outside_access::Access;
 use renar_outside_mail::Mailer;
 use renar_outside_turnstile::Turnstile;
 use renar_platform_database::Database;
@@ -79,6 +80,7 @@ pub struct Parts {
     memories: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
     listeners: Mutex<Vec<WatchListener>>,
     after: TaskTracker,
+    pub(crate) gate: Access,
     pub(crate) door: Door,
     pub(crate) bans_loaded: OnceCell<()>,
     pub(crate) site: Site,
@@ -117,6 +119,7 @@ impl App {
             memories: Mutex::default(),
             listeners: Mutex::default(),
             after,
+            gate: options.outside.access,
             door: Door::default(),
             bans_loaded: OnceCell::new(),
             site,

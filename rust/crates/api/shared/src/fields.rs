@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 16:38:25.813909
++ Revised: 	2026/12/25 18:17:06.396878
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -73,6 +73,12 @@ impl Fields {
             problems: Vec::new(),
             present: Vec::new(),
         }
+    }
+
+    /// Those of a request that brings none.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::of_texts("body", [])
     }
 
     /// Fields that came as texts, in the query, the path or a form.

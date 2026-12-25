@@ -1,18 +1,19 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.751327
-+ Revised: 	2026/12/25 15:41:00.091067
++ Revised: 	2026/12/25 18:17:05.999310
 */
 
 //! Making answers.
 
 use axum::body::Body;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, RETRY_AFTER};
+use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderName, LOCATION, RETRY_AFTER};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
 use serde::Serialize;
 
 use crate::ApiError;
+use crate::routes::quoted;
 
 /// What a route gives.
 pub type Answer = Result<Response, ApiError>;
@@ -55,6 +56,18 @@ pub fn bare() -> Response {
 pub fn page(html: String) -> Response {
     let mut response = plain(StatusCode::OK, "text/html; charset=utf-8", html);
     set(&mut response, CACHE_CONTROL, "no-store");
+    response
+}
+
+/// Sends a browser on to another page, which it asks for with `GET`.
+#[must_use]
+pub fn see_other(address: &str) -> Response {
+    let mut response = Response::new(Body::empty());
+    *response.status_mut() = StatusCode::SEE_OTHER;
+    // What can't be in an address is percent-encoded, so this is always a header.
+    if let Ok(address) = HeaderValue::from_str(&quoted(address)) {
+        response.headers_mut().insert(LOCATION, address);
+    }
     response
 }
 

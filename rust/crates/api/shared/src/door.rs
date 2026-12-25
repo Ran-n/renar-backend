@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 14:35:50.269511
++ Revised: 	2026/12/25 18:17:06.315563
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -108,6 +108,17 @@ impl App {
         let Some(_banning) = self.door.start_banning(ip) else {
             return;
         };
+        self.strike(ip, reason).await;
+    }
+
+    /// Counts a wrong sign-in to the panel as an offence, unless the address is exempt.
+    pub async fn note_panel_offence(&self, ip: &str) {
+        if !self.site().exempt_ips.iter().any(|exempt| exempt == ip) {
+            self.strike(ip, "admin login failed").await;
+        }
+    }
+
+    async fn strike(&self, ip: &str, reason: &str) {
         let limits = &self.site().limits;
         let struck = self.database.strike(ip, reason, limits).await;
         let strike = struck.unwrap_or_else(|failure| {

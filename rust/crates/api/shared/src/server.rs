@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.202183
-+ Revised: 	2026/12/25 15:41:00.602146
++ Revised: 	2026/12/25 18:17:06.778810
 */
 
 //! A request's way through the server, from the outside in:
@@ -11,9 +11,10 @@
 //! 3. a change asked for by another site's page is refused;
 //! 4. the security headers;
 //! 5. the guard: bans, bait and limits;
-//! 6. the count of calls;
-//! 7. the limit on bodies;
-//! 8. the route.
+//! 6. Cloudflare Access, before the panel;
+//! 7. the count of calls;
+//! 8. the limit on bodies;
+//! 9. the route.
 
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
@@ -44,7 +45,8 @@ pub struct Server {
 impl Server {
     /// Puts them together.
     #[must_use]
-    pub const fn new(app: App, routes: Routes) -> Self {
+    pub fn new(app: App, routes: Routes) -> Self {
+        let routes = routes.with_panel_at(app.settings.admin.root());
         Self { app, routes }
     }
 
@@ -109,6 +111,9 @@ impl Server {
     }
 
     async fn dispatched(&self, asked: &Arc<Asked>, body: Body) -> Result<Response, Crashed> {
+        if let Some(refusal) = self.app.stopped_at_gate(asked).await? {
+            return Ok(refusal);
+        }
         let limit = match body_limit(&self.app, asked) {
             Ok(limit) => limit,
             Err(refusal) => return Ok(refusal),

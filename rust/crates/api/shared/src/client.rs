@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.079753
-+ Revised: 	2026/12/25 14:35:50.079753
++ Revised: 	2026/12/25 18:17:06.241019
 */
 
 //! Where a request comes from, behind a proxy or not.
@@ -53,7 +53,8 @@ impl App {
     }
 
     /// `https` or `http`, as the caller's browser sees it, under the same rule.
-    pub(crate) fn request_scheme(&self, asked: &Asked) -> String {
+    #[must_use]
+    pub fn request_scheme(&self, asked: &Asked) -> String {
         let forwarded = asked.header("x-forwarded-proto").unwrap_or_default();
         let last = forwarded
             .rsplit(',')

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.188745
-+ Revised: 	2026/12/25 16:38:26.025744
++ Revised: 	2026/12/25 18:17:06.595229
 */
 
 //! What the server reaches outside itself, and how much work a password hash is.
@@ -12,6 +12,7 @@
 use std::sync::Arc;
 
 use renar_model_auth::HashCost;
+use renar_outside_access::Access;
 use renar_outside_mail::{Brevo, Mailer};
 use renar_outside_open_library::OpenLibrary;
 use renar_outside_tmdb::Tmdb;
@@ -38,6 +39,8 @@ pub struct Outside {
     pub mailer: Arc<dyn Mailer>,
     /// Checks that whoever signs up is a person.
     pub turnstile: Turnstile,
+    /// Knows who passed the policy in front of the panel.
+    pub access: Access,
     /// The work of a new password hash.
     pub hash_cost: HashCost,
     /// The catalogues.
@@ -53,6 +56,7 @@ impl Outside {
         Self {
             mailer: Arc::new(Brevo::new(settings.brevo_api_key.clone())),
             turnstile: Turnstile::default(),
+            access: Access::of_team(&settings.admin.access_team_domain),
             hash_cost: HashCost::REAL,
             catalogues: Catalogues {
                 tmdb: Tmdb::new(settings.tmdb_api_key.clone()),
