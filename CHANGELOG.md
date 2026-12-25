@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server has every route of `/premium` and `/svc`, so the website's bans and its own are one list
 - The Rust server serves the newest app release and its download, which resumes where it broke off (`/app-releases`)
 - `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
+- Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it

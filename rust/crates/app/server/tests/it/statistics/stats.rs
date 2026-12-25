@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:04:19.092853
-+ Revised: 	2026/12/25 17:25:00.057080
++ Revised: 	2026/12/25 17:55:21.986047
 */
 
 //! The numbers of `/stats`, against what the Python server's functions say of the same rows.
 
 use serde_json::{Value, json};
 
-use super::{asked, server, token};
+use super::{asked, read, server, token};
 
 /// A library with every case the statistics tell apart, all of long ago.
 const WATCHED: &str = include_str!("watched.sql");
@@ -64,10 +64,11 @@ async fn the_numbers_are_those_of_the_python_server() {
         ),
         (&json!(0), &Value::Null, &Value::Null)
     );
-    let beyond = server
-        .ask("GET /stats?utc_offset=-841", &token(1), "")
-        .await;
-    assert_eq!(beyond.status, 422);
+    let beyond = server.ask("GET /stats?utc_offset=841", &token(1), "").await;
+    let problem = &read(&beyond)["detail"][0];
+    let told = [&problem["type"], &problem["loc"][1], &problem["ctx"]["le"]];
+    let recorded = [&json!("less_than_equal"), &json!("utc_offset"), &json!(840)];
+    assert_eq!((beyond.status, told), (422, recorded));
     server.stop().await.remove().await;
 }
 

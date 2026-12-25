@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:33.347294
-+ Revised: 	2026/12/25 17:25:00.107127
++ Revised: 	2026/12/25 17:55:21.851521
 */
 
 //! `/svc` where the contract's cases don't look: near-misses of the secret, the bans guessing
@@ -131,4 +131,25 @@ async fn a_ban_that_can_not_be_stored_is_a_server_error() {
     let failed = call(&server, ("POST /svc/bans", Some(SECRET)), BAN).await;
     assert_eq!(failed.status, 500);
     server.stop().await.remove().await;
+}
+
+/// The guard is on here: what `/svc` bans is refused by it from the next request on.
+#[tokio::test]
+async fn a_strike_and_guessing_ban_the_caller_here_at_once() {
+    let strike = r#"{"ip": "127.0.0.1", "reason": "An invented reason."}"#;
+    for (route, secret, times) in [
+        ("POST /svc/strikes", SECRET, 1),
+        ("GET /svc/bans", "wrong", 6),
+    ] {
+        let settings = [("INTERNAL_SERVICE_SECRET", SECRET), ("EXEMPT_IPS", "[]")];
+        let server = Running::new("", &settings).await;
+        let before = server.ask("GET /health", "", "").await;
+        assert_eq!(before.status, 200);
+        for _ in 0..times {
+            call(&server, (route, Some(secret)), strike).await;
+        }
+        let after = server.ask("GET /health", "", "").await;
+        assert_eq!(after.status, 429, "{route}");
+        server.stop().await.remove().await;
+    }
 }

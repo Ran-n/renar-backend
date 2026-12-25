@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.422961
-+ Revised: 	2026/12/25 17:24:59.970685
++ Revised: 	2026/12/25 17:55:21.934241
 */
 
 //! App releases: publishing and removing them (which the panel will do through these functions),
@@ -93,6 +93,31 @@ fn came_to(stored: &Result<Stored, ApiError>) -> String {
 fn header<'a>(answer: &'a Answer, name: &str) -> &'a str {
     let found = answer.headers.iter().find(|(known, _)| known == name);
     found.map_or("", |(_, value)| value.as_str())
+}
+
+/// A release has the fields of the recorded answer, in the order of the Python schema, and its
+/// way of writing a moment.
+fn assert_as_recorded(release: &Value) {
+    let fields: Vec<_> = release.as_object().expect("a release").keys().collect();
+    let expected = [
+        "id",
+        "platform",
+        "version",
+        "size_bytes",
+        "sha256",
+        "blake3",
+        "notes",
+        "signature",
+        "uploaded_at",
+        "download_url",
+    ];
+    assert_eq!(fields, expected);
+    let moment = release["uploaded_at"].as_str().expect("a moment");
+    assert_eq!(
+        moment.len(),
+        "2026-01-01T00:00:00.000000Z".len(),
+        "{moment}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -200,7 +225,9 @@ async fn the_highest_version_is_the_latest_until_it_is_deleted() {
     }
     let latest = "GET /app-releases/latest?platform=android-arm64-v8a";
     let answer = site.server.ask(latest, "", "").await;
-    assert_eq!(read(&answer)["version"], "0.10.0");
+    let newest = read(&answer);
+    assert_eq!(newest["version"], "0.10.0");
+    assert_as_recorded(&newest);
     let listed = all_by_platform(&site.app).await.expect("a list");
     let listed: Value = serde_json::to_value(listed).expect("JSON");
     let versions = [&listed[0][1][0]["version"], &listed[0][1][1]["version"]];
@@ -219,7 +246,15 @@ async fn the_highest_version_is_the_latest_until_it_is_deleted() {
         .ask("GET /app-releases/9999999999/download", "", "")
         .await;
     assert_eq!(beyond.status, 422);
-    // A release whose file is gone, or can't be removed, is still deleted.
+    site.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_release_without_a_usable_file_is_still_deleted() {
+    let site = Site::new("unusable").await;
+    assert_eq!(came_to(&site.upload(APP, "1.0.0").await), "new");
+    let latest = "GET /app-releases/latest?platform=android-arm64-v8a";
+    std::fs::remove_file(site.media.join("app-releases").join(&site.files()[0])).expect("gone");
     assert!(delete(&site.app, 1).await.expect("deleted"));
     let bytes = [APP, b"stuck"].concat();
     assert_eq!(came_to(&site.upload(&bytes, "1.1.0").await), "new");
