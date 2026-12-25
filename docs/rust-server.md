@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 16:51:03.669362
++ Revised: 	2026/12/25 17:13:09.214182
 -->
 
 # The Rust server
@@ -21,7 +21,7 @@ gets banned.
 | Accounts | all of `/auth`: signing up, confirming an address, signing in, the authenticator, the profile, the password, deleting the account and its web page |
 | Pictures people uploaded | `GET /images/{hash}` |
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
-| The library | `POST /media` and `GET /media/{item_id}`; the rest of `/media` is [still to port](#what-is-left) |
+| The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -171,6 +171,10 @@ On purpose, and only where no client can depend on it:
 - `titles.updated_at` is set on every write to a title, also when nothing in it changed.
 - Whether someone is a person is only believed when Turnstile's `success` is
   `true` itself.
+- Every catalogue is asked before an entry is held, so linking an entry to a
+  catalogue title is kept even when the episodes or the edition asked for in the
+  same request then fail. An entry deleted twice at the same moment answers 404
+  to the second request.
 
 ## What is left
 

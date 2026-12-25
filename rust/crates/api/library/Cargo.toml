@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:27:57.724371
-#+ Revised: 	2026/12/25 16:38:30.783060
+#+ Revised: 	2026/12/25 17:23:03.871482
 # ------------------------------------------------------------------------------
 
 [package]
@@ -20,8 +20,11 @@ renar-api-shared.workspace = true
 renar-api-titles.workspace = true
 renar-model-library.workspace = true
 renar-model-titles.workspace = true
+renar-platform-pictures.workspace = true
 renar-outside-open-library.workspace = true
 renar-platform-database.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 tracing.workspace = true
 
 [lints]

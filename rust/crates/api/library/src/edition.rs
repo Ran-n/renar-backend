@@ -13,11 +13,10 @@ use renar_model_titles::{Edition, guessed_edition};
 use renar_outside_open_library::OpenLibraryError;
 use renar_platform_database::Title;
 
-use super::wanted::Wanted;
 use crate::owned::NOT_FOUND;
 
 const NO_BOOK: ApiError = ApiError::Refused(StatusCode::NOT_FOUND, "No book with that ISBN");
-const OTHER_BOOK: ApiError = ApiError::Refused(
+pub const OTHER_BOOK: ApiError = ApiError::Refused(
     StatusCode::UNPROCESSABLE_ENTITY,
     "That edition belongs to another book",
 );
@@ -45,22 +44,21 @@ async fn read(app: &App, (id, isbn): (Option<i32>, Option<&str>)) -> Result<Edit
     })
 }
 
-/// The edition a request names, which must be one of the book it adds. None when it names none.
+/// The edition a request names by its number here or by an ISBN, which must be one of the work
+/// of its book. None when it names neither.
 ///
 /// # Errors
 ///
 /// When there is no such edition, or it is of another book.
 pub async fn named_edition(
     app: &App,
-    wanted: &Wanted,
-    named: Option<&Title>,
+    (id, isbn): (Option<i32>, Option<&str>),
+    work_id: Option<&String>,
 ) -> Result<Option<Chosen>, ApiError> {
-    let isbn = wanted.isbn.as_deref();
-    if wanted.edition_id.is_none() && isbn.is_none() {
+    if id.is_none() && isbn.is_none() {
         return Ok(None);
     }
-    let edition = read(app, (wanted.edition_id, isbn)).await?;
-    let work_id = named.and_then(|title| title.work_id.as_ref());
+    let edition = read(app, (id, isbn)).await?;
     if work_id.is_none() || edition.work_id.as_ref() != work_id {
         return Err(OTHER_BOOK);
     }

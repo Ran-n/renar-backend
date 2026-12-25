@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/25 16:38:30.856877
++ Revised: 	2026/12/25 17:23:03.904824
 */
 
 //! Adding a title to a library.
@@ -10,7 +10,6 @@
 //! is open: first what tells the title apart, then its episodes or its editions. The title is
 //! marked as seen in between, so the cleanup leaves it alone.
 
-mod edition;
 mod title;
 mod wanted;
 
@@ -22,8 +21,8 @@ use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
 use renar_platform_database::{Account, Entry, Moment, NewEntry, Origin, Scope, Title, Work};
 
+use crate::edition::{Chosen, named_edition, usual_edition};
 use crate::owned::{NOT_FOUND, told};
-use edition::{Chosen, named_edition, usual_edition};
 use title::title_to_add;
 use wanted::Wanted;
 
@@ -124,7 +123,9 @@ pub async fn add(mut call: Call) -> Answer {
     drop(work);
     let wanted = Wanted::read(sent.fields())?;
     let named = title::named(app, &wanted).await?;
-    let picked = named_edition(app, &wanted, named.as_ref()).await?;
+    let work_id = named.as_ref().and_then(|title| title.work_id.as_ref());
+    let by = (wanted.edition_id, wanted.isbn.as_deref());
+    let picked = named_edition(app, by, work_id).await?;
     let title = title_to_add(app, &account, (&wanted, named)).await?;
     if wanted.completes_a_series() {
         sync_seasons(app, &title, None).await?;

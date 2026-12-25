@@ -1,12 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/25 16:38:47.176292
++ Revised: 	2026/12/25 17:23:04.138724
 */
 
 //! What people have in their libraries.
 
+mod changes;
+mod collections;
 mod dates;
+mod diary;
 mod entries;
 mod entry;
 mod episodes;
@@ -16,17 +19,24 @@ mod listing;
 mod lists;
 mod moment;
 mod order;
+mod ratings;
 mod seasons;
 mod sheets;
 mod standing;
 mod stills;
+mod upcoming;
 mod watches;
 
+pub use changes::{Kept, Slot};
+pub use collections::{ListEntry, UserList};
 pub use dates::{Dating, REWATCH_BEFORE_FIRST};
+pub use diary::{Days, Logged};
 pub use entry::{Entry, NewEntry};
 pub use episodes::EpisodeWatch;
 pub use events::WatchEvent;
 pub use listing::Listed;
 pub use moment::{Moment, Origin, Scope, WatchPlace};
+pub use ratings::{EpisodeGrades, Grades, LibraryKey};
 pub use sheets::EntrySheet;
 pub use stills::Still;
+pub use upcoming::{Aired, Coming, Followed};

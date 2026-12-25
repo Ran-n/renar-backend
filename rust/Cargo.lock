@@ -1546,6 +1546,9 @@ dependencies = [
  "renar-model-titles",
  "renar-outside-open-library",
  "renar-platform-database",
+ "renar-platform-pictures",
+ "serde",
+ "serde_json",
  "tracing",
 ]
 

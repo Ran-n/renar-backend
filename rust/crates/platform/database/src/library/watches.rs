@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/25 16:38:48.805326
++ Revised: 	2026/12/25 17:23:04.168421
 */
 
 //! What someone watched, and when.
@@ -135,7 +135,12 @@ impl Work {
         self.copy_grade((entry, scope), rating).await
     }
 
-    pub(super) async fn copy_grade(
+    /// Gives the entry or the episode a copy of a grade, or takes it off.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn copy_grade(
         &mut self,
         (entry, scope): (i32, Scope),
         rating: Option<i32>,
