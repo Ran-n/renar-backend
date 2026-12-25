@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 14:35:56.664442
-Revised: 2026/12/25 14:42:39.669977
+Revised: 2026/12/25 14:48:09.610514
 
 What contract.py asks today's server, group by group: each starts from contract/seed.sql on a server of its own.
 
@@ -62,6 +62,7 @@ SERVICE = [
     *(ask(f"{method} /health") for method in ("HEAD", "POST", "OPTIONS", "DELETE")),
     *(ask(f"GET {path}") for path in ("/health/", "/health/?a=b%20c", "/healt%68", "/health%2F", "//health", "/docs")),
     *(ask(f"GET {path}") for path in ("/openapi.json", "/nope/", "/?x=1", "/auth/me/", "/auth", "/auth/login")),
+    *(ask(f"GET {path}") for path in ("/%3Fx", "/health%23x", "/admin%3Fx", "/auth/me%3Fx/")),
     ask("PUT /auth/me"),
     ask("PUT /"),
     ask("GET /health", headers=from_client("203.0.113.1")),
@@ -302,6 +303,9 @@ GUARD = [
     *_repeat(1, "GET /health", "203.0.113.20"),
     *_repeat(1, "GET /.env", "203.0.113.21:4711"),
     *_repeat(1, "GET /health", "203.0.113.21"),
+    *_repeat(1, "GET /.env%3Fx", "203.0.113.22"),
+    *_repeat(1, "GET /health", "203.0.113.22"),
+    *_repeat(1, "GET /robots.txt%23x", "203.0.113.23"),
     {"query": "SELECT ip FROM banned_ips ORDER BY ip"},
 ]
 

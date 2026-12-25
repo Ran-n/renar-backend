@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 14:35:56.556369
-Revised: 2026/12/25 14:42:39.640947
+Revised: 2026/12/25 14:48:09.580278
 
 Records today's answers, which the Rust server must repeat: ``uv run python rust/scripts/contract.py [group …]``.
 
@@ -30,6 +30,7 @@ CONTRACT = RUST / "contract"
 SEED = CONTRACT / "seed.sql"
 _TOKEN = re.compile(r'("(?:access_token|challenge)":)"ey[\w.-]+"')
 _TIME = re.compile(r'"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)"')
+_VERSION = re.compile(r'("version":)"[^"]+"')
 _RECENT = timedelta(days=60)
 
 
@@ -39,8 +40,9 @@ def _recent(match: re.Match[str]) -> str:
 
 
 def _steady(text: str) -> str:
-    """An answer without what differs from one run to the next: tokens, and times near now."""
-    return _TIME.sub(_recent, _TOKEN.sub(r'\1"<token>"', text))
+    """An answer without what differs from one run to the next: tokens, and times near now,
+    and the server's version."""
+    return _VERSION.sub(r'\1"<version>"', _TIME.sub(_recent, _TOKEN.sub(r'\1"<token>"', text)))
 
 
 def _is_text(headers: list[list[str]]) -> bool:

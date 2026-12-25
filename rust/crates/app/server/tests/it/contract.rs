@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.791616
-+ Revised: 	2026/12/25 14:35:51.791616
++ Revised: 	2026/12/25 14:48:09.640991
 */
 
 //! Asks this server what `scripts/contract.py` asked the Python one, and compares.
@@ -31,7 +31,8 @@ fn text(step: &Value) -> &str {
     step.as_str().expect("a text")
 }
 
-/// The body without what differs from one run to the next: tokens, and times near now.
+/// The body without what differs from one run to the next: tokens, times near now,
+/// and the version.
 fn steady(body: &str) -> String {
     let mut before = "";
     let mut parts = Vec::new();
@@ -41,12 +42,11 @@ fn steady(body: &str) -> String {
             (Utc::now() - time.to_utc()).num_days().abs() < RECENT_DAYS && part.ends_with('Z')
         });
         let is_token = part.starts_with("ey") && matches!(before, "access_token" | "challenge");
-        parts.push(if is_token {
-            "<token>"
-        } else if is_recent {
-            "<recent>"
-        } else {
-            part
+        parts.push(match before {
+            _ if is_token => "<token>",
+            _ if is_recent => "<recent>",
+            "version" if place % 2 == 1 => "<version>",
+            _ => part,
         });
         if place % 2 == 1 {
             before = part;

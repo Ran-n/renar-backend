@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 14:35:57.378416
++ Revised: 	2026/12/25 14:48:09.672285
 -->
 
 # Design decisions
@@ -5215,3 +5215,7 @@ axum's router answers each of those differently, and so does tower-http's CORS l
 pinned to the version that knows Unicode 16.0, and case folding comes from a table written by the Python that made the
 stored keys. A test folds every character there is and compares with Python. Moving to a newer Unicode needs a
 migration that makes the keys again, as `username_key.py` says.
+
+E-mail addresses are lower-cased with the Rust toolchain's own tables instead, which already know the 28 capitals
+Unicode 17 added. That changes nothing while no route writes an address: signing in with one of those letters finds
+no account either way. Before registration is ported, lower-casing gets its own lines in the same table.

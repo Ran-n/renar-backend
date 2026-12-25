@@ -10,10 +10,6 @@
     "status": 200,
     "headers": [
      [
-      "content-length",
-      "69"
-     ],
-     [
       "content-security-policy",
       "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
      ],
@@ -42,7 +38,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"0.32.0\"}"
+    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"<version>\"}"
    }
   },
   {
@@ -826,10 +822,6 @@
     "status": 200,
     "headers": [
      [
-      "content-length",
-      "69"
-     ],
-     [
       "content-security-policy",
       "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
      ],
@@ -858,7 +850,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"0.32.0\"}"
+    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"<version>\"}"
    }
   },
   {
@@ -995,6 +987,182 @@
      ]
     ],
     "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/%3Fx",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health%23x",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/admin%3Fx",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me%3Fx/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
    }
   },
   {
