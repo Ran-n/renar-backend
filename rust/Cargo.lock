@@ -1897,6 +1897,7 @@ dependencies = [
 name = "renar-model-guard"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "chrono",
  "renar-model-auth",
  "serde",

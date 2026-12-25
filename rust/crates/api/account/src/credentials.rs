@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 15:40:59.656069
++ Revised: 	2026/12/25 20:36:49.421184
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{ApiError, App, Text, aside};
 use renar_model_auth::{BCRYPT_MAX_BYTES, normalize_email, password_fits, username_key};
-use renar_model_guard::Subject;
+use renar_model_guard::{LONGEST_NAME, Subject};
 use renar_platform_database::{Account, Failure, Work};
 
 pub const TOO_MANY: &str = "Too many failed sign-in attempts. Please try again later.";
@@ -50,8 +50,9 @@ pub fn new_password() -> Text {
 /// The address wins: an old account may have someone else's address as its name, and must not
 /// catch that person's sign-ins.
 async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
-    // No stored value holds a NUL, and the database refuses to compare with one.
-    if name.contains('\0') {
+    // No stored value holds a NUL, and the database refuses to compare with one. A text too long
+    // to be anyone's isn't looked for: finding what else it could be spelt like takes long.
+    if name.contains('\0') || name.len() > LONGEST_NAME {
         return Ok(None);
     }
     match work.account_by_email(&normalize_email(name)).await? {

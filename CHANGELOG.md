@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:46:48.696959
++ Revised: 	2026/12/25 20:47:13.632514
 -->
 
 # Changelog
@@ -76,6 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB from someone with a token. A route can set a larger limit of its own (`Route::long_bodies`)
 - The Rust server reads JSON and lists the problems of a request without copying the body several times
+- The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,024 bytes as one nobody has
 
 ## [0.32.0] - 2026-12-23
 

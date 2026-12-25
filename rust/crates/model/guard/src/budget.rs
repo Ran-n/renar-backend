@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.195090
-+ Revised: 	2026/12/25 15:41:01.802629
++ Revised: 	2026/12/25 20:36:58.017454
 */
 
 //! How many wrong passwords and codes a name gets.
@@ -20,11 +20,16 @@ use crate::Limits;
 use crate::limits::over;
 use crate::window::{Hits, Windows, wait_s};
 
+/// The longest typed name that can be somebody's, in bytes: an address has at most 254
+/// characters, and the rest is room for spaces and signs nobody sees.
+pub const LONGEST_NAME: usize = 1024;
+
 /// What attempts are counted against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Subject {
-    /// What someone typed, whether or not an account answers to it.
-    Typed(String),
+    /// What someone typed, whether or not an account answers to it: its hash, which takes the
+    /// same little memory however long the text was.
+    Typed([u8; 32]),
     /// Signing in to an account, however it was named.
     Login(i32),
     /// An account's authenticator codes, wherever they are asked for.
@@ -34,10 +39,16 @@ pub enum Subject {
 }
 
 impl Subject {
-    /// A typed name or address; every spelling of one name counts as the same.
+    /// A typed name or address; every spelling of one name counts as the same. A text too long
+    /// to be a name has no other spelling.
     #[must_use]
     pub fn typed(name: &str) -> Self {
-        Self::Typed(username_key(name))
+        let hash = if name.len() > LONGEST_NAME {
+            blake3::hash(name.as_bytes())
+        } else {
+            blake3::hash(username_key(name).as_bytes())
+        };
+        Self::Typed(hash.into())
     }
 }
 

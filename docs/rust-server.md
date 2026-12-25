@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:46:48.756250
++ Revised: 	2026/12/25 20:47:13.683103
 -->
 
 # The Rust server
@@ -256,6 +256,8 @@ On purpose, and only where no client can depend on it:
   take a picture for an entry take 20 MB from someone with a token; without one, more than 1 MB is answered with the 401
   before the body is read. More is refused as ever (413); too many values are answered like JSON nested too deep (400).
 - For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
+- A name or address of over 1,024 bytes typed to sign in is nobody's: it gets the answer of an unknown one, and isn't
+  looked for.
 
 ## What is left
 

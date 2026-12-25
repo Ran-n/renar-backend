@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/25 16:38:26.653400
++ Revised: 	2026/12/25 20:36:57.166366
 */
 
 //! What signing up leaves in the database, where no answer shows it.
@@ -114,5 +114,27 @@ async fn two_sign_ups_at_once_cant_have_one_name() {
     statuses.sort_unstable();
     assert_eq!(statuses, [201, 409]);
     assert_eq!(server.schema.lines(INVITE).await, ["1 true"]);
+    server.stop().await.remove().await;
+}
+
+/// A text too long to be a name is refused like any name nobody has, and counted like one.
+#[tokio::test]
+async fn a_name_of_endless_length_is_answered_like_an_unknown_one() {
+    let server = Running::new("", &[]).await;
+    let mut told = Vec::new();
+    for name in ["nobody".to_owned(), "a".repeat(900_000)] {
+        let form = json!({ "username": name, "password": PASSWORD }).to_string();
+        let mut answers = Vec::new();
+        for _ in 0..6 {
+            let answer = server
+                .ask("POST /auth/resend-confirmation", "", &form)
+                .await;
+            answers.push((answer.status, answer.body));
+        }
+        told.push(answers);
+    }
+    let statuses: Vec<_> = told[0].iter().map(|(status, _)| *status).collect();
+    assert_eq!(statuses, [401, 401, 401, 401, 401, 429]);
+    assert!(told[0] == told[1], "the two are told apart");
     server.stop().await.remove().await;
 }
