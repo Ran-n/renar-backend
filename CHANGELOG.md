@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:53:16.403750
++ Revised: 	2026/12/25 19:53:21.693467
 -->
 
 # Changelog
@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server imports Renar's own exports and TV Time's and makes exports (`/import`, `/export`), with the same answer to the 30 recorded cases. Either server reads the other's exports
 - The Rust server reads an uploaded archive with limits on its size, on what it unpacks to and on how many files and values it holds, within a minute, one archive at a time and in little memory; `docs/design-decisions.md` says why that needs no process of its own
 - What interrupted imports and exports left on the disk is deleted when the Rust server starts
+- Tests of the Rust server send it archives made to do harm: ones that unpack to far more than they are, name a file twice or lead out of the archive, and a good one with each of its bytes changed
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
