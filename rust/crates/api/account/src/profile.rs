@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/25 20:57:15.187507
++ Revised: 	2026/12/25 21:08:14.106511
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -18,7 +18,7 @@ use renar_platform_database::{Account, Failure, NAME_INDEXES, OwnPicture, Work};
 
 use crate::address::require_free;
 use crate::confirming::{Purpose, cancel_change, claim_send_slot, mail_code};
-use crate::credentials::hold;
+use crate::credentials::{WRONG, hold};
 use crate::me::account_as_stored;
 use crate::sign_up::name_is_held;
 pub use restoring::restored_preferences;
@@ -32,20 +32,19 @@ enum Change {
     None,
     /// It is taken down.
     TakeDown,
-    /// This one is hung up, or it can't be used.
-    HangUp(Result<Vec<u8>, ApiError>),
+    /// This one is hung up.
+    HangUp(Vec<u8>),
 }
 
 impl Change {
     /// Reads an upload; an empty one takes the picture down. This takes long, so it is done
-    /// before the transaction begins. A refusal is only told where the picture would be hung up:
-    /// one of the name or the address comes first.
-    async fn of(app: &App, upload: Option<Upload>) -> Self {
-        match upload {
+    /// before the transaction begins.
+    async fn of(app: &App, upload: Option<Upload>) -> Result<Self, ApiError> {
+        Ok(match upload {
             None => Self::None,
             Some(upload) if upload.base64.is_empty() => Self::TakeDown,
-            Some(upload) => Self::HangUp(app.read_upload(upload).await),
-        }
+            Some(upload) => Self::HangUp(app.read_upload(upload).await?),
+        })
     }
 }
 
@@ -57,10 +56,10 @@ pub async fn update(mut call: Call) -> Answer {
     drop(work);
     let mut wishes = Wishes::read(sent.fields())?;
     wishes.require_premium(&account, &app.site().perks)?;
-    let avatar = Change::of(app, wishes.avatar.take()).await;
-    let background = Change::of(app, wishes.background.take()).await;
+    let avatar = Change::of(app, wishes.avatar.take()).await?;
+    let background = Change::of(app, wishes.background.take()).await?;
     let mut work = app.database.begin().await?;
-    let account = hold(&mut work, &account).await?;
+    let account = present(&mut work, (&account, &wishes)).await?;
     rename(app, &mut work, (&account, wishes.username.as_deref())).await?;
     let is_moving = move_address(app, &mut work, (&account, &wishes)).await?;
     let is_shown_elsewhere = wishes.is_shown_elsewhere;
@@ -88,6 +87,18 @@ pub async fn update(mut call: Call) -> Answer {
         app.events.publish(account.id, "settings_changed");
     }
     answer
+}
+
+/// The account as it is by now. Only another address needs it held, and the password it had: the
+/// rest is written over whatever is there.
+async fn present(
+    work: &mut Work,
+    (seen, wishes): (&Account, &Wishes),
+) -> Result<Account, ApiError> {
+    if wishes.email.is_some() {
+        return hold(work, seen).await;
+    }
+    work.account(seen.id).await?.ok_or(WRONG)
 }
 
 /// Another spelling of one's own name is always free.
@@ -152,7 +163,7 @@ async fn hang(
     let new = match change {
         Change::None => return Ok(None),
         Change::TakeDown => None,
-        Change::HangUp(read) => Some(app.keep_picture(work, (read?, None)).await?),
+        Change::HangUp(read) => Some(app.keep_picture(work, (read, None)).await?),
     };
     let old = match which {
         OwnPicture::Avatar => account.avatar_id,

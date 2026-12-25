@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:55.644952
-+ Revised: 	2026/12/25 20:36:51.123890
++ Revised: 	2026/12/25 21:08:14.178655
 */
 
 //! Whether there is room to keep one more picture. Beyond it pictures are passed on all the same,
@@ -17,7 +17,7 @@ const GB: u64 = 1024 * 1024 * 1024;
 /// The most all catalogue pictures together may take.
 const MOST: u64 = 5 * GB;
 /// What the disk must still have free: the database and the backups are on it too.
-const LEAST_FREE: u64 = 2 * GB;
+const LEAST_FREE: u64 = 3 * GB;
 
 const fn fits((kept, size): (u64, u64), free: u64) -> bool {
     kept.saturating_add(size) <= MOST && free.saturating_sub(size) >= LEAST_FREE

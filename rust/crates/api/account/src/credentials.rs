@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 20:57:14.952288
++ Revised: 	2026/12/25 21:08:14.002010
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -194,6 +194,9 @@ pub async fn hold(work: &mut Work, seen: &Account) -> Result<Account, ApiError> 
     unchanged(work, seen.into()).await?.ok_or(WRONG)
 }
 
+/// What a wrong one is answered with when someone who is signed in is asked for the password again.
+pub const NOT_THE_PRESENT: &str = "Current password is incorrect";
+
 /// Asks someone who is signed in for the password again: a stolen token must not give endless
 /// guesses at it. Its budget isn't the sign-in's, which anybody can use up to keep the owner from
 /// changing the password. `refused` is what a wrong one is answered with.
@@ -211,7 +214,7 @@ pub async fn prove_password(
     reserve(app, &subject, ip).map_err(|wait| ApiError::Throttled(TOO_MANY, wait))?;
     let hash = Some(account.password_hash.clone());
     if !password_opens(app, hash, password).await? {
-        return Err(ApiError::Refused(refused, "Current password is incorrect"));
+        return Err(ApiError::Refused(refused, NOT_THE_PRESENT));
     }
     app.budgets.clear(&subject, ip);
     Ok(())

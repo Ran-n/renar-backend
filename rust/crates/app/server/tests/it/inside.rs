@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.096630
-+ Revised: 	2026/12/25 20:36:57.449473
++ Revised: 	2026/12/25 21:08:14.522954
 */
 
 //! The server asked without a port, so a test can let go of a request, or of an answer, at any
@@ -143,28 +143,24 @@ async fn a_picture_there_is_no_room_for_is_given_and_not_kept() {
     }
 }
 
-/// Uses up the room to decode pictures until `free` is told.
-async fn occupied(inside: &Inside) -> Vec<std::sync::mpsc::Sender<()>> {
-    let mut held = Vec::new();
-    for _ in 0..2 {
-        let (free, freed) = std::sync::mpsc::channel::<()>();
-        let (begin, started) = tokio::sync::oneshot::channel();
-        let app = inside.bench.app.clone();
-        tokio::spawn(async move {
-            let wait = move || {
-                begin.send(()).expect("the test waits");
-                freed.recv().expect_err("the test drops it");
-            };
-            app.decode(wait).await.expect("it ends");
-        });
-        started.await.expect("it begins");
-        held.push(free);
-    }
-    held
+/// Uses up the room to decode pictures until what it gives is dropped.
+async fn occupied(inside: &Inside) -> std::sync::mpsc::Sender<()> {
+    let (free, freed) = std::sync::mpsc::channel::<()>();
+    let (begin, started) = tokio::sync::oneshot::channel();
+    let app = inside.bench.app.clone();
+    tokio::spawn(async move {
+        let wait = move || {
+            begin.send(()).expect("the test waits");
+            freed.recv().expect_err("the test drops it");
+        };
+        app.decode(wait).await.expect("it ends");
+    });
+    started.await.expect("it begins");
+    free
 }
 
 #[tokio::test]
-async fn two_pictures_are_decoded_at_once_and_waiting_holds_no_connection() {
+async fn one_picture_is_decoded_at_a_time_and_waiting_holds_no_connection() {
     let inside = Inside::new(nobody(), "").await;
     let held = occupied(&inside).await;
     let database = &inside.bench.app.database;
@@ -180,7 +176,7 @@ async fn two_pictures_are_decoded_at_once_and_waiting_holds_no_connection() {
         .body(Body::from(r#"{"avatar_b64": "bm8gcGljdHVyZQ=="}"#));
     let mut change = Box::pin(inside.ask("203.0.113.9", request.expect("a request")));
     let waits = timeout(Duration::from_secs(1), &mut change).await;
-    assert!(waits.is_err(), "a third picture was looked at");
+    assert!(waits.is_err(), "a second picture was looked at");
     connections.push(database.begin().await.expect("the last connection is free"));
     drop((connections, held));
     let answer = change.await;

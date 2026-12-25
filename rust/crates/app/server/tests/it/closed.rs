@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.010987
-+ Revised: 	2026/12/25 20:36:57.262249
++ Revised: 	2026/12/25 21:08:14.453837
 */
 
 //! What the server people run doesn't answer.
 
-use chrono::Utc;
+use chrono::{TimeDelta, Utc};
 use renar_model_auth::access_token;
 
 use crate::running::{KEY, Running};
@@ -64,7 +64,7 @@ async fn a_long_body_nobody_wants_doesnt_hide_the_refusal() {
     let server = Running::new("", &[]).await;
     let long = format!("{{\"language\":\"{}\"}}", "x".repeat(8 * 1024 * 1024));
     let answer = server.ask("PATCH /auth/profile", "no-token", &long).await;
-    assert_eq!(answer.status, 401);
+    assert_eq!(answer.status, 413);
     let answer = server.ask("POST /nowhere", "", &long).await;
     assert_eq!(answer.status, 404);
     server.stop().await.remove().await;
@@ -85,7 +85,13 @@ async fn a_long_body_is_taken_where_pictures_are_sent() {
     let told = br#"{"detail":"Could not read that image file"}"#.as_slice();
     assert_eq!((answer.status, answer.body.as_slice()), (422, told));
     let too_large = br#"{"detail":"Request body too large"}"#.as_slice();
-    for (call, token) in [("POST /auth/register", ""), ("POST /lists", &token)] {
+    let old = access_token(1, KEY, (Utc::now() - TimeDelta::hours(1), 5));
+    for (call, token) in [
+        ("POST /auth/register", ""),
+        ("POST /lists", &token),
+        ("PATCH /auth/profile", ""),
+        ("PATCH /auth/profile", &old),
+    ] {
         let refused = server.ask(call, token, &picture(1024 * 1024)).await;
         assert_eq!((refused.status, refused.body.as_slice()), (413, too_large));
     }

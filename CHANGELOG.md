@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:58:54.927005
++ Revised: 	2026/12/25 21:08:13.825855
 -->
 
 # Changelog
@@ -99,9 +99,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server finishes storing an offence or a ban also when the caller hangs up
 - The Rust server reads stored pictures piece by piece while it sends them
 - The Rust server looks at an account again, and holds it, before it finishes a sign-in, a change of password, a confirmation or a change of address, so of two requests at the same moment the second sees what the first did
-- The Rust server decodes two pictures at a time and holds no database connection meanwhile; one that needs over 200 MB in memory is refused as too large
+- The Rust server decodes one picture at a time and holds no database connection meanwhile; one that needs over 200 MB in memory is refused as too large
 - The Rust server uses one database connection, not two, to delete a picture nothing shows
-- The Rust server keeps new catalogue pictures while they take under 5 GB together, 500 MB an hour from one address, and the disk has 2 GB free; beyond that it passes them on without keeping them
+- The Rust server keeps new catalogue pictures while they take under 5 GB together, 150 MB an hour from one address, and the disk has 3 GB free; beyond that it passes them on without keeping them
 - The Rust server uses the development pair of Turnstile keys only for requests from its own computer
 - The Rust server doesn't start when one of the two certificate files is missing or can't be found
 - The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes

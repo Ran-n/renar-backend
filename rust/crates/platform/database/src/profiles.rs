@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/25 20:46:28.802222
++ Revised: 	2026/12/25 21:08:14.728319
 */
 
 //! What an owner changes in their account.
@@ -117,7 +117,7 @@ impl Work {
     pub async fn claim_tester_perks(&mut self, id: i32) -> Result<bool> {
         // The account's row is locked before the list is read: an operator who adds the address at
         // the same time either sees it confirmed or is seen here.
-        let lock = "SELECT email FROM users WHERE id = $1 FOR UPDATE";
+        let lock = "SELECT email FROM users WHERE id = $1 FOR NO KEY UPDATE";
         let email: String = sqlx::query_scalar(lock)
             .bind(id)
             .fetch_one(&mut *self.0)

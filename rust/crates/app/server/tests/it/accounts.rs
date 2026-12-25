@@ -1,19 +1,21 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/25 20:36:57.166366
++ Revised: 	2026/12/25 21:08:14.415849
 */
 
 //! What signing up leaves in the database, where no answer shows it.
 
 use std::sync::{Arc, Mutex};
 
+use chrono::Utc;
 use renar_api_shared::Outside;
+use renar_model_auth::access_token;
 use renar_outside_mail::{Letter, MailStatus, Mailer, Sending};
 use serde_json::{Value, json};
 
 use crate::around::nobody;
-use crate::running::{Answer, Running};
+use crate::running::{Answer, KEY, Running};
 
 const INVITED: &str = "INSERT INTO invite_codes (code, max_uses, uses, revoked, created_at)
     VALUES ('made-up-invite', 2, 0, false, now());
@@ -114,6 +116,18 @@ async fn two_sign_ups_at_once_cant_have_one_name() {
     statuses.sort_unstable();
     assert_eq!(statuses, [201, 409]);
     assert_eq!(server.schema.lines(INVITE).await, ["1 true"]);
+    server.stop().await.remove().await;
+}
+
+/// The pictures are looked at before the name.
+#[tokio::test]
+async fn a_picture_that_cant_be_read_is_told_before_a_name_that_is_taken() {
+    let server = Running::new("", &[]).await;
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let both = json!({ "username": "seed_fresh", "avatar_b64": "bm8gcGljdHVyZQ==" }).to_string();
+    let answer = server.ask("PATCH /auth/profile", &token, &both).await;
+    let told = br#"{"detail":"Could not read that image file"}"#.as_slice();
+    assert_eq!((answer.status, answer.body.as_slice()), (422, told));
     server.stop().await.remove().await;
 }
 

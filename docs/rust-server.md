@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:58:54.895430
++ Revised: 	2026/12/25 21:08:13.860711
 -->
 
 # The Rust server
@@ -252,7 +252,7 @@ On purpose, and only where no client can depend on it:
   a download, is answered as by the Python server.
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
-- A body over 20 MB is read for one route of the panel, the upload of an app release, and only from a full session or
+- A body over 1 MB is read for one route of the panel, the upload of an app release, and only from a full session or
   the right token. The Python server lets a signed-in browser send 200 MB to any page of the panel.
 - That upload is refused for its session, role or token before the form is read, so a broken form from a stranger is a
   401, not a 400.
@@ -276,18 +276,11 @@ On purpose, and only where no client can depend on it:
 - `site-task` and the others don't read a `.env` file, as the server doesn't.
 - JSON may have at most 100,000 values. More are answered like JSON nested too deep (400).
 - For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
-- Signing in, setting an authenticator up, changing the password and everything about the account's addresses hold the
-  account and look at it again before they write. When its password was changed meanwhile, the answer is that of a wrong
-  password (401), or of an expired sign-in for the second step (401); when its address was confirmed meanwhile, 400 as
-  if it had been before. A code only ever confirms the address the account has, or is moving to, at that moment.
-- Two pictures are decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
+- When the password changes while an authenticator is being set up, none is: the answer is the 401 of a wrong password,
+  or of an expired sign-in, and the panel begins again. The Python server turns it on first.
+- One picture is decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
   pixels on, or 33 without transparency: it takes as much memory as one of 50 million otherwise.
-- A new catalogue picture is only kept while all of them take under 5 GB, the disk has 2 GB free, and its caller's
-  address caused under 500 MB in the last hour. Otherwise it is given all the same and fetched again next time; with 20
-  such pictures on their way at once, the next gets the 502 of a catalogue that is away. Nothing kept is deleted.
-- The Turnstile keys for development are for a listed host name asked for from the same computer. The Python server looks
-  at the host name only.
-- With only one of the two certificate files the server doesn't start. The Python server speaks plain HTTP then.
+- With 20 catalogue pictures that aren't kept on their way at once, the next gets the 502 of a catalogue that is away.
 - [Connections](#running-it) have limits: how many, and how long one may stay quiet.
 - An upload is refused for its sender (401, 403) before it is read, so a form that is also malformed isn't answered
   with 400. Its second upload is refused (409) as soon as it begins, and all uploads coming in at once may take

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 20:57:15.550951
++ Revised: 	2026/12/25 21:08:14.245553
 */
 
 //! The server's parts, shared by every request.
@@ -33,8 +33,8 @@ use crate::site::Site;
 const PENALTIES: usize = 4;
 
 /// How many pictures are decoded at once. One of 50 million pixels, as phones take them, needs
-/// some 400 MB while it is turned and scaled.
-const DECODED_AT_ONCE: usize = 2;
+/// some 300 to 400 MB while it is turned and scaled, which a small server has once at most.
+const DECODED_AT_ONCE: usize = 1;
 
 /// What the server is made of.
 pub struct Options {

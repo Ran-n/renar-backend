@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.179170
-+ Revised: 	2026/12/25 20:36:50.977008
++ Revised: 	2026/12/25 21:08:14.144739
 */
 
 //! What is remembered of who fetched pictures, and of which there are none.
@@ -18,9 +18,8 @@ const HOUR: Duration = Duration::from_hours(1);
 /// How many new pictures an address may cause to be fetched in an hour. A first look through a
 /// large library stays well under it; whoever copies a whole catalogue doesn't.
 const MOST_AN_HOUR: usize = 2000;
-/// How many bytes of new pictures an address may have kept in an hour: 2000 of the usual sizes
-/// take less.
-const MOST_KEPT_AN_HOUR: u64 = 500 * 1024 * 1024;
+/// How many bytes of new pictures an address may have kept in an hour: 2000 posters take less.
+const MOST_KEPT_AN_HOUR: u64 = 150 * 1024 * 1024;
 /// How many addresses are remembered, so that changing them all the time can't fill the memory.
 const MOST_ADDRESSES: usize = 10_000;
 const MOST_MISSING: usize = 4096;

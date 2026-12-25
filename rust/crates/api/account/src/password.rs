@@ -1,16 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.661386
-+ Revised: 	2026/12/25 20:46:28.622548
++ Revised: 	2026/12/25 21:08:14.070333
 */
 
 //! `POST /auth/change_password`.
 
 use axum::http::StatusCode;
-use renar_api_shared::{Answer, Call, Text, json};
+use renar_api_shared::{Answer, ApiError, Call, Text, json};
 
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
-use crate::credentials::{hashed, hold, new_password, prove_password};
+use crate::credentials::{NOT_THE_PRESENT, hashed, new_password, prove_password, unchanged};
 use crate::login::Token;
 
 /// Changes the password of whoever is signed in, who proves the present one and, with an
@@ -37,7 +37,9 @@ pub async fn change(mut call: Call) -> Answer {
     }
     let hash = hashed(app, new).await?;
     let mut work = app.database.begin().await?;
-    hold(&mut work, &account).await?;
+    if unchanged(&mut work, (&account).into()).await?.is_none() {
+        return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, NOT_THE_PRESENT));
+    }
     let changed_at = work.change_password(account.id, &hash).await?;
     work.commit().await?;
     json(StatusCode::OK, &Token::new(app, account.id, changed_at))
