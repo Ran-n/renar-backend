@@ -1,0 +1,12 @@
+{
+  "main": {
+    "areas": {
+      "transfers": "waits for imports and exports"
+    },
+    "cases": {}
+  },
+  "guarded": {
+    "areas": {},
+    "cases": {}
+  }
+}

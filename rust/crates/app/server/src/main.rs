@@ -1,11 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.596247
-+ Revised: 	2026/12/25 14:35:51.596247
++ Revised: 	2026/12/25 18:39:39.119674
 */
 
 //! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything else is set in the
-//! environment, see `docs/environment-variables.md`.
+//! environment, see `docs/environment-variables.md`. With the name of a command first, it does
+//! that instead: `renar-server site-task title_gc off`.
+
+mod command;
 
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -14,7 +17,8 @@ use std::process::ExitCode;
 
 use renar_platform_logging::start;
 use renar_platform_settings::{Env, LogLevel, Settings};
-use renar_server::{listen, prepare, serve};
+use renar_server::{Certificate, listen, prepare, serve};
+use renar_upkeep::tasks;
 use tracing::level_filters::LevelFilter;
 
 /// Every interface: phones on the same network reach the server too.
@@ -33,7 +37,8 @@ fn address(mut given: impl Iterator<Item = String>) -> Result<SocketAddr, String
             "--port" => address.set_port(value.parse().map_err(|_| wrong())?),
             _ => {
                 return Err(format!(
-                    "{name} isn't an option: there are --host and --port"
+                    "{name} isn't an option: there are --host and --port, or a command first:\n{}",
+                    command::list()
                 ));
             }
         }
@@ -78,38 +83,57 @@ async fn told_to_stop() {
     tracing::info!("stopping");
 }
 
-async fn run(settings: Settings, address: SocketAddr) -> Result<(), Box<dyn Error>> {
+async fn run(
+    (settings, certificate): (Settings, Option<Certificate>),
+    address: SocketAddr,
+) -> Result<(), Box<dyn Error>> {
     let app = prepare(settings).await?;
     let port = listen(address).await?;
+    if let Some(certificate) = certificate {
+        tracing::info!("listening on https://{address}");
+        let port = certificate.guard(port);
+        return Ok(serve(app, (port, tasks()), told_to_stop()).await?);
+    }
     tracing::info!("listening on http://{address}");
-    Ok(serve(app, port, told_to_stop()).await?)
+    Ok(serve(app, (port, tasks()), told_to_stop()).await?)
 }
 
-fn begin() -> Result<(), Box<dyn Error>> {
-    let address = address(std::env::args().skip(1))?;
-    let root = std::env::current_dir()?;
-    let settings = Settings::read(Env::of_process(), &root)?;
+fn begin(given: Vec<String>, root: &Path) -> Result<(), Box<dyn Error>> {
+    let address = address(given.into_iter())?;
+    let settings = Settings::read(Env::of_process(), root)?;
     start(level(settings.log_level), &root.join(Path::new("logs")))?;
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
     threads
-        .block_on(run(settings, address))
+        .block_on(async { run((settings, Certificate::of(root)?), address).await })
         .inspect_err(|error| {
             tracing::error!("not starting, or stopped by a failure: {error}");
         })
 }
 
+fn failed(error: &dyn Error) -> ExitCode {
+    // Also when logging itself couldn't start.
+    let text = format!("renar-server: {error}\n");
+    drop(std::io::Write::write_all(
+        &mut std::io::stderr(),
+        text.as_bytes(),
+    ));
+    ExitCode::FAILURE
+}
+
 fn main() -> ExitCode {
-    match begin() {
+    let root = match std::env::current_dir() {
+        Ok(root) => root,
+        Err(error) => return failed(&error),
+    };
+    let mut given: Vec<String> = std::env::args().skip(1).collect();
+    if given.first().is_some_and(|first| !first.starts_with("--")) {
+        let name = given.remove(0);
+        return command::run(&name, given, &root);
+    }
+    match begin(given, &root) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            // Also when logging itself couldn't start.
-            drop(std::io::Write::write_all(
-                &mut std::io::stderr(),
-                format!("renar-server: {error}\n").as_bytes(),
-            ));
-            ExitCode::FAILURE
-        }
+        Err(error) => failed(error.as_ref()),
     }
 }

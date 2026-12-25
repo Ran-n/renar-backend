@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.123122
-+ Revised: 	2026/12/25 18:17:05.560067
++ Revised: 	2026/12/25 19:20:53.856750
 */
 
 //! Codes of an account's authenticator, wherever they are asked for.
@@ -162,7 +162,10 @@ pub async fn sealing_key(app: &App, work: &mut Work) -> Result<Vec<u8>, ApiError
     let broken = |error: SealingKeyError| ApiError::Crash(error.to_string());
     match app.settings.admin.sealing_key() {
         Err(error) if error.is_missing() && !work.has_sealed_secrets().await? => {
-            app.settings.admin.make_sealing_key().map_err(broken)
+            let key = app.settings.admin.make_sealing_key().map_err(broken)?;
+            let file = app.settings.admin.key_file.display();
+            tracing::warn!("made the admin key file {file}: back it up apart from the database");
+            Ok(key)
         }
         read => read.map_err(broken),
     }

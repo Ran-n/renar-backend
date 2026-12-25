@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:09:43.304761
++ Revised: 	2026/12/25 19:20:53.991220
 -->
 
 # Changelog
@@ -47,6 +47,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server serves the newest app release and its download, which resumes where it broke off (`/app-releases`)
 - `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
 - Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
+- The Rust server finds a film or series at TMDB by a name another app wrote (a year at its end, spaces inside a Japanese name, a slip of the keyboard), as the Python server's importers do
+- The Rust server can end every open session of `/events` at once, so a stop doesn't wait for readers that never go
+- The Rust server's logging can leave out the daily files, for a command that runs beside the server
+- The Rust server's database layer deletes an account with everything of its, and leaves a placeholder where others answered a comment
+- The Rust server has the eleven periodic tasks, with the same intervals, order and run records as the Python server: new episodes, episode history, film dates, details, unmatched titles, editions, adaptations, and the clean-up of titles, exports and accounts
+- The Rust server has the commands `admin-unban`, `app-release-list`, `app-release-delete`, `badge-backfill`, `site-task`, `site-task-interval` and `tester-list`, with the arguments and words of the Python ones
+- `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
+- The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
+- `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute; `tests/contract/unported.json` lists what may still be missing, and a listed case that is right again fails the check
 
 ### Changed
 - The Rust server's badge shelf asks the same lookup as the social pages whether an account may be seen
@@ -60,9 +69,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 - The Rust server's routes can count an offence against an address and ban it, as its guard does
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
+- The Rust server doesn't keep a season's episodes in memory once they are in the database
+- What the Rust server lists of an app release can be read by its other parts, not only sent
+- `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
+- The Rust server makes the folder of `ADMIN_KEY_FILE` when it makes the file, and logs a warning to back it up, as the Python server does
+- The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
+- `app-release-list` of the Rust server rounds large sizes as the Python one does
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there

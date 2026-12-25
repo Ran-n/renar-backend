@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 13:56:21.327589
-Revised: 2026/12/25 13:56:21.327589
+Revised: 2026/12/25 18:44:14.252827
 
 Checks a running server against the recorded contract: sends the same cases to its address and reports every
 difference from the recorded files. Only the placeholders of rules.py are let through.
@@ -29,6 +29,7 @@ import cases
 import httpx
 import runner
 import store
+import unported
 
 _log = logging.getLogger("contract.check")
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -44,25 +45,27 @@ def _differences(recorded: dict | None, result: runner.Result) -> list[str]:
     return answers.differences(recorded["response"], result.answer, "response")
 
 
-def _check_area(client: httpx.Client, area: dict, folder: Path) -> tuple[int, dict[str, list[str]]]:
-    """Run an area; (how many cases ran, the differing ones with their lines)."""
-    count, differing = 0, {}
+def _check_area(client: httpx.Client, area: dict, folder: Path) -> tuple[set[str], dict[str, list[str]]]:
+    """Run an area; (the cases that ran, the differing ones with their lines)."""
+    ran, differing = set(), {}
     for scenario in area["scenarios"]:
         found = runner.run_scenario(client, area["area"], scenario)
         for position, result in enumerate(found, 1):
-            count += 1
+            ran.add(result.case)
             lines = _differences(store.read(store.path_of(folder, result, position)), result)
             if lines:
                 differing[result.case] = lines
-    return count, differing
+    return ran, differing
 
 
-def _report(count: int, differing: dict[str, list[str]]) -> None:
+def _report(count: int, differing: dict[str, list[str]], waiting: int) -> None:
     for case, lines in differing.items():
         _log.warning("%s", case)
         for line in lines:
             _log.warning("    %s", line)
     _log.info("%d cases checked, %d differ", count, len(differing))
+    if waiting:
+        _log.info("%d more differ and are listed as not ported yet", waiting)
 
 
 def _require_reachable(client: httpx.Client) -> None:
@@ -85,6 +88,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--profile", choices=("main", "guarded"), default="main")
     parser.add_argument("--area", help="check only this area (a case file's name)")
     parser.add_argument("--recorded", type=Path, default=store.RECORDED, help="where the recorded files are")
+    parser.add_argument("--unported", type=Path, help="a list of what the server can't answer yet (unported.py)")
     parser.add_argument("--not-local", action="store_true", help="the address is elsewhere and is a throwaway server")
     return parser.parse_args()
 
@@ -104,15 +108,20 @@ def main() -> None:
     except cases.BadCase as exc:
         _log.error("not started: %s", exc)
         sys.exit(2)
-    total, differing = 0, {}
+    listed = unported.read(args.unported, args.profile)
+    ran, differing = set(), {}
     with httpx.Client(base_url=args.address.rstrip("/"), timeout=_TIMEOUT_S, follow_redirects=False) as client:
         _require_reachable(client)
         for area in areas:
-            count, found = _check_area(client, area, args.recorded / args.profile)
-            total += count
+            if area["area"] in listed.areas:
+                _log.info("%s left out: %s", area["area"], listed.areas[area["area"]])
+                continue
+            cases_run, found = _check_area(client, area, args.recorded / args.profile)
+            ran |= cases_run
             differing |= found
-    _report(total, differing)
-    sys.exit(1 if differing else 0)
+    wrong = listed.left_after(ran, differing)
+    _report(len(ran), wrong, waiting=len(differing.keys() & listed.cases.keys()))
+    sys.exit(1 if wrong else 0)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.631146
-#+ Revised: 	2026/12/25 16:38:35.058148
+#+ Revised: 	2026/12/25 18:39:39.294369
 # ------------------------------------------------------------------------------
 
 [package]
@@ -14,14 +14,17 @@ license-file.workspace = true
 publish.workspace = true
 
 [dependencies]
-axum.workspace = true
 chrono.workspace = true
+futures-util.workspace = true
 renar-api-shared.workspace = true
+renar-api-statistics.workspace = true
 renar-api-titles.workspace = true
-renar-model-library.workspace = true
 renar-model-titles.workspace = true
-renar-outside-open-library.workspace = true
+renar-outside-tmdb.workspace = true
 renar-platform-database.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [lints]

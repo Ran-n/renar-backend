@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.291073
-+ Revised: 	2026/12/25 19:06:53.765441
++ Revised: 	2026/12/25 19:20:53.892341
 */
 
 //! The app's own updates: installed apps ask for the newest file for their phone and download it.
