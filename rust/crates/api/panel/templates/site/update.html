@@ -1,0 +1,18 @@
+{% extends "document.html" %}
+{% block css %}{% include "css/update.css" %}{% endblock %}
+{% block body %}{% if let Some(banner) = banner %}<div class="banner {{ banner.colour }}">{{ banner.before }}{% if !banner.step.is_empty() %}<b>{{ banner.step }}</b>{% endif %}{{ banner.after }}{% if banner.has_log %} Log: <code>{{ LOG }}</code>{% endif %}</div>{% endif %}
+    <div class="card" id="server" data-root="{{ frame.root }}">
+      <div class="card-header"><h2 class="card-title">Server</h2><span class="pill {{ state.colour }}">{{ state.pill }}</span></div>
+      <dl class="update-meta"><dt>Running version</dt><dd>{{ version }}</dd><dt>Source</dt><dd>signed release</dd><dt>Latest release</dt><dd>{% if let Some(release) = release %}{% if release.page_url.is_empty() %}{{ release.version() }}{% else %}<a href="{{ release.page_url }}">{{ release.version() }}</a>{% endif %}{% else %}?{% endif %}</dd><dt>Checked</dt><dd><time id="checked-at" datetime="{{ checked.format("%Y-%m-%dT%H:%M:%S+00:00") }}">{{ checked.format("%Y-%m-%d %H:%M:%S") }} UTC</time></dd></dl>
+      {% if !state.reason.is_empty() %}<div class="update-body"><div class="update-reason">{{ state.reason }}</div></div>{% endif %}
+      {% if let Some(release) = state.offered %}<div class="update-body">Release {{ release.version() }}{% let notes = release.short_notes() %}{% if !notes.trim().is_empty() %}<pre class="update-notes">{{ notes.trim() }}</pre>{% endif %}</div>{% endif %}
+      <div class="update-actions">
+        <button class="btn-update" id="update-btn" type="button"{% if !state.may_start %} disabled{% endif %}>{{ state.button }}</button>
+        <button class="btn-check" id="check-btn" type="button">{% if state.is_retryable %}Retry{% else %}Check now{% endif %}</button>
+        <div class="updating{% if state.is_running %} on{% endif %}" id="updating">
+          <div class="update-spinner"></div><span id="updating-msg">An update is in progress&hellip;</span>
+        </div>
+      </div>
+    </div>
+{% endblock %}
+{% block script %}  <script>{% include "js/update.js" %}</script>{% endblock %}

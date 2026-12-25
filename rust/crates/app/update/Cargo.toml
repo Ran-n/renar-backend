@@ -1,0 +1,39 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:39:34.816837
+#+ Revised: 	2026/12/26 00:39:34.816837
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-update"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake3.workspace = true
+chrono.workspace = true
+fs4.workspace = true
+percent-encoding.workspace = true
+renar-outside-forges.workspace = true
+renar-outside-http.workspace = true
+renar-platform-database.workspace = true
+renar-platform-settings.workspace = true
+renar-platform-updates.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["process"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+renar-fake-service.workspace = true
+renar-test-database.workspace = true
+renar-test-release.workspace = true
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/25 19:50:20.248876
++ Revised: 	2026/12/26 00:47:27.779895
 -->
 
 # Environment variables
@@ -86,7 +86,8 @@ onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
 | `CF_ACCESS_TEAM_DOMAIN` | empty | Cloudflare Zero Trust team domain, e.g. `renar.cloudflareaccess.com` (Zero Trust → Settings → Custom Pages shows it). With `CF_ACCESS_AUD`, turns on the check that every request under `ADMIN_PATH` carries Cloudflare Access's signed header; without a valid one the answer is a 404. Empty on dev. Set both or neither: one alone stops the server at boot. |
 | `CF_ACCESS_AUD` | empty | The Access application's Audience (AUD) tag: Zero Trust → Access → Applications → the application → Overview. Empty on dev. |
 | `CF_ACCESS_PHONE_CLIENT_ID` / `CF_ACCESS_PHONE_CLIENT_SECRET` | empty | The Cloudflare Access service token the paired phones use (`renar-admin-phone`, Access → Service credentials), put in the pairing QR code so the admin app gets through Access; the phone's own key is still needed to sign in. Empty on dev. Set both or neither: one alone stops the server at boot. Older releases reject unknown `.env` keys, so set them only after updating. **Stays in `.env`**. |
-| `UPDATE_FEEDS` | GitHub's and GitLab's latest-release URLs for renar-backend | JSON list of "latest release" URLs the admin panel's Server Update page reads, in both update modes: GitHub's `/repos/<owner>/<repo>/releases/latest` (a Forgejo server's `/api/v1/repos/<owner>/<repo>/releases/latest` has the same shape) and GitLab's `/api/v4/projects/<owner>%2F<repo>/releases/permalink/latest`. Every feed is asked; one that fails is left out with a WARNING, and when two name different newest tags nothing is offered. The first answering feed's release is used. An empty list stops the server at start-up. Point it at a fork's releases to follow that fork. |
+| `UPDATE_FEEDS` | GitHub's and GitLab's latest-release URLs for renar-backend | JSON list of "latest release" URLs the admin panel's Server Update page reads, in both update modes, and the Rust server's updater: GitHub's `/repos/<owner>/<repo>/releases/latest` (a Forgejo server's `/api/v1/repos/<owner>/<repo>/releases/latest` has the same shape) and GitLab's `/api/v4/projects/<owner>%2F<repo>/releases/permalink/latest`. Every feed is asked; one that fails is left out with a WARNING, and when two name different newest tags nothing is offered. The first answering feed's release is used. An empty list stops the server at start-up. Point it at a fork's releases to follow that fork. |
+| `UPDATE_DIR` | `/var/lib/renar-update` | **Rust server only.** The folder where its panel leaves a request to update and `renar-server update` says how it went. Without an `asked` folder in it, the panel says that the server has no updater. The systemd units name this place too: change both or neither. |
 | `UPDATE_RELEASE_URL` | *(empty)* | Replaced by `UPDATE_FEEDS`. Still accepted so an old `.env` starts, but ignored: the update check logs a WARNING while it is set. Remove it. |
 | `INTERNAL_SERVICE_SECRET` | empty | Shared secret for `/svc/bans` (see [anti-abuse.md](anti-abuse.md#sharing-bans-with-the-frontend)), which lets the renar-frontend web server's own anti-abuse guard read and add to this server's `banned_ips` table. Empty means the endpoints stay 404 to everyone, same posture as an unset admin panel. Put the same value in the frontend's `.env` as `RENAR_INTERNAL_SECRET` (the name the frontend reads). |
 

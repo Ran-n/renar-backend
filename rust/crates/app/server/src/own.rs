@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.313198
-+ Revised: 	2026/12/26 00:29:27.313198
++ Revised: 	2026/12/26 00:47:28.776859
 */
 
 //! What the program does for itself instead of serving: its database, and its next version. These
@@ -15,6 +15,9 @@ use renar_platform_settings::{Env, Settings};
 use renar_server::version;
 use serde_json::json;
 use tracing::level_filters::LevelFilter;
+
+use crate::units::units;
+use crate::update::update;
 
 /// How one ends: with something to say, or with why it did nothing.
 pub type Ended = Result<String, String>;
@@ -37,6 +40,16 @@ pub const OWN: &[Own] = &[
         about: "Say which database this program needs, for the updater",
         run: |_, _| Ok(schema()),
     },
+    Own {
+        name: "units",
+        about: "Install the files that run the server with systemd",
+        run: units,
+    },
+    Own {
+        name: "update",
+        about: "Install the newest release, or put everything back",
+        run: update,
+    },
 ];
 
 /// The updater of another version reads this: names are only ever added.
@@ -47,7 +60,7 @@ fn schema() -> String {
 }
 
 /// Does something with the server's settings, on this thread.
-fn with_settings<F: Future<Output = Ended>>(
+pub fn with_settings<F: Future<Output = Ended>>(
     root: &Path,
     work: impl FnOnce(Settings) -> F,
 ) -> Ended {

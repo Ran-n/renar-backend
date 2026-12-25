@@ -1,0 +1,50 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:37:02.953810
+#+ Revised: 	2026/12/26 00:37:02.953810
+# ------------------------------------------------------------------------------
+
+# Ends an update of Renar's server that was cut off, by a power cut or because the updater was killed: finishes it when
+# only the last check was missing, and undoes it otherwise. Started when the computer starts and when the updater fails;
+# without the journal of an update there is nothing to do. The rights are those of renar-update.service.
+[Unit]
+Description=Finish or undo an update of Renar's server that was cut off
+ConditionPathExists=/var/lib/renar-update/journal.json
+After=renar-server.service postgresql.service
+StartLimitIntervalSec=1h
+StartLimitBurst=20
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/renar/renar.env
+ExecStart=/opt/renar/renar-server update --recover
+# The database may not be there yet when the computer starts.
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=4h
+UMask=0077
+
+ReadWritePaths=/opt/renar /var/lib/renar-update
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

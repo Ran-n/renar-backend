@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 00:35:38.671185
++ Revised: 	2026/12/26 00:47:27.748268
 -->
 
 # The Rust server
@@ -25,7 +25,7 @@ gets banned.
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 | Imports and exports | all of `/import` (Renar's own exports and TV Time's) and `/export` |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
-| The panel | everything under `ADMIN_PATH` but the server's own update (`/admin/update`, Upkeep's): signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage and app releases, with Cloudflare Access before it when it is set up |
+| The panel | everything under `ADMIN_PATH`: signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage, app releases and the server's own update, with Cloudflare Access before it when it is set up |
 | Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [the operator's commands](#commands) |
 
 A session is a token the client keeps. There is no route to renew one or to
@@ -75,6 +75,7 @@ rust/
     │   └── transfers/       the routes of `/import` and `/export`: archives, both importers, the exporter
     ├── app/
     │   ├── server/          the program
+    │   ├── update/          replacing the program with a newer one, or putting everything back
     │   └── upkeep/          the periodic tasks, and what the commands do
     └── tools/
         ├── contract-server/ the same server for `tests/contract/check.py`, with its test-only routes
@@ -150,11 +151,13 @@ running server's. It ends once its letters are sent. A password is typed without
 script sends (`… | renar-server user-password ada`), or made with `--generate-password` and shown once: never an
 argument, and never logged.
 
-Two more are for the program itself, and the Python server has none like them:
+Four more are for the program itself, and the Python server has none like them:
 
 ```bash
 renar-server migrate                        # bring the database up to date; back it up and stop the server first
 renar-server schema                         # which database this program needs; asks nobody
+renar-server units                          # install the files that run and update it with systemd
+renar-server update                         # install the newest release, or put everything back
 ```
 
 ### At the start
@@ -332,6 +335,10 @@ On purpose, and only where no client can depend on it:
   moment is seen or waits.
 - A change of a role or an authenticator is logged with the account's number, not its name.
 - Where a command names another, it leaves `uv run` out.
+- The page of server updates shows no code path and no folder's state, because a built program has neither: its source
+  is always "signed release", and `log_path` in the answer of `POST /admin/update` is the command that shows the log. An
+  update that found nothing newer, or refused a release, says so with banners of their own.
+- With no updater installed, the page says so and asks no forge.
 
 ## Changing it
 
@@ -441,10 +448,25 @@ What to know when changing it, and what other areas call:
   reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
   `reset_authenticator` and `create_account` are only the operator's: no page has them. A banned admin never counts
   as one that is left when another is banned, deleted or loses the role.
-- `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
-  [isn't decided](#what-is-left). Until it is, the first page has no "Server Update" tile, which the Python server shows
-  between "App Releases" and "Security". Whoever writes the page puts it back in `TILES` (`dashboard.rs`), with its
-  icon. The recorded answers don't keep the tiles, so no case tells.
+- `/admin/update` only asks: the button writes `asked/now` in the updater's folder (`UPDATE_DIR`), and the page reads
+  what the updater wrote there (`renar-platform-updates`). It asks the forges for the newest release to show it; the
+  updater asks them again and takes nothing from the page.
+
+### The updater
+
+`renar-server update` is `app/update`. [Why it is made this way](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26),
+and [how to install it](user-guide.md#install-the-rust-server-on-linux), are told elsewhere. What to know when
+changing it:
+
+- `engine.rs` has the order of the steps. What it does to the computer goes through the trait `Machine`: `Host` is the
+  real one, and the tests have one that fails or dies at any step they name.
+- Two versions meet in an update: the installed one leads it, and calls the new one with `schema` and `migrate`. After
+  one that was cut off, either may be the one that finishes it. So the names in `schema`'s answer, in `journal.json`
+  and in `status.json` are only ever added to, and `migrate` keeps its meaning.
+- The files for systemd are in `scripts/deploy/server/` and travel in the program (`units`).
+- Its tests run `pg_dump`, `pg_restore` and `psql` from the `PATH`, which have to be as new as the database.
+- A real update under systemd runs in the job `update` of `.github/workflows/rust-server.yml`, with
+  `rust/scripts/update_check.sh`: no test on Windows can tell whether the units allow what the updater needs.
 
 ### Upkeep
 
@@ -462,10 +484,23 @@ What others call or need to know:
 ## What is left
 
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
-(`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
-instead of running `uv sync` and alembic there.
+(`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`).
 
-How it is updated [is decided](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26)
-and half made. There are: the check and download of a signed program (`renar-outside-forges`), changing the database
-(`renar-server migrate`) and the folder of the updater (`renar-platform-updates`). Missing: `renar-server update`, its
-systemd units, the panel's page of server updates and the install guide.
+**`deploy-prod` has to change** once prod runs this server; it stays the second way, for a release that the button
+can't install, such as one that needs a new setting in the same restart:
+
+- Steps 1 to 4 (archive, checks, dump, upload) and 6 to 9 (swap, `uv sync`, alembic, start) are the updater's now. What
+  is left is: put the change in `/etc/renar/renar.env`, run `systemctl start renar-update`, show its journal, and check
+  that `GET /` says the new version. The updater goes back by itself. The old version ignores a new
+  setting, but a changed value has to suit it too, or going back wouldn't start.
+- `SERVICE` is `renar-server`, the folder is `/opt/renar`, and the settings aren't in a `.env` beside the code
+  (`secret_key_shape` reads that one).
+- A release that isn't on a forge can't be installed that way. If that is ever needed, the updater gets an option for a
+  folder with the three files, checked like any other.
+
+**The first move of prod** is by hand: install as the user guide says beside the Python server, copy the settings,
+`admin.key` and `media/`, stop `renar-backend`, start `renar-server` on the same database. It is taken over at alembic's
+newest revision, and the Python server still works on it until this server's first own migration. Prod speaks HTTPS
+itself on every interface, so there `systemctl edit renar-server` changes `ExecStart=` to one without `--host`, `certs/`
+goes to `/var/lib/renar`, and `certbot-renar.service` gets the new places and the new service name.
+

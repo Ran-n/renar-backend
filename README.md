@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/23 23:15:19.558979
++ Revised: 	2026/12/26 00:47:27.906313
 -->
 
 <div align="center">
@@ -103,13 +103,14 @@ Each [release](https://github.com/Ran-n/renar-backend/releases/latest) also carr
 |---|---|
 | `renar_backend-<version>.tar.gz` | **The server's code, and what the panel's Update button installs.** |
 | `renar_backend-<version>-py3-none-any.whl` | The same as a Python package, without the database migrations |
+| `renar-server-<version>-linux-x86_64` | The [Rust server](docs/user-guide.md#install-the-rust-server-on-linux), one program for Linux; from the first release that has it |
 
 ### Check a download
 
 <details>
 <summary><b>Check that a download is genuine</b></summary>
 
-The code archive comes with a `.b3` checksum and a `.minisig` signature. With
+The code archive and the Linux program come each with a `.b3` checksum and a `.minisig` signature. With
 [b3sum](https://github.com/BLAKE3-team/BLAKE3) and [minisign](https://jedisct1.github.io/minisign/):
 
 ```sh
@@ -117,7 +118,7 @@ b3sum --check renar_backend-<version>.tar.gz.b3
 minisign -Vm renar_backend-<version>.tar.gz -P <key>
 ```
 
-`<key>` is the first of these two release keys. The second is kept offline and only signs a change of key:
+For the program, put its name in both lines. `<key>` is the first of these two release keys. The second is kept offline and only signs a change of key:
 
 ```
 RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3

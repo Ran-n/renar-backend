@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:27:58.415941
-#+ Revised: 	2026/12/25 20:16:44.079973
+#+ Revised: 	2026/12/26 00:47:27.972799
 # ------------------------------------------------------------------------------
 
 [package]
@@ -30,7 +30,9 @@ renar-model-auth.workspace = true
 renar-model-guard.workspace = true
 renar-model-library.workspace = true
 renar-outside-mail.workspace = true
+renar-outside-forges.workspace = true
 renar-platform-database.workspace = true
+renar-platform-updates.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tracing.workspace = true

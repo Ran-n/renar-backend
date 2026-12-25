@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 22:05:14.438875
-#+ Revised: 	2026/12/25 22:13:43.201107
+#+ Revised: 	2026/12/26 00:57:37.110067
 # ------------------------------------------------------------------------------
 
 name: rust-server
@@ -10,7 +10,7 @@ name: rust-server
 # Linux, where it runs. A push to master is checked on that PC (scripts/ci.sh), and nothing here runs for it.
 on:
   pull_request:
-    paths: ["rust/**", ".github/workflows/rust-server.yml"]
+    paths: ["rust/**", "scripts/deploy/server/**", ".github/workflows/rust-server.yml"]
   workflow_dispatch:
   push:
     branches: ["ci/**"]
@@ -41,6 +41,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
         with:
           workspaces: rust
+      - name: PostgreSQL's own programs, as new as the database
+        run: |
+          sudo apt-get purge --yes postgresql-14 postgresql-client-14
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes postgresql-client-17
+          pg_dump --version | grep ' 17\.'
       - name: the tests' account, which owns its database and nothing else
         run: |
           psql -h 127.0.0.1 -U postgres -c "CREATE ROLE reska LOGIN PASSWORD 'reska'"
@@ -64,3 +70,53 @@ jobs:
           name: renar-server-linux-x86_64
           path: rust/target/release/renar-server
           retention-days: 7
+
+  # What no test can tell on another system: whether systemd lets the updater do its work, and nothing else.
+  update:
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust  # a throwaway server only this job can reach
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: the Rust toolchain, the version the project names
+        run: |
+          version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' rust/Cargo.toml)"
+          rustup toolchain install "$version" --profile minimal --component clippy
+          rustup default "$version"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
+        with:
+          workspaces: rust
+      - name: PostgreSQL's own programs, as new as the database
+        run: |
+          sudo apt-get purge --yes postgresql-14 postgresql-client-14
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install --yes postgresql-client-17
+          pg_dump --version | grep ' 17\.'
+      - name: an empty database for the installed server
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE renar LOGIN"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE renar OWNER renar"
+      - name: two builds that trust a made-up key, and what signs with it
+        run: |
+          mkdir "$RUNNER_TEMP/builds"
+          cargo build --release --locked -p renar-test-release
+          cp target/release/renar-test-release "$RUNNER_TEMP/builds/"
+          target/release/renar-test-release key > crates/outside/forges/data/release_keys.txt
+          cargo build --release --locked --bin renar-server
+          cp target/release/renar-server "$RUNNER_TEMP/builds/old"
+          sed -i 's/^version = ".*"/version = "999.0.0"/' ../pyproject.toml
+          cargo build --release --locked --bin renar-server
+          cp target/release/renar-server "$RUNNER_TEMP/builds/new"
+        working-directory: rust
+      - name: install the server and update it
+        run: >-
+          bash rust/scripts/update_check.sh "$RUNNER_TEMP/builds"
+          postgresql://renar@127.0.0.1:5432/renar

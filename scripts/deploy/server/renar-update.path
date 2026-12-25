@@ -1,0 +1,17 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:37:03.022423
+#+ Revised: 	2026/12/26 00:37:03.022423
+# ------------------------------------------------------------------------------
+
+# Starts the updater when the panel's Update button leaves a request. That the file changed is all that counts: nobody
+# opens it, because whoever breaks into the server could write anything there.
+[Unit]
+Description=Requests to update Renar's server
+
+[Path]
+PathChanged=/var/lib/renar-update/asked/now
+Unit=renar-update.service
+
+[Install]
+WantedBy=multi-user.target

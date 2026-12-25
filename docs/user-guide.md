@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/23 23:15:20.031391
++ Revised: 	2026/12/26 00:57:56.867994
 -->
 
 # User guide
@@ -11,7 +11,7 @@
 How to install, update, back up and look after a Renar server. New here? Start with
 [Install](#install), then [give your account the admin role](#setting-up-admin-sign-in).
 
-[Install](#install) · [Connect the app](#connect-the-app) · [Updating](#updating-the-server) · [Backups](#backups) · [The admin panel](#the-admin-panel) · [Admin sign-in](#setting-up-admin-sign-in) · [Server commands](#server-commands) · [Troubleshooting](#troubleshooting) · [Help](#help)
+[Install](#install) · [The Rust server](#install-the-rust-server-on-linux) · [Connect the app](#connect-the-app) · [Updating](#updating-the-server) · [Backups](#backups) · [The admin panel](#the-admin-panel) · [Admin sign-in](#setting-up-admin-sign-in) · [Server commands](#server-commands) · [Troubleshooting](#troubleshooting) · [Help](#help)
 
 ## Install
 
@@ -51,6 +51,124 @@ You need [uv](https://docs.astral.sh/uv/) (it fetches Python 3.14 itself), Git a
 certificate, and run it as a service that starts with the machine (under systemd, `ExecStart=` runs
 `uv run --no-dev be` in the project folder).
 
+## Install the Rust server on Linux
+
+The [Rust server](rust-server.md) is one program, with nothing else to install but PostgreSQL. No release carries it
+yet, and it doesn't answer every request; until one does, [install the Python server](#install).
+
+You need an x86_64 Linux with systemd and glibc 2.31 or newer (Debian 11, Ubuntu 20.04 or later), PostgreSQL (it is
+tested with 17) with its client programs (`pg_dump`, `pg_restore`, `psql`) of the same version or a later one, and a
+name that points at the computer, for HTTPS.
+
+1. Create the database and a role that owns it, with `sudo -u postgres psql`:
+
+   ```sql
+   CREATE ROLE renar LOGIN PASSWORD 'choose-a-password';
+   CREATE DATABASE renar OWNER renar;
+   ```
+
+2. From the [newest release](https://github.com/Ran-n/renar-backend/releases/latest), download
+   `renar-server-<version>-linux-x86_64` with its `.minisig`, and
+   [check that it is genuine](../README.md#check-a-download). Later versions are checked for you.
+3. Make the account the server runs as, and put the program where only root can change it:
+
+   ```sh
+   sudo useradd --system --home-dir /var/lib/renar --shell /usr/sbin/nologin renar
+   sudo install -D -m 0755 renar-server-<version>-linux-x86_64 /opt/renar/renar-server
+   ```
+
+4. Make the file with its settings, which only root reads, and open it with `sudoedit /etc/renar/renar.env`:
+
+   ```sh
+   sudo install -d -m 0700 /etc/renar
+   sudo install -m 0600 /dev/null /etc/renar/renar.env
+   ```
+
+   It needs two lines. `openssl rand -base64 48` prints a good `SECRET_KEY`:
+
+   ```sh
+   DATABASE_URL=postgresql://renar@127.0.0.1:5432/renar
+   SECRET_KEY=<the long random value>
+   ```
+
+   In the address, put a colon and the password of step 1 between `renar` and `@`. In a password, write `@` as `%40`,
+   `:` as `%3A`, `/` as `%2F` and `%` as `%25`. Keep `127.0.0.1`: the updater isn't the account `renar`, so a local
+   socket wouldn't let it in. Every other setting, such as `TMDB_API_KEY` for films and series:
+   [environment variables](environment-variables.md).
+5. Install what runs and updates the server, and start both:
+
+   ```sh
+   sudo /opt/renar/renar-server units
+   sudo systemd-tmpfiles --create renar-update.conf
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now renar-server.service renar-update.path
+   sudo systemctl enable renar-update-recover.service
+   ```
+
+   The first start makes the tables. `curl http://127.0.0.1:8000/` answers with the version.
+6. Make your account and give it the panel:
+
+   ```sh
+   sudo renar user-create <username> <email>
+   sudo renar admin-grant <username> admin
+   ```
+
+7. The server answers only on its own computer, so that nothing goes over the network unencrypted. A reverse proxy
+   brings the others, over HTTPS. With [Caddy](https://caddyserver.com/docs/install), which gets the certificate
+   itself, this is all of `/etc/caddy/Caddyfile`:
+
+   ```
+   renar.example.org {
+       reverse_proxy 127.0.0.1:8000
+   }
+   ```
+
+   Then sign in at `https://renar.example.org/admin` and turn on **Trust X-Forwarded-For** in **Site Settings**.
+   Without it the server takes everyone for one visitor, and one person's mistakes lock out all.
+
+**Where things are**
+
+| Place | What it is |
+|---|---|
+| `/opt/renar/` | The program, and the one from before the last update (`renar-server.old`) |
+| `/etc/renar/renar.env` | The settings. `sudo systemctl restart renar-server` after a change |
+| `/var/lib/renar/` | The uploaded pictures, `admin.key` and the logs. Back it up with the database |
+| `/var/lib/renar-update/backups/` | The database as it was before each update, for 14 days |
+
+To change a service, use `sudo systemctl edit renar-server`, which keeps your lines apart from ours. Any
+[server command](#server-commands) runs as `sudo renar <command>`.
+
+### Updating the Rust server
+
+The panel's **Server Update** page shows the newest release, and **Update** installs it. The page follows it and then
+says how it ended. The same by hand:
+
+```sh
+sudo renar update
+```
+
+It checks the release's signature, keeps the program there was, dumps the database, and stops the server only for the
+change itself, usually a few seconds. A new version that doesn't answer in two minutes is taken back, with the database
+as it was. After a power cut in the middle, the computer finishes or undoes the update when it starts.
+
+| What the page or `journalctl -u renar-update` says | What to do |
+|---|---|
+| "This server has no updater installed" | Do step 5 above |
+| "the updater didn't start" | `systemctl status renar-update.path`; after many attempts in a short time, `sudo systemctl reset-failed renar-update.service renar-update.path`, then `sudo systemctl start renar-update.path` |
+| "nothing was changed: space" | Make room; the dump, the old and the new program need it |
+| "nothing was changed: database" | The database isn't as this version left it, or `renar` doesn't own all of it; the message says which |
+| "server version mismatch" | `pg_dump` is older than the database: install the client programs of its version |
+| "must belong to the account that updates" | Another account may write in the folder it names: `sudo chown root:root` it, and `sudo chmod go-w` |
+| "going back failed" | The message says at which step. Mend that, then `sudo systemctl start renar-update-recover` |
+
+A release sometimes brings newer unit files. `sudo /opt/renar/renar-server units` names those that differ from
+yours, and with `--replace` writes over them.
+
+**Without systemd**, or with other places: start the server with whatever you use, make `/var/lib/renar-update/asked`
+(another folder with `UPDATE_DIR`), and run `renar-server update --control <program>` as an account that owns the
+program and that folder. Your program is called with `stop` or `start` and has to wait until that is done. Whenever
+`asked/now` changes, somebody pressed the button. `renar-server update --help` lists the rest.
+
 ## Connect the app
 
 The released Renar apps use Renar's own server. To point an installed app at yours, tap the name **Renar** on the
@@ -58,6 +176,8 @@ sign-in screen ten times in quick succession: a **Server** field appears. Releas
 addresses. The web version always uses the server it was started with (`RENAR_API_URL`).
 
 ## Updating the server
+
+This is about the Python server; [the Rust server's own](#updating-the-rust-server) is above.
 
 The admin panel's **Server Update** page (`<ADMIN_PATH>/update`) shows the
 running version and what's newer, and its **Update** button installs it.

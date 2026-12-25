@@ -2124,8 +2124,10 @@ dependencies = [
  "renar-model-auth",
  "renar-model-guard",
  "renar-model-library",
+ "renar-outside-forges",
  "renar-outside-mail",
  "renar-platform-database",
+ "renar-platform-updates",
  "serde_json",
  "tokio",
  "tracing",
@@ -2576,6 +2578,7 @@ dependencies = [
  "renar-model-auth",
  "renar-model-guard",
  "renar-outside-access",
+ "renar-outside-forges",
  "renar-outside-mail",
  "renar-outside-open-library",
  "renar-outside-tmdb",
@@ -2585,7 +2588,9 @@ dependencies = [
  "renar-platform-database",
  "renar-platform-logging",
  "renar-platform-settings",
+ "renar-platform-updates",
  "renar-test-database",
+ "renar-update",
  "renar-upkeep",
  "rpassword",
  "rqrr",
@@ -2617,6 +2622,30 @@ dependencies = [
  "blake3",
  "data-encoding",
  "ring",
+]
+
+[[package]]
+name = "renar-update"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "chrono",
+ "fs4",
+ "percent-encoding",
+ "renar-fake-service",
+ "renar-outside-forges",
+ "renar-outside-http",
+ "renar-platform-database",
+ "renar-platform-settings",
+ "renar-platform-updates",
+ "renar-test-database",
+ "renar-test-release",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.585367
-+ Revised: 	2026/12/26 00:27:26.135686
++ Revised: 	2026/12/26 00:47:28.074066
 */
 
 //! The schema: made from the baseline and the changes since in an empty database, recognised in
@@ -203,6 +203,17 @@ impl Database {
         let mut work = self.begin_chore().await?;
         hold(&mut work).await?;
         Ok(revision(&mut work).await?)
+    }
+
+    /// The name of the schema the server works in, `public` on most.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn schema_name(&self) -> Result<String, Failure> {
+        let mut work = self.begin_chore().await?;
+        let name = sqlx::query_scalar("SELECT current_schema()::text");
+        Ok(name.fetch_one(&mut *work).await?)
     }
 
     /// How many bytes the database takes on the disk.

@@ -1,0 +1,49 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:37:03.060063
+#+ Revised: 	2026/12/26 00:37:03.060063
+# ------------------------------------------------------------------------------
+
+# Updates Renar's server to the newest signed release, and puts everything back when that fails. Started by
+# renar-update.path, or by hand: `sudo systemctl start renar-update`. What it did: `journalctl -u renar-update`.
+# It is root, because it replaces a program the server can't change and restarts a service, but has no capability and
+# may write in two folders only. Why, and what it guards against: docs/design-decisions.md.
+[Unit]
+Description=Update Renar's server
+Wants=network-online.target
+After=network-online.target postgresql.service
+# Whatever ends it in the middle, the rest is done or undone at once.
+OnFailure=renar-update-recover.service
+# Many requests are no way to keep the computer busy. `systemctl reset-failed renar-update.service renar-update.path`
+# and `systemctl start renar-update.path` when a person did this.
+StartLimitIntervalSec=10min
+StartLimitBurst=10
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/renar/renar.env
+ExecStart=/opt/renar/renar-server update
+TimeoutStartSec=4h
+UMask=0077
+
+ReadWritePaths=/opt/renar /var/lib/renar-update
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service

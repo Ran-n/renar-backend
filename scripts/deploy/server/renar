@@ -1,0 +1,24 @@
+#!/bin/sh
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:37:02.881669
+#+ Revised: 	2026/12/26 00:37:02.881669
+# ------------------------------------------------------------------------------
+
+# Runs a command of Renar's server with the server's own account and settings:
+#
+#   sudo renar user-create ada ada@example.com
+#   sudo renar update                              the newest release, as the panel's button does
+#
+# Installed at /usr/local/bin/renar.
+set -eu
+
+if [ "${1:-}" = update ] && [ "$#" -eq 1 ]; then
+    ended=0
+    systemctl start renar-update.service || ended=$?
+    journalctl --unit renar-update.service --lines 15 --output cat --no-pager
+    exit "$ended"
+fi
+exec systemd-run --quiet --collect --wait --pty --pipe --uid=renar --gid=renar \
+    --property=EnvironmentFile=/etc/renar/renar.env --property=UMask=0077 --working-directory=/var/lib/renar \
+    -- /opt/renar/renar-server "$@"

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.596247
-+ Revised: 	2026/12/26 00:29:27.388743
++ Revised: 	2026/12/26 00:47:28.748363
 */
 
 //! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything else is set in the
@@ -10,6 +10,8 @@
 
 mod command;
 mod own;
+mod units;
+mod update;
 
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

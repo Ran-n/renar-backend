@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/25 18:54:35.147074
++ Revised: 	2026/12/26 00:47:27.713423
 -->
 
 # Development guide
@@ -191,6 +191,24 @@ uv run renar-backend-sign verify dist/renar_backend-<version>.tar.gz
 # another maintainer, from KeePass:
 keepassxc-cli show -s -a Password <db> "renar-backend release signing" | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
 ```
+
+**The Rust server's program** goes in the same release, once it is ready to serve, with its `.b3` and its
+`.minisig`. Build it on the maintainer's PC and never sign one that a forge's machine built: servers run it as root
+when they update ([why](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26)).
+[cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with [zig](https://ziglang.org/download/) links it for
+glibc 2.31, so it also runs on older systems:
+
+```bash
+cd rust
+cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.31 --bin renar-server
+cd ..
+cp rust/target/x86_64-unknown-linux-gnu/release/renar-server dist/renar-server-<version>-linux-x86_64
+(cd dist && b3sum renar-server-<version>-linux-x86_64 > renar-server-<version>-linux-x86_64.b3)
+gpg --batch -q -d ~/.release-keys/renar-backend-release-signing.key.gpg | uv run renar-backend-sign sign - dist/renar-server-<version>-linux-x86_64
+uv run renar-backend-sign verify dist/renar-server-<version>-linux-x86_64
+```
+
+A release without the three files shows as "Blocked" on Rust servers, and installs nothing.
 
 **Check a download** with
 `minisign -Vm renar_backend-<version>.tar.gz -P <key>` (the `.minisig` next

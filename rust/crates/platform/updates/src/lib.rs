@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.128865
-+ Revised: 	2026/12/26 00:29:27.128865
++ Revised: 	2026/12/26 00:42:28.997682
 */
 
 //! The folder through which the server and its updater speak. They are two programs with different
@@ -105,21 +105,21 @@ impl Updates {
             Last::Known(status) => Some(status),
             Last::Never | Last::Unreadable(_) => None,
         };
-        let asked = changed(&self.asked("now"));
-        let asked = asked.filter(|asked| {
-            status.is_none_or(|status| *asked > SystemTime::from(status.started_at))
-        });
+        let is_open = status.is_some_and(|status| status.outcome == Outcome::Running);
+        let sign = if is_open {
+            changed(&self.status_file())
+        } else {
+            // An update that was cut off keeps its start when it is finished later, on request.
+            status.map(|status| status.finished_at.unwrap_or(status.started_at).into())
+        };
         let since = |moment: SystemTime| moment.elapsed().unwrap_or_default();
-        if status.is_some_and(|status| status.outcome == Outcome::Running) {
-            let beat = changed(&self.status_file());
-            return if beat.is_some_and(|beat| since(beat) <= SILENCE) {
-                Phase::Running
-            } else {
-                Phase::Stopped
-            };
-        }
+        let is_alive = is_open && sign.is_some_and(|sign| since(sign) <= SILENCE);
+        let asked = changed(&self.asked("now"));
+        let asked = asked.filter(|asked| sign.is_none_or(|sign| *asked > sign));
         match asked {
+            _ if is_alive => Phase::Running,
             Some(asked) if since(asked) <= PATIENCE => Phase::Running,
+            _ if is_open => Phase::Stopped,
             Some(_) => Phase::Unheard,
             None => Phase::Idle,
         }

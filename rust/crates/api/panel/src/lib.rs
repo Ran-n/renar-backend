@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/25 20:06:18.515241
++ Revised: 	2026/12/26 00:38:30.598682
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -39,6 +39,7 @@ mod sign_in;
 mod stop;
 mod target;
 mod tasks;
+mod update;
 mod usage;
 mod users;
 
@@ -72,6 +73,7 @@ pub fn routes() -> Vec<Route> {
     routes.extend(tasks::routes());
     routes.extend(premium::routes());
     routes.extend(releases::routes());
+    routes.extend(update::routes());
     routes.extend(legal::routes());
     routes
 }

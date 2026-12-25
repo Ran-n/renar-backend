@@ -1,0 +1,58 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:37:02.919064
+#+ Revised: 	2026/12/26 00:37:02.919064
+# ------------------------------------------------------------------------------
+
+# Renar's server. `renar-server units` puts this file at /etc/systemd/system/renar-server.service; to change
+# something, `systemctl edit renar-server` keeps your lines apart, so a newer file never loses them.
+# See "Install the Rust server on Linux" in docs/user-guide.md.
+[Unit]
+Description=Renar's server
+Wants=network-online.target
+After=network-online.target postgresql.service
+
+[Service]
+User=renar
+Group=renar
+# The settings, passwords among them: root's, mode 0600. systemd reads it, so the server needs no right to the file.
+EnvironmentFile=/etc/renar/renar.env
+StateDirectory=renar
+StateDirectoryMode=0750
+WorkingDirectory=/var/lib/renar
+# Only programs on this computer reach it; a reverse proxy brings the others, over HTTPS.
+ExecStart=/opt/renar/renar-server --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=5
+# It ends by itself in 20 seconds at most.
+TimeoutStopSec=30
+# It takes 2,000 connections, and each request may open files.
+LimitNOFILE=8192
+UMask=0077
+
+# It writes in its own folder and leaves requests for its updater. Everything else is read-only to it, its program too.
+ReadWritePaths=-/var/lib/renar-update/asked
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target

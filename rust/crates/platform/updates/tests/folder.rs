@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.277140
-+ Revised: 	2026/12/26 00:29:27.277140
++ Revised: 	2026/12/26 00:42:29.041064
 */
 
 //! What the panel makes of the folder.
@@ -69,6 +69,26 @@ fn a_request_counts_until_the_updater_answers_it() {
     assert_eq!(place.phase(), Phase::Idle);
     place.0.ask().expect("asked again");
     assert_eq!(place.phase(), Phase::Running);
+}
+
+/// The updater keeps the start of the update that was cut off, which is older than the request.
+#[test]
+fn the_rest_of_an_update_can_be_asked_for() {
+    let place = Place::new("rest");
+    let mut status = Status::begun("1.0.0");
+    status.started_at -= Duration::from_mins(30);
+    status.write(&place.0.status_file()).expect("written");
+    place.age("status.json", 1200);
+    assert_eq!(place.phase(), Phase::Stopped);
+    place.0.ask().expect("asked");
+    assert_eq!(place.phase(), Phase::Running);
+    place.age("asked/now", 90);
+    assert_eq!(place.phase(), Phase::Stopped);
+    place.age("asked/now", 5);
+    status.finished_at = Some(chrono::Utc::now());
+    status.outcome = Outcome::Ok;
+    status.write(&place.0.status_file()).expect("written");
+    assert_eq!(place.phase(), Phase::Idle);
 }
 
 #[test]

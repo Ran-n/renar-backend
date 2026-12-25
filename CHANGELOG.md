@@ -33,7 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's panel lists the accounts and changes them: names, addresses, passwords, premium, the check mark, bans and deletion, which the last admin is kept from
 - The Rust server has moderation: comments, reports and banned addresses, a recorded decision with its reason for each measure, and the letters about it in the reader's language, which can be sent again when they failed
 - The Rust server can write a form's file to disk as it arrives, and takes a body over 20 MB only for an import and for the upload of an app release
-- The Rust server's panel has its other pages: site settings, premium perks, periodic tasks, invite codes, legal notices, app releases and usage. Only the page of server updates is missing
+- The Rust server's panel has its other pages: site settings, premium perks, periodic tasks, invite codes, legal notices, app releases and usage
 - What an admin does in the Rust server's panel can be done without a request too, by whoever is named, so that the operator's commands can do the same
 - Tests of the Rust server's panel check what its log says and never says, that its cookie is `Secure` behind HTTPS, and which origins may send it a form
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
@@ -55,7 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's panel gives and takes roles, resets an authenticator and makes an account for whoever is named, without a page: only the operator's commands do these. An admin is always left, also when two are taken away at the same moment (a banned one counts, as on the Python server)
 - The Rust server has the rest of the operator's commands (`admin-*`, `user-*`, `tester-*`, `comment-*`, `review-*`, `profile-dismiss`, `decision-resend`, `invite-*`, `site-setting`, `site-premium`, `legal-notices-send`), with the options, words and exit codes of the Python ones. A password is typed unseen, piped or made, and never logged
 - `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
-- The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
+- The Rust server can ask GitHub and GitLab for the newest release and compares what they say
 - `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute
 - The Rust server can take a form with a large file straight to the disk, holding no more than a piece of it in memory, and let a banned account through where a route says so
 - The Rust server's account and statistics areas read an account's settings back from an export, by the rules a request is held to
@@ -69,6 +69,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `renar-server migrate` brings an older database up to date: every missing change in one transaction, after the ownership check alembic makes, with the revision kept in alembic's table. The server refuses an older database and names the command
 - The Rust server can download a release's program, only when one of the two release keys signed its version, name and content
 - `renar-backend-sign` signs and verifies the Rust server's program too (`renar-server-<version>-linux-x86_64`)
+- `renar-server update` installs the newest signed release of the Rust server: it checks the signature, the room on the disk and the database, dumps the database, swaps the program, and waits for the new version to answer. When anything fails, or it is cut off, the program and the database from before come back
+- `renar-server units` installs the systemd files that run and update the Rust server, which come in the program, and keeps the ones somebody changed
+- The Rust server's panel has the page of server updates (`/admin/update`): what runs, what is newest, how the last update went, and a button that asks the updater for the newest release
+- The user guide says how to install the Rust server on Linux with systemd, update it, and mend an update that failed
+- GitHub installs the Rust server with systemd and updates it for real on pull requests: a good release, a tampered one, one that breaks the database, and one during which the updater is killed
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/26 00:29:27.501800
+#+ Revised: 	2026/12/26 00:47:27.936665
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -46,6 +46,7 @@ renar-api-statistics = { path = "crates/api/statistics" }
 renar-api-transfers = { path = "crates/api/transfers" }
 renar-api-titles = { path = "crates/api/titles" }
 renar-upkeep = { path = "crates/app/upkeep" }
+renar-update = { path = "crates/app/update" }
 renar-api-catalogue = { path = "crates/api/catalogue" }
 renar-test-database = { path = "crates/tools/test-database" }
 renar-fake-service = { path = "crates/tools/fake-service" }
@@ -104,6 +105,7 @@ tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
 # Exactly this one: it knows Unicode 16.0, as the Python server does. A newer one would change what stored names mean.
 unicode-normalization = "=0.1.24"
+url = "2.5"
 zip = { version = "9.10", default-features = false, features = ["deflate-flate2"] }
 
 [workspace.lints.rust]
