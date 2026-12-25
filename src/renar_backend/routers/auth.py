@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/23 13:31:52.028976
+Revised: 2026/12/25 19:50:20.578970
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -49,7 +49,14 @@ from ..social.reviewers import is_whitelisted_reviewer
 from ..users import accounts, admin_devices, authenticator, registration, sign_in, testers
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
-from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
+from ..users.credentials import (
+    MISTYPED_CURRENT_DETAIL,
+    authenticate,
+    lock_unchanged,
+    normalize_email,
+    require_current_password,
+    username_on_cooldown,
+)
 from ..users.email_confirmation import cancel_email_change, claim_code, claim_send_slot, create_and_send_code
 from ..users.premium import PREMIUM_PROFILE_CHOICES, premium_active
 from ..users.proxy_networks import is_loopback
@@ -346,6 +353,10 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
 
 
 def _confirm_email_code(user: User, code: str, db: Session, *, background_tasks: BackgroundTasks) -> ConfirmEmailResult:
+    # Every request of the account's own that sets its address or mails a code takes this lock first (as in
+    # _change_unconfirmed_email, _resend_confirmation and update_profile), so a code only ever confirms the
+    # address it was mailed to.
+    lock_unchanged(user, db)
     purpose = claim_code(db, user, code).purpose
     if purpose == "register":
         return _confirm_registration(user, db)
@@ -402,6 +413,7 @@ def _require_email_free(email: str, db: Session) -> None:
 def _change_unconfirmed_email(
     user: User, email: str, db: Session, *, background_tasks: BackgroundTasks
 ) -> ChangeUnconfirmedEmailResult:
+    lock_unchanged(user, db)  # it may have been confirmed since it was read
     if user.email_confirmed or user.pending_email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -471,6 +483,7 @@ def change_unconfirmed_email_session(
 
 
 def _resend_confirmation(user: User, db: Session, background_tasks: BackgroundTasks) -> None:
+    lock_unchanged(user, db)  # the address may have changed since it was read
     # A bypassed account (registered while confirmation wasn't required) is
     # already `email_confirmed`, but never proved ownership for real — let it
     # through so the profile's optional "verify your email" action has
@@ -640,6 +653,8 @@ def update_profile(
     """All or nothing: every refusal comes before the single commit, which
     the code e-mail's own commit doubles as."""
     _require_premium_choices(data, user)
+    if data.email:
+        lock_unchanged(user, db)  # before anything is changed on `user`: _set_pending_email reads both addresses
     _rename(user, data.username, db)
     send_code = _set_pending_email(user, data, db)
     _apply_images(user, data, db)
@@ -665,14 +680,17 @@ def change_password(
     require_current_password(user, data.current_password, ip)
     if authenticator.is_enabled(db, user.id):
         sign_in.require_code(db, user, sign_in.CodeAttempt(data.code or "", ip))
-    user.password_hash = hash_password(data.new_password)
+    new_hash = hash_password(data.new_password)
+    lock_unchanged(user, db, MISTYPED_CURRENT_DETAIL)
+    user.password_hash = new_hash
     user.password_changed_at = utcnow()
     admin_devices.forget_all(db, user.id)  # an admin's paired phones go with the old password
-    db.commit()
     # Changing the password invalidates every token issued before this
     # moment (see get_current_user) — including the one this request was
     # authenticated with, so hand back a fresh one for the caller's own session.
-    return Token(access_token=create_access_token(user.id))
+    token = create_access_token(user.id)
+    db.commit()
+    return Token(access_token=token)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

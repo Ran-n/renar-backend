@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:43:16.291617
++ Revised: 	2026/12/25 20:43:23.985086
 -->
 
 # Changelog
@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The sign-in attempt counters keep a hash of the name that was typed, and a name over 1000 characters is answered like an unknown one
 - The panel's role check reads an account, comment, review or decision id the way the page itself does
+- Requests that change an account at the same moment take turns: a confirmation code confirms only the address it was mailed to, and a sign-in going on while the password changes has to start again
 
 ## [0.32.0] - 2026-12-23
 

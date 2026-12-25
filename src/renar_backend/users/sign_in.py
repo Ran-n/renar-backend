@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 03:54:12.017608
-Revised: 2026/12/14 03:43:40.762335
+Revised: 2026/12/25 19:50:20.916006
 
 The app's sign-in, past the password check (users/credentials.py): who may
 sign in, what the password alone gets, and what happens once signed in.
@@ -33,6 +33,7 @@ from ..site_settings import get_site_settings
 from . import accounts, authenticator, login_challenge
 from .admin_accounts import has_role
 from .auth import create_access_token
+from .credentials import WRONG_CREDENTIALS_DETAIL, lock_unchanged
 from .security import (
     Guess,
     authenticator_code_subject,
@@ -84,10 +85,16 @@ def after_password(user: User, db: Session) -> str | JSONResponse:
     return finish(user, db)
 
 
-def finish(user: User, db: Session) -> str:
+def finish(user: User, db: Session, refused_detail: str = WRONG_CREDENTIALS_DETAIL) -> str:
     """Sign ``user`` in: an access token. Logging back in during a deletion's
     grace period is itself the signal the owner wants to keep the account (no
-    separate confirmation, see accounts.cancel_deletion)."""
+    separate confirmation, see accounts.cancel_deletion).
+
+    401 ``refused_detail`` when the password changed since it was checked. The
+    token is made while the row is still held, so a password change that comes
+    after is dated after it and ends it (see get_current_user)."""
+    lock_unchanged(user, db, refused_detail)
+    token = create_access_token(user.id)
     if user.deletion_requested_at is not None:
         accounts.cancel_deletion(user, db)
     now = utcnow()
@@ -95,7 +102,7 @@ def finish(user: User, db: Session) -> str:
     # the single record of this login; counts/last-login are derived from it
     db.add(LoginEvent(user_id=user.id, created_at=now))
     db.commit()
-    return create_access_token(user.id)
+    return token
 
 
 @dataclass(frozen=True)

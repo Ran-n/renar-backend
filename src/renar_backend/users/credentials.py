@@ -39,6 +39,7 @@ from .username_key import username_key
 _log = logging.getLogger(__name__)
 
 MISTYPED_CURRENT_DETAIL = "Current password is incorrect"
+WRONG_CREDENTIALS_DETAIL = "Incorrect username or password"
 
 
 def normalize_email(email: str) -> str:
@@ -112,12 +113,25 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
             user = None
     if not _password_fits(user, password):
         note_login_failure(subject, db)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=WRONG_CREDENTIALS_DETAIL)
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)
     if user.banned:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been banned")
     return user
+
+
+def lock_unchanged(user: User, db: Session, refused_detail: str = WRONG_CREDENTIALS_DETAIL) -> None:
+    """Read ``user`` again and hold its row until the transaction ends: what the
+    caller checks and writes from here on can't cross another request's change to
+    the account. 401 ``refused_detail`` when the account is gone or its password is
+    no longer the one this request was let in with. Call it before changing
+    anything on ``user``: a change not written yet would be lost."""
+    let_in_with = user.password_hash
+    current = db.query(User).filter(User.id == user.id).populate_existing().with_for_update().first()
+    if current is None or current.password_hash != let_in_with:
+        _log.warning("user id=%s: the password changed during the request; refused", user.id)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refused_detail)
 
 
 def require_current_password(

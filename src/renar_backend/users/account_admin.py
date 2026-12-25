@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:23.371916
-Revised: 2026/12/10 02:51:23.371916
+Revised: 2026/12/25 19:50:20.726440
 
 An operator's changes to one account that aren't moderation measures:
 premium time, the verified badge, the password, onboarding. The admin
@@ -114,7 +114,10 @@ def set_password(db: Session, user: User, password: str) -> None:
     """Replace the password; an admin's paired phones go with the old one."""
     if len(password) < PASSWORD_MIN or len(password.encode()) > BCRYPT_MAX_PASSWORD_BYTES:
         raise ActionRefused(422, "Password must be 8-72 characters")
-    user.password_hash = hash_password(password)
+    hashed = hash_password(password)
+    # The row first, the date after: a sign-in finishing meanwhile is dated before it.
+    db.query(User.id).filter(User.id == user.id).with_for_update().first()
+    user.password_hash = hashed
     user.password_changed_at = utcnow()
     admin_devices.forget_all(db, user.id)
     db.commit()

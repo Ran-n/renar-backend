@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 03:55:10.819043
-Revised: 2026/12/23 12:38:11.695785
+Revised: 2026/12/25 19:50:20.618447
 
 The app's authenticator routes: the sign-in's code step, setting one up, and
 managing it while signed in (users/authenticator.py, users/sign_in.py).
@@ -60,7 +60,7 @@ def login_code(data: LoginCodeRequest, request: Request, db: Session = Depends(g
     attempt = sign_in.CodeAttempt(data.code, client_ip(request), refused_status=401, recovery=True)
     sign_in.require_code(db, user, attempt)
     login_challenge.consume(data.challenge)  # spent: a second sign-in with it answers "expired"
-    return Token(access_token=sign_in.finish(user, db))
+    return Token(access_token=sign_in.finish(user, db, login_challenge.EXPIRED))
 
 
 def _set_up_caller(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)) -> tuple[User, bool]:
@@ -106,7 +106,7 @@ def confirm_set_up(
     codes = _finish_set_up(db, user, sign_in.CodeAttempt(data.code, client_ip(request)))
     if not through_challenge:
         return AuthenticatorConfirmed(recovery_codes=codes)
-    token = Token(access_token=sign_in.finish(user, db))
+    token = Token(access_token=sign_in.finish(user, db, login_challenge.EXPIRED))
     return AuthenticatorConfirmed(recovery_codes=codes, **token.model_dump())
 
 

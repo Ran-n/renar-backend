@@ -2930,6 +2930,11 @@ bearer token whose issuance time predates this value, so a leaked/stolen token
 stops working the instant the password it was minted under is replaced, rather
 than surviving for the rest of its configured expiry window.
 
+A sign-in still going on when the password changes is ended too (2026-12-25):
+`sign_in.finish` locks the account's row, answers 401 if its password hash is no
+longer the one that was checked, and makes the token before it lets go of the
+row; a password change locks the same row before it takes its own date.
+
 **Why a custom `iat_ts` claim, not the standard `iat`:** JWT's `iat` is a
 registered claim that PyJWT floors to whole-second Unix time. A password change
 that happens within the same wall-clock second as a token issuance would make
@@ -4239,6 +4244,18 @@ fresh connection with no stale plan, so the app self-heals without a manual
 restart. Any *unrelated* `DBAPIError` re-raises unchanged from the handler,
 falling through to the normal unhandled-exception path — this handler must
 never swallow a real database error.
+
+### Address changes and their codes take turns on the account's row (2026-12-25)
+
+Every request of an account that sets its address, or mails or checks a
+confirmation code, first locks the account's row and reads it again
+(`credentials.lock_unchanged`). A code therefore always confirms the address
+it was mailed to, though the codes table doesn't store that address: a change
+of address voids the older codes in the same transaction.
+
+**Why a lock and not a column with the address:** the lock is needed anyway
+(two requests could otherwise both act on what they read before the other's
+commit), and with it the column would never disagree.
 
 ### Email-confirmation toggle-flip race: accepted, not engineered around
 
