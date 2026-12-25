@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:48:15.744335
++ Revised: 	2026/12/25 20:48:26.847459
 -->
 
 # The Rust server
@@ -264,6 +264,9 @@ On purpose, and only where no client can depend on it:
   if it had been before. A code only ever confirms the address the account has, or is moving to, at that moment.
 - Two pictures are decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
   pixels on, or 33 without transparency: it takes as much memory as one of 50 million otherwise.
+- A new catalogue picture is only kept while all of them take under 5 GB, the disk has 2 GB free, and its caller's
+  address caused under 500 MB in the last hour. Otherwise it is given all the same and fetched again next time; with 20
+  such pictures on their way at once, the next gets the 502 of a catalogue that is away. Nothing kept is deleted.
 
 ## What is left
 

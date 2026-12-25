@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/25 18:39:39.322912
+#+ Revised: 	2026/12/25 20:36:47.665881
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -54,6 +54,7 @@ blake3 = "1.8"
 bytes = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 data-encoding = "2.11"
+fs4 = "1.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hmac = "0.13"
 http-body = "1"

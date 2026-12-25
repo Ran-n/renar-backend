@@ -106,6 +106,17 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
+    /// How many bytes the pictures kept of other services take.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn external_pictures_size(&mut self) -> Result<i64> {
+        let sum = "SELECT coalesce(sum(size_bytes), 0)::bigint FROM images
+            WHERE EXISTS (SELECT FROM external_images WHERE image_id = images.id)";
+        Ok(sqlx::query_scalar(sum).fetch_one(&mut *self.0).await?)
+    }
+
     /// Remembers which picture is kept for something of another service.
     ///
     /// # Errors

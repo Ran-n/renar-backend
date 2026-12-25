@@ -14,13 +14,15 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
 use chrono::Utc;
+use data_encoding::BASE64URL_NOPAD;
 use http_body_util::BodyExt;
 use renar_api_shared::{Outside, Server, load_site_settings};
+use renar_fake_service::{Canned, FakeService};
 use renar_model_auth::access_token;
 use renar_server::routes;
 use tokio::time::timeout;
 
-use crate::around::nobody;
+use crate::around::{catalogues, nobody};
 use crate::running::KEY;
 use crate::upkeep::bench::Bench;
 
@@ -109,6 +111,36 @@ async fn a_picture_is_read_piece_by_piece_as_it_is_sent() {
     read.extend(whole(answer).await);
     assert!(read == picture, "it is another picture");
     inside.bench.end().await;
+}
+
+/// Three pictures of the catalogues that take 6 GB, by what the database says of them.
+const FULL: &str = "INSERT INTO images (id, hash, size_bytes, created_at)
+    SELECT n, 'made-up-' || n, 2000000000, now() FROM generate_series(1, 3) n;
+    INSERT INTO external_images (source, key, image_id)
+    SELECT 'tmdb', 'made-up-' || n, n FROM generate_series(1, 3) n;";
+const KEPT: &str = "SELECT count(*)::text FROM external_images";
+
+#[tokio::test]
+async fn a_picture_there_is_no_room_for_is_given_and_not_kept() {
+    let picture = vec![9; 200 * 1024];
+    let sent = picture.clone();
+    let films = FakeService::start(move |_: &_| Canned::new(200, "image/jpeg", sent.clone()));
+    let films = films.await.expect("a port");
+    let path = BASE64URL_NOPAD.encode(b"/larkhollow.jpg");
+    let path = format!("/images/artwork/{path}");
+    for (first, kept, fetched) in [("", "1", 1), (FULL, "3", 2)] {
+        let inside = Inside::new(catalogues((films.address(), films.address())), first).await;
+        for _ in 0..2 {
+            let answer = inside.get("203.0.113.9", &path).await;
+            assert_eq!(answer.status(), 200);
+            let headers = answer.headers();
+            assert_eq!(headers["content-length"], picture.len().to_string());
+            assert!(whole(answer).await == picture, "it is another picture");
+        }
+        inside.bench.has(KEPT, &[kept]).await;
+        assert_eq!(films.received().len(), fetched);
+        inside.bench.end().await;
+    }
 }
 
 /// Uses up the room to decode pictures until `free` is told.

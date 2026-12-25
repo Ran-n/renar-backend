@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.100565
-+ Revised: 	2026/12/25 16:38:29.246529
++ Revised: 	2026/12/25 20:36:50.813619
 */
 
 //! The catalogues' pictures, given from this server: a title's poster and backdrop, the still of
@@ -9,18 +9,27 @@
 //!
 //! Anyone may ask, since the app shows pictures without saying who is signed in. So only known
 //! sizes are given, a picture is fetched once and kept, one that isn't there is remembered for an
-//! hour, and an address may only cause so many new fetches in an hour.
+//! hour, and an address may only cause so many new fetches in an hour. While there is no room for
+//! more, new ones are passed on and not kept.
 
 mod memory;
+mod room;
 mod sources;
 
-use axum::http::header::CACHE_CONTROL;
+use std::convert::Infallible;
+use std::io;
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH};
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::Response;
-use renar_api_shared::{Answer, ApiError, App, Call, Fields, Route, Text, plain};
+use futures_util::stream;
+use renar_api_shared::{Answer, ApiError, App, Call, Fields, Route, Text, file_answer, plain};
 use renar_api_titles::Picture;
 use renar_model_titles::{BACKDROP_SIZE, PERSON_SIZE, POSTER_SIZE, STILL_SIZE};
 use renar_outside_http::{Bytes, NoPicture};
+use tokio::fs::File;
 
 use crate::asking::{NOT_FOUND, number};
 use memory::Memory;
@@ -33,6 +42,8 @@ const FOR_AN_HOUR: HeaderValue = HeaderValue::from_static("public, max-age=3600"
 const LONGEST_ARTWORK_ID: usize = 300;
 /// What a caller who fetched too much is told to wait, in seconds.
 const COME_BACK: i64 = 600;
+/// How much of a picture that isn't kept is sent at a time.
+const PIECE: usize = 64 * 1024;
 const UNAVAILABLE: ApiError =
     ApiError::Refused(StatusCode::BAD_GATEWAY, "The image catalog is unavailable");
 
@@ -78,15 +89,19 @@ fn spend_a_fetch(call: &Call) -> Result<(), ApiError> {
     Err(ApiError::Throttled("Too many new images", COME_BACK))
 }
 
-/// The bytes that are kept of a picture.
-async fn kept(app: &App, place: (&str, &str)) -> Result<Option<Vec<u8>>, ApiError> {
+/// The answer with a picture that is kept.
+async fn kept(app: &App, place: (&str, &str)) -> Result<Option<Response>, ApiError> {
     let hash = app.database.begin().await?.external_picture(place).await?;
     let Some(hash) = hash else {
         return Ok(None);
     };
-    match tokio::fs::read(app.pictures.path(&hash)).await {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+    let given = async {
+        let file = File::open(app.pictures.path(&hash)).await?;
+        file_answer(file, kind_of(place.1)).await
+    };
+    match given.await {
+        Ok(response) => Ok(Some(response)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
             tracing::warn!("the file of the picture {place:?} is gone; it is fetched again");
             Ok(None)
         }
@@ -94,12 +109,29 @@ async fn kept(app: &App, place: (&str, &str)) -> Result<Option<Vec<u8>>, ApiErro
     }
 }
 
-/// Fetches a picture and keeps it.
-async fn fetch(app: &App, (picture, place): (&Picture, (&str, &str))) -> Result<Bytes, ApiError> {
+/// The answer with a picture that is in memory only, until its reader has it.
+fn passed_on(memory: &Memory, (bytes, kind): (Bytes, &'static str)) -> Answer {
+    // What takes long to read is counted: too many would fill the memory.
+    let room = Arc::clone(&memory.in_hand).try_acquire_owned();
+    let room = room.map_err(|_| UNAVAILABLE)?;
+    let length = bytes.len();
+    let pieces = stream::unfold((bytes, room), |(mut rest, room)| async move {
+        let piece = rest.split_to(rest.len().min(PIECE));
+        (!piece.is_empty()).then_some((Ok::<_, Infallible>(piece), (rest, room)))
+    });
+    let mut response = plain(StatusCode::OK, kind, Body::from_stream(pieces));
+    let headers = response.headers_mut();
+    headers.insert(CONTENT_LENGTH, HeaderValue::from(length));
+    Ok(response)
+}
+
+/// Fetches a picture, keeps it while there is room, and gives it.
+async fn fetch(call: &Call, (picture, place): (&Picture, (&str, &str))) -> Answer {
+    let app = &call.app;
     let memory = app.memory::<Memory>();
-    let turn = memory.turns.acquire().await;
+    // Until it is kept: no more than so many are in memory.
+    let _turn = memory.turns.acquire().await;
     let fetched = picture.fetch(app).await;
-    drop(turn);
     let bytes = fetched.map_err(|why| match why {
         NoPicture::Missing | NoPicture::TooLarge => {
             tracing::info!("there is no picture {place:?}: nobody is asked for an hour");
@@ -109,26 +141,31 @@ async fn fetch(app: &App, (picture, place): (&Picture, (&str, &str))) -> Result<
         NoPicture::Refused => NOT_FOUND,
         NoPicture::NotReached => UNAVAILABLE,
     })?;
+    let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if !room::is_there(call, size).await? {
+        return passed_on(&memory, (bytes, kind_of(place.1)));
+    }
     let mut work = app.database.begin().await?;
     let row = app.keep_picture(&mut work, (bytes.to_vec(), None)).await?;
     work.set_external_picture(place, row).await?;
     work.commit().await?;
-    Ok(bytes)
+    room::take(app, size);
+    let vanished = || ApiError::Crash(format!("{place:?} was kept and isn't there"));
+    kept(app, place).await?.ok_or_else(vanished)
 }
 
 async fn give(call: &Call, (picture, keep): (Picture, HeaderValue)) -> Answer {
     let (source, key) = picture.place();
     let place = (source, key.as_str());
     let app = &call.app;
-    let mut response: Response = if let Some(bytes) = kept(app, place).await? {
-        plain(StatusCode::OK, kind_of(&key), bytes)
+    let mut response = if let Some(response) = kept(app, place).await? {
+        response
     } else {
         if app.memory::<Memory>().missing.get(key.as_str()).is_some() {
             return Err(NOT_FOUND);
         }
         spend_a_fetch(call)?;
-        let bytes = fetch(app, (&picture, place)).await?;
-        plain(StatusCode::OK, kind_of(&key), bytes)
+        fetch(call, (&picture, place)).await?
     };
     response.headers_mut().insert(CACHE_CONTROL, keep);
     Ok(response)
