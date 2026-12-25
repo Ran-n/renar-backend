@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:39.418013
-+ Revised: 	2026/12/25 18:39:39.418013
++ Revised: 	2026/12/25 20:06:21.254116
 */
 
 //! `badge-backfill`: the badges people had already earned when badges arrived, or after a rule
@@ -13,7 +13,20 @@ use std::collections::BTreeMap;
 use renar_api_shared::App;
 use renar_api_statistics::badges::{Telling, evaluate};
 
-use super::{Called, Refusal, Said, number, refused};
+use super::arguments::Options;
+use super::{Called, Command, Refusal, Said, number, refused};
+
+pub const COMMANDS: &[Command] = &[Command {
+    name: "badge-backfill",
+    takes: "[--user ID]",
+    about: "Award the badges already earned by the watches in the database.",
+    work: |called| Box::pin(backfill(called)),
+}];
+
+const BACKFILL: Options = Options {
+    switches: &[],
+    values: &["--user"],
+};
 
 /// The accounts asked for: one, or all.
 async fn accounts(app: &App, only: Option<i32>) -> Result<Vec<i32>, Refusal> {
@@ -53,14 +66,11 @@ async fn award(app: &App, accounts: &[i32]) -> Count {
     count
 }
 
-pub async fn backfill(mut called: Called) -> Said {
-    let only = if called.take("--user") {
-        let [id] = called.at_most()?;
-        Some(number("--user", id)?)
-    } else {
-        let [] = called.at_most()?;
-        None
-    };
+async fn backfill(called: Called) -> Said {
+    let given = called.read(BACKFILL)?;
+    let [] = given.at_most()?;
+    let only = given.value("--user");
+    let only = only.map(|id| number("--user", Some(id))).transpose()?;
     let accounts = accounts(&called.app, only).await?;
     let Count { added, failed } = award(&called.app, &accounts).await;
     let (all, wrong) = (accounts.len(), failed.len());

@@ -1,13 +1,23 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.356656
-+ Revised: 	2026/12/25 19:02:25.389205
++ Revised: 	2026/12/25 20:17:14.299942
 */
 
 //! The commands for the server's own machine.
 
+mod accounts;
+mod invites;
+mod measures;
+mod reports;
+mod roles;
+mod site;
+mod standing;
+mod testers;
+
 use std::io;
 
+use renar_api_shared::App;
 use renar_upkeep::commands::{Command, Console, Refusal, Said};
 
 use super::bench::Bench;
@@ -16,25 +26,39 @@ use crate::around::nobody;
 const NOBODY_THERE: Console = Console {
     is_terminal: false,
     ask: |_| Err(io::ErrorKind::UnexpectedEof.into()),
+    ask_secret: |_| Err(io::ErrorKind::UnexpectedEof.into()),
+    read_line: || Err(io::ErrorKind::UnexpectedEof.into()),
 };
 
 /// Someone who types this.
 macro_rules! typing {
     ($text:literal) => {
-        Console {
+        renar_upkeep::commands::Console {
             is_terminal: true,
             ask: |_| Ok(concat!($text, "\n").to_owned()),
+            ..$crate::upkeep::commands::NOBODY_THERE
         }
     };
 }
+use typing;
+
+/// The command ended well, saying this.
+macro_rules! done {
+    ($what:expr) => {
+        Ok(str::to_owned($what))
+    };
+}
+use done;
+
+/// Runs a command by its words, the first of which is its name.
+async fn told(app: &App, console: Console, words: &[&str]) -> Said {
+    let command = Command::named(words[0]).expect("a command");
+    let arguments = words[1..].iter().map(|word| (*word).to_owned()).collect();
+    command.run(app.clone(), arguments, console).await
+}
 
 async fn at(bench: &Bench, console: Console, line: &str) -> Said {
-    let mut words = line.split(' ').map(str::to_owned);
-    let name = words.next().expect("a name");
-    let command = Command::named(&name).expect("a command");
-    command
-        .run(bench.app.clone(), words.collect(), console)
-        .await
+    told(&bench.app, console, &line.split(' ').collect::<Vec<_>>()).await
 }
 
 async fn run(bench: &Bench, line: &str) -> Said {
@@ -43,6 +67,40 @@ async fn run(bench: &Bench, line: &str) -> Said {
 
 fn refused(why: &str) -> Said {
     Err(Refusal::Refused(why.to_owned()))
+}
+
+/// Every one of these is called wrongly.
+async fn misused(bench: &Bench, lines: &[&str]) {
+    for line in lines {
+        let said = run(bench, line).await;
+        assert!(matches!(said, Err(Refusal::Usage(_))), "{line}: {said:?}");
+    }
+}
+
+/// None of these finds the account it names.
+async fn nobody_is_called_that(bench: &Bench, lines: &[&str]) {
+    for line in lines {
+        let why = "no account is called 'nobody'";
+        assert_eq!(run(bench, line).await, refused(why), "{line}");
+    }
+}
+
+/// What stays on the developer's PC, and the server itself.
+const ELSEWHERE: [&str; 4] = ["be", "backup-pull", "deploy-prod", "renar-backend-sign"];
+
+#[test]
+fn every_command_of_the_python_server_is_here() {
+    let project = include_str!("../../../../../../../pyproject.toml");
+    let scripts = project
+        .lines()
+        .skip_while(|line| *line != "[project.scripts]");
+    let scripts = scripts.skip(1).take_while(|line| !line.is_empty());
+    let names = scripts.map(|line| line.split(" = ").next().unwrap_or_default());
+    let mut expected: Vec<&str> = names.filter(|name| !ELSEWHERE.contains(name)).collect();
+    let mut here: Vec<&str> = Command::all().map(|command| command.name).collect();
+    expected.sort_unstable();
+    here.sort_unstable();
+    assert_eq!(here, expected);
 }
 
 #[tokio::test]
@@ -90,7 +148,7 @@ async fn a_task_is_shown_switched_and_given_an_interval() {
 #[tokio::test]
 async fn one_called_wrongly_changes_nothing() {
     let bench = Bench::new(nobody(), "").await;
-    for line in [
+    let wrong = [
         "site-task title_gc maybe",
         "site-task title_gc on more",
         "site-task --force",
@@ -100,15 +158,18 @@ async fn one_called_wrongly_changes_nothing() {
         "admin-unban everyone",
         "badge-backfill --user",
         "app-release-delete --yes",
-    ] {
-        let said = run(&bench, line).await;
-        assert!(matches!(said, Err(Refusal::Usage(_))), "{line}: {said:?}");
-    }
+    ];
+    misused(&bench, &wrong).await;
     bench
         .has("SELECT task_key FROM periodic_task_runs", &[])
         .await;
     let help = run(&bench, "admin-unban --help").await.expect("the help");
     assert!(help.starts_with("usage: admin-unban IP\n"), "{help}");
+    let help = run(&bench, "user-ban --help").await.expect("the help");
+    assert!(
+        help.contains("\nRULE is one of: illegal_content, "),
+        "{help}"
+    );
     bench.end().await;
 }
 

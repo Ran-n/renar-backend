@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:39.090480
-+ Revised: 	2026/12/25 18:39:39.090480
++ Revised: 	2026/12/25 20:06:20.584544
 */
 
 //! `renar-server site-task title_gc off`: a command instead of the server. What it did goes to
@@ -15,24 +15,30 @@ use std::process::ExitCode;
 use renar_platform_logging::start_on_console;
 use renar_platform_settings::{Env, Settings};
 use renar_server::for_a_command;
-use renar_upkeep::commands::{COMMANDS, Command, Console, Refusal, Said};
+use renar_upkeep::commands::{Command, Console, Refusal, Said};
 use tracing::level_filters::LevelFilter;
 
 const CALLED_WRONGLY: u8 = 2;
 
 /// Every command with what it does.
 pub fn list() -> String {
-    let line = |command: &Command| {
-        let call = format!("{} {}", command.name, command.takes);
-        format!("  {call:<34} {}\n", command.about)
-    };
-    COMMANDS.iter().map(line).collect()
+    let line = |command: &Command| format!("  {:<24} {}\n", command.name, command.about);
+    Command::all().map(line).collect()
 }
 
+/// Asks on standard error: standard output is for what the command did, which may go to a file.
 fn ask(prompt: &str) -> io::Result<String> {
-    let mut out = io::stdout().lock();
+    let mut out = io::stderr().lock();
     out.write_all(prompt.as_bytes())?;
     out.flush()?;
+    read_line()
+}
+
+fn ask_secret(prompt: &str) -> io::Result<String> {
+    rpassword::prompt_password(prompt)
+}
+
+fn read_line() -> io::Result<String> {
     let mut typed = String::new();
     io::stdin().read_line(&mut typed)?;
     Ok(typed)
@@ -50,6 +56,8 @@ fn work(command: &Command, arguments: Vec<String>, root: &Path) -> Said {
     let console = Console {
         is_terminal: io::stdin().is_terminal(),
         ask,
+        ask_secret,
+        read_line,
     };
     threads.block_on(async {
         let app = for_a_command(settings).map_err(|error| refused(error.to_string()))?;

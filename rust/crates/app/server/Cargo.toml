@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 19:30:17.441602
+#+ Revised: 	2026/12/25 20:06:20.525522
 # ------------------------------------------------------------------------------
 
 [package]
@@ -28,6 +28,7 @@ renar-platform-database.workspace = true
 renar-platform-logging.workspace = true
 renar-platform-settings.workspace = true
 renar-upkeep.workspace = true
+rpassword.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/25 19:20:53.824720
+#+ Revised: 	2026/12/25 20:06:18.156883
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -72,6 +72,8 @@ regex = "1.13"
 # ring instead of the default cryptography, which needs a C toolchain of its own.
 reqwest = { version = "0.13", default-features = false, features = ["form", "gzip", "http2", "json", "query", "rustls-no-provider", "socks", "system-proxy"] }
 ring = "0.17"
+# Reads a password typed on the terminal without showing it.
+rpassword = "8.0"
 # Tests only: it makes the keys they sign with, which ring can't.
 rqrr = { version = "0.11", default-features = false }
 rsa = { version = "0.10", features = ["pkcs1v15"] }

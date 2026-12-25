@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 19:30:15.893750
++ Revised: 	2026/12/25 20:17:14.047774
 -->
 
 # The Rust server
@@ -25,7 +25,7 @@ gets banned.
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
 | The panel | everything under `ADMIN_PATH` but the server's own update (`/admin/update`, Upkeep's): signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage and app releases, with Cloudflare Access before it when it is set up |
-| Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [seven commands](#commands) |
+| Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [the operator's commands](#commands) |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -124,9 +124,22 @@ renar-server app-release-delete 12 [--yes]
 renar-server tester-list
 ```
 
-They take and say what the Python ones do ([user guide](user-guide.md)). What was done goes to standard output, the
-rest to standard error; the exit code is 1 when it was refused and 2 when it was called wrongly. A command logs to the
-console only, because the daily files are the running server's.
+These are some of them. There is one for each `uv run <command>` of the
+[user guide](user-guide.md#server-commands) but the three that run on the developer's PC (`backup-pull`, `deploy-prod`,
+`renar-backend-sign`), with the same options and words; a name that is none of them lists them
+all, and `renar-server <command> --help` says what one takes. On a new server, once it was started and has its tables,
+two of them make the first admin:
+
+```bash
+renar-server user-create ada ada@example.com        # asks for the password twice
+renar-server admin-grant ada admin
+```
+
+What was done goes to standard output; questions, refusals and the log go to standard error. The exit code is 1 when it
+was refused and 2 when it was called wrongly. A command logs to the console only, because the daily files are the
+running server's. It ends once its letters are sent. A password is typed without being shown, or is the one line a
+script sends (`… | renar-server user-password ada`), or made with `--generate-password` and shown once: never an
+argument, and never logged.
 
 ### At the start
 
@@ -267,10 +280,16 @@ On purpose, and only where no client can depend on it:
   whose owner came back in that moment stays.
 - A caller that never finishes the handshake of HTTPS is dropped after a minute, and holds nobody up meanwhile.
 - `site-task` and the others don't read a `.env` file, as the server doesn't.
+- `site-setting` checks the one setting it changes. The Python command checks all of them, so an old value outside its
+  bounds keeps every other from being changed.
+- `admin-grant` looks at whether the account is banned or about to be deleted while it holds it, so a ban at the same
+  moment is seen or waits.
+- A change of a role or an authenticator is logged with the account's number, not its name.
+- Where a command names another, it leaves `uv run` out.
 
 ## What is left
 
-Transfers, and the commands under [Upkeep](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
+Transfers, and what [waits for a decision](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
 with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its name in each of
 `app/server/tests/it/` and `platform/database/tests/it/`. All of that exists already, empty, and is named in the
 workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
@@ -390,34 +409,27 @@ Ported. What to know when changing it, and what other areas call:
 - What an admin does is a method of `renar_api_panel::Acting`, which knows the server and a name, and no request:
   `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
   `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
-  reviews and reports. The commands under [Upkeep](#upkeep) call these with the operator's name. A letter is sent after
-  the answer (`App::later`), so a command waits for `App::settled` before it ends.
+  reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
+  `reset_authenticator` and `create_account` are only the operator's: no page has them. Taking an admin's role or
+  account counts a banned admin as one that is left, as the Python server does; a ban doesn't.
 - `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
-  [isn't decided](#upkeep). The first page has their tile, which leads to a 404.
+  [isn't decided](#upkeep). Until it is, the first page has no "Server Update" tile, which the Python server shows
+  between "App Releases" and "Security". Whoever writes the page puts it back in `TILES` (`dashboard.rs`), with its
+  icon. The recorded answers don't keep the tiles, so no case tells.
 
 ### Upkeep
 
-Ported, but for some commands and for what waits for a decision. What others call or need to know:
+Ported, but for what waits for a decision. What others call or need to know:
 
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
   (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`. `remove_account` was taken from Panel as it is.
 - **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `app/upkeep/src/exports.rs`.
   When exports keep something in memory about a job, that has to be forgotten there too.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
-- **A new command** needs an entry in `COMMANDS` (`app/upkeep/src/commands.rs`).
-
-Commands that are still to be written. Those that change accounts or decide on reports call [Panel](#panel)'s `Acting`
-and `Judge`, and those that switch a perk `Acting::switch_perk`:
-
-| Commands | Need |
-|---|---|
-| `admin-grant`, `admin-revoke`, `admin-list`, `admin-reset-totp` | roles and authenticators (`users/admin_accounts.py`) |
-| `user-create`, `user-password`, `user-edit`, `user-delete`, `user-cancel-deletion`, `user-reset-onboarding`, `user-list` | the panel's changes to accounts (`users/account_*.py`) |
-| `user-verify`, `user-unverify`, `user-verify-deny`, `user-premium`, `tester-add`, `tester-remove` | the same, with their notifications |
-| `user-ban`, `user-unban`, `user-review-whitelist`, `user-review-unwhitelist` | `moderation/account_moderation.py` |
-| `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss`, `decision-resend` | reports, decisions and their letters (`moderation/`) |
-| `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`, `invite-reset-uses`, `invite-delete` | `invite_codes.py` |
-| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `users/premium.py`, `legal_notices.py` |
+- **A new command** needs an entry in the `COMMANDS` of a file in `app/upkeep/src/commands/`; a new file of them, one in
+  `AREAS` (`commands.rs`). A test compares the names with those of `pyproject.toml`. What changes something calls
+  `Called::acting`, which reads the site's settings first, because no server runs in a command to keep them fresh.
+  `Command::run` waits for the letters; one that shows what became of them waits for `App::settled` itself.
 
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
