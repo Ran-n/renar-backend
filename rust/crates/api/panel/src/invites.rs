@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.209537
-+ Revised: 	2026/12/25 19:30:15.957517
++ Revised: 	2026/12/25 20:06:18.333091
 */
 
 //! `/admin/invites`: the codes that let someone sign up while the site is by invitation only.
@@ -116,9 +116,23 @@ fn expiry(form: &mut Fields) -> Option<String> {
     form.optional("expires_at", &Text::any())
 }
 
-/// Until when a code is good; nothing means for ever.
-fn until(typed: Option<&str>) -> Result<Option<DateTime<Utc>>, Stop> {
+/// How often a code may be used, as somebody typed it; nothing means for ever.
+///
+/// # Errors
+///
+/// When it is no number, or one that can't be.
+pub fn invite_uses(typed: Option<&str>) -> Result<Option<i32>, Stop> {
+    uses(typed.filter(|typed| !typed.is_empty())).map_err(unusable)
+}
+
+/// Until when a code is good, as somebody typed it; nothing means for ever.
+///
+/// # Errors
+///
+/// When it is no moment.
+pub fn invite_until(typed: Option<&str>) -> Result<Option<DateTime<Utc>>, Stop> {
     let read = |typed| moment(typed).ok_or_else(|| unusable("Invalid expires_at format"));
+    let typed = typed.filter(|typed| !typed.is_empty());
     typed.map(read).transpose()
 }
 
@@ -127,8 +141,8 @@ async fn create(mut visit: Visit, admin: Admin) -> Shown {
     let max_uses = form.optional("max_uses", &Text::any());
     let expires_at = expiry(&mut form);
     form.finish()?;
-    let max_uses = uses(max_uses.as_deref()).map_err(unusable)?;
-    let expires_at = until(expires_at.as_deref())?;
+    let max_uses = invite_uses(max_uses.as_deref())?;
+    let expires_at = invite_until(expires_at.as_deref())?;
     let code = visit
         .acting(&admin)
         .add_invite(max_uses, expires_at)
@@ -209,7 +223,7 @@ async fn renew(mut visit: Visit, admin: Admin) -> Shown {
     if !visit.app.database.begin().await?.is_invite(id).await? {
         return Err(not_there("Invite code not found"));
     }
-    let renewed = InviteChange::Renew(until(typed.as_deref())?);
+    let renewed = InviteChange::Renew(invite_until(typed.as_deref())?);
     change(&visit, &admin, (id, renewed)).await
 }
 

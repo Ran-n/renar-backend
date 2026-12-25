@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.791674
-+ Revised: 	2026/12/25 17:57:55.791674
++ Revised: 	2026/12/25 20:06:19.289270
 */
 
 //! Random tokens that are good once, for a while.
@@ -35,7 +35,8 @@ pub struct Terms {
     pub each: usize,
 }
 
-/// A token of this many random bytes.
+/// A token of this many random bytes, in letters that an address can hold.
+#[must_use]
 pub fn random_token<const BYTES: usize>() -> String {
     BASE64URL_NOPAD.encode(&rand::random::<[u8; BYTES]>())
 }

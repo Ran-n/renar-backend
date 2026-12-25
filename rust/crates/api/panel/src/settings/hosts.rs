@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.501919
-+ Revised: 	2026/12/25 19:09:58.354189
++ Revised: 	2026/12/25 20:06:20.162603
 */
 
 //! The two settings that are lists, typed as one text with commas.
@@ -21,7 +21,8 @@ fn entries(typed: &str) -> impl Iterator<Item = &str> {
 }
 
 /// A text as Python writes it in a message: between the quotes that need the fewest escapes.
-fn quoted(text: &str) -> String {
+#[must_use]
+pub fn quoted(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
     } else {

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/25 19:30:16.188998
++ Revised: 	2026/12/25 20:06:18.577721
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -32,7 +32,8 @@ pub fn routes() -> [Route; 5] {
     ]
 }
 
-fn last_admin(name: &str) -> Stop {
+/// Nothing may leave the panel without an admin.
+pub fn last_admin(name: &str) -> Stop {
     let why = format!("{name}: it is the last admin account; grant another admin first");
     ApiError::Explained(StatusCode::CONFLICT, why).into()
 }

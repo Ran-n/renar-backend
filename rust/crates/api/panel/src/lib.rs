@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/25 19:30:16.086530
++ Revised: 	2026/12/25 20:06:18.515241
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -29,6 +29,7 @@ mod phones;
 mod premium;
 mod qr;
 mod releases;
+mod role_changes;
 mod roles;
 mod route;
 mod security;
@@ -44,9 +45,12 @@ mod users;
 use renar_api_shared::Route;
 
 pub use acting::{Acting, Switch};
-pub use moderation::{Judge, Ruling};
+pub use invites::{invite_until, invite_uses};
+pub use moderation::{BREACHES, Judge, Ruling};
+pub use one_use::random_token;
+pub use settings::quoted;
 pub use stop::Stop;
-pub use users::{Edit, Grant};
+pub use users::{Edit, Grant, is_forever};
 
 /// The routes of this area, in the order the Python server has them. Their templates say
 /// `/admin`; the server moves them to where the settings say.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.365045
-+ Revised: 	2026/12/25 19:30:16.034214
++ Revised: 	2026/12/25 20:06:18.406991
 */
 
 //! `/admin/legal-notices`: how many accounts are still to be told that the legal texts changed,
@@ -19,9 +19,9 @@ use crate::acting::Acting;
 use crate::html::{Frame, show};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
-use crate::stop::Shown;
+use crate::stop::{Shown, Stop};
 use message::{LANGUAGES, Message};
-use run::{LastRun, start};
+use run::{LastRun, run_now, start};
 
 /// The day the texts are from.
 const DATED: NaiveDate = NaiveDate::from_ymd_opt(2026, 11, 23).expect("a day");
@@ -106,5 +106,15 @@ impl Acting<'_> {
     pub fn tell_everyone(self) {
         tracing::warn!("admin {} started sending the legal notices", self.who);
         start(self.app);
+    }
+
+    /// The same, but it is done when this ends, which gives how it went in words.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails. Whoever was told before that stays told.
+    pub async fn tell_everyone_now(self) -> Result<String, Stop> {
+        tracing::warn!("admin {} started sending the legal notices", self.who);
+        Ok(run_now(self.app).await?.told())
     }
 }
