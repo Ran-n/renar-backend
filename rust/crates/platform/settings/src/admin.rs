@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.799454
-+ Revised: 	2026/12/25 15:41:02.357529
++ Revised: 	2026/12/25 18:39:39.616089
 */
 
 //! The admin panel's settings.
@@ -79,7 +79,8 @@ impl Admin {
         }
     }
 
-    /// Makes the key and its file, which only the server's user may read. When another process
+    /// Makes the key and its file, which only the server's user may read, in a folder that may not
+    /// be there yet. When another process
     /// made one meanwhile, that one is given.
     ///
     /// # Errors
@@ -91,8 +92,11 @@ impl Admin {
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let written = options
-            .open(&self.key_file)
+        let written = self
+            .key_file
+            .parent()
+            .map_or(Ok(()), fs::create_dir_all)
+            .and_then(|()| options.open(&self.key_file))
             .and_then(|mut file| file.write_all(&key));
         match written {
             Ok(()) => Ok(key.to_vec()),
