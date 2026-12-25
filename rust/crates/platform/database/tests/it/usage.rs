@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.236529
-+ Revised: 	2026/12/25 14:35:55.236529
++ Revised: 	2026/12/25 22:37:53.124357
 */
 
 use std::collections::BTreeMap;
@@ -39,7 +39,7 @@ async fn calls_add_up_and_those_of_a_deleted_account_are_no_ones() {
         database.add_usage(&calls).await.expect("written");
     }
     let stats = "SELECT path || ' ' || coalesce(user_id::text, '-') || ' ' || count
-        FROM endpoint_stats ORDER BY 1";
+        FROM endpoint_stats ORDER BY user_id NULLS FIRST";
     assert_eq!(schema.lines(stats).await, ["/x/{id} - 8", "/x/{id} 1 4"]);
     let days = schema
         .lines("SELECT user_id || ' ' || count FROM request_days")

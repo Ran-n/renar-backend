@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.629164
-+ Revised: 	2026/12/25 19:45:12.017797
++ Revised: 	2026/12/25 22:37:53.049022
 */
 
 //! Who waits for an export. One is made at a time, those of premium accounts first and otherwise
 //! in the order they were asked for.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use renar_api_shared::{ApiError, App};
@@ -28,6 +28,8 @@ pub enum Live {
 
 #[derive(Debug, Default)]
 struct State {
+    /// Those whose request is being answered: not waiting yet, but nobody else may ask for them.
+    asking: HashSet<i32>,
     live: HashMap<i32, Live>,
     /// By turn: premium before the others, then by number.
     waiting: BTreeSet<(Turn, u64, i32)>,
@@ -45,7 +47,32 @@ enum Turn {
 #[derive(Debug, Default)]
 pub struct Exports(Mutex<State>);
 
+/// The one request for someone's export that is being answered, until it is dropped.
+#[derive(Debug)]
+pub struct Asking<'a> {
+    exports: &'a Exports,
+    user: i32,
+}
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.exports.state().asking.remove(&self.user);
+    }
+}
+
 impl Exports {
+    /// Has nobody else ask for someone's export meanwhile. None when it is under way already, or
+    /// another request for it is being answered.
+    pub fn ask(&self, user: i32) -> Option<Asking<'_>> {
+        let mut state = self.state();
+        let is_free = !state.live.contains_key(&user) && state.asking.insert(user);
+        // Made only when it holds: dropping one lets the next request in.
+        is_free.then(|| Asking {
+            exports: self,
+            user,
+        })
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -134,6 +161,19 @@ pub async fn finish(app: &App, (user, error): (i32, Option<&str>)) -> Result<boo
 #[cfg(test)]
 mod tests {
     use super::{Exports, Live, Turn};
+
+    #[test]
+    fn one_request_at_a_time_asks_for_an_export() {
+        let exports = Exports::default();
+        let first = exports.ask(1).expect("nobody else asks");
+        assert!(exports.ask(1).is_none(), "the first isn't answered yet");
+        assert!(exports.ask(2).is_some(), "another's");
+        drop(first);
+        let again = exports.ask(1).expect("the first gave up");
+        exports.add(1, Turn::Free);
+        drop(again);
+        assert!(exports.ask(1).is_none(), "it waits");
+    }
 
     #[test]
     fn premium_goes_first_and_the_rest_in_order() {

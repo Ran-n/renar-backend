@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.581391
-+ Revised: 	2026/12/25 19:45:13.912590
++ Revised: 	2026/12/25 22:37:53.086997
 */
 
 //! What an import of TV Time's makes of its lists, comments and rewatches.
@@ -134,7 +134,7 @@ async fn comments_come_in_with_the_answers_to_their_owners_own() {
     let written = "SELECT concat_ws(' ', own.text, 'to', coalesce(above.text, title), own.season,
         own.episode) FROM comments AS own LEFT JOIN comments AS above ON above.id = own.parent_id
         LEFT JOIN titles ON titles.id = own.title_id WHERE own.text NOT LIKE 'deep%'
-        ORDER BY own.text";
+        ORDER BY own.text COLLATE \"C\"";
     let kept = [
         "a start, with a comma to Dark",
         "an answer to a start, with a comma",

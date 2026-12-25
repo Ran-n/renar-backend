@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 22:13:11.588144
++ Revised: 	2026/12/25 22:37:52.974729
 -->
 
 # Changelog
@@ -76,6 +76,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
 
 ### Fixed
+- Of two requests for an export at the same moment, the Rust server takes one
 - The last admin who can sign in keeps the role and the account: a banned admin no longer counts as another one, on both servers
 - The settings page of the Rust server says which requests the development Turnstile keys answer, as the Python one does
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served

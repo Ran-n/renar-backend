@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.202944
-+ Revised: 	2026/12/25 21:08:14.312202
++ Revised: 	2026/12/25 22:37:53.012529
 */
 
 //! The routes of exports. Anyone may take their data along, also a banned account; premium only
@@ -97,9 +97,8 @@ fn wait_until(until: DateTime<Utc>, now: DateTime<Utc>) -> String {
 pub async fn ask(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in_even_banned(&call.asked).await?;
     let exports = call.app.memory::<Exports>();
-    if exports.live(account.id).is_some() {
-        return Err(IN_PROGRESS);
-    }
+    // Held until it waits: a second request in between would be taken as well.
+    let _asking = exports.ask(account.id).ok_or(IN_PROGRESS)?;
     let job = work.export_job(account.id).await?;
     if let Some(until) = ready_until(&call.app, (job.as_ref(), &account)).await {
         let wait = wait_until(until, Utc::now());
