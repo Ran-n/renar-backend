@@ -1,0 +1,94 @@
+{% extends "subpage.html" %}
+{% import "parts/badges.html" as badges %}
+{% import "parts/charts.html" as charts %}
+{% import "parts/measures.html" as measures %}
+{% macro tile(label, value) %}<div class="stat"><div class="stat-label">{{ label }}</div><div class="stat-value">{{ value }}</div></div>{% endmacro %}
+{% macro small(action, label) %}{% if allowed.to(action) %}<form method="post" action="{{ self.at(action) }}" style="display:contents"><button class="btn-sm" type="submit">{{ label }}</button></form>{% endif %}{% endmacro %}
+{% block log_out %}{% if can_log_out %}{% let root = frame.root %}{% include "parts/log_out.html" %}{% endif %}{% endblock %}
+{% block body %}
+    <div class="detail-head">
+      {% if let Some(hash) = user.avatar_hash %}<img class="detail-avatar" src="/images/{{ hash }}" alt="">{% else %}<span class="detail-avatar-fallback">{{ crate::html::first_letter(user.username) }}</span>{% endif %}
+      <div class="detail-id">
+        <div class="detail-name">{{ user.username }}{% call badges::role(role) %}{% endcall %}{% if user.banned %}<span class="pill">banned</span>{% endif %}{% if let Some(at) = user.deletion_requested_at %}<span class="pill" title="requested {{ at.format("%Y-%m-%d %H:%M") }}">pending deletion</span>{% endif %}{% if user.can_review %}<span class="pill">reviewer</span>{% endif %}{% call badges::standing(badges) %}{% endcall %}</div>
+        <div class="detail-email">
+          {% call badges::address(badges, user.email) %}{% endcall %}
+        </div>
+        <div class="detail-meta">
+          <div>Joined {{ crate::html::stamp(user.created_at) }}</div>
+          <div>Last login {{ crate::html::some_stamp(activity.last_login.as_ref()) }}</div>
+          <div>Last active {{ crate::html::some_stamp(user.last_active_at.as_ref()) }}</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="actions-grid" id="actions">
+    <div class="actions-card">
+      <div class="actions-title">Account actions</div>{% if allowed.to("/edit") %}
+      <form class="action-row" method="post" action="{{ self.at("/edit") }}">
+        <label for="edit-username">Username</label>
+        <input class="action-input" type="text" name="username" id="edit-username"
+               value="{{ user.username }}"
+               minlength="3" maxlength="50" required>
+        {% call measures::optional() %}{% endcall %}
+        <button class="btn-save" type="submit">Save</button>
+      </form>
+      <form class="action-row" method="post" action="{{ self.at("/edit") }}">
+        <label for="edit-email">Email</label>
+        <input class="action-input" type="email" name="email" id="edit-email"
+               value="{{ user.email }}" maxlength="255" required>
+        <button class="btn-save" type="submit">Save</button>
+      </form>{% endif %}{% if allowed.to("/password") %}
+      <form class="action-row" method="post" action="{{ self.at("/password") }}"
+            onsubmit="{{ crate::html::confirm("Set a new password for []?", user.username) }}">
+        <label for="edit-password">New password</label>
+        <input class="action-input" type="password" name="new_password" id="edit-password"
+               placeholder="at least 8 characters" minlength="8" maxlength="72" required>
+        <button class="btn-save" type="submit">Set password</button>
+      </form>{% endif %}
+      <div class="action-sep"></div>
+      <div class="action-danger">
+        {% call small("/reset-login-limit", "Reset sign-in rate limit") %}{% endcall %}
+        {% call small("/reset-onboarding", "Reset onboarding") %}{% endcall %}
+        {% if user.banned %}{% call small("/unban", "Unban") %}{% endcall %}{% else if allowed.to("/ban") %}<form method="post" action="{{ self.at("/ban") }}" style="display:contents" onsubmit="{{ crate::html::confirm("Ban []? They will be signed out, unable to log back in, and e-mailed the reason.", user.username) }}">{% call measures::required() %}{% endcall %}<button class="btn-sm" type="submit">Ban</button></form>{% endif %}
+        {% if user.deletion_requested_at.is_some() %}{% call small("/cancel-deletion", "Cancel pending deletion") %}{% endcall %}{% endif %}
+        {% if user.can_review %}{% if allowed.to("/unwhitelist-review") %}<form method="post" action="{{ self.at("/unwhitelist-review") }}" style="display:contents">{% call measures::optional() %}{% endcall %}<button class="btn-sm" type="submit">Remove from reviewer whitelist</button></form>{% endif %}{% else if allowed.to("/whitelist-review") %}<form method="post" action="{{ self.at("/whitelist-review") }}" style="display:contents"><button class="btn-sm btn-good" type="submit">Add to reviewer whitelist</button></form>{% endif %}{% if allowed.to("/delete") %}
+        <form method="post" action="{{ self.at("/delete") }}" style="display:contents"
+              onsubmit="{{ crate::html::confirm("Permanently delete [] and all their data?", user.username) }}">
+          {% call measures::optional() %}{% endcall %}
+          <button class="btn-sm btn-purge" type="submit">Delete account</button>
+        </form>{% endif %}
+      </div>
+    </div>
+    <div class="actions-card">
+      <div class="actions-title">Premium &amp; verification</div>
+      <div class="action-row">
+        <span class="action-label">Status</span>
+        <span style="font-size:.82rem;color:var(--text-2)">{{ premium }}</span>
+        {% if user.premium_until.is_some() && allowed.to("/premium/revoke") %}<form method="post" action="{{ self.at("/premium/revoke") }}" style="display:contents" onsubmit="{{ crate::html::confirm("Revoke premium for []?", user.username) }}"><button class="btn-sm" type="submit">Revoke premium</button></form>{% endif %}
+      </div>{% if allowed.to("/premium") %}
+      <form class="action-row" method="post" action="{{ self.at("/premium") }}">
+        <label for="grant-days">Grant days</label>
+        <input class="action-input" type="number" name="days" id="grant-days" min="1" placeholder="e.g. 30" required>
+        <button class="btn-save" type="submit">Grant</button>
+      </form>
+      <form class="action-row" method="post" action="{{ self.at("/premium") }}">
+        <label for="grant-until">Until date</label>
+        <input class="action-input" type="date" name="until_date" id="grant-until" required>
+        <button class="btn-save" type="submit">Set</button>
+      </form>
+      <form class="action-row" method="post" action="{{ self.at("/premium") }}"
+            onsubmit="{{ crate::html::confirm("Grant permanent premium to []?", user.username) }}">
+        <span class="action-label">Forever</span>
+        <input type="hidden" name="forever" value="1">
+        <button class="btn-save" type="submit">Grant forever</button>
+      </form>{% endif %}
+      <div class="action-sep"></div>
+      <div class="action-row">
+        <span class="action-label">Verified badge</span>
+        {% if user.verified %}{% if allowed.to("/unverify") %}<form method="post" action="{{ self.at("/unverify") }}" style="display:contents" onsubmit="{{ crate::html::confirm("Revoke verified badge for []?", user.username) }}"><button class="btn-sm" type="submit">Revoke verified</button></form>{% endif %}{% else %}{% if allowed.to("/verify") %}<form method="post" action="{{ self.at("/verify") }}" style="display:contents" onsubmit="{{ crate::html::confirm("Grant verified badge to []?", user.username) }}"><button class="btn-sm btn-good" type="submit">{% if user.verification_requested %}Approve verification{% else %}Grant verified{% endif %}</button></form>{% endif %}{% if user.verification_requested %}{% call small("/verify/deny", "Deny request") %}{% endcall %}{% endif %}{% endif %}
+      </div>
+    </div></div>
+
+    <div class="stats">{% call tile("Logins", activity.logins) %}{% endcall %}{% call tile("API requests", activity.requests) %}{% endcall %}{% call tile("Library items", activity.library_items) %}{% endcall %}{% call tile("Comments", activity.comments) %}{% endcall %}{% call tile("Favorites", activity.favorites) %}{% endcall %}{% call tile("Episodes watched", activity.episodes_watched) %}{% endcall %}</div>
+
+    <div class="charts-grid">{% for chart in daily %}{% call charts::daily(chart) %}{% endcall %}{% endfor %}{% for chart in rows %}{% call charts::rows(chart) %}{% endcall %}{% endfor %}</div>{% endblock %}

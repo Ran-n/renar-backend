@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:53.972502
-+ Revised: 	2026/12/25 17:50:53.972502
++ Revised: 	2026/12/25 18:34:04.730863
 */
 
 //! Accounts with a role in the panel.
@@ -113,18 +113,20 @@ impl Work {
     /// When the database fails.
     pub async fn is_role_holders(&mut self, what: Belonging, id: i64) -> Result<bool> {
         let find = match what {
-            Belonging::Account => "SELECT EXISTS (SELECT FROM admin_accounts WHERE user_id = $1)",
+            Belonging::Account => {
+                "SELECT EXISTS (SELECT FROM admin_accounts WHERE user_id = $1::bigint::integer)"
+            }
             Belonging::Comment => {
                 "SELECT EXISTS (SELECT FROM comments JOIN admin_accounts USING (user_id)
-                    WHERE comments.id = $1)"
+                    WHERE comments.id = $1::bigint::integer)"
             }
             Belonging::Review => {
                 "SELECT EXISTS (SELECT FROM reviews JOIN admin_accounts USING (user_id)
-                    WHERE reviews.id = $1)"
+                    WHERE reviews.id = $1::bigint::integer)"
             }
             Belonging::Decision => {
                 "SELECT EXISTS (SELECT FROM moderation_decisions JOIN admin_accounts USING (user_id)
-                    WHERE moderation_decisions.id = $1)"
+                    WHERE moderation_decisions.id = $1::bigint::integer)"
             }
         };
         let find = sqlx::query_scalar(find).bind(id);

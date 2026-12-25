@@ -1,0 +1,28 @@
+{% extends "document.html" %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Permanently banned IPs</h2>
+        <span class="pill">{{ bans.len() }} entries</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>IP</th><th>Reason</th><th>Banned</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for ban in bans %}
+        <tr>
+          <td class="td-label">{{ ban.ip }}</td>
+          <td class="td-email">{{ ban.reason }}</td>
+          <td class="td-ts">{{ crate::html::stamp(ban.created_at) }}</td>
+          <td><div class="td-actions">
+            <form method="post" action="{{ frame.root }}/bans/{{ ban.id }}/delete" onsubmit="{{ crate::html::confirm("Lift the permanent ban on []?", ban.ip) }}" style="display:contents">
+              <button class="btn-sm btn-purge" type="submit">Unban</button>
+            </form>
+          </div></td>
+        </tr>{% else %}<tr><td colspan="4" class="empty">No banned IPs</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

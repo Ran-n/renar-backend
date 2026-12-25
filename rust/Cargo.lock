@@ -1862,8 +1862,10 @@ dependencies = [
  "renar-api-shared",
  "renar-model-auth",
  "renar-model-guard",
+ "renar-outside-mail",
  "renar-platform-database",
  "serde_json",
+ "tokio",
  "tracing",
 ]
 

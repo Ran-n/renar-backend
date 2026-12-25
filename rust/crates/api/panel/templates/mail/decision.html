@@ -1,0 +1,16 @@
+<!doctype html>
+<html>
+  <body style="margin:0;padding:32px 16px;background:#282828;font-family:Verdana,Arial,sans-serif;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
+      <table role="presentation" width="560" cellpadding="0" cellspacing="0"
+             style="max-width:560px;background:#3c3836;border-radius:12px;">
+        <tr><td style="padding:28px 32px 0;">
+          <span style="font-size:22px;font-weight:bold;color:#fabd2f;">Renar</span>
+        </td></tr>
+        {% for part in parts %}{% if part.is_quote %}<tr><td style="padding:8px 32px 0;"><div style="border-left:3px solid #fabd2f;padding:8px 12px;color:#d5c4a1;font-size:14px;line-height:1.5;white-space:pre-wrap;">{{ part.text }}</div></td></tr>{% else %}<tr><td style="padding:12px 32px 0;color:#ebdbb2;font-size:15px;line-height:1.5;">{{ part.text }}</td></tr>{% endif %}{% endfor %}
+        <tr><td style="padding:8px 32px 28px;"></td></tr>
+      </table>
+    </td></tr></table>
+  </body>
+</html>
+

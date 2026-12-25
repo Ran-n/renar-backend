@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.316607
-+ Revised: 	2026/12/25 18:01:51.316607
++ Revised: 	2026/12/25 18:34:04.769675
 */
 
 //! Every account, for the panel's list of them.
@@ -98,7 +98,8 @@ impl Work {
                 (SELECT max(created_at) FROM login_events WHERE user_id = u.id) AS last_login,
                 (SELECT coalesce(sum(count), 0)::bigint FROM request_days WHERE user_id = u.id)
                     AS requests
-            FROM (SELECT * FROM users ORDER BY username LIMIT $1 OFFSET $2) u
+            FROM (SELECT * FROM users ORDER BY username
+                LIMIT $1 OFFSET $2::bigint::integer) u
             LEFT JOIN images i ON i.id = u.avatar_id
             LEFT JOIN admin_accounts a ON a.user_id = u.id";
         let list = sqlx::query_as(list).bind(limit).bind(offset);

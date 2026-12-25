@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 18:17:07.092246
++ Revised: 	2026/12/25 18:34:04.530738
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -28,7 +28,8 @@ pub struct Running {
     address: SocketAddr,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<std::io::Result<()>>,
-    folder: PathBuf,
+    /// Where its files are, those of `media` among them.
+    pub folder: PathBuf,
 }
 
 /// The settings of a test server, whose files are in `folder`.

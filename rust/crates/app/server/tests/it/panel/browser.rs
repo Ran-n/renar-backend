@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.161476
-+ Revised: 	2026/12/25 18:14:36.091047
++ Revised: 	2026/12/25 18:34:04.448200
 */
 
 //! A browser that keeps the panel's cookie, and the accounts it signs in to.
@@ -9,6 +9,7 @@
 use std::cell::RefCell;
 
 use chrono::Utc;
+use renar_api_shared::Outside;
 use renar_model_auth::current_code;
 
 use crate::around::nobody;
@@ -24,13 +25,18 @@ const ROLES: &str = "INSERT INTO admin_accounts (user_id, role, granted_at)
 
 /// A server with an admin, after `first` was run on its database.
 pub async fn server(first: &str) -> Running {
+    beside(nobody(), first).await
+}
+
+/// The same with other services outside it.
+pub async fn beside(outside: Outside, first: &str) -> Running {
     let first = format!("{ROLES} {first}");
     // Its own address isn't let off, as it is by itself, so that offences can be seen.
     let quiet = [
         ("ABUSE_GUARD_ENABLED", "false"),
         ("EXEMPT_IPS", r#"["192.0.2.1"]"#),
     ];
-    Running::with((nobody(), &first), &quiet).await
+    Running::with((outside, &first), &quiet).await
 }
 
 /// The code the authenticator shows, as if none had been used yet.

@@ -1,0 +1,59 @@
+{% extends "document.html" %}
+{% import "parts/badges.html" as badges %}
+{% macro total(label, id, value) %}<div class="stat"><div class="stat-label">{{ label }}</div><div class="stat-value" id="{{ id }}">{{ value }}</div></div>{% endmacro %}
+{% block body %}<div class="stats">{% call total("Users", "stat-users", totals.users) %}{% endcall %}{% call total("Media Items", "stat-items", totals.items) %}{% endcall %}{% call total("Episode Watches", "stat-watches", totals.watches) %}{% endcall %}{% call total("Comments", "stat-comments", totals.comments) %}{% endcall %}{% call total("Active Today", "stat-active-today", totals.active_today) %}{% endcall %}{% call total("Active (7d)", "stat-active-7d", totals.active_week) %}{% endcall %}{% call total("Hero on", "stat-home-hero", totals.home_hero_on) %}{% endcall %}{% call total("Opens on Home", "stat-home-launch", totals.home_on_launch_on) %}{% endcall %}{% call total("Bypassed Confirmation", "stat-bypassed-confirmation", totals.bypassed_confirmation) %}{% endcall %}</div>
+
+    <div class="card">
+      <div class="card-header">
+        {% let refresh = "Refresh users" %}{% include "parts/refresh.html" %}
+        <h2 class="card-title">Users</h2>
+        <span class="pill" id="pill-users">{{ totals.users }} registered</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table id="users-table">
+        <thead>
+          <tr>
+            <th data-col="0" data-type="text">User</th>
+            <th data-col="1" data-type="text">Email</th>
+            <th data-col="2" data-type="num">Items</th>
+            <th data-col="3" data-type="num">Comments</th>
+            <th data-col="4" data-type="num">Logins</th>
+            <th data-col="5" data-type="num">Requests</th>
+            <th data-col="6" data-type="text">Joined</th>
+            <th data-col="7" data-type="text">Last login</th>
+            <th data-col="8" data-type="text">Last active</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="users-tbody">
+          {% for row in rows %}{% let user = row.user %}{% let own = frame.root %}
+        <tr>
+          <td class="td-label"><div class="user-cell">{% if let Some(hash) = user.avatar_hash %}<img class="avatar" src="/images/{{ hash }}" alt="">{% else %}<span class="avatar-fallback">{{ crate::html::first_letter(user.username) }}</span>{% endif %}<span><a class="td-link" href="{{ own }}/users/{{ user.id }}">{{ user.username }}</a>{% call badges::role(user.role) %}{% endcall %}{% if user.banned %} <span class="pill" style="margin-left:.4rem">banned</span>{% endif %}{% call badges::standing(row.badges) %}{% endcall %}</span></div></td>
+          <td class="td-email">{% call badges::address(row.badges, user.email) %}{% endcall %}</td>
+          <td class="td-count">{{ user.items }}</td>
+          <td class="td-count">{% if user.comments > 0 %}<a class="td-link" href="{{ own }}/comments?user_id={{ user.id }}">{{ user.comments }}</a>{% else %}0{% endif %}</td>
+          <td class="td-count">{{ user.logins }}</td>
+          <td class="td-count">{{ user.requests }}</td>
+          {% for at in row.moments() %}<td class="td-ts" data-sort="{{ self::sortable(at.as_ref()) }}">{{ crate::html::some_stamp(at.as_ref()) }}</td>
+          {% endfor %}<td><div class="td-actions">
+            {% if user.banned %}<form method="post" action="{{ own }}/users/{{ user.id }}/unban" style="display:contents">
+              <button class="btn-sm" type="submit">Unban</button>
+            </form>{% else %}<a class="btn-sm btn-warn" href="{{ own }}/users/{{ user.id }}#actions">Ban&hellip;</a>{% endif %}
+            <a class="btn-sm btn-purge" href="{{ own }}/users/{{ user.id }}#actions">Delete&hellip;</a>
+          </div></td>
+        </tr>{% else %}<tr><td colspan="10" class="empty">No users</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>{% endblock %}
+{% block script %}
+  <script>
+{% include "js/table.js" %}
+    var resortUsers = bindSort(document.getElementById('users-table'));
+    function refreshTable() {
+      var stats = Array.from(document.querySelectorAll('.stat-value[id]'), function (el) { return el.id; });
+      return refreshParts(stats.concat('users-tbody', 'pill-users'), resortUsers);
+    }
+  </script>
+  {% if pages > 1 %}<div style="display:flex;gap:.5rem;justify-content:center;padding:1rem 0">{% if page > 1 %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page - 1 }}">&laquo; Prev</a>{% else %}<span class="admin-pill" style="opacity:.4">&laquo; Prev</span>{% endif %} <span>Page {{ page }} / {{ pages }}</span> {% if page < pages %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page + 1 }}">Next &raquo;</a>{% else %}<span class="admin-pill" style="opacity:.4">Next &raquo;</span>{% endif %}</div>{% endif %}
+{% endblock %}

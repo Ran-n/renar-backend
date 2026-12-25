@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:34:16.560546
++ Revised: 	2026/12/25 18:34:23.275447
 -->
 
 # Changelog
@@ -30,6 +30,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server can delete an account with everything of its, as the Python server does: a comment that others answered stays as an empty placeholder
 - The Rust server has the frame of the admin panel: signing in with a password and an authenticator code, sessions that end with a changed password or role, what each role may open, recovery codes, paired phones and the first page
 - An admin of the Rust server can lift the ban of an address with its strikes, and check a name against the ones held back after a deletion
+- The Rust server's panel lists the accounts and changes them: names, addresses, passwords, premium, the check mark, bans and deletion, which the last admin is kept from
+- The Rust server has moderation: comments, reports and banned addresses, a recorded decision with its reason for each measure, and the letters about it in the reader's language, which can be sent again when they failed
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else

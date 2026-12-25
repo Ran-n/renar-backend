@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:27:58.415941
-#+ Revised: 	2026/12/25 18:17:05.819837
+#+ Revised: 	2026/12/25 18:34:04.247520
 # ------------------------------------------------------------------------------
 
 [package]
@@ -26,9 +26,14 @@ renar-api-account.workspace = true
 renar-api-shared.workspace = true
 renar-model-auth.workspace = true
 renar-model-guard.workspace = true
+renar-outside-mail.workspace = true
 renar-platform-database.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

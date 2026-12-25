@@ -1,0 +1,26 @@
+{% extends "subpage.html" %}
+{% import "parts/measures.html" as measures %}
+{% import "parts/reports.html" as reports %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Reported users</h2>
+        <span class="pill">{{ users.len() }} reported</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>User</th><th>Reports</th><th>Latest reasons</th><th>Joined</th><th></th></tr></thead>
+        <tbody>{% for user in users %}
+        <tr>
+          <td class="td-label"><a class="td-link" href="{{ frame.root }}/users/{{ user.id }}">{{ user.username }}</a></td>
+          <td class="td-count">{% call reports::count(user.reports) %}{% endcall %}</td>
+          <td><div class="td-text">{% call reports::reasons(user.reasons) %}{% endcall %}</div></td>
+          <td class="td-ts">{{ crate::html::stamp(user.created_at) }}</td>
+          <td><div class="td-actions">{% if !(is_moderator && user.has_role) %}<form method="post" action="{{ frame.root }}/reported-users/{{ user.id }}/dismiss" style="display:contents">
+              {% call measures::dismissal() %}{% endcall %}
+              <button class="btn-sm" type="submit">Dismiss reports</button>
+            </form>{% endif %}</div></td>
+        </tr>{% else %}<tr><td colspan="5" class="empty">No reported users</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

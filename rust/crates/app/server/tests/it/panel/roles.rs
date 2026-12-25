@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.291070
-+ Revised: 	2026/12/25 18:05:47.291070
++ Revised: 	2026/12/25 18:34:04.489353
 */
 
 //! What each role may open: every route of the panel is in the table below, kept apart from the
@@ -28,6 +28,37 @@ const ROUTES: &[(&str, Open)] = &[
     ("POST /admin/devices/pair-code", Open::Both),
     ("POST /admin/devices/999/remove", Open::Both),
     ("POST /admin/devices/999/acknowledge", Open::Both),
+    ("GET /admin/users", Open::Both),
+    ("GET /admin/users/999", Open::Both),
+    ("GET /admin/users/999/endpoints", Open::Both),
+    ("GET /admin/users/999/library", Open::Both),
+    ("POST /admin/users/999/cancel-deletion", Open::Both),
+    ("POST /admin/users/999/verify", Open::Both),
+    ("POST /admin/users/999/unverify", Open::Both),
+    ("POST /admin/users/999/verify/deny", Open::Both),
+    ("POST /admin/users/999/reset-login-limit", Open::Both),
+    ("POST /admin/users/999/reset-onboarding", Open::Both),
+    ("POST /admin/users/999/ban", Open::Both),
+    ("POST /admin/users/999/unban", Open::Both),
+    ("POST /admin/users/999/whitelist-review", Open::Both),
+    ("POST /admin/users/999/unwhitelist-review", Open::Both),
+    ("GET /admin/comments", Open::Both),
+    ("POST /admin/comments/999/delete", Open::Both),
+    ("POST /admin/comments/999/dismiss-reports", Open::Both),
+    ("GET /admin/decisions", Open::Both),
+    ("POST /admin/decisions/999/resend", Open::Both),
+    ("GET /admin/reported-reviews", Open::Both),
+    ("POST /admin/reported-reviews/999/delete", Open::Both),
+    ("POST /admin/reported-reviews/999/dismiss", Open::Both),
+    ("GET /admin/reported-users", Open::Both),
+    ("POST /admin/reported-users/999/dismiss", Open::Both),
+    ("POST /admin/users/999/premium", Open::Admins),
+    ("POST /admin/users/999/premium/revoke", Open::Admins),
+    ("POST /admin/users/999/edit", Open::Admins),
+    ("POST /admin/users/999/password", Open::Admins),
+    ("POST /admin/users/999/delete", Open::Admins),
+    ("GET /admin/bans", Open::Admins),
+    ("POST /admin/bans/999/delete", Open::Admins),
 ];
 
 /// Every route but the steps of the sign-in, which are open to all.

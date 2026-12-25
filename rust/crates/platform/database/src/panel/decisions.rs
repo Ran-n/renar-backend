@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.208358
-+ Revised: 	2026/12/25 18:01:51.208358
++ Revised: 	2026/12/25 18:34:04.693185
 */
 
 //! Moderation decisions: what was done to whom, why, and whether they and the people who
@@ -244,7 +244,7 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn decision(&mut self, id: i64) -> Result<Option<Decision>> {
-        let find = sqlx::query_as(decisions!("WHERE id = $1")).bind(id);
+        let find = sqlx::query_as(decisions!("WHERE id = $1::bigint::integer")).bind(id);
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 

@@ -1,0 +1,18 @@
+  <div class="chart-tip" id="chart-tip"></div>
+  <script>
+    (function () {
+      var tip = document.getElementById('chart-tip');
+      if (!tip) return;
+      document.querySelectorAll('[data-tip]').forEach(function (el) {
+        el.addEventListener('mouseenter', function () {
+          tip.textContent = el.getAttribute('data-tip');
+          tip.style.display = 'block';
+        });
+        el.addEventListener('mousemove', function (e) {
+          tip.style.left = (e.clientX + 12) + 'px';
+          tip.style.top = (e.clientY + 12) + 'px';
+        });
+        el.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
+      });
+    })();
+  </script>

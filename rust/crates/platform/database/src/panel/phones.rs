@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:54.034336
-+ Revised: 	2026/12/25 17:50:54.034336
++ Revised: 	2026/12/25 18:34:04.809052
 */
 
 //! Phones paired with accounts that have a role.
@@ -110,7 +110,7 @@ impl Work {
     /// When the database fails.
     pub async fn acknowledge_phone(&mut self, user_id: i32, phone_id: i64) -> Result<bool> {
         let mark = "UPDATE admin_devices SET acknowledged_at = $3
-            WHERE id = $1 AND user_id = $2 AND acknowledged_at IS NULL";
+            WHERE id = $1::bigint::integer AND user_id = $2 AND acknowledged_at IS NULL";
         let mark = sqlx::query(mark).bind(phone_id).bind(user_id);
         let marked = mark.bind(Utc::now()).execute(&mut *self.0).await?;
         Ok(marked.rows_affected() == 1)
@@ -122,7 +122,8 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn remove_phone(&mut self, user_id: i32, phone_id: i64) -> Result<bool> {
-        let remove = "DELETE FROM admin_devices WHERE id = $1 AND user_id = $2";
+        let remove = "DELETE FROM admin_devices
+            WHERE id = $1::bigint::integer AND user_id = $2";
         let remove = sqlx::query(remove).bind(phone_id).bind(user_id);
         Ok(remove.execute(&mut *self.0).await?.rows_affected() == 1)
     }

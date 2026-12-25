@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/25 18:17:05.873741
++ Revised: 	2026/12/25 18:34:04.325687
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -10,11 +10,13 @@
 //! Every page and action passes one check of who asks and what their role may do ([`route`]).
 //! Whatever a person wrote is escaped, because the templates escape by default ([`html`]).
 
+mod charts;
 mod code_step;
 mod confirm;
 mod dashboard;
 mod enrol;
 mod html;
+mod moderation;
 mod next;
 mod one_use;
 mod pages;
@@ -28,6 +30,8 @@ mod security;
 mod session;
 mod sign_in;
 mod stop;
+mod target;
+mod users;
 
 use renar_api_shared::Route;
 
@@ -43,5 +47,7 @@ pub fn routes() -> Vec<Route> {
     routes.extend(security::routes());
     routes.extend(phones::routes());
     routes.extend(phone_sign_in::routes());
+    routes.extend(users::routes());
+    routes.extend(moderation::routes());
     routes
 }
