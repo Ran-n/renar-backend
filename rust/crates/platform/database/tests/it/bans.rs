@@ -1,0 +1,110 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:54.901873
++ Revised: 	2026/12/25 14:35:54.901873
+*/
+
+use chrono::{TimeDelta, Utc};
+use renar_platform_database::{Outcome, Strike, TaskState};
+
+use crate::{done, made, seeds};
+
+const IP: &str = "203.0.113.7";
+
+#[tokio::test]
+async fn each_offence_is_punished_twice_as_long_until_the_last() {
+    let (schema, database) = made().await;
+    let limits = database
+        .site_settings(&seeds(&[]))
+        .await
+        .expect("settings")
+        .limits;
+    let mut minutes = Vec::new();
+    for count in 1..=5 {
+        let strike = database
+            .strike(IP, "a\0b", &limits)
+            .await
+            .expect("a strike");
+        assert_eq!(strike.count, count);
+        minutes.push(
+            strike
+                .until
+                .map(|until| (until - Utc::now()).num_minutes() + 1),
+        );
+    }
+    assert_eq!(minutes, [Some(60), Some(120), Some(240), Some(480), None]);
+    assert_eq!(schema.lines("SELECT reason FROM strikes").await, ["ab"]);
+    schema
+        .run("UPDATE strikes SET last_offense_at = now() - interval '25 hours'")
+        .await;
+    let forgiven = database
+        .strike(IP, &"x".repeat(300), &limits)
+        .await
+        .expect("a strike");
+    assert!(matches!(
+        forgiven,
+        Strike {
+            count: 1,
+            until: Some(_)
+        }
+    ));
+    let bans = database.temporary_bans(Utc::now()).await.expect("bans");
+    assert_eq!(bans.len(), 1);
+    let later = Utc::now() + TimeDelta::days(1);
+    assert_eq!(database.forget_strikes(later).await.expect("forgotten"), 1);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn a_ban_for_good_is_stored_once() {
+    let (schema, database) = made().await;
+    for reason in ["first", "second"] {
+        database.ban_ip(IP, reason).await.expect("a ban");
+    }
+    assert_eq!(database.banned_ips().await.expect("bans"), [IP]);
+    assert_eq!(
+        schema.lines("SELECT reason FROM banned_ips").await,
+        ["first"]
+    );
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn a_chore_keeps_what_the_admin_chose_when_it_is_recorded() {
+    let (schema, database) = made().await;
+    let state = || async {
+        database
+            .task_state("strike_cleanup")
+            .await
+            .expect("a state")
+    };
+    assert_eq!(
+        state().await,
+        TaskState {
+            enabled: true,
+            interval_minutes: None
+        }
+    );
+    let row = "INSERT INTO periodic_task_runs (task_key, enabled, interval_minutes)
+        VALUES ('strike_cleanup', false, 5)";
+    schema.run(row).await;
+    let run = Outcome {
+        started: Utc::now(),
+        status: "ok",
+        detail: "3 strikes dropped".into(),
+    };
+    database
+        .record_run("strike_cleanup", &run)
+        .await
+        .expect("recorded");
+    assert_eq!(
+        state().await,
+        TaskState {
+            enabled: false,
+            interval_minutes: Some(5)
+        }
+    );
+    let recorded = "SELECT last_status || ' ' || last_detail FROM periodic_task_runs";
+    assert_eq!(schema.lines(recorded).await, ["ok 3 strikes dropped"]);
+    done((schema, database)).await;
+}

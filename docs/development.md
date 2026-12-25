@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/25 12:20:03.693557
++ Revised: 	2026/12/25 14:35:57.407865
 -->
 
 # Development guide
@@ -30,6 +30,7 @@ folder, so clone both side by side.
 | `src/renar_backend/` | The server: `routers/` (the routes), `catalog/`, `tmdb/`, `openlibrary/`, `wikidata/` and `tvdb/` (titles and where they come from), `media/`, `social/`, `badges/`, `moderation/`, `users/`, and one `*_cli.py` per group of server commands |
 | `src/renar_backend/models.py` | The database tables |
 | `alembic/versions/` | The migrations; they own the schema |
+| `rust/` | The Rust server being ported from `src/`; see [rust-server.md](rust-server.md) |
 | `tests/` | The suite; `tests/integration/` starts a real server |
 | `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units |
 | `docs/` | These documents, and the legal texts users accept |
@@ -76,6 +77,11 @@ applies the new version. `tests/test_migrations.py` replays every
 migration on an empty schema and fails if the result differs from the
 models or from the triggers `create_all()` installs.
 
+The Rust server makes the same schema from one file. After adding a migration,
+write that file again (`uv run python rust/scripts/baseline.py`, then
+`metadata -m` on it) and put the new revision in `BASELINE`
+(`rust/crates/platform/database/src/schema.rs`); a test fails until both are done.
+
 ## Tests
 
 `scripts/ci.sh` must pass before a push to `master`. On the maintainer's PC a git
@@ -87,7 +93,8 @@ bash scripts/ci.sh         # format, lint and the default test run without tests
 bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
 ```
 
-Format, lint and the size limits run first, and a failure there ends the run.
+Format, lint and the size limits run first, then the Rust server's lint and tests,
+and a failure in either ends the run. It needs a Rust toolchain (1.95 or newer).
 The whole default run took 54 minutes on the dev PC while other builds kept it
 busy, so its slowest group, the tests of single migrations, runs only in `full`;
 without them it takes about 45 minutes, with three workers.

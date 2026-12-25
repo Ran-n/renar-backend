@@ -1,0 +1,21 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 14:35:56.310433
+#+ Revised: 	2026/12/25 14:35:56.310433
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-test-database"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+renar-platform-settings.workspace = true
+sqlx.workspace = true
+
+[lints]
+workspace = true

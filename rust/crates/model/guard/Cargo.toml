@@ -1,0 +1,21 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 14:35:53.053191
+#+ Revised: 	2026/12/25 14:35:53.053191
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-model-guard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+renar-model-auth.workspace = true
+
+[lints]
+workspace = true

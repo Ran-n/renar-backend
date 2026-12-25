@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 13:30:58.253707
-+ Revised: 	2026/12/23 17:53:36.541079
++ Revised: 	2026/12/25 14:35:57.349391
 -->
 
 # Docs
@@ -11,6 +11,9 @@
 - [user-guide.md](user-guide.md) — installing, updating, backing up and
   administering a server, with every server command.
 - [development.md](development.md) — setting up, testing and releasing.
+- [rust-server.md](rust-server.md) — the Rust server that will replace the
+  Python one: what it does already, how it is laid out and how the two are
+  kept the same.
 - [api.md](api.md) — every endpoint.
 - [environment-variables.md](environment-variables.md) — what every `.env`
   setting does, grouped by area (core, external APIs, storage, admin,

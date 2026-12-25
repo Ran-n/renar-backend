@@ -2,12 +2,12 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/24 19:54:02.422624
+#+ Revised: 	2026/12/25 14:35:57.437272
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
 #
-#   scripts/ci.sh        lint and the default test run, without the tests of single migrations
+#   scripts/ci.sh        lint, the Rust server's tests and the default test run, without the tests of single migrations
 #   scripts/ci.sh full   before a release: lint, every test under the 100% coverage gate, the timing tests alone,
 #                        then the security scan (needs the network)
 #
@@ -57,7 +57,14 @@ fi
 check format uv run --no-sync ruff format --check
 check lint uv run --no-sync ruff check
 check "size limits" uv run --no-sync pytest -q tests/test_code_limits.py
+check "Rust format" cargo fmt --manifest-path rust/Cargo.toml --all --check
 if ((failed)); then # seconds so far: the long run would only repeat the refusal
+    printf '%s\n' "== results" "${results[@]}"
+    exit 1
+fi
+check "Rust lint" cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
+check "Rust tests" cargo test --manifest-path rust/Cargo.toml --workspace --locked
+if ((failed)); then
     printf '%s\n' "== results" "${results[@]}"
     exit 1
 fi
@@ -67,6 +74,7 @@ if [[ "$mode" == quick ]]; then
     # Left out is the slowest group. tests/test_migrations.py stays: it replays every migration and compares the result with the models.
     check tests uv run --no-sync pytest -q -x --maxschedchunk 4 -n "$workers" --ignore-glob='*/test_migration_*.py'
 else
+    check "Rust baseline schema" uv run --no-sync python rust/scripts/baseline.py check
     check "tests with coverage" uv run --no-sync pytest -q -m "not security and not timing" --cov -n "$workers"
     check timing uv run --no-sync pytest -q -m timing -n 0
     check security uv run --no-sync pytest -q -m security

@@ -1,0 +1,146 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:53.195090
++ Revised: 	2026/12/25 14:35:53.195090
+*/
+
+//! How many wrong passwords and codes a name gets.
+//!
+//! Two budgets: one per name and address, which refuses, so guessing at one account from one
+//! place stops while its owner signs in from another; and one per name whatever the address,
+//! much higher. For a password that one only slows wrong answers, so nobody can lock an owner
+//! out; for a guess at a secret already proven (an authenticator code) it refuses too.
+
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use chrono::{DateTime, Utc};
+use renar_model_auth::username_key;
+
+use crate::Limits;
+use crate::limits::over;
+use crate::window::{Hits, Windows, wait_s};
+
+/// What attempts are counted against.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Subject {
+    /// What someone typed, whether or not an account answers to it.
+    Typed(String),
+    /// Signing in to an account, however it was named.
+    Login(i32),
+    /// An account's authenticator codes, wherever they are asked for.
+    AuthenticatorCode(i32),
+}
+
+impl Subject {
+    /// A typed name or address; every spelling of one name counts as the same.
+    #[must_use]
+    pub fn typed(name: &str) -> Self {
+        Self::Typed(username_key(name))
+    }
+}
+
+/// One counted guess, which [`Budgets::refund`] takes back.
+#[derive(Debug, Clone)]
+pub struct Guess {
+    /// What it was counted against.
+    pub subject: Subject,
+    /// Where it came from.
+    pub ip: String,
+    at: DateTime<Utc>,
+}
+
+#[derive(Default)]
+struct Failures {
+    from_address: Windows<(Subject, String)>,
+    from_anywhere: Windows<Subject>,
+}
+
+/// The attempts counted so far. A right password or code forgets them.
+#[derive(Default)]
+pub struct Budgets(Mutex<Failures>);
+
+impl Budgets {
+    fn failures(&self) -> MutexGuard<'_, Failures> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts one attempt, before it is checked, so attempts sent together can't all slip by.
+    ///
+    /// # Errors
+    ///
+    /// The seconds to wait, when a budget is spent; nothing is counted then.
+    pub fn reserve(
+        &self,
+        guess: (Subject, &str),
+        limits: &Limits,
+        now: DateTime<Utc>,
+    ) -> Result<Guess, i64> {
+        let (subject, ip) = guess;
+        let window = limits.login_window();
+        let spent = |hits: &Hits, limit| {
+            hits.front()
+                .filter(|_| over(hits.len() + 1, limit))
+                .copied()
+        };
+        let mut failures = self.failures();
+        let Failures {
+            from_address,
+            from_anywhere,
+        } = &mut *failures;
+        let here = from_address.within((subject.clone(), ip.to_owned()), window, now);
+        let anywhere = from_anywhere.within(subject.clone(), window, now);
+        let everywhere = matches!(subject, Subject::AuthenticatorCode(_))
+            .then(|| spent(anywhere, limits.login_backoff_account_threshold))
+            .flatten();
+        if let Some(first) = spent(here, limits.login_backoff_threshold).or(everywhere) {
+            return Err(wait_s(first, window, now));
+        }
+        here.push_back(now);
+        anywhere.push_back(now);
+        Ok(Guess {
+            subject,
+            ip: ip.to_owned(),
+            at: now,
+        })
+    }
+
+    /// Gives back a guess that proved the secret but can't count twice; earlier ones stay.
+    pub fn refund(&self, guess: &Guess) {
+        let mut failures = self.failures();
+        let Failures {
+            from_address,
+            from_anywhere,
+        } = &mut *failures;
+        let here = from_address.known(&(guess.subject.clone(), guess.ip.clone()));
+        for hits in here.into_iter().chain(from_anywhere.known(&guess.subject)) {
+            if let Some(place) = hits.iter().position(|hit| *hit == guess.at) {
+                hits.remove(place);
+            }
+        }
+    }
+
+    /// Whether wrong answers for the subject are to be slowed: too many came, from anywhere.
+    pub fn is_over_ceiling(&self, subject: &Subject, limits: &Limits, now: DateTime<Utc>) -> bool {
+        let mut failures = self.failures();
+        let hits = failures
+            .from_anywhere
+            .within(subject.clone(), limits.login_window(), now);
+        over(hits.len() + 1, limits.login_backoff_account_threshold)
+    }
+
+    /// Forgets the attempts on a subject after a right answer from `ip`.
+    pub fn clear(&self, subject: &Subject, ip: &str) {
+        let mut failures = self.failures();
+        failures
+            .from_address
+            .forget(&(subject.clone(), ip.to_owned()));
+        failures.from_anywhere.forget(subject);
+    }
+
+    /// Forgets what no longer counts once there is much of it.
+    pub fn sweep(&self, limits: &Limits, now: DateTime<Utc>) {
+        let mut failures = self.failures();
+        failures.from_address.sweep(limits.login_window(), now);
+        failures.from_anywhere.sweep(limits.login_window(), now);
+    }
+}

@@ -1,0 +1,1328 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "GET",
+   "path": "/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "69"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"0.32.0\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/favicon.ico",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "public, max-age=86400"
+     ],
+     [
+      "content-length",
+      "12545"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "image/x-icon"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "blake3:62ca1048799afb6b01ed1cba9efb1dc01d7566d5c10980ec227c097e9f9a93bc"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/breren-logo.svg",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "public, max-age=86400"
+     ],
+     [
+      "content-length",
+      "2620"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "image/svg+xml"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "blake3:b3f8fe54797789c8e5057ea1e8b459537d0143c5e5118ed09fae1890fd013341"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/robots.txt",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/nope",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "HEAD",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "DELETE",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "http://renar.test/health"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health/?a=b%20c",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "http://renar.test/health?a=b%20c"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/healt%68",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health%2F",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "http://renar.test/health"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "//health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/docs",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/openapi.json",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/nope/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/?x=1",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "69"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"0.32.0\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "http://renar.test/auth/me"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/login",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "POST"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "PUT",
+   "path": "/auth/me",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "PUT",
+   "path": "/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/robots.txt",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "47"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "User-agent: *\nDisallow: /internal/\nDisallow: /\n"
+   }
+  },
+  {
+   "method": "HEAD",
+   "path": "/robots.txt",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "47"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "Content-Length": "20971521",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": null,
+   "answer": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "35"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Request body too large\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {
+    "Content-Length": "20971521"
+   },
+   "body": null,
+   "answer": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "35"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Request body too large\"}"
+   }
+  }
+ ]
+}

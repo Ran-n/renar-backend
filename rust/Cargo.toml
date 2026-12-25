@@ -1,0 +1,83 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 14:35:48.771487
+#+ Revised: 	2026/12/25 14:35:48.771487
+# ------------------------------------------------------------------------------
+
+# Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
+[workspace]
+resolver = "3"
+members = ["crates/*/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+authors = ["Ran#"]
+license-file = "../LICENSE"
+publish = false
+
+[workspace.dependencies]
+renar-model-auth = { path = "crates/model/auth" }
+renar-model-guard = { path = "crates/model/guard" }
+renar-platform-database = { path = "crates/platform/database" }
+renar-platform-logging = { path = "crates/platform/logging" }
+renar-platform-settings = { path = "crates/platform/settings" }
+renar-api-shared = { path = "crates/api/shared" }
+renar-api-service = { path = "crates/api/service" }
+renar-api-account = { path = "crates/api/account" }
+renar-test-database = { path = "crates/tools/test-database" }
+aes-gcm = "0.11"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+bcrypt = "0.19"
+blake3 = "1.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
+data-encoding = "2.11"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+hmac = "0.13"
+http-body-util = "0.1"
+multer = "3.1"
+percent-encoding = "2.3"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha1 = "0.11"
+sha2 = "0.11"
+sqlx = { version = "0.9", default-features = false, features = ["chrono", "derive", "json", "postgres", "runtime-tokio"] }
+subtle = "2.6"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", default-features = false, features = ["util"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "std"] }
+# Exactly this one: it knows Unicode 16.0, as the Python server does. A newer one would change what stored names mean.
+unicode-normalization = "=0.1.24"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+too_many_lines = "warn"
+too_many_arguments = "warn"
+excessive_nesting = "warn"
+fn_params_excessive_bools = "warn"
+struct_excessive_bools = "warn"
+mod_module_files = "warn"
+
+# A password hash is slow on purpose; unoptimised it would take the tests seconds each.
+[profile.dev.package.bcrypt]
+opt-level = 3
+
+[profile.dev.package.blowfish]
+opt-level = 3
+
+# One test folds every character there is.
+[profile.dev.package.unicode-normalization]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

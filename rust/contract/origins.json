@@ -1,0 +1,986 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {
+    "Origin": "http://localhost:8550"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {
+    "Origin": "https://elsewhere.example.com"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Cookie": "a=b"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/nope",
+   "headers": {
+    "Origin": "http://localhost:8550"
+   },
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Access-Control-Request-Method": "GET"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "2"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "OK"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Access-Control-Request-Method": "DELETE",
+    "Access-Control-Request-Headers": "authorization, X-UTC-Offset"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "2"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "OK"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "https://elsewhere.example.com",
+    "Access-Control-Request-Method": "GET"
+   },
+   "body": null,
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "Disallowed CORS origin"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Access-Control-Request-Method": "HEAD"
+   },
+   "body": null,
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "Disallowed CORS method"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Access-Control-Request-Method": "GET",
+    "Access-Control-Request-Headers": "x-other"
+   },
+   "body": null,
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "23"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "Disallowed CORS headers"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "https://elsewhere.example.com",
+    "Access-Control-Request-Method": "TRACE",
+    "Access-Control-Request-Headers": "x-other"
+   },
+   "body": null,
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "39"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "Disallowed CORS origin, method, headers"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/auth/me",
+   "headers": {
+    "Origin": "http://localhost:8550",
+    "Access-Control-Request-Method": "GET",
+    "Access-Control-Request-Private-Network": "true"
+   },
+   "body": null,
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-headers",
+      "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset"
+     ],
+     [
+      "access-control-allow-methods",
+      "GET, POST, PUT, PATCH, DELETE"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-max-age",
+      "600"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "text/plain; charset=utf-8"
+     ],
+     [
+      "vary",
+      "Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network"
+     ]
+    ],
+    "body": "Disallowed CORS private-network"
+   }
+  },
+  {
+   "method": "OPTIONS",
+   "path": "/health",
+   "headers": {
+    "Origin": "http://localhost:8550"
+   },
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "http://localhost:8550"
+   },
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "https://elsewhere.example.com"
+   },
+   "body": null,
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "vary",
+      "Origin"
+     ]
+    ],
+    "body": "{\"detail\":\"Origin not allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "null"
+   },
+   "body": null,
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "vary",
+      "Origin"
+     ]
+    ],
+    "body": "{\"detail\":\"Origin not allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "http://renar.test"
+   },
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "https://renar.test"
+   },
+   "body": null,
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "vary",
+      "Origin"
+     ]
+    ],
+    "body": "{\"detail\":\"Origin not allowed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/health",
+   "headers": {
+    "Origin": "https://renar.test",
+    "X-Forwarded-Proto": "https"
+   },
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health/",
+   "headers": {
+    "X-Forwarded-Proto": "https"
+   },
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "https://renar.test/health"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/admin/x",
+   "headers": {
+    "Origin": "http://localhost:8550"
+   },
+   "body": null,
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "access-control-allow-credentials",
+      "true"
+     ],
+     [
+      "access-control-allow-origin",
+      "http://localhost:8550"
+     ],
+     [
+      "access-control-expose-headers",
+      "X-Page-Size, X-Catalog-Partial"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "vary",
+      "Origin"
+     ]
+    ],
+    "body": "{\"detail\":\"Origin not allowed\"}"
+   }
+  }
+ ]
+}

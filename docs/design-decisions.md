@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 21:54:52.412750
++ Revised: 	2026/12/25 14:35:57.378416
 -->
 
 # Design decisions
@@ -5178,3 +5178,40 @@ as a value. `background_tasks.add_task(f, a, b, c, d)`, `asyncio.to_thread(f, â€
 function (`lambda *a: None`) has to take `**kwargs` too. Missing one only shows up as a `TypeError` when the
 background task runs.
 
+## The Rust server
+
+Its own document is [rust-server.md](rust-server.md); these are the choices behind it.
+
+### Recorded answers are the contract (decided 2026-12-25)
+
+The Rust server must answer like the Python one, bugs that clients can see included, because the apps people have
+installed read those answers. So nothing is ported from reading alone: `rust/scripts/contract.py` asks a real Python
+server and writes down what it says, and the Rust tests ask the same and compare status, headers, body and what the
+database holds afterwards. A route area is ported by recording it first. The alternative, one test suite run against
+both servers over HTTP, would keep the Python server needed for every test run.
+
+### One baseline schema, and alembic's version table (decided 2026-12-25)
+
+An empty database gets `baseline.sql`, a dump of what the migrations make, and alembic's own version table with
+the head's revision. A database at that revision is recognised and nothing in it is touched; any other is refused with
+both revisions named. While both servers exist, alembic stays the only one that changes a schema: either server can be
+stopped and the other started on the same database. sqlx's own migrations start when the Python server is gone.
+
+### No repository traits (decided 2026-12-25)
+
+`renar-platform-database` has concrete methods with the SQL beside them, and the routes call them. A trait per
+repository would have one implementation, and its fakes would hide exactly what goes wrong: constraints, locks, column
+widths. Tests use a real PostgreSQL schema each, which takes a fraction of a second to make.
+
+### Its own router and CORS (decided 2026-12-25)
+
+axum serves the connections, but the choice of route is Renar's own (`routes.rs`, 100 lines): the first that fits wins,
+a wrong method names only that route's method, `HEAD` isn't `GET`, and a missing or extra slash at the end redirects.
+axum's router answers each of those differently, and so does tower-http's CORS layer with a preflight that fails.
+
+### Usernames are folded with Unicode 16.0 (decided 2026-12-25)
+
+`users.username_key` is stored, so what a name folds to may not change with a library. `unicode-normalization` is
+pinned to the version that knows Unicode 16.0, and case folding comes from a table written by the Python that made the
+stored keys. A test folds every character there is and compares with Python. Moving to a newer Unicode needs a
+migration that makes the keys again, as `username_key.py` says.

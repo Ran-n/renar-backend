@@ -1,0 +1,1756 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.2",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_long&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=++SEED_Plain%40Example.COM+%09&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=+Seed_Pl%D0%B0in+&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.5",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.6",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=correct+horse+1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.7",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed%00plain&password=correct+horse+1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.8",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct%00horse",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.9",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.10",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_broken&password=correct+horse+1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.11",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_banned&password=correct+horse+1",
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "41"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"This account has been banned\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.12",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_fresh&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.13",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_late&password=correct+horse+1",
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "32"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"email_not_confirmed\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.14",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_leaving&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.15",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_code&password=correct+horse+1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"code_required\",\"challenge\":\"<token>\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.16",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_role&password=correct+horse+1",
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"authenticator_required\",\"challenge\":\"<token>\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.17",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_banned&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "query": "SELECT coalesce(deletion_requested_at::text, 'kept') FROM users WHERE username = 'seed_leaving'",
+   "answer": [
+    "kept"
+   ]
+  },
+  {
+   "query": "SELECT u.username || ' ' || count(*) FROM login_events e JOIN users u ON u.id = e.user_id GROUP BY u.username ORDER BY u.username",
+   "answer": [
+    "seed_fresh 1",
+    "seed_leaving 1",
+    "seed_long 1",
+    "seed_plain 3"
+   ]
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.18",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.19",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "93"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.20",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "password=x",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "93"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.21",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=&password=",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.22",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username&password",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.23",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=password&username=seed_plain&password=correct+horse+1&scope=a+b&client_id=c&client_secret=d",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.24",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=other&username=seed_plain&password=x",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "171"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"string_pattern_mismatch\",\"loc\":[\"body\",\"grant_type\"],\"msg\":\"String should match pattern '^password$'\",\"input\":\"other\",\"ctx\":{\"pattern\":\"^password$\"}}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.25",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=other",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "333"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"string_pattern_mismatch\",\"loc\":[\"body\",\"grant_type\"],\"msg\":\"String should match pattern '^password$'\",\"input\":\"other\",\"ctx\":{\"pattern\":\"^password$\"}},{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.26",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "grant_type=&username=seed_plain&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.27",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain;password=correct+horse+1",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "93"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.28",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody&username=seed_plain&password=x&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.29",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=%zz%4",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.30",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_pl%FFain&password=x",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.31",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=sëed&password=x",
+   "encoding": "latin-1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.32"
+   },
+   "body": null,
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.33"
+   },
+   "body": "username=seed_plain&password=x",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.34",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"username\": \"a\"}",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login?username=seed_plain&password=x",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.35"
+   },
+   "body": null,
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.36",
+    "Content-Type": "multipart/form-data; boundary=xyz"
+   },
+   "body": "--xyz\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\nseed_plain\r\n--xyz\r\nContent-Disposition: form-data; name=\"password\"\r\n\r\ncorrect horse 1\r\n--xyz--\r\n",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.37",
+    "Content-Type": "multipart/form-data; boundary=xyz"
+   },
+   "body": "--xyz\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\n\r\n--xyz--\r\n",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "174"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"username\"],\"msg\":\"Field required\",\"input\":null},{\"type\":\"missing\",\"loc\":[\"body\",\"password\"],\"msg\":\"Field required\",\"input\":null}]}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.38",
+    "Content-Type": "multipart/form-data"
+   },
+   "body": "--xyz\r\nContent-Disposition: form-data; name=\"username\"\r\n\r\na\r\n--xyz--\r\n",
+   "answer": {
+    "status": 400,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Missing boundary in multipart.\"}"
+   }
+  }
+ ]
+}

@@ -1,0 +1,768 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.115",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "keep": {
+    "plain": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.116",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "821"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "821"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "821"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "method": "PUT",
+   "path": "/auth/me",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Method Not Allowed\"}"
+   }
+  },
+  {
+   "method": "HEAD",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 405,
+    "headers": [
+     [
+      "allow",
+      "GET"
+     ],
+     [
+      "content-length",
+      "31"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "69"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; img-src 'self'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\",\"message\":\"Connection to Renar OK\",\"version\":\"0.32.0\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/health",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "15"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"status\":\"ok\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/nope",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me/",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 307,
+    "headers": [
+     [
+      "content-length",
+      "0"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "location",
+      "http://renar.test/auth/me"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": ""
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/breren-logo.svg",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "cache-control",
+      "public, max-age=86400"
+     ],
+     [
+      "content-length",
+      "2620"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "image/svg+xml"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "blake3:b3f8fe54797789c8e5057ea1e8b459537d0143c5e5118ed09fae1890fd013341"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/admin/x",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 404,
+    "headers": [
+     [
+      "cache-control",
+      "no-transform"
+     ],
+     [
+      "content-length",
+      "22"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "same-origin"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not Found\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "Content-Length": "20971521"
+   },
+   "body": null,
+   "answer": {
+    "status": 413,
+    "headers": [
+     [
+      "content-length",
+      "35"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Request body too large\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.117",
+    "Content-Type": "application/json"
+   },
+   "body": "{}",
+   "answer": {
+    "status": 422,
+    "headers": [
+     [
+      "content-length",
+      "167"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":[{\"type\":\"missing\",\"loc\":[\"body\",\"challenge\"],\"msg\":\"Field required\",\"input\":{}},{\"type\":\"missing\",\"loc\":[\"body\",\"code\"],\"msg\":\"Field required\",\"input\":{}}]}"
+   }
+  },
+  {
+   "wait": 7
+  },
+  {
+   "query": "SELECT s.method || ' ' || s.path || ' ' || coalesce(u.username, '-') || ' ' || s.count FROM endpoint_stats s LEFT JOIN users u ON u.id = s.user_id ORDER BY 1",
+   "answer": [
+    "GET /auth/me - 1",
+    "GET /auth/me seed_plain 3",
+    "GET /breren-logo.svg - 1",
+    "HEAD /auth/me seed_plain 1",
+    "POST /auth/login - 2",
+    "POST /auth/login/code - 1",
+    "PUT /auth/me - 1"
+   ]
+  },
+  {
+   "query": "SELECT u.username || ' ' || d.count FROM request_days d JOIN users u ON u.id = d.user_id",
+   "answer": [
+    "seed_plain 4"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,79 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:51.722503
++ Revised: 	2026/12/25 14:35:51.722503
+*/
+
+//! What must be right before the server answers anyone.
+
+use renar_api_shared::{App, Options, load_site_settings};
+use renar_platform_database::{ConnectError, Database, Failure, Prepared, SchemaError};
+use renar_platform_settings::Settings;
+
+use crate::version;
+
+/// Why the server doesn't start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// Anyone could make a sign-in.
+    #[error("{0}: make one with `openssl rand -base64 48`")]
+    ForgeableKey(String),
+    /// The environment still names the panel's old shared login.
+    #[error("{0}")]
+    LeftoverLogin(String),
+    /// No database can be at that address.
+    #[error(transparent)]
+    Address(#[from] ConnectError),
+    /// The database isn't one this server knows.
+    #[error(transparent)]
+    Schema(#[from] SchemaError),
+    /// The database failed.
+    #[error("the database failed: {0}")]
+    Database(#[from] Failure),
+}
+
+/// Checks the settings and the database, and puts the server's parts together. An empty database
+/// gets its tables; one with today's schema is left as it is.
+///
+/// # Errors
+///
+/// [`StartError`], whose text is for whoever starts the server.
+pub async fn prepare(settings: Settings) -> Result<App, StartError> {
+    if let Some(problem) = settings.forgeable_key() {
+        return Err(StartError::ForgeableKey(problem));
+    }
+    let database = Database::new(&settings.database_url, settings.database_limits)?;
+    match database.prepare().await? {
+        Prepared::Created => tracing::warn!("the database was empty: its tables were made"),
+        Prepared::Recognised => tracing::info!("the database has the schema this server knows"),
+    }
+    refuse_leftover_login(&settings, &database).await?;
+    let app = App::new(Options {
+        settings,
+        database,
+        version: version(),
+    });
+    load_site_settings(&app).await?;
+    Ok(app)
+}
+
+/// The panel once had one shared login. Its lines in the environment mean someone still counts on
+/// it; without an admin account yet, deleting them first would lock the owner out.
+async fn refuse_leftover_login(settings: &Settings, db: &Database) -> Result<(), StartError> {
+    if settings.admin.leftover_login.is_empty() {
+        return Ok(());
+    }
+    let named = settings.admin.leftover_login.join(", ");
+    let problem = if db.begin().await?.has_admin().await? {
+        format!(
+            "{named} in .env: the shared admin login is gone and is no longer read; delete these lines"
+        )
+    } else {
+        format!(
+            "{named} in .env: the shared admin login is gone. First give your own account the \
+             admin role (uv run admin-grant <username> admin), then delete these lines and start \
+             the server again"
+        )
+    };
+    Err(StartError::LeftoverLogin(problem))
+}

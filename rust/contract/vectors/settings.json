@@ -1,0 +1,2796 @@
+[
+ {
+  "env": {},
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "SECRET_KEY": "",
+   "ADMIN_PATH": "/panel/",
+   "PROD_TURNSTILE_SITE_KEY": " a "
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": " a ",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/panel/",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "LOG_LEVEL": "debug"
+  },
+  "values": {
+   "log_level": "DEBUG",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "LOG_LEVEL": " Warning "
+  },
+  "values": {
+   "log_level": "WARNING",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "LOG_LEVEL": "loud"
+  },
+  "refused": [
+   "log_level"
+  ]
+ },
+ {
+  "env": {
+   "LOG_LEVEL": ""
+  },
+  "refused": [
+   "log_level"
+  ]
+ },
+ {
+  "env": {
+   "LOG_LEVEL": "CRITICAL"
+  },
+  "values": {
+   "log_level": "CRITICAL",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "5"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": " 5 "
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "+5"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "-5"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": -5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "5.0"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "5.5"
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "1_000"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 1000,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": ""
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "x"
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "0x10"
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "1e3"
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "٣"
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "99999999999"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 99999999999,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "05"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 5,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ACCESS_TOKEN_EXPIRE_MINUTES": "5."
+  },
+  "refused": [
+   "access_token_expire_minutes"
+  ]
+ },
+ {
+  "env": {
+   "DB_STATEMENT_TIMEOUT_S": "1"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 1,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "DB_STATEMENT_TIMEOUT_S": "0"
+  },
+  "refused": [
+   "db_statement_timeout_s"
+  ]
+ },
+ {
+  "env": {
+   "DB_STATEMENT_TIMEOUT_S": "-1"
+  },
+  "refused": [
+   "db_statement_timeout_s"
+  ]
+ },
+ {
+  "env": {
+   "DB_IDLE_TRANSACTION_TIMEOUT_S": "0"
+  },
+  "refused": [
+   "db_idle_transaction_timeout_s"
+  ]
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "true"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "TRUE"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "1"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "yes"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "on"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "t"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "Y"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": true,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "false"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "0"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "no"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "off"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "f"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "n"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": ""
+  },
+  "refused": [
+   "enable_docs"
+  ]
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "2"
+  },
+  "refused": [
+   "enable_docs"
+  ]
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": " true"
+  },
+  "refused": [
+   "enable_docs"
+  ]
+ },
+ {
+  "env": {
+   "ENABLE_DOCS": "x"
+  },
+  "refused": [
+   "enable_docs"
+  ]
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "[\"https://a.example.com\"]"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "https://a.example.com"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "[]"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "https://a.example.com"
+  },
+  "refused": [
+   "cors_origins"
+  ]
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": ""
+  },
+  "refused": [
+   "cors_origins"
+  ]
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "null"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "{\"a\": 1}"
+  },
+  "refused": [
+   "cors_origins"
+  ]
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "[1]"
+  },
+  "refused": [
+   "cors_origins"
+  ]
+ },
+ {
+  "env": {
+   "CORS_ORIGINS": "\"a\""
+  },
+  "refused": [
+   "cors_origins"
+  ]
+ },
+ {
+  "env": {
+   "EXEMPT_IPS": " [\"192.0.2.1\"] ",
+   "TURNSTILE_DEV_HOSTNAMES": "[\"api.dev.example.com\"]"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [
+    "api.dev.example.com"
+   ],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "192.0.2.1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "UPDATE_FEEDS": "[]"
+  },
+  "refused": [
+   "update_feeds"
+  ]
+ },
+ {
+  "env": {
+   "UPDATE_FEEDS": "[\"https://a.example.com\"]",
+   "UPDATE_RELEASE_URL": "x"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "x",
+   "update_feeds": [
+    "https://a.example.com"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CF_ACCESS_TEAM_DOMAIN": " https://a.example.com/ ",
+   "CF_ACCESS_AUD": " b "
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "a.example.com",
+   "cf_access_aud": "b",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CF_ACCESS_TEAM_DOMAIN": "http://https://a.example.com//",
+   "CF_ACCESS_AUD": "b"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "https://a.example.com",
+   "cf_access_aud": "b",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CF_ACCESS_TEAM_DOMAIN": "a.example.com"
+  },
+  "refused": [
+   "both"
+  ]
+ },
+ {
+  "env": {
+   "CF_ACCESS_TEAM_DOMAIN": "https://",
+   "CF_ACCESS_AUD": ""
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "CF_ACCESS_AUD": "b"
+  },
+  "refused": [
+   "both"
+  ]
+ },
+ {
+  "env": {
+   "CF_ACCESS_PHONE_CLIENT_ID": "a"
+  },
+  "refused": [
+   "both"
+  ]
+ },
+ {
+  "env": {
+   "CF_ACCESS_PHONE_CLIENT_ID": "a",
+   "CF_ACCESS_PHONE_CLIENT_SECRET": "b"
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "a",
+   "cf_access_phone_client_secret": "b",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "cors_origins": "[]",
+   "Log_Level": "error"
+  },
+  "values": {
+   "log_level": "ERROR",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "postgresql+psycopg://u@127.0.0.1/d",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "DATABASE_URL": ""
+  },
+  "values": {
+   "log_level": "INFO",
+   "secret_key": "dev-only-secret-change-me-in-production-0000",
+   "database_url": "",
+   "access_token_expire_minutes": 10080,
+   "db_statement_timeout_s": 30,
+   "db_idle_transaction_timeout_s": 600,
+   "cors_origins": [
+    "http://localhost:8550",
+    "http://127.0.0.1:8550"
+   ],
+   "tmdb_api_key": "",
+   "tvdb_api_key": "",
+   "prod_turnstile_site_key": "",
+   "prod_turnstile_secret_key": "",
+   "dev_turnstile_site_key": "",
+   "dev_turnstile_secret_key": "",
+   "turnstile_dev_hostnames": [],
+   "brevo_api_key": "",
+   "email_sender_address": "noreply@renar.app",
+   "email_sender_name": "Renar",
+   "confirmation_code_ttl_minutes": 15,
+   "email_confirmation_grace_days": 7,
+   "unconfirmed_account_cleanup_days": 14,
+   "admin_username": "",
+   "admin_password_hash": "",
+   "admin_password": "",
+   "admin_totp_secret": "",
+   "admin_api_token": "",
+   "cf_access_phone_client_id": "",
+   "cf_access_phone_client_secret": "",
+   "admin_path": "/admin",
+   "cf_access_team_domain": "",
+   "cf_access_aud": "",
+   "internal_service_secret": "",
+   "update_release_url": "",
+   "update_feeds": [
+    "https://api.github.com/repos/Ran-n/renar-backend/releases/latest",
+    "https://gitlab.com/api/v4/projects/Ran-n%2Frenar-backend/releases/permalink/latest"
+   ],
+   "abuse_guard_enabled": true,
+   "enable_docs": false,
+   "registration_open": true,
+   "turnstile_enabled": true,
+   "trust_proxy_headers": false,
+   "exempt_ips": [
+    "127.0.0.1",
+    "::1"
+   ],
+   "tmdb_db_cache_hours": 24,
+   "rate_limit_per_minute": 600,
+   "flood_ban_per_minute": 2000,
+   "auth_rate_limit_per_minute": 30,
+   "register_per_hour_per_ip": 20,
+   "username_check_per_minute": 60,
+   "login_backoff_threshold": 5,
+   "login_backoff_account_threshold": 30,
+   "login_backoff_minutes": 15,
+   "probe_ban_threshold": 12,
+   "probe_window_minutes": 10,
+   "ban_minutes": 60,
+   "strike_ban_threshold": 5
+  }
+ },
+ {
+  "env": {
+   "LOGIN_BACKOFF_MINUTES": "x",
+   "BAN_MINUTES": "y"
+  },
+  "refused": [
+   "login_backoff_minutes",
+   "ban_minutes"
+  ]
+ }
+]

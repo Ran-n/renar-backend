@@ -1,8 +1,12 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/23 17:53:32.477041
-#+ Revised: 	2026/12/23 17:53:32.477041
+#+ Revised: 	2026/12/25 14:37:12.726701
 # ------------------------------------------------------------------------------
 
 # Breren's logo is the original, byte for byte: no line-ending change in a Windows checkout.
 assets/breren-logo.svg -text
+src/renar_backend/static/breren-logo.svg -text
+
+# What the Rust server's tests compare byte for byte is the same on every machine.
+rust/** text=auto eol=lf

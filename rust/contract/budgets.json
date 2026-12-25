@@ -1,0 +1,1520 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 429,
+    "headers": [
+     [
+      "content-length",
+      "70"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "retry-after",
+      "900"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Too many failed sign-in attempts. Please try again later.\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=SEED_PLAIN&password=correct+horse+1",
+   "answer": {
+    "status": 429,
+    "headers": [
+     [
+      "content-length",
+      "70"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "retry-after",
+      "900"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Too many failed sign-in attempts. Please try again later.\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain@example.com&password=correct+horse+1",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.2",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.1",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "answer": {
+    "status": 429,
+    "headers": [
+     [
+      "content-length",
+      "70"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "retry-after",
+      "900"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Too many failed sign-in attempts. Please try again later.\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.3",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=nobody_here&password=wrong",
+   "answer": {
+    "status": 429,
+    "headers": [
+     [
+      "content-length",
+      "70"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "retry-after",
+      "899"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Too many failed sign-in attempts. Please try again later.\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.4",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=wrong",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "43"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Incorrect username or password\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.45",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_code&password=correct+horse+1",
+   "keep": {
+    "challenge": "challenge"
+   },
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"code_required\",\"challenge\":\"<token>\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.105",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.106",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.107",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"1\"}",
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Wrong authenticator code\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login/code",
+   "headers": {
+    "X-Forwarded-For": "203.0.113.5",
+    "Content-Type": "application/json"
+   },
+   "body": "{\"challenge\": \"{challenge}\", \"code\": \"{code}\"}",
+   "answer": {
+    "status": 429,
+    "headers": [
+     [
+      "content-length",
+      "70"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "retry-after",
+      "900"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Too many failed sign-in attempts. Please try again later.\"}"
+   }
+  }
+ ]
+}

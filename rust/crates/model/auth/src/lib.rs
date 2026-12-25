@@ -1,0 +1,37 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:52.401508
++ Revised: 	2026/12/25 14:35:52.401508
+*/
+
+//! The rules of signing in: names, passwords, tokens, the challenge of a second step and its codes.
+//!
+//! Everything here answers exactly like the Python server's `users` package, so a token, hash or sealed secret made by
+//! either is good for both. No database and no HTTP: who an account is and what a refusal looks like belong to the
+//! crates that call this one.
+
+mod access;
+mod authenticator;
+mod challenge;
+mod name;
+mod password;
+mod recovery;
+mod token;
+
+pub use access::{Access, access_token, read_access};
+pub use authenticator::{Sealed, current_code, matching_step, open_sealed};
+pub use challenge::{
+    Challenge, Claimed, Spent, Stage, fingerprint, issue_challenge, read_challenge,
+};
+pub use name::{normalize_email, username_key};
+pub use password::{BCRYPT_MAX_BYTES, HashError, check_decoy, hash_password, password_fits};
+pub use recovery::{looks_like_recovery_code, recovery_code_hash};
+pub use token::TokenError;
+
+use subtle::ConstantTimeEq;
+
+/// Compares what a caller sent with a secret, in the same time whatever they share.
+#[must_use]
+pub fn same_secret(given: &str, expected: &str) -> bool {
+    given.as_bytes().ct_eq(expected.as_bytes()).into()
+}

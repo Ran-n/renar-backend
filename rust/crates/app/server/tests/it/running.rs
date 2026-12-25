@@ -1,0 +1,139 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:51.944556
++ Revised: 	2026/12/25 14:35:51.944556
+*/
+
+use std::net::{Ipv4Addr, SocketAddr};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use renar_platform_settings::{Env, Settings};
+use renar_server::{listen, prepare, serve};
+use renar_test_database::TestSchema;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::oneshot;
+use tokio::task::JoinHandle;
+
+/// The key the recorded server signed with, see `scripts/throwaway.py`.
+pub const KEY: &str = "a-made-up-signing-value-for-tests-only";
+const SEED: &str = include_str!("../../../../../contract/seed.sql");
+const LONGEST_WAIT: Duration = Duration::from_mins(1);
+
+/// A server of the test's own, on a schema of its own.
+pub struct Running {
+    pub schema: TestSchema,
+    address: SocketAddr,
+    stop: oneshot::Sender<()>,
+    serving: JoinHandle<std::io::Result<()>>,
+    folder: PathBuf,
+}
+
+/// The settings of a test server, whose files are in `folder`.
+pub fn settings(schema: &TestSchema, folder: &Path, more: &[(&str, &str)]) -> Settings {
+    let address = schema.address();
+    let given = [("DATABASE_URL", address.expose()), ("SECRET_KEY", KEY)];
+    let given = given.iter().chain(more);
+    let env = Env::of(given.map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
+    Settings::read(env, folder).expect("settings")
+}
+
+/// An answer: its status, its headers in order of name, and its body.
+pub struct Answer {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Answer {
+    fn read(bytes: &[u8]) -> Self {
+        let middle = bytes
+            .windows(4)
+            .position(|four| four == b"\r\n\r\n")
+            .expect("a head");
+        let head = std::str::from_utf8(&bytes[..middle]).expect("a readable head");
+        let (first, lines) = head.split_once("\r\n").expect("headers");
+        let pair = |line: &str| {
+            let (name, value) = line.split_once(": ").expect("a header");
+            (name.to_ascii_lowercase(), value.to_owned())
+        };
+        let mut headers: Vec<_> = lines.split("\r\n").map(pair).collect();
+        headers.retain(|(name, _)| !matches!(name.as_str(), "date" | "connection"));
+        headers.sort();
+        let status = first
+            .split(' ')
+            .nth(1)
+            .and_then(|status| status.parse().ok());
+        Self {
+            status: status.expect("a status"),
+            headers,
+            body: bytes[middle + 4..].to_vec(),
+        }
+    }
+}
+
+impl Running {
+    /// A server on a database with the recorded accounts, after `first` was run there.
+    pub async fn new(first: &str, more: &[(&str, &str)]) -> Self {
+        let schema = TestSchema::new().await;
+        let folder = std::env::temp_dir().join(schema.name());
+        std::fs::create_dir_all(&folder).expect("a folder");
+        let key: Vec<u8> = (0..32).collect();
+        std::fs::write(folder.join("admin.key"), key).expect("a key file");
+        schema
+            .run(include_str!(
+                "../../../../platform/database/migrations/baseline.sql"
+            ))
+            .await;
+        let stamp = renar_platform_database::BASELINE;
+        schema
+            .run(&format!(
+                "INSERT INTO alembic_version VALUES ('{stamp}'); {SEED}"
+            ))
+            .await;
+        schema.run(first).await;
+        let app = prepare(settings(&schema, &folder, more))
+            .await
+            .expect("it starts");
+        let port = listen((Ipv4Addr::LOCALHOST, 0).into())
+            .await
+            .expect("a free port");
+        let address = port.local_addr().expect("its address");
+        let (stop, stopped) = oneshot::channel();
+        let serving = tokio::spawn(serve(app, port, async { drop(stopped.await) }));
+        Self {
+            schema,
+            address,
+            stop,
+            serving,
+            folder,
+        }
+    }
+
+    /// Sends the bytes and reads until the server closes.
+    pub async fn send(&self, request: &[u8]) -> Answer {
+        let talk = async {
+            let mut connection = TcpStream::connect(self.address).await?;
+            connection.write_all(request).await?;
+            let mut answer = Vec::new();
+            connection.read_to_end(&mut answer).await?;
+            Ok::<_, std::io::Error>(answer)
+        };
+        let answer = tokio::time::timeout(LONGEST_WAIT, talk)
+            .await
+            .expect("an answer in time");
+        Answer::read(&answer.expect("an answer"))
+    }
+
+    /// Stops it and gives back the schema, with everything it wrote.
+    pub async fn stop(self) -> TestSchema {
+        self.stop.send(()).expect("it runs");
+        self.serving
+            .await
+            .expect("it ends")
+            .expect("without a failure");
+        std::fs::remove_dir_all(self.folder).expect("the folder goes");
+        self.schema
+    }
+}

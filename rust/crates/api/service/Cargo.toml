@@ -1,0 +1,22 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 14:35:49.438556
+#+ Revised: 	2026/12/25 14:35:49.438556
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-api-service"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+renar-api-shared.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,1228 @@
+{
+ "sql": "",
+ "steps": [
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {},
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": ""
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Basic YTpi"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer "
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer not.a.token"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer x"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "x"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.39",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_plain&password=correct+horse+1",
+   "keep": {
+    "seed_plain": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.40",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_full&password=correct+horse+1",
+   "keep": {
+    "seed_full": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.41",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_fresh&password=correct+horse+1",
+   "keep": {
+    "seed_fresh": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.42",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_gone&password=correct+horse+1",
+   "keep": {
+    "seed_gone": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.43",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_code&password=correct+horse+1",
+   "keep": {
+    "challenge": "challenge"
+   },
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"code_required\",\"challenge\":\"<token>\"}"
+   }
+  },
+  {
+   "sql": "UPDATE users SET last_active_at = now() - interval '1 hour' WHERE id IN (1, 2)"
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "821"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "bearer   {seed_full}  "
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "968"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_fresh}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":5,\"username\":\"seed_fresh\",\"email\":\"seed_fresh@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"<recent>\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":false,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":5,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_plain}x"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {challenge}"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "{seed_plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "30"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Not authenticated\"}"
+   }
+  },
+  {
+   "query": "SELECT username || ' ' || (last_active_at > now() - interval '1 minute') FROM users ORDER BY 1",
+   "answer": [
+    "seed_fresh true",
+    "seed_full true",
+    "seed_gone true",
+    "seed_plain true",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    ""
+   ]
+  },
+  {
+   "sql": "UPDATE users SET deletion_requested_at = now() - interval '3 days 1 hour' WHERE username = 'seed_plain'"
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":\"<recent>\",\"deletion_grace_days_remaining\":27,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "sql": "UPDATE users SET banned = true WHERE username = 'seed_plain'"
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_plain}"
+   },
+   "body": null,
+   "answer": {
+    "status": 403,
+    "headers": [
+     [
+      "content-length",
+      "41"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"This account has been banned\"}"
+   }
+  },
+  {
+   "sql": "UPDATE users SET password_changed_at = now() WHERE username = 'seed_full'"
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_full}"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  },
+  {
+   "method": "POST",
+   "path": "/auth/login",
+   "headers": {
+    "X-Forwarded-For": "198.51.100.44",
+    "Content-Type": "application/x-www-form-urlencoded"
+   },
+   "body": "username=seed_full&password=correct+horse+1",
+   "keep": {
+    "again": "access_token"
+   },
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"access_token\":\"<token>\",\"token_type\":\"bearer\"}"
+   }
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {again}"
+   },
+   "body": null,
+   "answer": {
+    "status": 200,
+    "headers": [
+     [
+      "content-length",
+      "968"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+   }
+  },
+  {
+   "sql": "DELETE FROM login_events; DELETE FROM users WHERE username = 'seed_gone'"
+  },
+  {
+   "method": "GET",
+   "path": "/auth/me",
+   "headers": {
+    "Authorization": "Bearer {seed_gone}"
+   },
+   "body": null,
+   "answer": {
+    "status": 401,
+    "headers": [
+     [
+      "content-length",
+      "37"
+     ],
+     [
+      "content-security-policy",
+      "default-src 'none'; frame-ancestors 'none'"
+     ],
+     [
+      "content-type",
+      "application/json"
+     ],
+     [
+      "referrer-policy",
+      "no-referrer"
+     ],
+     [
+      "strict-transport-security",
+      "max-age=31536000; includeSubDomains"
+     ],
+     [
+      "vary",
+      "Origin"
+     ],
+     [
+      "www-authenticate",
+      "Bearer"
+     ],
+     [
+      "x-content-type-options",
+      "nosniff"
+     ],
+     [
+      "x-frame-options",
+      "DENY"
+     ]
+    ],
+    "body": "{\"detail\":\"Invalid or expired token\"}"
+   }
+  }
+ ]
+}

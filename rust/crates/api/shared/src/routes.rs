@@ -1,0 +1,193 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 14:35:51.126631
++ Revised: 	2026/12/25 14:35:51.126631
+*/
+
+//! Which route answers a request.
+//!
+//! The rules are Starlette's, the Python server's router: the first route that fits wins, a
+//! route with another method is a 405 naming that method, and a path that only differs by the
+//! slash at its end is sent to the right one.
+
+use std::future::Future;
+use std::pin::Pin;
+
+use axum::http::Method;
+
+use crate::{Answer, Asked, Call};
+
+type Run = Box<dyn Fn(Call) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
+
+/// A route: what it answers to, and how.
+pub struct Route {
+    pub(crate) method: Method,
+    pub(crate) template: &'static str,
+    pub(crate) run: Run,
+}
+
+impl Route {
+    /// A route for `method` at `template`, where `{name}` stands for any one part of the path.
+    pub fn new<R, F>(method: Method, template: &'static str, run: R) -> Self
+    where
+        R: Fn(Call) -> F + Send + Sync + 'static,
+        F: Future<Output = Answer> + Send + 'static,
+    {
+        Self {
+            method,
+            template,
+            run: Box::new(move |call| Box::pin(run(call))),
+        }
+    }
+
+    /// Whether the path is one of this route's.
+    fn fits(&self, path: &str) -> bool {
+        let (mut parts, mut wanted) = (path.split('/'), self.template.split('/'));
+        loop {
+            match (parts.next(), wanted.next()) {
+                (None, None) => return true,
+                (Some(part), Some(wanted)) if fits_part(part, wanted) => {}
+                _ => return false,
+            }
+        }
+    }
+}
+
+fn fits_part(part: &str, wanted: &str) -> bool {
+    let is_variable = wanted.starts_with('{') && wanted.ends_with('}');
+    part == wanted || (is_variable && !part.is_empty())
+}
+
+/// What the routes make of a request.
+pub(crate) enum Found<'a> {
+    /// This one answers.
+    Route(&'a Route),
+    /// This one would, asked with its own method.
+    OtherMethod(&'a Route),
+    /// The path of a route but for the slash at its end.
+    Slash(String),
+    /// There is no such path.
+    Nothing,
+}
+
+/// Every route, in the order they are tried.
+pub struct Routes(Vec<Route>);
+
+impl Routes {
+    /// Routes to be tried in this order.
+    #[must_use]
+    pub const fn new(routes: Vec<Route>) -> Self {
+        Self(routes)
+    }
+
+    /// Whether any route has this path, whatever its method.
+    pub(crate) fn knows(&self, path: &str) -> bool {
+        self.0.iter().any(|route| route.fits(path))
+    }
+
+    pub(crate) fn find(&self, asked: &Asked) -> Found<'_> {
+        let mut fitting = self
+            .0
+            .iter()
+            .filter(|route| route.fits(&asked.path))
+            .peekable();
+        if let Some(first) = fitting.peek().copied() {
+            let route = fitting.find(|route| route.method == asked.method);
+            return route.map_or(Found::OtherMethod(first), Found::Route);
+        }
+        let other = match asked.path.trim_end_matches('/') {
+            whole if whole.len() == asked.path.len() => format!("{whole}/"),
+            shorter => shorter.to_owned(),
+        };
+        if asked.path != "/" && self.knows(&other) {
+            Found::Slash(other)
+        } else {
+            Found::Nothing
+        }
+    }
+}
+
+/// A path or address with the characters that can't be in one percent-encoded.
+pub(crate) fn quoted(text: &str) -> String {
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+    const KEPT: &AsciiSet = &NON_ALPHANUMERIC
+        .remove(b'_')
+        .remove(b'.')
+        .remove(b'-')
+        .remove(b'~')
+        .remove(b':')
+        .remove(b'/')
+        .remove(b'%')
+        .remove(b'#')
+        .remove(b'?')
+        .remove(b'=')
+        .remove(b'@')
+        .remove(b'[')
+        .remove(b']')
+        .remove(b'!')
+        .remove(b'$')
+        .remove(b'&')
+        .remove(b'\'')
+        .remove(b'(')
+        .remove(b')')
+        .remove(b'*')
+        .remove(b'+')
+        .remove(b',')
+        .remove(b';');
+    utf8_percent_encode(text, KEPT).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::{Ipv4Addr, SocketAddr};
+
+    use axum::http::{HeaderMap, Uri};
+
+    use super::*;
+
+    fn found(method: Method, path: &str) -> String {
+        let route = |method, template| {
+            Route::new(method, template, async |_| {
+                Err(crate::ApiError::Crash(String::new()))
+            })
+        };
+        let routes = Routes::new(vec![
+            route(Method::GET, "/"),
+            route(Method::GET, "/lists/mine"),
+            route(Method::GET, "/lists/{id}"),
+            route(Method::PUT, "/lists/{id}"),
+            route(Method::GET, "/lists/{id}/items/"),
+        ]);
+        let uri: Uri = path.parse().expect("a path");
+        let socket = SocketAddr::from((Ipv4Addr::LOCALHOST, 1));
+        match routes.find(&Asked::new((method, &uri, HeaderMap::new()), socket)) {
+            Found::Route(route) => format!("{} {}", route.method, route.template),
+            Found::OtherMethod(route) => format!("not {} {}", route.method, route.template),
+            Found::Slash(path) => format!("to {path}"),
+            Found::Nothing => "nothing".to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_first_route_that_fits_answers() {
+        let get = |path| found(Method::GET, path);
+        assert_eq!(get("/lists/mine?x=/"), "GET /lists/mine");
+        assert_eq!(get("/lists/7"), "GET /lists/{id}");
+        assert_eq!(found(Method::PUT, "/lists/mine"), "PUT /lists/{id}");
+        assert_eq!(found(Method::DELETE, "/lists/7"), "not GET /lists/{id}");
+        assert_eq!(get("/lists/7/items"), "to /lists/7/items/");
+        assert_eq!(get("/lists/7//"), "to /lists/7");
+        assert_eq!(
+            [get("/lists"), get("//"), get("/lists//items/")],
+            ["nothing", "nothing", "nothing"]
+        );
+    }
+
+    #[test]
+    fn an_address_keeps_its_own_signs_only() {
+        assert_eq!(
+            quoted("http://a/é b\"%20?x=1&y"),
+            "http://a/%C3%A9%20b%22%20?x=1&y"
+        );
+    }
+}
