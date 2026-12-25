@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 13:04:34.183329
++ Revised: 	2026/12/25 20:42:53.485059
 -->
 
 # Changelog
@@ -30,6 +30,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
+
+### Fixed
+- The sign-in attempt counters keep a hash of the name that was typed, and a name over 1000 characters is answered like an unknown one
 
 ## [0.32.0] - 2026-12-23
 

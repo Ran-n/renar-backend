@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.282446
-Revised: 2026/12/24 21:52:40.612991
+Revised: 2026/12/25 19:50:20.876186
 
 In-app defenses against the scanner/bot traffic a publicly exposed server
 attracts, tuned so that legitimate users are never banned:
@@ -48,6 +48,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import anyio
+import blake3
 import jwt
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -375,10 +376,15 @@ def _cleanup_old_strikes(now: float) -> None:
 # What is counted against is either what somebody typed (a string, whether or
 # not an account answers to it) or one thing about one existing account (a
 # purpose and its id): a tuple, which nothing typed can produce, and which a
-# rename or another account's similar name doesn't touch.
+# rename or another account's similar name doesn't touch. What was typed is
+# kept as a hash, so its length never decides how much memory a count takes.
 # ---------------------------------------------------------------------------
 
-type Subject = str | tuple[str, int]
+type Subject = str | tuple[str, int | str]
+
+# Longer than any stored username or address with room for pasted spaces: no
+# account answers to a longer name, so nothing folds it or looks it up.
+TYPED_NAME_MAX = 1000
 
 _login_failures_by_key: dict[tuple[Subject, str], deque[float]] = defaultdict(deque)
 _login_failures_by_account: dict[Subject, deque[float]] = defaultdict(deque)
@@ -397,13 +403,19 @@ def admin_password_subject(username: str) -> Subject:
     """The budget of the admin sign-in's password step for one typed username
     (folded like the sign-in's lookup, by username_key), whether or not it
     exists, so the answer doesn't tell which names are accounts."""
-    return ("admin-password", username_key(username))
+    return ("admin-password", _typed_digest(username))
+
+
+def _typed_digest(name: str) -> str:
+    """A typed name as the budgets keep it. Every spelling that opens the same
+    account shares one budget: the username lookup ignores case, spaces and
+    look-alike letters. A name past TYPED_NAME_MAX opens none and is hashed as typed."""
+    key = username_key(name) if len(name) <= TYPED_NAME_MAX else name
+    return blake3.blake3(key.encode(errors="surrogatepass")).hexdigest()
 
 
 def _subject_key(subject: Subject) -> Subject:
-    # Every spelling that opens the same account shares one budget: the
-    # username lookup ignores case, spaces and look-alike letters.
-    return username_key(subject) if isinstance(subject, str) else subject
+    return ("typed", _typed_digest(subject)) if isinstance(subject, str) else subject
 
 
 @dataclass(frozen=True)

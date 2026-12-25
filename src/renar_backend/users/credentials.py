@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/23 16:34:57.467669
+Revised: 2026/12/25 19:50:20.802376
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -23,6 +23,7 @@ from ..models import ReleasedUsername, User, utcnow
 from ..site_settings import get_site_settings
 from .auth import hash_password, verify_password
 from .security import (
+    TYPED_NAME_MAX,
     Subject,
     admin_password_subject,
     authenticator_code_subject,
@@ -54,8 +55,8 @@ def find_account(identifier: str, db: Session) -> User | None:
     """The account an e-mail address or username belongs to. The address wins:
     an older account may carry someone else's address as its username (new
     ones can't contain "@"), and must not catch that person's sign-ins."""
-    if "\x00" in identifier:
-        return None  # no stored value holds a NUL, and Postgres refuses to compare with one
+    if "\x00" in identifier or len(identifier) > TYPED_NAME_MAX:
+        return None  # no stored value holds a NUL (Postgres refuses to compare with one) or is that long
     by_email = db.query(User).filter(User.email == normalize_email(identifier)).first()
     if by_email is not None:
         return by_email
