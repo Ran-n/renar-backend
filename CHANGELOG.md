@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:52:38.442879
++ Revised: 	2026/12/25 18:52:53.254104
 -->
 
 # Changelog
@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's database layer deletes an account with everything of its, and leaves a placeholder where others answered a comment
 - The Rust server has the eleven periodic tasks, with the same intervals, order and run records as the Python server: new episodes, episode history, film dates, details, unmatched titles, editions, adaptations, and the clean-up of titles, exports and accounts
 - The Rust server has the commands `admin-unban`, `app-release-list`, `app-release-delete`, `badge-backfill`, `site-task`, `site-task-interval` and `tester-list`, with the arguments and words of the Python ones
+- `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
@@ -62,6 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
 - The Rust server makes the folder of `ADMIN_KEY_FILE` when it makes the file, and logs a warning to back it up, as the Python server does
+- The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there

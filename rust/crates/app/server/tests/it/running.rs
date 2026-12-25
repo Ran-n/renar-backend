@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 17:08:53.987293
++ Revised: 	2026/12/25 18:39:39.264648
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -124,7 +124,9 @@ impl Running {
             .expect("a free port");
         let address = port.local_addr().expect("its address");
         let (stop, stopped) = oneshot::channel();
-        let serving = tokio::spawn(serve(app, port, async { drop(stopped.await) }));
+        let serving = tokio::spawn(serve(app, (port, Vec::new()), async {
+            drop(stopped.await)
+        }));
         Self {
             schema: ground.schema,
             address,

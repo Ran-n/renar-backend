@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.722503
-+ Revised: 	2026/12/25 16:38:26.565016
++ Revised: 	2026/12/25 18:39:39.178015
 */
 
 //! What must be right before the server answers anyone.
@@ -70,6 +70,23 @@ pub async fn prepare_with(settings: Settings, outside: Outside) -> Result<App, S
     }
     load_site_settings(&app).await?;
     Ok(app)
+}
+
+/// The parts a command needs, beside a server that may be running: the database is taken as it
+/// is, and nobody is answered.
+///
+/// # Errors
+///
+/// When the address of the database isn't one.
+pub fn for_a_command(settings: Settings) -> Result<App, StartError> {
+    let outside = Outside::real(&settings, version());
+    let database = Database::new(&settings.database_url, settings.database_limits)?;
+    Ok(App::new(Options {
+        settings,
+        database,
+        version: version(),
+        outside,
+    }))
 }
 
 /// The panel once had one shared login. Its lines in the environment mean someone still counts on
