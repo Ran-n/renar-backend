@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.202944
-+ Revised: 	2026/12/25 19:45:11.827807
++ Revised: 	2026/12/25 21:08:14.312202
 */
 
 //! The routes of exports. Anyone may take their data along, also a banned account; premium only
@@ -18,17 +18,14 @@ mod write;
 use std::io;
 use std::path::PathBuf;
 
-use axum::body::Body;
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_LENGTH};
+use axum::http::header::CONTENT_DISPOSITION;
 use axum::http::{HeaderValue, StatusCode};
 use chrono::{DateTime, TimeDelta, Utc};
-use futures_util::stream;
-use renar_api_shared::{Answer, ApiError, App, Call, json, plain};
+use renar_api_shared::{Answer, ApiError, App, Call, file_answer, json};
 use renar_platform_database::Account;
 use renar_platform_database::transfers::ExportJob;
 use serde::Serialize;
 use tokio::fs::File;
-use tokio::io::AsyncReadExt;
 
 use queue::{Exports, Live};
 
@@ -37,7 +34,6 @@ const IN_PROGRESS: ApiError =
 const NOT_READY: ApiError =
     ApiError::Refused(StatusCode::NOT_FOUND, "No export ready for this account");
 const INTERRUPTED: &str = "Export was interrupted by a server restart. Please request it again.";
-const CHUNK: usize = 64 * 1024;
 
 #[derive(Serialize)]
 struct Asked {
@@ -159,16 +155,6 @@ pub async fn status(call: Call) -> Answer {
     json(StatusCode::OK, &told)
 }
 
-/// The bytes of an open file, read as they are sent.
-fn body(file: File) -> Body {
-    Body::from_stream(stream::try_unfold(file, |mut file| async move {
-        let mut chunk = vec![0; CHUNK];
-        let read = file.read(&mut chunk).await?;
-        chunk.truncate(read);
-        Ok::<_, io::Error>((read > 0).then_some((chunk, file)))
-    }))
-}
-
 /// Sends the export, named by the moment it was made. The file is opened once: it may be deleted
 /// while it is sent, and still arrives whole.
 pub async fn download(call: Call) -> Answer {
@@ -187,9 +173,10 @@ pub async fn download(call: Call) -> Answer {
     let name = made.format("renar-export-%Y%m%d-%H%M%S.7z");
     let name = HeaderValue::from_str(&format!("attachment; filename=\"{name}\""));
     let name = name.map_err(|error| ApiError::Crash(error.to_string()))?;
-    let mut response = plain(StatusCode::OK, "application/x-7z-compressed", body(file));
+    let mut response = file_answer(file, "application/x-7z-compressed")
+        .await
+        .map_err(broken)?;
     let headers = response.headers_mut();
-    headers.insert(CONTENT_LENGTH, HeaderValue::from(about.len()));
     headers.insert(CONTENT_DISPOSITION, name);
     Ok(response)
 }

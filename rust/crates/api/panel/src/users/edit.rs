@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.954028
-+ Revised: 	2026/12/25 19:30:17.280614
++ Revised: 	2026/12/25 21:08:14.211819
 */
 
 //! The name, address and password of an account, and the smaller things an admin resets in one.
 
 use axum::http::StatusCode;
-use renar_api_account::{hashed, name_is_held};
+use renar_api_account::{forget_codes, hashed, name_is_held};
 use renar_api_shared::{ApiError, App, Fields, Text};
 use renar_model_auth::{NameProblem, normalize_email, strip, username_key};
 use renar_model_guard::Subject;
@@ -184,6 +184,8 @@ impl Acting<'_> {
         if let Some(email) = email {
             let moved = work.replace_email(old.id, &email).await;
             moved.map_err(taken_since)?;
+            // The account is held by that change, so no code is used in between.
+            forget_codes(&mut work, old.id).await?;
             user.email = email;
         }
         let mut due = Vec::new();
@@ -206,12 +208,13 @@ impl Acting<'_> {
     ///
     /// When it isn't there, or the password is too short or too long.
     pub async fn set_password(self, id: i64, password: String) -> Result<(), Stop> {
-        let mut work = self.app.database.begin().await?;
-        let user = person(&mut work, id).await?;
+        let user = person(&mut self.app.database.begin().await?, id).await?;
         if password.chars().count() < 8 || password.len() > 72 {
             return Err(refused(UNPROCESSABLE, "Password must be 8-72 characters"));
         }
+        // Making it takes long: no connection waits for it.
         let hash = hashed(self.app, password).await?;
+        let mut work = self.app.database.begin().await?;
         work.change_password(user.id, &hash).await?;
         work.commit().await?;
         tracing::info!("admin={} reset password for user id={id}", self.who);

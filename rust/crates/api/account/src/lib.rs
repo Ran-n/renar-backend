@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 20:57:15.123575
++ Revised: 	2026/12/25 21:08:14.035176
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -28,6 +28,7 @@ mod setup;
 mod sign_up;
 
 pub use codes::{Checked, Kinds, reserve_guess, try_code};
+pub use confirming::forget_codes;
 pub use credentials::{Seen, hashed, password_opens, slow_down};
 pub use enrolment::{
     Enrolled, begin_enrolment, finish_enrolment, pending_secret, replace_recovery_codes,

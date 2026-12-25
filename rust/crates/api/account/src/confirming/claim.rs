@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.314536
-+ Revised: 	2026/12/25 20:36:49.181452
++ Revised: 	2026/12/25 21:08:13.967719
 */
 
 //! What a right code does.
@@ -134,4 +134,15 @@ async fn move_address(
 pub async fn cancel_change(work: &mut Work, id: i32) -> Result<(), ApiError> {
     work.set_pending_email(id, None).await?;
     Ok(work.void_codes(id, &Purpose::CHANGE).await?)
+}
+
+/// Forgets every code mailed to an account, and the address it was moving to, once its address was
+/// written anew: a code proves the address it was mailed to, never the one that came after.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn forget_codes(work: &mut Work, id: i32) -> Result<(), ApiError> {
+    cancel_change(work, id).await?;
+    Ok(work.void_codes(id, &[Purpose::Register.name()]).await?)
 }

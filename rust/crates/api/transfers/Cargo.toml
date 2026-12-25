@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.259371
-#+ Revised: 	2026/12/25 19:45:11.253585
+#+ Revised: 	2026/12/25 21:08:14.278168
 # ------------------------------------------------------------------------------
 
 [package]
@@ -26,6 +26,7 @@ renar-api-shared.workspace = true
 renar-api-statistics.workspace = true
 renar-api-titles.workspace = true
 renar-model-auth.workspace = true
+renar-model-guard.workspace = true
 renar-model-library.workspace = true
 renar-model-titles.workspace = true
 renar-outside-open-library.workspace = true

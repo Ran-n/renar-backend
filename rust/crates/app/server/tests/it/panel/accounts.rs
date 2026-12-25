@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.909508
-+ Revised: 	2026/12/25 18:34:04.850079
++ Revised: 	2026/12/25 21:08:14.554672
 */
 
 //! What an admin changes in an account, and closing one.
@@ -44,6 +44,30 @@ async fn what_people_wrote_is_escaped_everywhere() {
     assert!(page.contains("&lt;i&gt;&quot;x"));
     // In the question of a form it is a JavaScript string inside of an attribute.
     assert!(page.contains("return confirm(&quot;Ban [&lt;i&gt;\\&quot;x]? They will"));
+    server.stop().await.remove().await;
+}
+
+/// A code proves the address it was mailed to: once an admin wrote another, none is left, nor the
+/// address the account was moving to.
+#[tokio::test]
+async fn another_address_ends_the_codes_of_the_one_before() {
+    let coded = "UPDATE users SET pending_email = 'wanted@example.org' WHERE id = 1;
+        INSERT INTO email_confirmation_codes
+            (user_id, code_hash, purpose, created_at, expires_at)
+        SELECT 1, 'x', purpose, now(), now() + interval '1 hour'
+        FROM unnest(ARRAY['register', 'change_authorize', 'change_confirm']) purpose";
+    let server = server(coded).await;
+    let browser = Browser::admin(&server).await;
+    let left = "SELECT concat_ws(' ', email, pending_email, (SELECT count(*)
+        FROM email_confirmation_codes WHERE user_id = 1 AND consumed_at IS NULL))
+        FROM users WHERE id = 1";
+    let page = "/admin/users/1";
+    let edit = "/admin/users/1/edit";
+    went_to(&browser.post(edit, "username=renamed").await, page);
+    let before = "seed_plain@example.com wanted@example.org 3";
+    assert_eq!(server.schema.lines(left).await, [before]);
+    went_to(&browser.post(edit, "email=other@example.org").await, page);
+    assert_eq!(server.schema.lines(left).await, ["other@example.org 0"]);
     server.stop().await.remove().await;
 }
 

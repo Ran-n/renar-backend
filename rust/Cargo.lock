@@ -2238,6 +2238,7 @@ dependencies = [
  "renar-api-statistics",
  "renar-api-titles",
  "renar-model-auth",
+ "renar-model-guard",
  "renar-model-library",
  "renar-model-titles",
  "renar-outside-open-library",

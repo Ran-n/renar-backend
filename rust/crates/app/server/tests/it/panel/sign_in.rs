@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.333515
-+ Revised: 	2026/12/25 19:30:17.588327
++ Revised: 	2026/12/25 21:08:14.656322
 */
 
 //! Signing in to the panel, and what ends a session.
@@ -69,12 +69,14 @@ async fn every_wrong_password_gets_one_answer_and_counts_as_an_offence() {
         let page = text(&answer);
         assert!(page.contains("Wrong username or password.") && !page.contains("<b>"));
     }
+    let endless = format!("username={}&password=x", "a".repeat(900_000));
+    assert_eq!(browser.post("/admin/login", &endless).await.status, 401);
     let strikes = server
         .schema
         .lines("SELECT count || reason FROM strikes")
         .await;
     assert_eq!(strikes.len(), 1);
-    assert!(strikes[0].contains('5') && strikes[0].contains("admin login failed"));
+    assert!(strikes[0].contains('6') && strikes[0].contains("admin login failed"));
     server.stop().await.remove().await;
 }
 

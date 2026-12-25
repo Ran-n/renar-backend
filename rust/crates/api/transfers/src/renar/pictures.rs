@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.821264
-+ Revised: 	2026/12/25 19:45:12.534457
++ Revised: 	2026/12/25 21:08:14.345171
 */
 
 //! The pictures: the account's two, and those in place of a title's or of an episode's. An
@@ -220,7 +220,8 @@ impl Pictures<'_, '_> {
             let fit = slot.place.fit();
             if let hash_map::Entry::Vacant(place) = read.entry(fit) {
                 let raw = Arc::clone(&bytes);
-                place.insert(aside(move || normal_jpeg(&raw, fit, None).ok()).await?);
+                let jpeg = move || normal_jpeg(&raw, fit, None).ok();
+                place.insert(self.import.app.decode(jpeg).await?);
             }
             match read.get(&fit).cloned().flatten() {
                 Some(jpeg) => self.hang_one(&slot, (jpeg, source.as_deref())).await?,
