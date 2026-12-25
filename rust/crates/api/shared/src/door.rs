@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 17:24:58.517406
++ Revised: 	2026/12/25 20:36:52.299109
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -103,20 +103,33 @@ impl App {
         }
     }
 
+    /// Bans who earned it, unless another request of theirs is at it already. It is done whole
+    /// even when they hang up.
     async fn punish(&self, ip: &str, reason: &str) {
-        let Some(_banning) = self.door.start_banning(ip) else {
-            return;
+        let (app, ip, reason) = (self.clone(), ip.to_owned(), reason.to_owned());
+        let punish = async move {
+            let Some(_banning) = app.door.start_banning(&ip) else {
+                return;
+            };
+            let punished = app.strike(&ip, &reason).await;
+            app.note_unstored(&ip, punished.map(drop));
         };
-        let punished = self.offence(ip, reason).await;
-        self.note_unstored(ip, punished.map(drop));
+        self.to_the_end(punish).await;
     }
 
     /// Counts an offence and bans the address: for a while, or for good after enough of them.
+    /// Once begun it is done, whatever becomes of the caller.
     ///
     /// # Errors
     ///
     /// When a ban for good can't be stored. It holds until a restart all the same.
     pub async fn offence(&self, ip: &str, reason: &str) -> Result<Strike, Failure> {
+        let (app, ip, reason) = (self.clone(), ip.to_owned(), reason.to_owned());
+        self.to_the_end(async move { app.strike(&ip, &reason).await })
+            .await
+    }
+
+    async fn strike(&self, ip: &str, reason: &str) -> Result<Strike, Failure> {
         let limits = &self.site().limits;
         let struck = self.database.strike(ip, reason, limits).await;
         let strike = struck.unwrap_or_else(|failure| {
@@ -139,16 +152,20 @@ impl App {
         Ok(strike)
     }
 
-    /// Bans an address for good: at once, and then stored.
+    /// Bans an address for good: at once, and then stored, whatever becomes of the caller.
     ///
     /// # Errors
     ///
     /// When it can't be stored. It holds until a restart all the same.
     pub async fn ban_address(&self, ip: &str, reason: &str) -> Result<(), Failure> {
         self.door.ban([ip.to_owned()]);
-        self.database.ban_ip(ip, reason).await?;
-        tracing::warn!("PERMABANNED {ip}: {reason}");
-        Ok(())
+        let (app, ip, reason) = (self.clone(), ip.to_owned(), reason.to_owned());
+        let store = async move {
+            app.database.ban_ip(&ip, &reason).await?;
+            tracing::warn!("PERMABANNED {ip}: {reason}");
+            Ok(())
+        };
+        self.to_the_end(store).await
     }
 
     async fn ban_for_good(&self, ip: &str, reason: &str) {

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 18:39:39.236206
+#+ Revised: 	2026/12/25 20:36:56.437775
 # ------------------------------------------------------------------------------
 
 [package]
@@ -36,6 +36,9 @@ tracing.workspace = true
 [dev-dependencies]
 blake3.workspace = true
 chrono.workspace = true
+data-encoding.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
 renar-fake-service.workspace = true
 renar-model-auth.workspace = true
 renar-outside-mail.workspace = true
