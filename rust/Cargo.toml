@@ -59,6 +59,8 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hmac = "0.13"
 http-body = "1"
 http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["http1", "server", "server-graceful", "tokio"] }
 idna = "1.1"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 multer = "3.1"

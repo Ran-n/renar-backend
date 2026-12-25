@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.393983
-+ Revised: 	2026/12/25 18:50:36.574651
++ Revised: 	2026/12/25 20:36:57.864198
 */
 
 //! HTTPS with a certificate made for the test.
@@ -114,7 +114,13 @@ fn without_a_certificate_there_is_none_and_a_broken_one_is_refused() {
     assert!(Certificate::of(&root.0).expect("no certificate").is_none());
     let made = rcgen::generate_simple_self_signed([HOST.to_owned()]).expect("a certificate");
     root.write("fullchain.pem", &made.cert.pem());
-    assert!(Certificate::of(&root.0).expect("no key").is_none());
+    let missing = |root: &Root| {
+        Certificate::of(&root.0)
+            .err()
+            .expect("a refusal")
+            .to_string()
+    };
+    assert!(missing(&root).contains("privkey.pem"), "{}", missing(&root));
     let other = rcgen::generate_simple_self_signed([HOST.to_owned()]).expect("a certificate");
     for key in ["not a key", &other.signing_key.serialize_pem()] {
         root.write("privkey.pem", key);
@@ -124,4 +130,10 @@ fn without_a_certificate_there_is_none_and_a_broken_one_is_refused() {
             .to_string();
         assert!(!refused.contains("PRIVATE"), "{refused}");
     }
+    std::fs::remove_file(live(&root.0).join("fullchain.pem")).expect("it goes");
+    assert!(
+        missing(&root).contains("fullchain.pem"),
+        "{}",
+        missing(&root)
+    );
 }

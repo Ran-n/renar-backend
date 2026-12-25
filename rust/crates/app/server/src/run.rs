@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 18:54:46.998967
++ Revised: 	2026/12/25 20:36:56.853124
 */
 
 //! Listening, and the chores beside it.
@@ -12,49 +12,30 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::Router;
-use axum::extract::connect_info::Connected;
-use axum::extract::{ConnectInfo, Request, State};
-use axum::response::Response;
-use axum::serve::{IncomingStream, Listener};
+use axum::serve::Listener;
+use hyper_util::server::graceful::GracefulShutdown;
 use renar_api_shared::{
     App, Routes, Server, keep_counts, keep_site_settings, keep_tidy, write_counts,
 };
 use renar_upkeep::Task;
-use tokio::net::TcpListener;
 use tokio::sync::watch;
-use tokio::task::JoinSet;
+use tokio::task::{JoinHandle, JoinSet};
 
-use crate::https::Guarded;
+use crate::port::Port;
+use crate::talk::talk;
 
 /// How long requests may take to finish once the server is told to stop.
 const LAST_REQUESTS: Duration = Duration::from_secs(5);
 /// How long the database may take for the last counts, and then to say goodbye.
 const LAST_QUERIES: Duration = Duration::from_secs(5);
 
-/// Who is at the other end of a connection.
-#[derive(Debug, Clone, Copy)]
-pub struct Caller(SocketAddr);
-
-impl Connected<IncomingStream<'_, TcpListener>> for Caller {
-    fn connect_info(connection: IncomingStream<'_, TcpListener>) -> Self {
-        Self(*connection.remote_addr())
-    }
-}
-
-impl Connected<IncomingStream<'_, Guarded>> for Caller {
-    fn connect_info(connection: IncomingStream<'_, Guarded>) -> Self {
-        Self(*connection.remote_addr())
-    }
-}
-
 /// Opens the port.
 ///
 /// # Errors
 ///
 /// When it is taken or not allowed.
-pub async fn listen(address: SocketAddr) -> io::Result<TcpListener> {
-    TcpListener::bind(address).await
+pub async fn listen(address: SocketAddr) -> io::Result<Port> {
+    Port::open(address).await
 }
 
 /// Every route, in the order they are tried.
@@ -76,12 +57,36 @@ pub fn routes() -> Routes {
     Routes::new(areas.into_iter().flatten().collect())
 }
 
-async fn answer(
-    State(server): State<Arc<Server>>,
-    ConnectInfo(Caller(socket)): ConnectInfo<Caller>,
-    request: Request,
-) -> Response {
-    server.answer(socket, request).await
+/// Speaks with everyone who comes through the port until `stopped`, then lets each finish what
+/// was asked. Dropping it cuts them off.
+async fn receive<P: Listener<Addr = SocketAddr>>(
+    mut port: P,
+    server: Arc<Server>,
+    mut stopped: watch::Receiver<bool>,
+) {
+    let graceful = GracefulShutdown::new();
+    let mut talks = JoinSet::new();
+    loop {
+        tokio::select! {
+            (caller, from) = port.accept() => {
+                let server = Arc::clone(&server);
+                let answer = move |request| {
+                    let server = Arc::clone(&server);
+                    async move { server.answer(from, request).await }
+                };
+                let talk = graceful.watch(talk(caller, answer));
+                talks.spawn(async move {
+                    if let Err(error) = talk.await {
+                        tracing::debug!("the connection of {from} broke off: {error}");
+                    }
+                });
+            }
+            Some(_) = talks.join_next() => {}
+            _ = stopped.wait_for(|stopping| *stopping) => break,
+        }
+    }
+    drop(port);
+    graceful.shutdown().await;
 }
 
 fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
@@ -103,26 +108,16 @@ fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
 ///
 /// # Errors
 ///
-/// When the port fails.
+/// When what answers them breaks down.
 pub async fn serve<P: Listener<Addr = SocketAddr>>(
     app: App,
     (port, tasks): (P, Vec<Task>),
     stop: impl Future<Output = ()>,
-) -> io::Result<()>
-where
-    Caller: for<'a> Connected<IncomingStream<'a, P>>,
-{
+) -> io::Result<()> {
     let mut chores = start_chores(&app, tasks);
     let server = Arc::new(Server::new(app.clone(), routes()));
-    let router = Router::new().fallback(answer).with_state(server);
-    let service = router.into_make_service_with_connect_info::<Caller>();
-    let (stopping, mut stopped) = watch::channel(false);
-    let told = async move { drop(stopped.wait_for(|stopping| *stopping).await) };
-    let serving = tokio::spawn(
-        axum::serve(port, service)
-            .with_graceful_shutdown(told)
-            .into_future(),
-    );
+    let (stopping, stopped) = watch::channel(false);
+    let serving = tokio::spawn(receive(port, server, stopped));
     let stop = async {
         stop.await;
         app.events.close();
@@ -156,15 +151,15 @@ async fn write_the_last(app: &App) {
 /// Waits for `stop`, tells the server, and gives it a last moment. A server that ends on its own
 /// failed.
 async fn finish_after(
-    mut serving: tokio::task::JoinHandle<io::Result<()>>,
+    mut serving: JoinHandle<()>,
     (stop, stopping): (impl Future<Output = ()>, watch::Sender<bool>),
 ) -> io::Result<()> {
     tokio::select! {
-        ended = &mut serving => return ended.map_err(io::Error::other)?,
+        ended = &mut serving => return ended.map_err(io::Error::other),
         () = stop => stopping.send_replace(true),
     };
     if let Ok(ended) = tokio::time::timeout(LAST_REQUESTS, &mut serving).await {
-        return ended.map_err(io::Error::other)?;
+        return ended.map_err(io::Error::other);
     }
     tracing::warn!("some requests didn't finish in time and are cut off");
     serving.abort();

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:39.059855
-+ Revised: 	2026/12/25 18:39:39.059855
++ Revised: 	2026/12/25 20:36:56.548163
 */
 
 //! HTTPS, when the certificate is there. `certbot` keeps it in `certs` beside the server and
@@ -14,13 +14,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::serve::Listener;
-use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::pki_types::pem::{Error as PemError, PemObject};
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{self, ServerConfig, crypto::CryptoProvider, crypto::ring};
 use tokio_rustls::server::TlsStream;
+
+use crate::port::Port;
+use crate::stalled::Steady;
 
 /// Where `certbot` leaves the certificate, from the folder the server is started in.
 const FOLDER: &str = "certs/certbot-config/live/api.renar.app";
@@ -34,6 +36,9 @@ pub enum CertificateError {
     /// A file can't be read.
     #[error("the certificate file {0} can't be read: {1}")]
     File(PathBuf, #[source] PemError),
+    /// One of the two files is missing, or the disk doesn't say whether it is.
+    #[error("{0} belongs with the other certificate file and can't be found: {1}")]
+    Missing(PathBuf, #[source] io::Error),
     /// They were read and don't make a certificate with its key.
     #[error("the certificate in {0} can't be used: {1}")]
     Unusable(PathBuf, #[source] rustls::Error),
@@ -68,8 +73,8 @@ fn files(folder: &Path) -> (PathBuf, PathBuf) {
 }
 
 impl Certificate {
-    /// The certificate under `root`, the folder the server is started in. None without one, as
-    /// on a developer's machine: the server speaks plain HTTP then.
+    /// The certificate under `root`, the folder the server is started in. None when neither file
+    /// is there, as on a developer's machine: the server speaks plain HTTP then.
     ///
     /// # Errors
     ///
@@ -77,15 +82,21 @@ impl Certificate {
     pub fn of(root: &Path) -> Result<Option<Self>, CertificateError> {
         let folder = root.join(FOLDER);
         let (chain, key) = files(&folder);
-        if !(chain.exists() && key.exists()) {
+        // Asked of the files themselves, which are links: one that leads nowhere is there.
+        let found = [&chain, &key].map(std::fs::symlink_metadata);
+        let is_absent = |file: &io::Result<_>| matches!(file, Err(error) if error.kind() == io::ErrorKind::NotFound);
+        if found.iter().all(is_absent) {
             return Ok(None);
+        }
+        for (file, found) in [chain, key].into_iter().zip(found) {
+            found.map_err(|error| CertificateError::Missing(file, error))?;
         }
         Ok(Some(Self(TlsAcceptor::from(Arc::new(read(&folder)?)))))
     }
 
     /// Has everything that goes through a port encrypted.
     #[must_use]
-    pub fn guard(self, port: TcpListener) -> Guarded {
+    pub fn guard(self, port: Port) -> Guarded {
         Guarded {
             port,
             acceptor: self.0,
@@ -96,17 +107,17 @@ impl Certificate {
 
 /// A port that speaks HTTPS only.
 pub struct Guarded {
-    port: TcpListener,
+    port: Port,
     acceptor: TlsAcceptor,
     /// The callers it is agreeing on the encryption with, all at once: a slow one holds no other
     /// up. They end with the port.
-    greeting: JoinSet<Option<(TlsStream<TcpStream>, SocketAddr)>>,
+    greeting: JoinSet<Option<(TlsStream<Steady>, SocketAddr)>>,
 }
 
 async fn greet(
     acceptor: TlsAcceptor,
-    (caller, from): (TcpStream, SocketAddr),
-) -> Option<(TlsStream<TcpStream>, SocketAddr)> {
+    (caller, from): (Steady, SocketAddr),
+) -> Option<(TlsStream<Steady>, SocketAddr)> {
     match tokio::time::timeout(HANDSHAKE, acceptor.accept(caller)).await {
         Ok(Ok(caller)) => Some((caller, from)),
         // Scanners and plain HTTP: every day, and nothing to do about it.
@@ -119,7 +130,7 @@ async fn greet(
 }
 
 impl Listener for Guarded {
-    type Io = TlsStream<TcpStream>;
+    type Io = TlsStream<Steady>;
     type Addr = SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {

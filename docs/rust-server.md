@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:48:34.809074
++ Revised: 	2026/12/25 20:50:56.292030
 -->
 
 # The Rust server
@@ -94,8 +94,14 @@ is for whatever starts it to load. The log files, and relative paths in the
 settings, are in the folder it is started from.
 
 **HTTPS:** when that folder has `certs/certbot-config/live/api.renar.app/fullchain.pem` and `privkey.pem`, it speaks
-HTTPS only, TLS 1.2 or newer, on the same port; without them, plain HTTP. With files that don't make a certificate it
-doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+HTTPS only, TLS 1.2 or newer, on the same port; with neither, plain HTTP. With only one of them, or files that don't make a
+certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+
+**Connections:** at most 2,000 are open at once, and 200 from one address (an IPv6 one counts by its first 64 bits);
+Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
+a minute. The service manager must allow at least as many open files (`LimitNOFILE` of systemd). A connection ends after
+30 seconds without a request or with an unfinished head, and after 2 minutes in which nothing of a body comes or nothing
+of an answer is taken; a slow one, or a quiet `/events`, stays.
 
 **Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
 table `periodic_task_runs` says how the last run of each went.
@@ -269,6 +275,8 @@ On purpose, and only where no client can depend on it:
   such pictures on their way at once, the next gets the 502 of a catalogue that is away. Nothing kept is deleted.
 - The Turnstile keys for development are for a listed host name asked for from the same computer. The Python server looks
   at the host name only.
+- With only one of the two certificate files the server doesn't start. The Python server speaks plain HTTP then.
+- [Connections](#running-it) have limits: how many, and how long one may stay quiet.
 
 ## What is left
 

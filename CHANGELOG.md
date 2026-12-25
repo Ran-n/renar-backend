@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:48:34.761133
++ Revised: 	2026/12/25 20:50:56.236946
 -->
 
 # Changelog
@@ -84,6 +84,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server uses one database connection, not two, to delete a picture nothing shows
 - The Rust server keeps new catalogue pictures while they take under 5 GB together, 500 MB an hour from one address, and the disk has 2 GB free; beyond that it passes them on without keeping them
 - The Rust server uses the development pair of Turnstile keys only for requests from its own computer
+- The Rust server doesn't start when one of the two certificate files is missing or can't be found
+- The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes
 
 ## [0.32.0] - 2026-12-23
 
