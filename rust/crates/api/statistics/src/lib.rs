@@ -11,6 +11,8 @@ mod counts;
 mod premium;
 mod stats;
 mod streak;
+mod style;
+mod svc;
 
 use axum::http::Method;
 use renar_api_shared::{Route, WatchListener};
@@ -23,6 +25,8 @@ pub const WATCHERS: &[WatchListener] = &[badges::after_watch];
 pub fn routes() -> Vec<Route> {
     let mut routes = stats_routes();
     routes.extend(badge_routes());
+    routes.extend(premium_routes());
+    routes.extend(service_routes());
     routes
 }
 
@@ -47,5 +51,24 @@ fn stats_routes() -> Vec<Route> {
         Route::new(Method::GET, "/stats", stats::stats),
         Route::new(Method::GET, metrics, stats::ranking_metrics),
         Route::new(Method::GET, "/stats/ranking", stats::ranking),
+    ]
+}
+
+fn premium_routes() -> Vec<Route> {
+    let request = "/premium/verification-request";
+    vec![
+        Route::new(Method::GET, "/premium/palette", style::palette),
+        Route::new(Method::PATCH, "/premium/style", style::update),
+        Route::new(Method::POST, request, style::ask_verification),
+        Route::new(Method::DELETE, request, style::withdraw_verification),
+    ]
+}
+
+/// The routes the website's own server calls.
+fn service_routes() -> Vec<Route> {
+    vec![
+        Route::new(Method::GET, "/svc/bans", svc::bans),
+        Route::new(Method::POST, "/svc/bans", svc::ban),
+        Route::new(Method::POST, "/svc/strikes", svc::strike),
     ]
 }

@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
 - The Rust server has the statistics and the ranking (`GET /stats`, `/stats/ranking`), with the numbers the Python server gives for the same rows
 - The Rust server has the badges (`/badges`, `GET /users/{user_id}/badges`): a saved watch earns them at once, with the same awards, notifications and streak as the Python server
+- The Rust server has every route of `/premium` and `/svc`, so the website's bans and its own are one list
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it

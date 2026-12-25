@@ -8,9 +8,11 @@
 
 mod awards;
 mod shelf;
+mod style;
 mod watching;
 
 pub use awards::{NewBadge, Streak, Tapped};
 pub use shelf::OnShelf;
 pub use sqlx::types::Json;
+pub use style::{Style, VerificationAsk};
 pub use watching::{Counted, Place, Watched};

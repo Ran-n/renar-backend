@@ -7,8 +7,10 @@
 //! What the recorded contract does not show of this area.
 
 mod badges;
+mod premium;
 mod shelf;
 mod stats;
+mod svc;
 
 use chrono::Utc;
 use renar_model_auth::access_token;
