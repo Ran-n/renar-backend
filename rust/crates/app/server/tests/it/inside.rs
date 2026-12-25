@@ -13,12 +13,15 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
+use chrono::Utc;
 use http_body_util::BodyExt;
 use renar_api_shared::{Outside, Server, load_site_settings};
+use renar_model_auth::access_token;
 use renar_server::routes;
 use tokio::time::timeout;
 
 use crate::around::nobody;
+use crate::running::KEY;
 use crate::upkeep::bench::Bench;
 
 const MB: usize = 1024 * 1024;
@@ -105,5 +108,52 @@ async fn a_picture_is_read_piece_by_piece_as_it_is_sent() {
     assert!(read.len() <= 64 * 1024, "{} at once", read.len());
     read.extend(whole(answer).await);
     assert!(read == picture, "it is another picture");
+    inside.bench.end().await;
+}
+
+/// Uses up the room to decode pictures until `free` is told.
+async fn occupied(inside: &Inside) -> Vec<std::sync::mpsc::Sender<()>> {
+    let mut held = Vec::new();
+    for _ in 0..2 {
+        let (free, freed) = std::sync::mpsc::channel::<()>();
+        let (begin, started) = tokio::sync::oneshot::channel();
+        let app = inside.bench.app.clone();
+        tokio::spawn(async move {
+            let wait = move || {
+                begin.send(()).expect("the test waits");
+                freed.recv().expect_err("the test drops it");
+            };
+            app.decode(wait).await.expect("it ends");
+        });
+        started.await.expect("it begins");
+        held.push(free);
+    }
+    held
+}
+
+#[tokio::test]
+async fn two_pictures_are_decoded_at_once_and_waiting_holds_no_connection() {
+    let inside = Inside::new(nobody(), "").await;
+    let held = occupied(&inside).await;
+    let database = &inside.bench.app.database;
+    let mut connections = Vec::new();
+    // All but one.
+    for _ in 0..14 {
+        connections.push(database.begin().await.expect("a connection"));
+    }
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let request = Request::patch("/auth/profile")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(r#"{"avatar_b64": "bm8gcGljdHVyZQ=="}"#));
+    let mut change = Box::pin(inside.ask("203.0.113.9", request.expect("a request")));
+    let waits = timeout(Duration::from_secs(1), &mut change).await;
+    assert!(waits.is_err(), "a third picture was looked at");
+    connections.push(database.begin().await.expect("the last connection is free"));
+    drop((connections, held));
+    let answer = change.await;
+    assert_eq!(answer.status(), 422);
+    let told = br#"{"detail":"Could not read that image file"}"#;
+    assert_eq!(whole(answer).await, told);
     inside.bench.end().await;
 }

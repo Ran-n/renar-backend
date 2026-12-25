@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.253965
-+ Revised: 	2026/12/25 15:41:03.787241
++ Revised: 	2026/12/25 20:36:55.829693
 */
 
 //! Keeping the pictures people send, and letting go of those nothing shows any more.
+
+use std::sync::Arc;
 
 use renar_platform_database::Work;
 use renar_platform_pictures::{Crop, Fit, PictureError, hash_of, normal_jpeg};
@@ -66,7 +68,28 @@ pub async fn aside<T: Send + 'static>(
 }
 
 impl App {
-    /// The JPEG to keep of an uploaded picture.
+    /// Runs work that decodes a picture, which takes much memory: only so much of it is done at
+    /// once, and the rest waits its turn. Hold no connection of the database meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// When it ends early, which is a bug.
+    pub async fn decode<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ApiError> {
+        let room = Arc::clone(&self.decoding).acquire_owned().await;
+        let room = room.map_err(|error| ApiError::Crash(error.to_string()))?;
+        // The room goes along: the work goes on when whoever waits for it is gone.
+        let work = move || {
+            let done = work();
+            drop(room);
+            done
+        };
+        aside(work).await
+    }
+
+    /// The JPEG to keep of an uploaded picture. Hold no connection of the database meanwhile.
     ///
     /// # Errors
     ///
@@ -81,7 +104,7 @@ impl App {
                 PictureError::Unreadable => unreadable(),
             })
         };
-        aside(read).await?
+        self.decode(read).await?
     }
 
     /// Keeps a picture and gives its row, to be hung up in the same transaction. `source` is

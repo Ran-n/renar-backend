@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.527883
-+ Revised: 	2026/12/25 17:09:57.527883
++ Revised: 	2026/12/25 20:36:51.325699
 */
 
 //! Premium: someone's own poster and backdrop for a title of their library, and pictures for
@@ -9,7 +9,7 @@
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use renar_api_shared::{Answer, ApiError, App, Call, Fields, Text, Upload, Whole, aside, json};
+use renar_api_shared::{Answer, ApiError, App, Call, Fields, Text, Upload, Whole, json};
 use renar_api_titles::download_artwork;
 use renar_model_titles::{Kind, artwork_of_source, artwork_path};
 use renar_platform_database::library::Slot;
@@ -68,7 +68,7 @@ async fn picture(
         Source::Artwork(id) => id,
     };
     let (bytes, address) = download_artwork(app, (&id, size)).await?;
-    let read = aside(move || normal_jpeg(&bytes, fit, None)).await?;
+    let read = app.decode(move || normal_jpeg(&bytes, fit, None)).await?;
     let jpeg = read.map_err(|problem| {
         unprocessable(match problem {
             PictureError::TooLarge => "That image is too large",

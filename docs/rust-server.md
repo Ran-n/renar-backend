@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:47:52.904522
++ Revised: 	2026/12/25 20:48:01.318198
 -->
 
 # The Rust server
@@ -262,6 +262,8 @@ On purpose, and only where no client can depend on it:
   account and look at it again before they write. When its password was changed meanwhile, the answer is that of a wrong
   password (401), or of an expired sign-in for the second step (401); when its address was confirmed meanwhile, 400 as
   if it had been before. A code only ever confirms the address the account has, or is moving to, at that moment.
+- Two pictures are decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
+  pixels on, or 33 without transparency: it takes as much memory as one of 50 million otherwise.
 
 ## What is left
 
@@ -325,6 +327,7 @@ they are written from the Python code, so whoever calls one first checks it.
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
 | Work for after the answer | `App::later` |
+| Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |

@@ -31,6 +31,10 @@ use crate::site::Site;
 /// requests.
 const PENALTIES: usize = 4;
 
+/// How many pictures are decoded at once. One of 50 million pixels, as phones take them, needs
+/// some 400 MB while it is turned and scaled.
+const DECODED_AT_ONCE: usize = 2;
+
 /// What the server is made of.
 pub struct Options {
     /// The settings of the environment.
@@ -64,6 +68,8 @@ pub struct Parts {
     pub spent: Spent,
     /// Room for answers made to wait.
     pub penalties: Semaphore,
+    /// Room to decode a picture ([`App::decode`]).
+    pub(crate) decoding: Arc<Semaphore>,
     /// Makes password hashes.
     pub hasher: Hasher,
     /// Sends e-mail.
@@ -108,6 +114,7 @@ impl App {
             budgets: Budgets::default(),
             spent: Spent::default(),
             penalties: Semaphore::new(PENALTIES),
+            decoding: Arc::new(Semaphore::new(DECODED_AT_ONCE)),
             hasher: Hasher::new(options.outside.hash_cost),
             mailer: options.outside.mailer,
             turnstile: options.outside.turnstile,
