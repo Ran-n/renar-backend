@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.195090
-+ Revised: 	2026/12/25 15:41:01.802629
++ Revised: 	2026/12/25 18:17:07.659484
 */
 
 //! How many wrong passwords and codes a name gets.
@@ -31,6 +31,8 @@ pub enum Subject {
     AuthenticatorCode(i32),
     /// An account's password, asked again of whoever is signed in to it.
     PasswordAgain(i32),
+    /// The name typed at the panel's sign-in, apart from the app's.
+    PanelPassword(String),
 }
 
 impl Subject {
@@ -38,6 +40,12 @@ impl Subject {
     #[must_use]
     pub fn typed(name: &str) -> Self {
         Self::Typed(username_key(name))
+    }
+
+    /// A name typed at the panel's sign-in, under the same rule.
+    #[must_use]
+    pub fn panel(name: &str) -> Self {
+        Self::PanelPassword(username_key(name))
     }
 }
 
@@ -140,6 +148,13 @@ impl Budgets {
         failures
             .from_address
             .forget(&(subject.clone(), ip.to_owned()));
+        failures.from_anywhere.forget(subject);
+    }
+
+    /// Forgets every attempt on a subject, wherever it came from.
+    pub fn reset(&self, subject: &Subject) {
+        let mut failures = self.failures();
+        failures.from_address.forget_all(|(of, _)| of == subject);
         failures.from_anywhere.forget(subject);
     }
 

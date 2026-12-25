@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.681496
-+ Revised: 	2026/12/25 14:35:53.681496
++ Revised: 	2026/12/25 18:17:07.805772
 */
 
 use renar_model_guard::{Budgets, Limits, Subject};
@@ -89,4 +89,22 @@ fn a_budget_of_nothing_refuses_no_one_a_first_time() {
             .reserve((Subject::Login(1), HERE), &limits, at(0))
             .is_ok()
     );
+}
+
+#[test]
+fn the_panels_sign_in_has_a_budget_of_its_own_and_an_admin_can_forget_one_whole() {
+    let budgets = Budgets::default();
+    let reserve = |subject: &Subject, ip: &str| {
+        let guess = budgets.reserve((subject.clone(), ip), &LIMITS, at(0));
+        guess.is_ok()
+    };
+    let (panel, typed) = (Subject::panel(" ANA"), Subject::typed("ana"));
+    assert!(reserve(&panel, HERE) && reserve(&Subject::panel("ana"), HERE));
+    assert!(!reserve(&panel, HERE) && reserve(&typed, HERE));
+    for host in 0..3 {
+        assert!(reserve(&panel, &elsewhere(host)) && reserve(&panel, &elsewhere(host)));
+    }
+    budgets.reset(&panel);
+    assert!(reserve(&panel, HERE) && reserve(&panel, &elsewhere(0)));
+    assert!(!budgets.is_over_ceiling(&panel, &LIMITS, at(0)));
 }

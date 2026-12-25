@@ -1,0 +1,47 @@
+{
+ "key": "a-made-up-signing-value-for-tests-only",
+ "now": 1790000000,
+ "account": {
+  "role": "admin",
+  "version": 3,
+  "password_hash": "a made-up hash"
+ },
+ "cases": [
+  {
+   "stage": "full",
+   "device": null,
+   "parts": [
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "eyJzdWIiOiJhY2N0OjQyIiwiY3JlZCI6IjYxZDZhYzFlZTMxZjMzN2QiLCJzdGFnZSI6ImZ1bGwiLCJhdWQiOiJyZW5hci1hZG1pbiIsImlhdCI6MTc5MDAwMDAwMCwiZXhwIjoxNzkwMDI4ODAwfQ",
+    "4WufbN-59NAQeD3VNx1-7dIKD-pdufJfGJ1yhO2RxGE"
+   ]
+  },
+  {
+   "stage": "full",
+   "device": 7,
+   "parts": [
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "eyJzdWIiOiJhY2N0OjQyIiwiY3JlZCI6IjYxZDZhYzFlZTMxZjMzN2QiLCJzdGFnZSI6ImZ1bGwiLCJkZXYiOjcsImF1ZCI6InJlbmFyLWFkbWluIiwiaWF0IjoxNzkwMDAwMDAwLCJleHAiOjE3OTAwMjg4MDB9",
+    "PNAdyyMh8Me9f2XlayOXnw9DYgbQXILYy0TzOKvrtxA"
+   ]
+  },
+  {
+   "stage": "code",
+   "device": null,
+   "parts": [
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "eyJzdWIiOiJhY2N0OjQyIiwiY3JlZCI6IjYxZDZhYzFlZTMxZjMzN2QiLCJzdGFnZSI6ImNvZGUiLCJhdWQiOiJyZW5hci1hZG1pbiIsImlhdCI6MTc5MDAwMDAwMCwiZXhwIjoxNzkwMDAwNjAwfQ",
+    "qMCkeK4s87exlDUtss7xKK-3XJSAnzrrRSOn4nwuy1s"
+   ]
+  },
+  {
+   "stage": "enrol",
+   "device": null,
+   "parts": [
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
+    "eyJzdWIiOiJhY2N0OjQyIiwiY3JlZCI6IjYxZDZhYzFlZTMxZjMzN2QiLCJzdGFnZSI6ImVucm9sIiwiYXVkIjoicmVuYXItYWRtaW4iLCJpYXQiOjE3OTAwMDAwMDAsImV4cCI6MTc5MDAyODgwMH0",
+    "Bj-jBJjQ7tMNdtx3loUBLgEO22nR2pUYQgOh5MAdWlA"
+   ]
+  }
+ ]
+}

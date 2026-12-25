@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 17:30:08.919037
++ Revised: 	2026/12/25 18:17:36.189743
 -->
 
 # Changelog
@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests of the Rust server check who sees whose colours, blocked accounts and notifications
 - The Rust server's areas share one statement that reads library entries with their titles
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server
+- The Rust server's guard and tokens know the panel: the session of its cookie, signed as the Python server signs it, and budgets of wrong guesses for its sign-in, which an admin can clear
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else

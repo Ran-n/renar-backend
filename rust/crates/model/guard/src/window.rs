@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.603267
-+ Revised: 	2026/12/25 14:35:53.603267
++ Revised: 	2026/12/25 18:17:07.765090
 */
 
 //! Sliding windows: when each key's last hits came.
@@ -64,6 +64,10 @@ impl<K: Eq + Hash> Windows<K> {
 
     pub(crate) fn forget(&mut self, key: &K) {
         self.hits.remove(key);
+    }
+
+    pub(crate) fn forget_all(&mut self, which: impl Fn(&K) -> bool) {
+        self.hits.retain(|key, _| !which(key));
     }
 
     /// Keeps the memory bounded while many addresses come by.
