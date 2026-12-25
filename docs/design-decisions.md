@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 15:40:59.347641
++ Revised: 	2026/12/25 16:45:12.815862
 -->
 
 # Design decisions
@@ -5235,3 +5235,19 @@ real server enters as arguments: `renar_server::prepare_with` takes the services
 `renar-server`'s own `main` has only `prepare`, which takes the real ones. The contract server also refuses a database that
 isn't on this PC or isn't named as a scratch one, and works in a schema it makes itself. A test asks the ordinary
 server for each of the routes and gets 404.
+
+### No transaction is open while a catalogue is asked (decided 2026-12-25)
+
+TMDB may take ten seconds and the database has few connections, so a route reads what it needs, lets go, asks, and
+begins again. What it read may have changed by then: it takes the title again with `hold_title`, which follows a title
+that was joined to another, and refuses when it is gone. The Python server does so in some places, such as adding a
+title; the Rust one does it everywhere, so a season's episodes are kept even when the request that wanted them fails
+later.
+
+### The areas still to port exist as empty crates (decided 2026-12-25)
+
+Several people port at once, and what they would all edit is the workspace's `Cargo.toml`, the route list, the server's
+own `Cargo.toml` and the database crate's `lib.rs`. So each area has its crate and its SQL module already, named in all
+four, with no routes in it. What several areas need is in `renar-api-titles` and `renar-api-shared`, written before the
+split. A route the order of the areas would hide is caught by a test (`every_route_can_be_reached`), not by whoever
+merges.
