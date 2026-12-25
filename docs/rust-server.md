@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:43:44.312640
++ Revised: 	2026/12/25 21:52:51.804024
 -->
 
 # The Rust server
@@ -99,8 +99,14 @@ is for whatever starts it to load. The log files, and relative paths in the
 settings, are in the folder it is started from.
 
 **HTTPS:** when that folder has `certs/certbot-config/live/api.renar.app/fullchain.pem` and `privkey.pem`, it speaks
-HTTPS only, TLS 1.2 or newer, on the same port; without them, plain HTTP. With files that don't make a certificate it
-doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+HTTPS only, TLS 1.2 or newer, on the same port; with neither, plain HTTP. With only one of them, or files that don't make a
+certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+
+**Connections:** at most 2,000 are open at once, and 200 from one address (an IPv6 one counts by its first 64 bits);
+Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
+a minute. The service manager must allow at least as many open files (`LimitNOFILE` of systemd). A connection ends after
+30 seconds without a request or with an unfinished head, and after 2 minutes in which nothing of a body comes or nothing
+of an answer is taken; a slow one, or a quiet `/events`, stays.
 
 **Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
 table `periodic_task_runs` says how the last run of each went.
@@ -259,7 +265,7 @@ On purpose, and only where no client can depend on it:
   a download, is answered as by the Python server.
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
-- A body over 20 MB is read for one route of the panel, the upload of an app release, and only from a full session or
+- A body over 1 MB is read for one route of the panel, the upload of an app release, and only from a full session or
   the right token. The Python server lets a signed-in browser send 200 MB to any page of the panel.
 - That upload is refused for its session, role or token before the form is read, so a broken form from a stranger is a
   401, not a 400.
@@ -281,10 +287,18 @@ On purpose, and only where no client can depend on it:
   whose owner came back in that moment stays.
 - A caller that never finishes the handshake of HTTPS is dropped after a minute, and holds nobody up meanwhile.
 - `site-task` and the others don't read a `.env` file, as the server doesn't.
+- JSON may have at most 100,000 values. More are answered like JSON nested too deep (400).
+- For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
+- When the password changes while an authenticator is being set up, none is: the answer is the 401 of a wrong password,
+  or of an expired sign-in, and the panel begins again. The Python server turns it on first.
+- One picture is decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
+  pixels on, or 33 without transparency: it takes as much memory as one of 50 million otherwise.
+- With 20 catalogue pictures that aren't kept on their way at once, the next gets the 502 of a catalogue that is away.
+- [Connections](#running-it) have limits: how many, and how long one may stay quiet.
 - An upload is refused for its sender (401, 403) before it is read, so a form that is also malformed isn't answered
   with 400. Its second upload is refused (409) as soon as it begins, and all uploads coming in at once may take
   800 MB on the disk (429 past that).
-- A body sent to `/import` that isn't a form in parts, so has no file, may take 20 MB (413), and the start of a part
+- A body sent to `/import` that isn't a form in parts, so has no file, may take 1 MB (413), and the start of a part
   1 MB (400). The Python server reads up to 210 MB of either.
 - A 7z archive packed with anything but LZMA, LZMA2, the x86 filter or nothing is damaged (422). Those are what
   exports are packed with; the Python server unpacks a dozen more.
@@ -357,6 +371,11 @@ A piece two areas need goes in a shared crate. These are there:
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
 | Work for after the answer | `App::later` |
+| Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
+| Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
+| A file as an answer | `file_answer`, or `file_body` for a part of it |
+| Work that must not stop when the caller hangs up | `App::to_the_end` |
+| A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person, `App::may_upload_to_panel` for the panel's session or API token; `PICTURES` is 20 MB, `FILES` 210 MB |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.

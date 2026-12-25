@@ -1,10 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.681496
-+ Revised: 	2026/12/25 18:17:07.805772
++ Revised: 	2026/12/25 21:08:14.691308
 */
 
-use renar_model_guard::{Budgets, Limits, Subject};
+use renar_model_guard::{Budgets, Limits, Subject, is_nobodys};
 
 use crate::{LIMITS, at};
 
@@ -89,6 +89,24 @@ fn a_budget_of_nothing_refuses_no_one_a_first_time() {
             .reserve((Subject::Login(1), HERE), &limits, at(0))
             .is_ok()
     );
+}
+
+#[test]
+fn a_text_too_long_to_be_a_name_counts_too() {
+    let budgets = Budgets::default();
+    let reserve = |name: &str| budgets.reserve((Subject::typed(name), HERE), &LIMITS, at(0));
+    let (long, other) = ("a".repeat(100_000), "b".repeat(100_000));
+    assert!(reserve(&long).is_ok() && reserve(&long).is_ok() && reserve(&long).is_err());
+    assert!(reserve(&other).is_ok());
+    // What is kept of it doesn't grow with it.
+    assert!(format!("{:?}", Subject::typed(&long)).len() < 200);
+}
+
+#[test]
+fn a_name_is_measured_in_characters() {
+    assert!(!is_nobodys(&"é".repeat(1000)) && is_nobodys(&"a".repeat(1001)));
+    let long = Subject::panel(&"a".repeat(100_000));
+    assert!(format!("{long:?}").len() < 200);
 }
 
 #[test]

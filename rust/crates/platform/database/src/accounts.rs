@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.133759
-+ Revised: 	2026/12/25 15:41:01.988304
++ Revised: 	2026/12/25 20:36:58.206172
 */
 
 //! Accounts, as signing in and the current account need them.
@@ -137,6 +137,21 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
+    /// The same, held until the transaction ends: whoever else would change it waits. Take it
+    /// before a code or an authenticator of the account, as everyone does, so two requests never
+    /// wait for each other.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn lock_account(&mut self, id: i32) -> Result<Option<Account>> {
+        // Not FOR UPDATE, which would hold up everything that only points at the account.
+        let lock = "SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE";
+        sqlx::query(lock).bind(id).execute(&mut *self.0).await?;
+        // Read apart: the statement that waited still sees the other tables as they were before.
+        self.account(id).await
+    }
+
     /// The account with this address, in its stored form.
     ///
     /// # Errors
@@ -172,26 +187,38 @@ impl Work {
         Ok(())
     }
 
-    /// Writes down a finished sign-in, which also calls off a deletion its owner asked for.
+    /// Writes down a finished sign-in, which also calls off a deletion its owner asked for. False,
+    /// and nothing is written, when the password isn't the one of `password_hash` any more.
+    ///
+    /// Its session counts from `now`, which must be read before this: a change of the password
+    /// that comes after is stamped once it holds the account, so later than any such session.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn record_login(&mut self, id: i32, now: DateTime<Utc>) -> Result<()> {
-        let enter =
-            "UPDATE users SET last_active_at = $2, deletion_requested_at = NULL WHERE id = $1";
-        sqlx::query(enter)
+    pub async fn record_login(
+        &mut self,
+        (id, password_hash): (i32, &str),
+        now: DateTime<Utc>,
+    ) -> Result<bool> {
+        let enter = "UPDATE users SET last_active_at = $2, deletion_requested_at = NULL
+            WHERE id = $1 AND password_hash = $3";
+        let entered = sqlx::query(enter)
             .bind(id)
             .bind(now)
+            .bind(password_hash)
             .execute(&mut *self.0)
             .await?;
+        if entered.rows_affected() == 0 {
+            return Ok(false);
+        }
         let record = "INSERT INTO login_events (user_id, created_at) VALUES ($1, $2)";
         sqlx::query(record)
             .bind(id)
             .bind(now)
             .execute(&mut *self.0)
             .await?;
-        Ok(())
+        Ok(true)
     }
 
     /// Whether anyone is an admin.

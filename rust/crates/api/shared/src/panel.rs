@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:49:05.840068
-+ Revised: 	2026/12/25 17:49:05.840068
++ Revised: 	2026/12/25 20:57:16.453071
 */
 
 //! What the server's layers and the panel both know of a panel session: its cookie, and whether a
@@ -56,7 +56,8 @@ impl App {
     }
 
     /// Whether a request to the panel may bring a large file: known without asking the database.
-    pub(crate) fn may_upload_to_panel(&self, asked: &Asked) -> bool {
+    #[must_use]
+    pub fn may_upload_to_panel(&self, asked: &Asked) -> bool {
         let is_full = |session: PanelSession| session.stage == PanelStage::Full;
         self.has_api_token(asked) || self.panel_session(asked).is_some_and(is_full)
     }

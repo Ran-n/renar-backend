@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 20:06:18.202255
++ Revised: 	2026/12/25 21:08:14.002010
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -12,12 +12,14 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{ApiError, App, Text, aside};
 use renar_model_auth::{BCRYPT_MAX_BYTES, normalize_email, password_fits, username_key};
-use renar_model_guard::Subject;
+use renar_model_guard::{Subject, is_nobodys};
 use renar_platform_database::{Account, Failure, Work};
 
 pub const TOO_MANY: &str = "Too many failed sign-in attempts. Please try again later.";
 pub const BANNED: &str = "This account has been banned";
-const WRONG: &str = "Incorrect username or password";
+/// What wrong credentials are answered with.
+pub const WRONG: ApiError =
+    ApiError::Refused(StatusCode::UNAUTHORIZED, "Incorrect username or password");
 /// The fewest characters of a new password.
 const SHORTEST: usize = 8;
 /// The most characters of a new password.
@@ -52,7 +54,7 @@ pub fn new_password() -> Text {
 /// catch that person's sign-ins.
 async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
     // No stored value holds a NUL, and the database refuses to compare with one.
-    if name.contains('\0') {
+    if name.contains('\0') || is_nobodys(name) {
         return Ok(None);
     }
     match work.account_by_email(&normalize_email(name)).await? {
@@ -144,7 +146,7 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
     let is_right = password_opens(app, hash, password).await?;
     let Some(account) = account.filter(|_| is_right) else {
         slow_down(app, &login.unwrap_or(typed)).await;
-        return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, WRONG));
+        return Err(WRONG);
     };
     app.budgets.clear(&typed, &ip);
     app.budgets.clear(&Subject::Login(account.id), &ip);
@@ -153,6 +155,48 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
     }
     Ok(account)
 }
+
+/// An account as a request found it when it checked its password, or a session made with it.
+#[derive(Clone, Copy)]
+pub struct Seen<'a> {
+    /// Its id.
+    pub id: i32,
+    /// The hash of the password it had.
+    pub password_hash: &'a str,
+}
+
+impl<'a> From<&'a Account> for Seen<'a> {
+    fn from(account: &'a Account) -> Self {
+        Self {
+            id: account.id,
+            password_hash: &account.password_hash,
+        }
+    }
+}
+
+/// The account as it is now, held until the transaction ends. What a request read of it before it
+/// checked a password, a code or a picture may be out of date by the time it writes. None when it
+/// is gone, or has another password: whoever asks proved the old one.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn unchanged(work: &mut Work, seen: Seen<'_>) -> Result<Option<Account>, ApiError> {
+    let now = work.lock_account(seen.id).await?;
+    Ok(now.filter(|now| now.password_hash == seen.password_hash))
+}
+
+/// The same, where such a change is answered like a wrong password.
+///
+/// # Errors
+///
+/// When it is gone or has another password, or the database fails.
+pub async fn hold(work: &mut Work, seen: &Account) -> Result<Account, ApiError> {
+    unchanged(work, seen.into()).await?.ok_or(WRONG)
+}
+
+/// What a wrong one is answered with when someone who is signed in is asked for the password again.
+pub const NOT_THE_PRESENT: &str = "Current password is incorrect";
 
 /// Asks someone who is signed in for the password again: a stolen token must not give endless
 /// guesses at it. Its budget isn't the sign-in's, which anybody can use up to keep the owner from
@@ -171,7 +215,7 @@ pub async fn prove_password(
     reserve(app, &subject, ip).map_err(|wait| ApiError::Throttled(TOO_MANY, wait))?;
     let hash = Some(account.password_hash.clone());
     if !password_opens(app, hash, password).await? {
-        return Err(ApiError::Refused(refused, "Current password is incorrect"));
+        return Err(ApiError::Refused(refused, NOT_THE_PRESENT));
     }
     app.budgets.clear(&subject, ip);
     Ok(())

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 20:06:20.525522
+#+ Revised: 	2026/12/25 20:57:16.772203
 # ------------------------------------------------------------------------------
 
 [package]
@@ -15,6 +15,9 @@ publish.workspace = true
 
 [dependencies]
 axum.workspace = true
+http-body.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 renar-api-account.workspace = true
 renar-api-catalogue.workspace = true
 renar-api-library.workspace = true
@@ -24,6 +27,7 @@ renar-api-statistics.workspace = true
 renar-api-transfers.workspace = true
 renar-api-service.workspace = true
 renar-api-shared.workspace = true
+renar-model-guard.workspace = true
 renar-platform-database.workspace = true
 renar-platform-logging.workspace = true
 renar-platform-settings.workspace = true
@@ -38,6 +42,8 @@ tracing.workspace = true
 blake3.workspace = true
 chrono.workspace = true
 data-encoding.workspace = true
+futures-util.workspace = true
+http-body-util.workspace = true
 p256.workspace = true
 rand.workspace = true
 image.workspace = true
@@ -55,6 +61,7 @@ renar-test-database.workspace = true
 rqrr.workspace = true
 rsa.workspace = true
 serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 sha2 = { workspace = true, features = ["oid"] }
 tracing-subscriber.workspace = true
 sevenz-rust2.workspace = true

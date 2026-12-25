@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.236807
-+ Revised: 	2026/12/25 17:57:55.236807
++ Revised: 	2026/12/25 20:57:15.336441
 */
 
 //! "Set up your authenticator": the one page an account with a role and without an authenticator
@@ -83,8 +83,8 @@ async fn submit(mut visit: Visit) -> Shown {
         tracing::warn!("the authenticator set-up of account {id} waits for {ip}");
         return again(who, (StatusCode::TOO_MANY_REQUESTS, TOO_MANY)).await;
     };
-    match finish_enrolment(&visit.app, (id, &code), guess).await? {
-        Enrolled::Restart => Ok(visit.go_to("/login")),
+    match finish_enrolment(&visit.app, (admin.seen(), &code), guess).await? {
+        Enrolled::Restart | Enrolled::PasswordChanged => Ok(visit.go_to("/login")),
         Enrolled::Wrong => {
             tracing::warn!("a wrong code sets no authenticator up for account {id} from {ip}");
             visit.app.note_panel_offence(&ip).await;

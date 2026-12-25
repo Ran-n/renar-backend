@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.803993
-+ Revised: 	2026/12/25 15:41:06.493442
++ Revised: 	2026/12/25 20:36:58.846735
 */
 
 //! The folder of pictures. A file's name is the BLAKE3 hash of its bytes, so the same picture is
@@ -68,6 +68,17 @@ impl Pictures {
             _ => Err(error),
         });
         written.map(|()| hash)
+    }
+
+    /// How many bytes the disk of the folder still has room for.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be told.
+    pub fn free_space(&self) -> io::Result<u64> {
+        // The folder itself is made with the first picture.
+        let there = self.root.ancestors().find(|folder| folder.is_dir());
+        fs4::available_space(there.unwrap_or(Path::new(".")))
     }
 
     /// Takes a picture away, and the folders it leaves empty. A failure is logged: the file is

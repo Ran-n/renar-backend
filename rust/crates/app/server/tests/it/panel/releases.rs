@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:45:15.637810
-+ Revised: 	2026/12/25 18:59:33.541922
++ Revised: 	2026/12/25 21:08:14.620171
 */
 
 //! Publishing the files that installed apps update themselves with.
@@ -175,10 +175,10 @@ async fn only_this_route_takes_a_large_body_and_only_from_who_may_send_it() {
     let token = token();
     let elsewhere = "/admin/app-releases/1/delete";
     for (page, more, mebibytes) in [
-        (elsewhere, token.as_str(), 21),
-        ("/admin/settings", token.as_str(), 21),
-        (PAGE, "", 21),
-        (PAGE, "Authorization: Bearer another\r\n", 21),
+        (elsewhere, token.as_str(), 2),
+        ("/admin/settings", token.as_str(), 2),
+        (PAGE, "", 2),
+        (PAGE, "Authorization: Bearer another\r\n", 2),
         (PAGE, token.as_str(), 211),
     ] {
         let answer = announce(&server, (page, more), mebibytes).await;

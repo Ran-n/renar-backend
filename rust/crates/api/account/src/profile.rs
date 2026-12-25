@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/25 19:45:10.978714
++ Revised: 	2026/12/25 21:08:14.106511
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -18,6 +18,7 @@ use renar_platform_database::{Account, Failure, NAME_INDEXES, OwnPicture, Work};
 
 use crate::address::require_free;
 use crate::confirming::{Purpose, cancel_change, claim_send_slot, mail_code};
+use crate::credentials::{WRONG, hold};
 use crate::me::account_as_stored;
 use crate::sign_up::name_is_held;
 pub use restoring::restored_preferences;
@@ -25,29 +26,50 @@ use wishes::Wishes;
 
 const NAME_TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Username already taken");
 
+/// What becomes of one of the account's two pictures.
+enum Change {
+    /// It stays as it is.
+    None,
+    /// It is taken down.
+    TakeDown,
+    /// This one is hung up.
+    HangUp(Vec<u8>),
+}
+
+impl Change {
+    /// Reads an upload; an empty one takes the picture down. This takes long, so it is done
+    /// before the transaction begins.
+    async fn of(app: &App, upload: Option<Upload>) -> Result<Self, ApiError> {
+        Ok(match upload {
+            None => Self::None,
+            Some(upload) if upload.base64.is_empty() => Self::TakeDown,
+            Some(upload) => Self::HangUp(app.read_upload(upload).await?),
+        })
+    }
+}
+
 /// Changes what the body names and leaves the rest.
 pub async fn update(mut call: Call) -> Answer {
     let sent = call.json().await?;
     let app = &call.app;
-    let (mut work, account) = app.signed_in(&call.asked).await?;
-    let wishes = Wishes::read(sent.fields())?;
+    let (work, account) = app.signed_in(&call.asked).await?;
+    drop(work);
+    let mut wishes = Wishes::read(sent.fields())?;
     wishes.require_premium(&account, &app.site().perks)?;
+    let avatar = Change::of(app, wishes.avatar.take()).await?;
+    let background = Change::of(app, wishes.background.take()).await?;
+    let mut work = app.database.begin().await?;
+    let account = present(&mut work, (&account, &wishes)).await?;
     rename(app, &mut work, (&account, wishes.username.as_deref())).await?;
     let is_moving = move_address(app, &mut work, (&account, &wishes)).await?;
     let is_shown_elsewhere = wishes.is_shown_elsewhere;
     let taken_down = [
-        hang(
-            app,
-            &mut work,
-            (&account, OwnPicture::Avatar),
-            wishes.avatar,
-        )
-        .await?,
+        hang(app, &mut work, (&account, OwnPicture::Avatar), avatar).await?,
         hang(
             app,
             &mut work,
             (&account, OwnPicture::Background),
-            wishes.background,
+            background,
         )
         .await?,
     ];
@@ -65,6 +87,18 @@ pub async fn update(mut call: Call) -> Answer {
         app.events.publish(account.id, "settings_changed");
     }
     answer
+}
+
+/// The account as it is by now. Only another address needs it held, and the password it had: the
+/// rest is written over whatever is there.
+async fn present(
+    work: &mut Work,
+    (seen, wishes): (&Account, &Wishes),
+) -> Result<Account, ApiError> {
+    if wishes.email.is_some() {
+        return hold(work, seen).await;
+    }
+    work.account(seen.id).await?.ok_or(WRONG)
 }
 
 /// Another spelling of one's own name is always free.
@@ -119,21 +153,17 @@ async fn move_address(
     Ok(true)
 }
 
-/// Hangs up a picture, or takes one down for an empty upload. Gives the picture it replaced.
+/// Hangs up a picture, or takes one down. Gives the picture it replaced.
 async fn hang(
     app: &App,
     work: &mut Work,
     (account, which): (&Account, OwnPicture),
-    upload: Option<Upload>,
+    change: Change,
 ) -> Result<Option<i32>, ApiError> {
-    let Some(upload) = upload else {
-        return Ok(None);
-    };
-    let new = if upload.base64.is_empty() {
-        None
-    } else {
-        let bytes = app.read_upload(upload).await?;
-        Some(app.keep_picture(work, (bytes, None)).await?)
+    let new = match change {
+        Change::None => return Ok(None),
+        Change::TakeDown => None,
+        Change::HangUp(read) => Some(app.keep_picture(work, (read, None)).await?),
     };
     let old = match which {
         OwnPicture::Avatar => account.avatar_id,

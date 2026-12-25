@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.856774
-+ Revised: 	2026/12/25 18:17:05.751293
++ Revised: 	2026/12/25 20:57:15.248432
 */
 
 //! Setting an authenticator up and managing it.
@@ -18,9 +18,9 @@ use renar_model_guard::Subject;
 use renar_platform_database::Account;
 use serde::Serialize;
 
-use crate::code_step::open;
+use crate::code_step::{EXPIRED, open};
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, WRONG, check_code, reserve_guess};
-use crate::credentials::prove_password;
+use crate::credentials::{self, prove_password};
 use crate::enrolment::{Enrolled, begin_enrolment, finish_enrolment, replace_recovery_codes};
 use crate::login::{Token, finish, may_sign_in};
 
@@ -135,10 +135,16 @@ pub async fn confirm(mut call: Call) -> Answer {
     let (account, shown) = caller(&call).await?;
     let code = code_of(sent.fields())?;
     let app = &call.app;
-    let recovery_codes = turn_on(app, account.id, (&code, &app.client_ip(&call.asked))).await?;
+    // The password this began with may be changed meanwhile.
+    let changed = match shown {
+        Shown::Session => credentials::WRONG,
+        Shown::Challenge => EXPIRED,
+    };
+    let typed = (code.as_str(), &*app.client_ip(&call.asked));
+    let recovery_codes = turn_on(app, &account, typed, changed).await?;
     let token = match shown {
         Shown::Session => None,
-        Shown::Challenge => Some(finish(app, account.id).await?),
+        Shown::Challenge => Some(finish(app, &account, EXPIRED).await?),
     };
     let confirmed = Confirmed {
         recovery_codes,
@@ -148,12 +154,19 @@ pub async fn confirm(mut call: Call) -> Answer {
 }
 
 /// A wrong code counts like a wrong code anywhere else; when there is nothing to confirm, none
-/// was checked and none counts.
-async fn turn_on(app: &App, id: i32, (code, ip): (&str, &str)) -> Result<Vec<String>, ApiError> {
+/// was checked and none counts. `changed` is the answer when the account has another password by now.
+async fn turn_on(
+    app: &App,
+    account: &Account,
+    (code, ip): (&str, &str),
+    changed: ApiError,
+) -> Result<Vec<String>, ApiError> {
+    let id = account.id;
     let guess = reserve_guess(app, &Subject::AuthenticatorCode(id), ip)?;
-    match finish_enrolment(app, (id, code), guess).await? {
+    match finish_enrolment(app, (account.into(), code), guess).await? {
         Enrolled::Done(codes) => Ok(codes),
         Enrolled::Restart => Err(START_AGAIN),
+        Enrolled::PasswordChanged => Err(changed),
         Enrolled::Wrong => {
             tracing::warn!("a set-up code of account {id} from {ip} is refused");
             Err(ApiError::Refused(StatusCode::BAD_REQUEST, WRONG))

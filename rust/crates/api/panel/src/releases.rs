@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.133477
-+ Revised: 	2026/12/25 18:44:02.133477
++ Revised: 	2026/12/25 20:57:15.370252
 */
 
 //! `/admin/app-releases`: the files that installed apps update themselves with. A build script
@@ -11,7 +11,7 @@ mod incoming;
 
 use askama::Template;
 use axum::http::StatusCode;
-use renar_api_shared::{Choice, Fields, Problem, Route, Rule, Text, json};
+use renar_api_shared::{App, Choice, FILES, Fields, Problem, Route, Rule, Text, json};
 use renar_api_statistics::releases::{
     PLATFORMS, ReleaseOut, Stored, UploadMeta, all_by_platform, delete, store_upload,
 };
@@ -32,7 +32,7 @@ const VERSION: &str = r"^\d{1,6}\.\d{1,6}\.\d{1,6}$";
 
 pub fn routes() -> [Route; 3] {
     [
-        scripted("/admin/app-releases", upload),
+        scripted("/admin/app-releases", upload).long_bodies(FILES, App::may_upload_to_panel),
         page("/admin/app-releases", read),
         scripted("/admin/app-releases/{release_id}/delete", remove),
     ]

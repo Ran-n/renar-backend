@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 18:17:06.064037
++ Revised: 	2026/12/25 21:08:14.245553
 */
 
 //! The server's parts, shared by every request.
@@ -31,6 +31,10 @@ use crate::site::Site;
 /// How many wrong passwords may be answered late at once: past that, waiting would only pile up
 /// requests.
 const PENALTIES: usize = 4;
+
+/// How many pictures are decoded at once. One of 50 million pixels, as phones take them, needs
+/// some 300 to 400 MB while it is turned and scaled, which a small server has once at most.
+const DECODED_AT_ONCE: usize = 1;
 
 /// What the server is made of.
 pub struct Options {
@@ -65,6 +69,8 @@ pub struct Parts {
     pub spent: Spent,
     /// Room for answers made to wait.
     pub penalties: Semaphore,
+    /// Room to decode a picture ([`App::decode`]).
+    pub(crate) decoding: Arc<Semaphore>,
     /// Makes password hashes.
     pub hasher: Hasher,
     /// Sends e-mail.
@@ -110,6 +116,7 @@ impl App {
             budgets: Budgets::default(),
             spent: Spent::default(),
             penalties: Semaphore::new(PENALTIES),
+            decoding: Arc::new(Semaphore::new(DECODED_AT_ONCE)),
             hasher: Hasher::new(options.outside.hash_cost),
             mailer: options.outside.mailer,
             turnstile: options.outside.turnstile,
@@ -166,6 +173,22 @@ impl App {
     /// Leaves work for after the answer, such as sending an e-mail.
     pub fn later(&self, work: impl Future<Output = ()> + Send + 'static) {
         self.after.spawn(work);
+    }
+
+    /// Does work that must be done whole, and gives what comes of it. Whoever waits here may be
+    /// dropped, as a request is when its caller hangs up: the work goes on all the same.
+    pub async fn to_the_end<T: Send + 'static>(
+        &self,
+        work: impl Future<Output = T> + Send + 'static,
+    ) -> T {
+        match self.after.spawn(work).await {
+            Ok(done) => done,
+            Err(ended) => match ended.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // Nobody stops such work but the end of the program.
+                Err(_) => std::future::pending().await,
+            },
+        }
     }
 
     /// Waits until no work left for after an answer is under way.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.126631
-+ Revised: 	2026/12/25 18:17:06.703875
++ Revised: 	2026/12/25 20:57:16.519792
 */
 
 //! Which route answers a request.
@@ -15,6 +15,7 @@ use std::pin::Pin;
 
 use axum::http::Method;
 
+use crate::body_limit::{LongBodies, MaySend};
 use crate::{Answer, Asked, Call};
 
 type Run = Box<dyn Fn(Call) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
@@ -27,6 +28,7 @@ pub struct Route {
     pub(crate) method: Method,
     pub(crate) template: &'static str,
     pub(crate) run: Run,
+    pub(crate) long_bodies: Option<LongBodies>,
 }
 
 impl Route {
@@ -40,7 +42,16 @@ impl Route {
             method,
             template,
             run: Box::new(move |call| Box::pin(run(call))),
+            long_bodies: None,
         }
+    }
+
+    /// The same, taking bodies of up to `most` bytes from whoever `may` send them. Everybody else,
+    /// and every other route, gets the ordinary limit of 1 MB.
+    #[must_use]
+    pub const fn long_bodies(mut self, most: usize, may: MaySend) -> Self {
+        self.long_bodies = Some(LongBodies { most, may });
+        self
     }
 
     /// Whether the path is one of this route's.

@@ -1,19 +1,21 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/25 16:38:26.653400
++ Revised: 	2026/12/25 21:08:14.415849
 */
 
 //! What signing up leaves in the database, where no answer shows it.
 
 use std::sync::{Arc, Mutex};
 
+use chrono::Utc;
 use renar_api_shared::Outside;
+use renar_model_auth::access_token;
 use renar_outside_mail::{Letter, MailStatus, Mailer, Sending};
 use serde_json::{Value, json};
 
 use crate::around::nobody;
-use crate::running::{Answer, Running};
+use crate::running::{Answer, KEY, Running};
 
 const INVITED: &str = "INSERT INTO invite_codes (code, max_uses, uses, revoked, created_at)
     VALUES ('made-up-invite', 2, 0, false, now());
@@ -27,7 +29,7 @@ const PASSWORD: &str = "correct horse 1";
 
 /// Keeps the letters instead of sending them.
 #[derive(Clone, Default)]
-struct Letters(Arc<Mutex<Vec<Letter>>>);
+pub struct Letters(Arc<Mutex<Vec<Letter>>>);
 
 impl Mailer for Letters {
     fn send(&self, letter: Letter) -> Sending<'_> {
@@ -38,7 +40,7 @@ impl Mailer for Letters {
 
 impl Letters {
     /// The last letter's address and code.
-    fn last(&self) -> (String, String) {
+    pub fn last(&self) -> (String, String) {
         let letters = self.0.lock().expect("the letters");
         let letter = letters.last().expect("a letter");
         let code = letter.text.split("code is: ").nth(1).expect("a code");
@@ -114,5 +116,39 @@ async fn two_sign_ups_at_once_cant_have_one_name() {
     statuses.sort_unstable();
     assert_eq!(statuses, [201, 409]);
     assert_eq!(server.schema.lines(INVITE).await, ["1 true"]);
+    server.stop().await.remove().await;
+}
+
+/// The pictures are looked at before the name.
+#[tokio::test]
+async fn a_picture_that_cant_be_read_is_told_before_a_name_that_is_taken() {
+    let server = Running::new("", &[]).await;
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let both = json!({ "username": "seed_fresh", "avatar_b64": "bm8gcGljdHVyZQ==" }).to_string();
+    let answer = server.ask("PATCH /auth/profile", &token, &both).await;
+    let told = br#"{"detail":"Could not read that image file"}"#.as_slice();
+    assert_eq!((answer.status, answer.body.as_slice()), (422, told));
+    server.stop().await.remove().await;
+}
+
+/// A text too long to be a name is refused like any name nobody has, and counted like one.
+#[tokio::test]
+async fn a_name_of_endless_length_is_answered_like_an_unknown_one() {
+    let server = Running::new("", &[]).await;
+    let mut told = Vec::new();
+    for name in ["nobody".to_owned(), "a".repeat(900_000)] {
+        let form = json!({ "username": name, "password": PASSWORD }).to_string();
+        let mut answers = Vec::new();
+        for _ in 0..6 {
+            let answer = server
+                .ask("POST /auth/resend-confirmation", "", &form)
+                .await;
+            answers.push((answer.status, answer.body));
+        }
+        told.push(answers);
+    }
+    let statuses: Vec<_> = told[0].iter().map(|(status, _)| *status).collect();
+    assert_eq!(statuses, [401, 401, 401, 401, 401, 429]);
+    assert!(told[0] == told[1], "the two are told apart");
     server.stop().await.remove().await;
 }

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:43:26.150821
++ Revised: 	2026/12/25 21:52:51.767334
 -->
 
 # Changelog
@@ -96,6 +96,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
+
+### Security
+- The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
+- The Rust server reads JSON and lists the problems of a request without copying the body several times
+- The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,000 characters as one nobody has
+- The Rust server finishes storing an offence or a ban also when the caller hangs up
+- The Rust server reads stored pictures piece by piece while it sends them
+- The Rust server looks at an account again, and holds it, before it finishes a sign-in, a change of password, a confirmation or a change of address, so of two requests at the same moment the second sees what the first did
+- The Rust server decodes one picture at a time and holds no database connection meanwhile; one that needs over 200 MB in memory is refused as too large
+- The Rust server uses one database connection, not two, to delete a picture nothing shows
+- The Rust server keeps new catalogue pictures while they take under 5 GB together, 150 MB an hour from one address, and the disk has 3 GB free; beyond that it passes them on without keeping them. The panel's About card lists the crates this added
+- In the panel of the Rust server, a new address ends the codes mailed to the one before, and a sign-in whose password changes before its code is given starts over
+- The Rust server uses the development pair of Turnstile keys only for requests from its own computer
+- The Rust server doesn't start when one of the two certificate files is missing or can't be found
+- The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes
 
 ## [0.32.0] - 2026-12-23
 

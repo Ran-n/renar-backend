@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.964243
-+ Revised: 	2026/12/25 17:57:58.964243
++ Revised: 	2026/12/25 20:57:15.401793
 */
 
 //! Who a request to the panel comes from.
 
 use axum::http::StatusCode;
 use axum::response::Response;
+use renar_api_account::Seen;
 use renar_api_shared::{ApiError, App, Asked};
 use renar_model_auth::{
     PanelSession, PanelStage, issue_panel_session, panel_fingerprint, same_secret,
@@ -30,9 +31,19 @@ pub struct Admin {
     pub stage: PanelStage,
     /// The paired phone that signed in, if one did.
     pub phone_id: Option<i32>,
+    /// The hash of the password the session depends on.
+    password_hash: String,
 }
 
 impl Admin {
+    /// The account as this request found it.
+    pub fn seen(&self) -> Seen<'_> {
+        Seen {
+            id: self.user_id,
+            password_hash: &self.password_hash,
+        }
+    }
+
     /// Whether a password and a code opened the session. A phone's own key opens everything too,
     /// but doesn't prove that the owner is there.
     pub const fn is_strong(&self) -> bool {
@@ -112,6 +123,7 @@ pub async fn any_session(
         role: holder.role,
         stage: session.stage,
         phone_id: session.device_id,
+        password_hash: holder.password_hash,
     }))
 }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:49:05.886353
-+ Revised: 	2026/12/25 17:49:05.886353
++ Revised: 	2026/12/25 20:57:15.052446
 */
 
 //! Turning an account's authenticator on, for whoever asks: the app's routes and the panel's pages.
@@ -18,7 +18,7 @@ use renar_model_guard::Guess;
 use renar_platform_database::{Setup, Work};
 
 use crate::codes::sealing_key;
-use crate::credentials::slow_down;
+use crate::credentials::{Seen, slow_down, unchanged};
 
 /// What the code that ends a set-up turned out to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +29,8 @@ pub enum Enrolled {
     Wrong,
     /// There is no new secret, or it doesn't open.
     Restart,
+    /// The account is gone or has another password: whoever asks proved the old one.
+    PasswordChanged,
 }
 
 /// Makes the secret to set up, in place of an earlier one.
@@ -57,15 +59,22 @@ pub async fn begin_enrolment(app: &App, id: i32) -> Result<String, ApiError> {
 /// When the sealing key or the database fails.
 pub async fn finish_enrolment(
     app: &App,
-    (id, code): (i32, &str),
+    (seen, code): (Seen<'_>, &str),
     guess: Option<Guess>,
 ) -> Result<Enrolled, ApiError> {
-    let mut work = app.database.begin().await?;
-    let Some(secret) = pending_secret(app, &mut work, id).await? else {
-        if let Some(guess) = guess {
-            app.budgets.refund(&guess);
+    let id = seen.id;
+    let unchecked = |outcome| {
+        if let Some(guess) = &guess {
+            app.budgets.refund(guess);
         }
-        return Ok(Enrolled::Restart);
+        Ok(outcome)
+    };
+    let mut work = app.database.begin().await?;
+    if unchanged(&mut work, seen).await?.is_none() {
+        return unchecked(Enrolled::PasswordChanged);
+    }
+    let Some(secret) = pending_secret(app, &mut work, id).await? else {
+        return unchecked(Enrolled::Restart);
     };
     let Some(step) = matching_step(&secret, code, Utc::now()) else {
         drop(work);

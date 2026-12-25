@@ -1,26 +1,54 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.329620
-+ Revised: 	2026/12/25 20:06:20.473702
++ Revised: 	2026/12/25 20:36:52.570907
 */
 
 //! Why a request isn't answered as asked.
+
+use std::sync::Arc;
 
 use axum::http::StatusCode;
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::response::Response;
 use renar_platform_database::{Failure, Kind};
-use serde::Serialize;
-use serde_json::{Map, Value, json};
+use serde::{Serialize, Serializer};
+use serde_json::{Map, Value, json as value};
 
 use crate::Asked;
-use crate::answer::{detail, plain, retry_after, set};
+use crate::answer::{detail, json, retry_after, set};
 
 /// The answer while the database can't keep up: trying again may work.
 pub const BUSY: &str = "The server is busy, please try again";
 const STALE: &str = "Temporary server error, please retry";
 const UNSTORABLE: &str =
     "A value in the request is out of range or otherwise unstorable for its field";
+
+fn whole<S: Serializer>(members: &Map<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
+    members.serialize(serializer)
+}
+
+/// What a problem quotes of the request.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Input {
+    /// A value.
+    One(Value),
+    /// A whole object, shared by every problem that quotes it: it may be as long as the body.
+    Whole(#[serde(serialize_with = "whole")] Arc<Map<String, Value>>),
+}
+
+impl From<Value> for Input {
+    fn from(value: Value) -> Self {
+        Self::One(value)
+    }
+}
+
+impl From<Arc<Map<String, Value>>> for Input {
+    fn from(members: Arc<Map<String, Value>>) -> Self {
+        Self::Whole(members)
+    }
+}
 
 /// A field that can't be used, in the form pydantic tells it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -29,7 +57,7 @@ pub struct Problem {
     kind: &'static str,
     loc: Vec<Value>,
     msg: String,
-    input: Value,
+    input: Input,
     #[serde(skip_serializing_if = "Option::is_none")]
     ctx: Option<Map<String, Value>>,
 }
@@ -37,20 +65,20 @@ pub struct Problem {
 impl Problem {
     /// A problem of `kind` with what was given as `input`. Where it is comes from whoever read it.
     #[must_use]
-    pub fn new(kind: &'static str, msg: impl Into<String>, input: Value) -> Self {
+    pub fn new(kind: &'static str, msg: impl Into<String>, input: impl Into<Input>) -> Self {
         Self {
             kind,
             loc: Vec::new(),
             msg: msg.into(),
-            input,
+            input: input.into(),
             ctx: None,
         }
     }
 
     /// A value a rule of the server's own refuses.
     #[must_use]
-    pub fn refused(reason: &str, input: Value) -> Self {
-        Self::new("value_error", format!("Value error, {reason}"), input).with("error", json!({}))
+    pub fn refused(reason: &str, input: impl Into<Input>) -> Self {
+        Self::new("value_error", format!("Value error, {reason}"), input).with("error", value!({}))
     }
 
     /// The reason as the rule gave it, for a problem told outside a validation error.
@@ -101,6 +129,12 @@ pub enum ApiError {
     Crash(String),
 }
 
+/// The body of a refusal that lists problems.
+#[derive(Serialize)]
+struct Told {
+    detail: Vec<Problem>,
+}
+
 /// Nothing more can be said: the outermost layer answers a bare 500.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Crashed;
@@ -126,13 +160,9 @@ impl ApiError {
                 detail(StatusCode::TOO_MANY_REQUESTS, reason),
                 seconds,
             )),
-            Self::Invalid(problems) => {
-                let body = json!({ "detail": problems }).to_string();
-                Ok(plain(
-                    StatusCode::UNPROCESSABLE_ENTITY,
-                    "application/json",
-                    body,
-                ))
+            Self::Invalid(detail) => {
+                let status = StatusCode::UNPROCESSABLE_ENTITY;
+                json(status, &Told { detail }).or(Err(Crashed))
             }
             Self::Database(failure) => database_answer(&failure, asked, route),
             Self::Crash(reason) => {

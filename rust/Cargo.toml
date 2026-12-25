@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/25 20:43:26.230339
+#+ Revised: 	2026/12/25 21:52:51.850127
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -59,10 +59,13 @@ csv = "1.4"
 data-encoding = "2.11"
 # Only so that zip has something to inflate with, in Rust.
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+fs4 = "1.1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hmac = "0.13"
 http-body = "1"
 http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1", default-features = false, features = ["http1", "server", "server-graceful", "tokio"] }
 idna = "1.1"
 image = { version = "0.25", default-features = false, features = ["gif", "jpeg", "png", "webp"] }
 multer = "3.1"

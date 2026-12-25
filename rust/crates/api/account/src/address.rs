@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.059965
-+ Revised: 	2026/12/25 15:41:02.610636
++ Revised: 	2026/12/25 20:36:47.977604
 */
 
 //! Mending the address of an account that never confirmed one.
@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
 use crate::confirming::{Purpose, claim_send_slot, mail_code, typed};
-use crate::credentials::authenticate;
+use crate::credentials::{authenticate, hold};
 
 const TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Email already taken");
 const CONFIRMED: ApiError = ApiError::Refused(
@@ -53,11 +53,13 @@ fn taken_or_failed(failure: Failure) -> ApiError {
 }
 
 async fn replace(app: &App, account: &Account, email: &str) -> Answer {
+    let mut work = app.database.begin().await?;
+    // The address may have been confirmed while the password was checked.
+    let account = hold(&mut work, account).await?;
     if account.email_confirmed || account.pending_email.is_some() {
         return Err(CONFIRMED);
     }
     let email = normalize_email(email);
-    let mut work = app.database.begin().await?;
     if email != account.email {
         require_free(&mut work, &email).await?;
     }

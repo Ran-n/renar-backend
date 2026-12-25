@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:00.026826
-#+ Revised: 	2026/12/25 17:25:13.685390
+#+ Revised: 	2026/12/25 20:36:56.222170
 # ------------------------------------------------------------------------------
 
 [package]
@@ -18,7 +18,6 @@ axum.workspace = true
 blake3.workspace = true
 chrono.workspace = true
 data-encoding.workspace = true
-futures-util.workspace = true
 renar-api-account.workspace = true
 renar-api-shared.workspace = true
 renar-model-titles.workspace = true

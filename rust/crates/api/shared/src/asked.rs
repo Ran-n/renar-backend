@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.880985
-+ Revised: 	2026/12/25 19:45:11.035674
++ Revised: 	2026/12/25 20:57:15.579691
 */
 
 //! A request, as the layers and the routes see it.

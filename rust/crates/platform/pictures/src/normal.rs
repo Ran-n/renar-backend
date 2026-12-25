@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.735882
-+ Revised: 	2026/12/25 15:41:06.421686
++ Revised: 	2026/12/25 20:36:58.765416
 */
 
 //! What an uploaded picture is made into: upright, cut as its owner chose, no larger than needed,
@@ -34,6 +34,8 @@ const FORMATS: [ImageFormat; 4] = [
 ];
 /// A tiny file can declare a huge canvas, and decoding makes room for it.
 const MOST_PIXELS: u64 = 50_000_000;
+/// What those take at 4 bytes each. A picture with finer colours takes 8.
+const MOST_BYTES: u64 = 4 * MOST_PIXELS;
 /// Past this the Python server's library doesn't even look at the picture.
 const ABSURD_PIXELS: u64 = 178_956_970;
 const QUALITY: u8 = 85;
@@ -84,7 +86,7 @@ fn upright(raw: &[u8]) -> Result<DynamicImage, PictureError> {
     if pixels > ABSURD_PIXELS {
         return Err(PictureError::Unreadable);
     }
-    if pixels > MOST_PIXELS {
+    if pixels > MOST_PIXELS || decoder.total_bytes() > MOST_BYTES {
         return Err(PictureError::TooLarge);
     }
     let turned = decoder.orientation().map_err(|error| unreadable(&error))?;
@@ -228,5 +230,15 @@ mod tests {
             normal_jpeg(&huge, AVATAR, None),
             Err(PictureError::TooLarge)
         );
+    }
+
+    #[test]
+    fn fine_colours_count_for_the_memory_they_take() {
+        let mut file = Cursor::new(Vec::new());
+        DynamicImage::new_rgba16(5_000, 5_001)
+            .write_to(&mut file, ImageFormat::Png)
+            .expect("a picture");
+        let made = normal_jpeg(&file.into_inner(), AVATAR, None);
+        assert_eq!(made, Err(PictureError::TooLarge));
     }
 }

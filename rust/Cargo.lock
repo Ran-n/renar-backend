@@ -858,6 +858,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fs4"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77ef21c1191fc66f6f0b6d38ce4b22d589e42980abb4e27bb6c94e4ff4076d5a"
+dependencies = [
+ "rustix",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1516,6 +1526,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "linux-raw-sys"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
+
+[[package]]
 name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2047,6 +2063,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "futures-util",
  "renar-api-shared",
  "renar-api-titles",
  "renar-model-auth",
@@ -2173,7 +2190,6 @@ dependencies = [
  "blake3",
  "chrono",
  "data-encoding",
- "futures-util",
  "renar-api-account",
  "renar-api-shared",
  "renar-model-titles",
@@ -2222,6 +2238,7 @@ dependencies = [
  "renar-api-statistics",
  "renar-api-titles",
  "renar-model-auth",
+ "renar-model-guard",
  "renar-model-library",
  "renar-model-titles",
  "renar-outside-open-library",
@@ -2305,6 +2322,7 @@ dependencies = [
 name = "renar-model-guard"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "chrono",
  "renar-model-auth",
  "serde",
@@ -2487,6 +2505,7 @@ name = "renar-platform-pictures"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "fs4",
  "image",
  "rand",
  "thiserror",
@@ -2510,6 +2529,11 @@ dependencies = [
  "blake3",
  "chrono",
  "data-encoding",
+ "futures-util",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
  "image",
  "p256",
  "rand",
@@ -2525,6 +2549,7 @@ dependencies = [
  "renar-api-transfers",
  "renar-fake-service",
  "renar-model-auth",
+ "renar-model-guard",
  "renar-outside-access",
  "renar-outside-mail",
  "renar-outside-open-library",
@@ -2717,6 +2742,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "faf0c4a6ece9950b9abdb62b1cfcf2a68b3b67a10ba445b3bb85be2a293d0632"
 dependencies = [
  "nom",
+]
+
+[[package]]
+name = "rustix"
+version = "1.1.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "78fc28619c8989d5a51b5e9d2aa50debdfbb0ede0659b117f31a1bf800072f51"
+dependencies = [
+ "bitflags",
+ "errno",
+ "libc",
+ "linux-raw-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

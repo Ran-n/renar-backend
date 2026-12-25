@@ -1,19 +1,27 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.063151
-+ Revised: 	2026/12/25 15:41:03.596592
++ Revised: 	2026/12/25 20:36:51.410875
 */
 
 //! `GET /images/{hash}`: the stored pictures.
 
+use std::io::{self, SeekFrom};
+use std::path::Path;
+
 use axum::http::header::{CACHE_CONTROL, HeaderValue};
 use axum::http::{Method, StatusCode};
-use renar_api_shared::{Answer, ApiError, Call, Route, Text, plain};
+use axum::response::Response;
+use renar_api_shared::{Answer, ApiError, Call, Route, Text, file_answer};
+use tokio::fs::File;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 /// A hash names one picture for good, so a copy never goes stale.
 const FOR_GOOD: HeaderValue = HeaderValue::from_static("public, max-age=31536000, immutable");
 const NOT_FOUND: ApiError = ApiError::Refused(StatusCode::NOT_FOUND, "Not found");
 const HASH_DIGITS: usize = 64;
+/// As many first bytes as tell a picture's type.
+const HEAD: u64 = 12;
 
 /// The route of the pictures.
 #[must_use]
@@ -40,6 +48,14 @@ fn is_hash(text: &str) -> bool {
     text.len() == HASH_DIGITS && text.bytes().all(is_digit)
 }
 
+async fn stored(path: &Path) -> io::Result<Response> {
+    let mut file = File::open(path).await?;
+    let mut head = Vec::new();
+    (&mut file).take(HEAD).read_to_end(&mut head).await?;
+    file.seek(SeekFrom::Start(0)).await?;
+    file_answer(file, kind_of(&head)).await
+}
+
 async fn image(call: Call) -> Answer {
     let mut path = call.path();
     let hash = path.required("hash_", &Text::any());
@@ -48,14 +64,13 @@ async fn image(call: Call) -> Answer {
         return Err(NOT_FOUND);
     }
     let file = call.app.pictures.path(&hash);
-    let picture = tokio::fs::read(file).await.map_err(|error| {
-        if error.kind() == std::io::ErrorKind::NotFound {
+    let mut response = stored(&file).await.map_err(|error| {
+        if error.kind() == io::ErrorKind::NotFound {
             NOT_FOUND
         } else {
             ApiError::Crash(format!("picture {hash} can't be read: {error}"))
         }
     })?;
-    let mut response = plain(StatusCode::OK, kind_of(&picture), picture);
     response.headers_mut().insert(CACHE_CONTROL, FOR_GOOD);
     Ok(response)
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:54.813365
-+ Revised: 	2026/12/25 17:57:54.813365
++ Revised: 	2026/12/25 20:57:15.305179
 */
 
 //! The panel's sign-in, second step: a code of the account's authenticator, or a recovery code.
@@ -15,6 +15,7 @@ use renar_api_account::{Checked, Kinds, reserve_guess, slow_down, try_code};
 use renar_api_shared::{ApiError, Route, Text, see_other};
 use renar_model_auth::PanelStage;
 use renar_model_guard::Subject;
+use renar_platform_database::panel::Holder;
 
 use crate::html::{show, show_ok};
 use crate::next::safe_next;
@@ -124,8 +125,10 @@ pub async fn strengthened(
     response: Response,
 ) -> Result<Response, ApiError> {
     let mut work = visit.app.database.begin().await?;
-    // The role may be gone since the step began.
-    let Some(holder) = work.holder(admin.user_id).await? else {
+    // The role may be gone since the step began, or the password that opened it changed.
+    let holder = work.holder(admin.user_id).await?;
+    let same = |holder: &Holder| holder.password_hash == admin.seen().password_hash;
+    let Some(holder) = holder.filter(same) else {
         return Ok(visit.go_to("/login"));
     };
     let session = (&holder, Opening::at(PanelStage::Full));

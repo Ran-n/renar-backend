@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.271015
-+ Revised: 	2026/12/25 15:41:05.982053
++ Revised: 	2026/12/25 20:36:58.271906
 */
 
 //! The rows of stored pictures. Six columns point at them, so everything that hangs a picture up
@@ -24,7 +24,8 @@ fn lock_of(hash: &str) -> i64 {
         .cast_signed()
 }
 
-/// A picture whose row is gone. Its lock is held until [`Unhung::release`]: delete the file first.
+/// A picture whose row goes with [`Unhung::release`], as does its lock: delete the file first.
+/// Without it the row stays, hangs nowhere, and is used again when the same bytes are stored.
 pub struct Unhung {
     /// The hash that names the file.
     pub hash: String,
@@ -32,11 +33,11 @@ pub struct Unhung {
 }
 
 impl Unhung {
-    /// Lets the same bytes be stored again.
+    /// Has the row gone for good, and lets the same bytes be stored again.
     ///
     /// # Errors
     ///
-    /// When the database fails, which lets go of the lock too.
+    /// When the database fails, which lets go of the lock too and keeps the row.
     pub async fn release(self) -> Result<()> {
         Ok(self.lock.commit().await?)
     }
@@ -105,6 +106,17 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
+    /// How many bytes the pictures kept of other services take.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn external_pictures_size(&mut self) -> Result<i64> {
+        let sum = "SELECT coalesce(sum(size_bytes), 0)::bigint FROM images
+            WHERE EXISTS (SELECT FROM external_images WHERE image_id = images.id)";
+        Ok(sqlx::query_scalar(sum).fetch_one(&mut *self.0).await?)
+    }
+
     /// Remembers which picture is kept for something of another service.
     ///
     /// # Errors
@@ -132,15 +144,17 @@ impl Database {
     ///
     /// When the database fails.
     pub async fn unhang_picture(&self, id: i32) -> Result<Option<Unhung>> {
+        // All on one connection: waiting for a second while holding one would leave many who do
+        // this at once waiting for each other.
+        let mut lock = self.pool.begin().await?;
         let find = "SELECT hash FROM images WHERE id = $1";
         let hash: Option<String> = sqlx::query_scalar(find)
             .bind(id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *lock)
             .await?;
         let Some(hash) = hash else {
             return Ok(None);
         };
-        let mut lock = self.pool.begin().await?;
         sqlx::query("SET LOCAL lock_timeout = '5s'")
             .execute(&mut *lock)
             .await?;
@@ -152,8 +166,7 @@ impl Database {
                 WHERE custom_poster_image_id = $1 OR custom_backdrop_image_id = $1)
             AND NOT EXISTS (SELECT FROM episode_custom_stills WHERE still_image_id = $1)
             AND NOT EXISTS (SELECT FROM external_images WHERE image_id = $1)";
-        // On a connection of its own: the row must be gone for good before the lock is let go.
-        let gone = sqlx::query(delete).bind(id).execute(&self.pool).await?;
+        let gone = sqlx::query(delete).bind(id).execute(&mut *lock).await?;
         Ok((gone.rows_affected() == 1).then_some(Unhung { hash, lock }))
     }
 }

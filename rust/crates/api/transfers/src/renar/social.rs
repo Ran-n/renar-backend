@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.102074
-+ Revised: 	2026/12/25 19:45:12.734419
++ Revised: 	2026/12/25 21:08:14.382492
 */
 
 //! Whom the account blocks and follows. The blocks come first, so nobody is followed across one.
@@ -9,6 +9,7 @@
 
 use chrono::{DateTime, Utc};
 use renar_model_auth::username_key;
+use renar_model_guard::is_nobodys;
 use serde_json::Value;
 
 use super::Import;
@@ -23,7 +24,7 @@ const NO_FOLLOW: &str =
 /// The account of a name, unless it is the import's own.
 async fn other(import: &Import<'_>, name: Option<&Value>) -> Result<Option<i32>, Refusal> {
     let name = plain(name.and_then(Value::as_str).unwrap_or_default());
-    if name.is_empty() {
+    if name.is_empty() || is_nobodys(&name) {
         return Ok(None);
     }
     let mut work = import.begin().await?;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:59.220235
-+ Revised: 	2026/12/25 17:57:59.220235
++ Revised: 	2026/12/25 20:57:15.431761
 */
 
 //! The panel's sign-in, first step: name and password.
@@ -14,7 +14,7 @@ use axum::http::{Method, StatusCode};
 use renar_api_account::{password_opens, reserve_guess, slow_down};
 use renar_api_shared::{ApiError, Route, Text};
 use renar_model_auth::{PanelStage, username_key};
-use renar_model_guard::Subject;
+use renar_model_guard::{Subject, is_nobodys};
 use renar_platform_database::panel::Holder;
 
 use crate::html::{show, show_ok};
@@ -112,10 +112,13 @@ async fn opened_by(
     username: &str,
     password: String,
 ) -> Result<Option<Holder>, ApiError> {
-    let mut work = visit.app.database.begin().await?;
-    let holder = work.holder_by_key(&username_key(username)).await?;
-    // The check takes long: the connection goes back first.
-    work.commit().await?;
+    let holder = if is_nobodys(username) {
+        None
+    } else {
+        // The check of the password takes long: the connection goes back first.
+        let mut work = visit.app.database.begin().await?;
+        work.holder_by_key(&username_key(username)).await?
+    };
     let hash = holder.as_ref().map(|holder| holder.password_hash.clone());
     let is_right = password_opens(&visit.app, hash, password).await?;
     Ok(holder.filter(|holder| is_right && holder.may_sign_in))

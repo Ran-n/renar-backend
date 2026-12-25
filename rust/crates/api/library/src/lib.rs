@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.257919
-+ Revised: 	2026/12/25 17:42:53.326238
++ Revised: 	2026/12/25 20:36:51.227590
 */
 
 //! Someone's own library: the films, series and books they mean to watch or read, are at, or have
@@ -29,7 +29,7 @@ mod translations;
 mod upcoming;
 
 use axum::http::Method;
-use renar_api_shared::Route;
+use renar_api_shared::{App, PICTURES, Route};
 
 /// The routes under `/media`, `/lists`, `/upcoming` and `/diary`, in the order the Python
 /// server has them.
@@ -67,7 +67,8 @@ fn media() -> [Route; 16] {
         Route::new(Method::GET, "/media/{item_id}", owned::show),
         Route::new(Method::PATCH, "/media/{item_id}", changing::change),
         Route::new(Method::DELETE, "/media/{item_id}", changing::remove),
-        Route::new(Method::PUT, "/media/{item_id}/poster", pictures::set_poster),
+        Route::new(Method::PUT, "/media/{item_id}/poster", pictures::set_poster)
+            .long_bodies(PICTURES, App::has_token),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/poster",
@@ -77,7 +78,8 @@ fn media() -> [Route; 16] {
             Method::PUT,
             "/media/{item_id}/backdrop",
             pictures::set_backdrop,
-        ),
+        )
+        .long_bodies(PICTURES, App::has_token),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/backdrop",
@@ -93,7 +95,8 @@ fn stills() -> [Route; 2] {
             Method::PUT,
             "/media/{item_id}/episodes/{season}/{episode}/still",
             pictures::set_still,
-        ),
+        )
+        .long_bodies(PICTURES, App::has_token),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/episodes/{season}/{episode}/still",

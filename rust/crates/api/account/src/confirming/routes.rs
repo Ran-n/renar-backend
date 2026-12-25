@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.433846
-+ Revised: 	2026/12/25 15:41:02.972906
++ Revised: 	2026/12/25 20:36:49.317316
 */
 
 //! The routes that take a code or mail a new one.
@@ -17,7 +17,7 @@ use serde::Serialize;
 
 use super::claim::confirm_code;
 use super::{Purpose, claim_send_slot, mail_code};
-use crate::credentials::{Typed, authenticate};
+use crate::credentials::{Typed, authenticate, hold};
 
 const CODE_LENGTH: usize = 6;
 
@@ -66,14 +66,16 @@ pub async fn confirm_session(mut call: Call) -> Answer {
 
 /// Mails a new code for whatever waits to be confirmed. An account waved through may still prove
 /// its address.
-async fn mail_again(app: &App, account: Account) -> Answer {
+async fn mail_again(app: &App, account: &Account) -> Answer {
+    let mut work = app.database.begin().await?;
+    // The code must go to the address the account has, or is moving to, when it is stored.
+    let account = hold(&mut work, account).await?;
     let is_proven = account.email_confirmed && !account.email_confirmation_bypassed;
     if is_proven && account.pending_email.is_none() {
         let reason = "Email already confirmed";
         return Err(ApiError::Refused(StatusCode::BAD_REQUEST, reason));
     }
     claim_send_slot(app, account.id)?;
-    let mut work = app.database.begin().await?;
     let (purpose, to) = match account.pending_email {
         None => (Purpose::Register, account.email),
         Some(pending) => {
@@ -95,11 +97,11 @@ pub async fn resend(mut call: Call) -> Answer {
     let typed = typed(&call, &mut fields);
     fields.finish()?;
     let account = authenticate(&call.app, typed).await?;
-    mail_again(&call.app, account).await
+    mail_again(&call.app, &account).await
 }
 
 /// `POST /auth/resend-confirmation-session`.
 pub async fn resend_session(call: Call) -> Answer {
     let (_, account) = call.app.signed_in(&call.asked).await?;
-    mail_again(&call.app, account).await
+    mail_again(&call.app, &account).await
 }

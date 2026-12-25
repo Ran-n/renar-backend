@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.188444
-+ Revised: 	2026/12/25 15:41:02.722886
++ Revised: 	2026/12/25 21:08:13.931101
 */
 
 //! Codes sent by e-mail, which prove that an address is the account owner's.
@@ -21,7 +21,7 @@ use renar_outside_mail::MailStatus;
 use renar_platform_database::{NewCode, Work};
 
 pub use budget::claim_send_slot;
-pub use claim::cancel_change;
+pub use claim::{cancel_change, forget_codes};
 pub use routes::{confirm, confirm_session, resend, resend_session, typed};
 
 use crate::credentials::hashed;

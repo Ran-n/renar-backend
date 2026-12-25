@@ -1,14 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:54:10.322419
-+ Revised: 	2026/12/25 18:54:10.322419
++ Revised: 	2026/12/25 21:08:14.586525
 */
 
 //! Two requests at the same moment, where the second must find what the first left.
 
-use super::browser::{ROLES, fresh_code, text};
+use super::browser::{ROLES, fresh_code, header, text};
 use super::{Browser, server};
 use crate::around::nobody;
+use crate::held::{beside, during};
 use crate::running::Running;
 
 const STEP: &str = "/admin/login/code";
@@ -31,6 +32,30 @@ async fn one_code_lets_one_of_two_in() {
             browser.post("/admin/logout", "").await;
         }
     }
+    server.stop().await.remove().await;
+}
+
+/// The password step was passed with the password before: the code step gives no session for the
+/// account of the new one.
+#[tokio::test]
+async fn a_password_changed_during_the_code_step_ends_the_sign_in() {
+    let server = server("").await;
+    let browser = Browser::new(&server);
+    browser.sign_in("seed_code").await;
+    let form = format!("code={}", fresh_code(&server).await);
+    let database = beside(&server.schema);
+    let mut change = database.begin().await.expect("a connection");
+    // Held, so that the code step waits after it looked at its session.
+    change.lock_setup(9).await.expect("its authenticator");
+    let changed = change.change_password(9, "another").await;
+    changed.expect("a new password");
+    let answer = during(&server, change, browser.post(STEP, &form)).await;
+    assert_eq!(
+        (answer.status, header(&answer, "location")),
+        (303, "/admin/login")
+    );
+    assert_eq!(browser.get("/admin").await.status, 303);
+    database.close().await;
     server.stop().await.remove().await;
 }
 

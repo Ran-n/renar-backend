@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:57.418432
-+ Revised: 	2026/12/25 19:45:11.603499
++ Revised: 	2026/12/25 20:57:16.150518
 */
 
 //! A form with a large file in it, which goes to the disk as it comes in: the server has less
@@ -19,6 +19,7 @@ use tokio::fs::File;
 use tokio::io::{AsyncSeekExt, AsyncWriteExt};
 
 use crate::asked::TOO_LARGE;
+use crate::body_limit::ORDINARY;
 use crate::form::NO_BOUNDARY;
 use crate::paced::{Kept, Paced};
 use crate::{ApiError, Call, Fields};
@@ -26,8 +27,6 @@ use crate::{ApiError, Call, Fields};
 /// The most a text field holds, and the most parts there may be: those of the Python server.
 const LONGEST_TEXT: usize = 1024 * 1024;
 const MOST_PARTS: usize = 1000;
-/// The most a form of another kind may take.
-const LONGEST_PLAIN: usize = 20 * 1024 * 1024;
 const TEXT_TOO_LONG: &str = "Part exceeded maximum size of 1024KB.";
 const TOO_MANY_PARTS: &str = "Too many fields. Maximum number of fields is 1000.";
 
@@ -165,7 +164,7 @@ impl Call {
         let kind = content_type.split(';').next().unwrap_or_default().trim();
         if !kind.eq_ignore_ascii_case("multipart/form-data") {
             // This one is read whole, and has no file.
-            self.limit = self.limit.min(LONGEST_PLAIN);
+            self.limit = self.limit.min(ORDINARY);
             let fields = self.form().await?;
             return Ok(Taken {
                 fields,

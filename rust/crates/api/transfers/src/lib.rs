@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.340653
-+ Revised: 	2026/12/25 19:45:11.281722
++ Revised: 	2026/12/25 20:57:16.710030
 */
 
 //! Importing and exporting someone's data.
@@ -29,7 +29,7 @@ mod tv_time;
 mod values;
 
 use axum::http::Method;
-use renar_api_shared::{App, Route};
+use renar_api_shared::{App, FILES, Route};
 
 pub use exporting::{delete_export, purge_expired_exports};
 
@@ -38,7 +38,7 @@ pub use exporting::{delete_export, purge_expired_exports};
 pub fn routes() -> Vec<Route> {
     vec![
         Route::new(Method::GET, "/import/sources", importing::sources),
-        Route::new(Method::POST, "/import", importing::import),
+        Route::new(Method::POST, "/import", importing::import).long_bodies(FILES, App::has_token),
         Route::new(Method::GET, "/import/status", importing::status),
         Route::new(Method::POST, "/export/data", exporting::ask),
         Route::new(Method::GET, "/export/data/status", exporting::status),

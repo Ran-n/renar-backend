@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.202183
-+ Revised: 	2026/12/25 18:17:06.778810
++ Revised: 	2026/12/25 20:57:16.588267
 */
 
 //! A request's way through the server, from the outside in:
@@ -13,8 +13,9 @@
 //! 5. the guard: bans, bait and limits;
 //! 6. Cloudflare Access, before the panel;
 //! 7. the count of calls;
-//! 8. the limit on bodies;
-//! 9. the route.
+//! 8. the route is found;
+//! 9. its limit on bodies;
+//! 10. the route answers.
 
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
@@ -114,12 +115,12 @@ impl Server {
         if let Some(refusal) = self.app.stopped_at_gate(asked).await? {
             return Ok(refusal);
         }
-        let limit = match body_limit(&self.app, asked) {
-            Ok(limit) => limit,
-            Err(refusal) => return Ok(refusal),
-        };
         match self.routes.find(asked) {
             Found::Route(route) => {
+                let limit = match body_limit(&self.app, asked, route) {
+                    Ok(limit) => limit,
+                    Err(refusal) => return refusal.answer(asked, route.template),
+                };
                 let asked = Arc::clone(asked);
                 self.run(
                     route,
