@@ -6,6 +6,8 @@
 
 //! What the recorded contract does not show of this area.
 
+mod badges;
+mod shelf;
 mod stats;
 
 use chrono::Utc;

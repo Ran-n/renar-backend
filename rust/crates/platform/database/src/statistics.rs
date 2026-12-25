@@ -6,7 +6,11 @@
 
 //! The statements of this area: what the statistics count and the badges are made of.
 
+mod awards;
+mod shelf;
 mod watching;
 
+pub use awards::{NewBadge, Streak, Tapped};
+pub use shelf::OnShelf;
 pub use sqlx::types::Json;
 pub use watching::{Counted, Place, Watched};
