@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:02.788387
-+ Revised: 	2026/12/25 16:38:38.036148
++ Revised: 	2026/12/25 18:28:59.677851
 */
 
 //! What a title is: its kind, the names it goes by, its editions and pictures, and which facts of
 //! a catalogue's answer are kept. Rules only: nothing here asks a service or the database.
 
+mod alike;
 mod book;
 mod editions;
 mod facts;
@@ -20,6 +21,7 @@ mod pictures;
 mod services;
 mod tidy;
 
+pub use alike::{likeness, without_spaces, without_year};
 pub use book::{Author, Book, Edition};
 pub use editions::{guessed_edition, in_order};
 pub use facts::{Facts, NextEpisode, ShowFacts};
