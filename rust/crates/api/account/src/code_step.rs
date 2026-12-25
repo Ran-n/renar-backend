@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.032360
-+ Revised: 	2026/12/25 15:40:59.600181
++ Revised: 	2026/12/25 20:36:49.026315
 */
 
 //! `POST /auth/login/code`: the second step of a sign-in.
@@ -15,7 +15,8 @@ use renar_platform_database::Account;
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
 use crate::login::{finish, may_sign_in};
 
-const EXPIRED: ApiError = ApiError::Refused(
+/// What a challenge that is no longer good is answered with.
+pub const EXPIRED: ApiError = ApiError::Refused(
     StatusCode::UNAUTHORIZED,
     "This sign-in has expired; sign in again",
 );
@@ -42,7 +43,7 @@ pub async fn login_code(mut call: Call) -> Answer {
         tracing::info!("a sign-in challenge is refused: another request used it first");
         return Err(EXPIRED);
     }
-    json(StatusCode::OK, &finish(app, account.id).await?)
+    json(StatusCode::OK, &finish(app, &account, EXPIRED).await?)
 }
 
 /// The account a challenge is for. A used one is refused before any code is looked at.

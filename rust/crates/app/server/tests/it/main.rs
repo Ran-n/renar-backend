@@ -12,6 +12,7 @@ mod around;
 mod catalogue;
 mod closed;
 mod contract;
+mod held;
 mod inside;
 mod library;
 mod panel;

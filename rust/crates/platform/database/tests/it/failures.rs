@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.984282
-+ Revised: 	2026/12/25 14:42:39.524278
++ Revised: 	2026/12/25 20:36:58.435088
 */
 
 use renar_platform_database::{Database, Failure, Kind};
@@ -21,7 +21,7 @@ async fn a_statement_and_a_pause_that_take_too_long_are_ended() {
     schema.run(SLOW).await;
     let mut work = database.begin().await.expect("a transaction");
     let slow = work
-        .record_login(1, chrono::Utc::now())
+        .record_login((1, "x"), chrono::Utc::now())
         .await
         .expect_err("too slow");
     assert_eq!(slow.kind(), Kind::TimeLimit);

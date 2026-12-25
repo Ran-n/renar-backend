@@ -17,7 +17,9 @@ use renar_platform_database::{Account, Failure, Work};
 
 pub const TOO_MANY: &str = "Too many failed sign-in attempts. Please try again later.";
 pub const BANNED: &str = "This account has been banned";
-const WRONG: &str = "Incorrect username or password";
+/// What wrong credentials are answered with.
+pub const WRONG: ApiError =
+    ApiError::Refused(StatusCode::UNAUTHORIZED, "Incorrect username or password");
 /// The fewest characters of a new password.
 const SHORTEST: usize = 8;
 /// The most characters of a new password.
@@ -136,7 +138,7 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
     let is_right = fits(app, account.as_ref(), password).await?;
     let Some(account) = account.filter(|_| is_right) else {
         slow_down(app, &login.unwrap_or(typed)).await;
-        return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, WRONG));
+        return Err(WRONG);
     };
     app.budgets.clear(&typed, &ip);
     app.budgets.clear(&Subject::Login(account.id), &ip);
@@ -144,6 +146,18 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
         return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
     }
     Ok(account)
+}
+
+/// The account `seen` as it is now, held until the transaction ends. What a request read of it
+/// before it checked a password, a code or a picture may be out of date by the time it writes.
+///
+/// # Errors
+///
+/// When it is gone, or has another password: whoever asks proved the old one.
+pub async fn hold(work: &mut Work, seen: &Account) -> Result<Account, ApiError> {
+    let now = work.lock_account(seen.id).await?;
+    now.filter(|now| now.password_hash == seen.password_hash)
+        .ok_or(WRONG)
 }
 
 /// Asks someone who is signed in for the password again: a stolen token must not give endless

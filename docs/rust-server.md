@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:47:45.412720
++ Revised: 	2026/12/25 20:47:52.904522
 -->
 
 # The Rust server
@@ -258,6 +258,10 @@ On purpose, and only where no client can depend on it:
 - For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
 - A name or address of over 1,024 bytes typed to sign in is nobody's: it gets the answer of an unknown one, and isn't
   looked for.
+- Signing in, setting an authenticator up, changing the password and everything about the account's addresses hold the
+  account and look at it again before they write. When its password was changed meanwhile, the answer is that of a wrong
+  password (401), or of an expired sign-in for the second step (401); when its address was confirmed meanwhile, 400 as
+  if it had been before. A code only ever confirms the address the account has, or is moving to, at that moment.
 
 ## What is left
 
@@ -321,6 +325,7 @@ they are written from the Python code, so whoever calls one first checks it.
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
 | Work for after the answer | `App::later` |
+| Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
 | A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person (an import: 210 MB); the panel brings its own for its session or API token |

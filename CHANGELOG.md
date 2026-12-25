@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:47:45.383890
++ Revised: 	2026/12/25 20:47:52.869709
 -->
 
 # Changelog
@@ -79,6 +79,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,024 bytes as one nobody has
 - The Rust server finishes storing an offence or a ban also when the caller hangs up
 - The Rust server reads stored pictures piece by piece while it sends them
+- The Rust server looks at an account again, and holds it, before it finishes a sign-in, a change of password, a confirmation or a change of address, so of two requests at the same moment the second sees what the first did
 
 ## [0.32.0] - 2026-12-23
 

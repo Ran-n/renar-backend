@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.856774
-+ Revised: 	2026/12/25 15:41:03.405203
++ Revised: 	2026/12/25 20:36:50.417936
 */
 
 //! Setting an authenticator up and managing it.
@@ -22,9 +22,9 @@ use renar_model_guard::Subject;
 use renar_platform_database::{Account, Setup, Work};
 use serde::Serialize;
 
-use crate::code_step::open;
+use crate::code_step::{EXPIRED, open};
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, WRONG, check_code, reserve_guess, sealing_key};
-use crate::credentials::{prove_password, slow_down};
+use crate::credentials::{hold, prove_password, slow_down};
 use crate::login::{Token, finish, may_sign_in};
 
 /// The longest password that is looked at.
@@ -145,10 +145,10 @@ pub async fn confirm(mut call: Call) -> Answer {
     let (account, shown) = caller(&call).await?;
     let code = code_of(sent.fields())?;
     let app = &call.app;
-    let recovery_codes = turn_on(app, account.id, (&code, &app.client_ip(&call.asked))).await?;
+    let recovery_codes = turn_on(app, &account, (&code, &app.client_ip(&call.asked))).await?;
     let token = match shown {
         Shown::Session => None,
-        Shown::Challenge => Some(finish(app, account.id).await?),
+        Shown::Challenge => Some(finish(app, &account, EXPIRED).await?),
     };
     let confirmed = Confirmed {
         recovery_codes,
@@ -159,10 +159,17 @@ pub async fn confirm(mut call: Call) -> Answer {
 
 /// A wrong code counts like a wrong code anywhere else; when there is nothing to confirm, none
 /// was checked and none counts.
-async fn turn_on(app: &App, id: i32, (code, ip): (&str, &str)) -> Result<Vec<String>, ApiError> {
+async fn turn_on(
+    app: &App,
+    account: &Account,
+    (code, ip): (&str, &str),
+) -> Result<Vec<String>, ApiError> {
+    let id = account.id;
     let subject = Subject::AuthenticatorCode(id);
     let guess = reserve_guess(app, &subject, ip)?;
     let mut work = app.database.begin().await?;
+    // Whoever proved a password that was changed since must not put an authenticator on it.
+    hold(&mut work, account).await?;
     let Some(secret) = pending_secret(app, &mut work, id).await? else {
         if let Some(guess) = guess {
             app.budgets.refund(&guess);

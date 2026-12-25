@@ -27,7 +27,7 @@ const PASSWORD: &str = "correct horse 1";
 
 /// Keeps the letters instead of sending them.
 #[derive(Clone, Default)]
-struct Letters(Arc<Mutex<Vec<Letter>>>);
+pub struct Letters(Arc<Mutex<Vec<Letter>>>);
 
 impl Mailer for Letters {
     fn send(&self, letter: Letter) -> Sending<'_> {
@@ -38,7 +38,7 @@ impl Mailer for Letters {
 
 impl Letters {
     /// The last letter's address and code.
-    fn last(&self) -> (String, String) {
+    pub fn last(&self) -> (String, String) {
         let letters = self.0.lock().expect("the letters");
         let letter = letters.last().expect("a letter");
         let code = letter.text.split("code is: ").nth(1).expect("a code");

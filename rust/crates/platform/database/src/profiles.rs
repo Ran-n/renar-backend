@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/25 15:41:06.050966
++ Revised: 	2026/12/25 20:46:28.802222
 */
 
 //! What an owner changes in their account.
@@ -95,16 +95,17 @@ impl Work {
         Ok(())
     }
 
-    /// Moves an account to the address it was moving to, which its owner just proved.
+    /// Moves an account to `email`, the address it was moving to, which its owner just proved.
+    /// Nothing changes when it is moving to another one by now.
     ///
     /// # Errors
     ///
     /// When the database fails, or another account took the address meanwhile.
-    pub async fn finish_email_change(&mut self, id: i32) -> Result<()> {
+    pub async fn finish_email_change(&mut self, id: i32, email: &str) -> Result<()> {
         let finish = "UPDATE users SET email = pending_email, pending_email = NULL,
-            email_confirmed = true, email_confirmation_bypassed = false WHERE id = $1";
-        sqlx::query(finish).bind(id).execute(&mut *self.0).await?;
-        Ok(())
+            email_confirmed = true, email_confirmation_bypassed = false
+            WHERE id = $1 AND pending_email = $2";
+        self.change(finish, id, email).await
     }
 
     /// Gives the tester's perks to an account whose proven address waits for them: premium for
@@ -180,19 +181,23 @@ impl Work {
         self.change(hang, id, image).await
     }
 
-    /// Changes a password. Tokens made before this moment stop working, and the phones paired
-    /// with the panel are forgotten.
+    /// Changes a password. Tokens made before the moment it gives stop working, and the phones
+    /// paired with the panel are forgotten.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn change_password(&mut self, id: i32, hash: &str) -> Result<()> {
+    pub async fn change_password(&mut self, id: i32, hash: &str) -> Result<DateTime<Utc>> {
+        // The moment is read once the account is held: a sign-in with the old password that was
+        // first is older then, however long this waited for it.
+        self.lock_account(id).await?;
+        let now = Utc::now();
         let change = "UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1";
-        let change = sqlx::query(change).bind(id).bind(hash).bind(Utc::now());
+        let change = sqlx::query(change).bind(id).bind(hash).bind(now);
         change.execute(&mut *self.0).await?;
         let forget = "DELETE FROM admin_devices WHERE user_id = $1";
         sqlx::query(forget).bind(id).execute(&mut *self.0).await?;
-        Ok(())
+        Ok(now)
     }
 
     /// Writes down when the owner asked for the account's deletion, or that they no longer do.

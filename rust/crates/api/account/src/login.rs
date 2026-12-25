@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.253445
-+ Revised: 	2026/12/25 15:40:59.782997
++ Revised: 	2026/12/25 20:36:49.654386
 */
 
 //! `POST /auth/login`: the password step.
@@ -13,7 +13,7 @@ use renar_model_auth::{Challenge, Stage, access_token, fingerprint, issue_challe
 use renar_platform_database::Account;
 use serde::Serialize;
 
-use crate::credentials::{BANNED, Typed, authenticate};
+use crate::credentials::{BANNED, Typed, WRONG, authenticate};
 
 /// What the client must send as `grant_type` when it sends one.
 const GRANT: &str = "password";
@@ -26,12 +26,12 @@ pub struct Token {
 }
 
 impl Token {
-    /// One for this account, good from now on.
-    pub fn new(app: &App, id: i32) -> Self {
+    /// One for this account, good from `since` on.
+    pub fn new(app: &App, id: i32, since: DateTime<Utc>) -> Self {
         let minutes = app.settings.access_token_expire_minutes;
         let key = app.settings.secret_key.expose();
         Self {
-            access_token: access_token(id, key, (Utc::now(), minutes)),
+            access_token: access_token(id, key, (since, minutes)),
             token_type: "bearer",
         }
     }
@@ -66,7 +66,7 @@ pub async fn login(mut call: Call) -> Answer {
         tracing::warn!("account {id} has a role and must set up an authenticator to sign in");
         return missing(&call.app, &account, Stage::Enrol);
     }
-    json(StatusCode::OK, &finish(&call.app, id).await?)
+    json(StatusCode::OK, &finish(&call.app, &account, WRONG).await?)
 }
 
 fn missing(app: &App, account: &Account, stage: Stage) -> Answer {
@@ -113,10 +113,15 @@ pub fn may_sign_in(app: &App, account: &Account) -> Result<(), ApiError> {
 ///
 /// # Errors
 ///
-/// When the database fails.
-pub async fn finish(app: &App, id: i32) -> Result<Token, ApiError> {
+/// `refused` when the password was changed since `account` was read: it is the old one that was
+/// proved, and its session would outlive the change.
+pub async fn finish(app: &App, account: &Account, refused: ApiError) -> Result<Token, ApiError> {
     let mut work = app.database.begin().await?;
-    work.record_login(id, Utc::now()).await?;
+    let (id, now) = (account.id, Utc::now());
+    if !work.record_login((id, &account.password_hash), now).await? {
+        tracing::info!("the sign-in of account {id} is refused: its password just changed");
+        return Err(refused);
+    }
     work.commit().await?;
-    Ok(Token::new(app, id))
+    Ok(Token::new(app, id, now))
 }
