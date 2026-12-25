@@ -85,6 +85,8 @@ macro_rules! select_entries {
         )
     };
 }
+pub(super) use select_entries;
+
 /// An entry to be made.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewEntry {

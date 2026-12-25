@@ -1745,6 +1745,9 @@ dependencies = [
 [[package]]
 name = "renar-model-library"
 version = "0.1.0"
+dependencies = [
+ "chrono",
+]
 
 [[package]]
 name = "renar-model-titles"

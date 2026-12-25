@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.749378
-#+ Revised: 	2026/12/25 16:38:35.215264
+#+ Revised: 	2026/12/25 17:02:21.998369
 # ------------------------------------------------------------------------------
 
 [package]
@@ -12,6 +12,9 @@ rust-version.workspace = true
 authors.workspace = true
 license-file.workspace = true
 publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
 
 [lints]
 workspace = true
