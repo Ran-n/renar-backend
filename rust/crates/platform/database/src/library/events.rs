@@ -1,17 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:07.384409
-+ Revised: 	2026/12/25 17:07:07.384409
++ Revised: 	2026/12/25 17:42:53.466246
 */
 
 //! The times something was watched, one row each: the first time of an episode or of a whole
 //! title, and every rewatch.
 
-use chrono::{DateTime, Utc};
-use renar_model_titles::Kind;
+mod changes;
+mod last_watched;
 
-use super::Entry;
-use super::moment::{Moment, Scope, WatchPlace};
+use chrono::{DateTime, Utc};
+
+use super::moment::Scope;
 use crate::{Result, Work};
 
 /// One time something was watched.
@@ -111,56 +112,6 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
-    /// The date of the newest watch of an entry, episode or whole.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn newest_watch_at(&mut self, entry: i32) -> Result<Option<DateTime<Utc>>> {
-        let find = "SELECT greatest(
-            (SELECT max(watched_at) FROM episode_watches WHERE media_item_id = $1),
-            (SELECT max(watched_at) FROM watch_events WHERE media_item_id = $1))";
-        let find = sqlx::query_scalar(find).bind(entry);
-        Ok(find.fetch_one(&mut *self.0).await?)
-    }
-
-    async fn stamp_last_watched(&mut self, entry: i32, at: Option<DateTime<Utc>>) -> Result<()> {
-        let stamp = "UPDATE media_items SET last_watched_at = $2, updated_at = $3
-            WHERE id = $1 AND last_watched_at IS DISTINCT FROM $2";
-        let stamp = sqlx::query(stamp).bind(entry).bind(at).bind(Utc::now());
-        stamp.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
-    /// Sets when an entry was last watched to its newest watch. One with no watch at all, such as
-    /// a series whose progress was typed in, keeps what it has.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn refresh_last_watched(&mut self, entry: i32) -> Result<()> {
-        match self.newest_watch_at(entry).await? {
-            Some(newest) => self.stamp_last_watched(entry, Some(newest)).await,
-            None => Ok(()),
-        }
-    }
-
-    /// The same after a watch was taken away: with none left the date goes, so the diary keeps no
-    /// watch that isn't there. A series with episodes counted but none marked keeps it: it dates
-    /// that count.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn reset_last_watched(&mut self, entry: &Entry) -> Result<()> {
-        let newest = self.newest_watch_at(entry.id).await?;
-        let is_typed_in = entry.title.kind == Kind::Series && entry.episodes_watched != 0;
-        if newest.is_none() && is_typed_in {
-            return Ok(());
-        }
-        self.stamp_last_watched(entry.id, newest).await
-    }
-
     /// Gives the entry or the episode the grade of the newest watch that is left, or none. After
     /// a watch was taken away or dated anew.
     ///
@@ -219,56 +170,6 @@ impl Work {
         Ok(found.fetch_all(&mut *self.0).await?)
     }
 
-    /// Notes that something was watched again.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn add_rewatch(
-        &mut self,
-        (entry, scope): (i32, Scope),
-        moment: &Moment,
-    ) -> Result<()> {
-        let (season, episode) = scope.numbers();
-        let add = "INSERT INTO watch_events (media_item_id, season, episode, watched_at,
-                utc_offset_minutes, date_origin, screen, provider_id)
-            VALUES ($1, $2, $3, $4, $5, $6::dateorigin, $7::watchscreen, $8)";
-        let add = sqlx::query(add)
-            .bind(entry)
-            .bind(season)
-            .bind(episode)
-            .bind(moment.at)
-            .bind(moment.utc_offset)
-            .bind(moment.origin.name())
-            .bind(&moment.place.screen)
-            .bind(moment.place.provider_id);
-        add.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
-    /// Takes one event away.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn delete_event(&mut self, event: i32) -> Result<()> {
-        let delete = sqlx::query("DELETE FROM watch_events WHERE id = $1").bind(event);
-        delete.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
-    /// Gives one event another grade, or none.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn set_event_rating(&mut self, event: i32, rating: Option<i32>) -> Result<()> {
-        let set = "UPDATE watch_events SET rating = $2 WHERE id = $1";
-        let set = sqlx::query(set).bind(event).bind(rating);
-        set.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
     /// The grade that the entry or the episode carries now.
     ///
     /// # Errors
@@ -286,43 +187,5 @@ impl Work {
                 watch.and_then(|watch| watch.rating)
             }
         })
-    }
-
-    /// Writes where an episode was first watched on its mark.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn set_episode_place(
-        &mut self,
-        entry: i32,
-        ((season, episode), place): ((i32, i32), &WatchPlace),
-    ) -> Result<()> {
-        let set = "UPDATE episode_watches SET screen = $4::watchscreen, provider_id = $5
-            WHERE media_item_id = $1 AND season = $2 AND episode = $3";
-        let set = sqlx::query(set)
-            .bind(entry)
-            .bind(season)
-            .bind(episode)
-            .bind(&place.screen)
-            .bind(place.provider_id);
-        set.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
-    /// Writes where one time of watching happened.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn set_event_place(&mut self, event: i32, place: &WatchPlace) -> Result<()> {
-        let set = "UPDATE watch_events SET screen = $2::watchscreen, provider_id = $3
-            WHERE id = $1";
-        let set = sqlx::query(set)
-            .bind(event)
-            .bind(&place.screen)
-            .bind(place.provider_id);
-        set.execute(&mut *self.0).await?;
-        Ok(())
     }
 }

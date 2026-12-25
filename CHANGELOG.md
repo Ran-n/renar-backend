@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 17:34:51.768023
++ Revised: 	2026/12/25 17:52:06.817219
 -->
 
 # Changelog
@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The start of the Rust server that will replace this one (`rust/`, `docs/rust-server.md`): settings, logging, the database and its schema, the guard, and the routes for health and version, signing in (password and authenticator code) and the current account. Tokens, challenges and password hashes work on either server, and its tests repeat 291 requests recorded from the Python server and compare every answer. Nothing uses it yet
 - The Rust server has every route of `/auth` (signing up, confirming an address, the authenticator, the profile, the password, deleting an account) and serves uploaded pictures; the 158 recorded cases of accounts get the same answers
 - The Rust server has every route of `/catalog` and `/streaming`: it searches TMDB, Open Library and Wikidata, fills in episodes from TheTVDB, keeps their answers as the Python server does, and gives the same answer to the 97 recorded cases
-- The Rust server has the whole library (`/media`, without reviews), `/lists`, `/upcoming` and `/diary`: entries, episodes and seasons, rewatches, dates, places, grades and custom pictures, with the same answer to all recorded cases of the library and of lists and to the diary and upcoming cases of the statistics
+- The Rust server has the whole library (`/media`, without reviews), `/lists`, `/upcoming` and `/diary`: entries, episodes and seasons, rewatches, dates, places, grades and custom pictures, with the same answer to all recorded cases of the library and of lists and to the diary and upcoming cases of the statistics. Tests of its own cover what the cases do not reach: other people's entries and lists, two requests at once, limits, unaired episodes, the diary's days and a catalogue that is away
 - The Rust server's database layer works out the home page's watch order, dates and re-dates watches as the Python server does, and reads and writes an entry's status history, which its imports will build on
 - The Rust server can refuse the members a request body does not take, with the Python server's answer
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server

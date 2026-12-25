@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.566161
-+ Revised: 	2026/12/25 17:23:04.073860
++ Revised: 	2026/12/25 17:44:04.800862
 */
 
 //! The library in the cases the recorded contract can't show: at the same moment, someone else's
@@ -9,6 +9,7 @@
 
 mod away;
 mod others;
+mod rules;
 mod twice;
 
 use chrono::Utc;

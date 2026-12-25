@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 17:13:09.214182
++ Revised: 	2026/12/25 17:44:12.072553
 -->
 
 # The Rust server
@@ -175,6 +175,8 @@ On purpose, and only where no client can depend on it:
   catalogue title is kept even when the episodes or the edition asked for in the
   same request then fail. An entry deleted twice at the same moment answers 404
   to the second request.
+- A name missing in the reader's language is fetched with the request for a title's full details, so its credits
+  in that language are stored too. The Python server asks for the plain details.
 
 ## What is left
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:10:52.918366
-+ Revised: 	2026/12/25 17:10:52.918366
++ Revised: 	2026/12/25 17:44:04.857971
 */
 
 //! Two requests at the same moment.
@@ -67,5 +67,47 @@ async fn a_title_goes_into_a_list_once_and_an_entry_is_deleted_once() {
         "SELECT (SELECT count(*) FROM list_items) || ' ' || (SELECT count(*) FROM media_items)
         || ' ' || (SELECT count(*) FROM watch_events)";
     assert_eq!(schema.lines(kept).await, ["1 0 0"]);
+    schema.remove().await;
+}
+
+#[tokio::test]
+async fn a_list_and_a_time_watched_are_deleted_once() {
+    let server = Running::beside(nobody(), TITLES).await;
+    let made = server
+        .ask("POST /lists", &token(1), r#"{"name": "Later"}"#)
+        .await;
+    assert_eq!(made.status, 201);
+    assert_eq!(both(&server, "DELETE /lists/1", "").await, [204, 404]);
+    assert_eq!(server.ask("POST /media", &token(1), FILM).await.status, 201);
+    let again = server.ask("POST /media/1/rewatch", &token(1), "{}").await;
+    assert_eq!(again.status, 200);
+    let remove = "DELETE /media/1/rewatch-events/2";
+    assert_eq!(both(&server, remove, "").await, [200, 404]);
+    let schema = server.stop().await;
+    let kept = "SELECT count(*) || ' ' || bool_and(is_initial) FROM watch_events";
+    assert_eq!(schema.lines(kept).await, ["1 true"]);
+    schema.remove().await;
+}
+
+#[tokio::test]
+async fn a_relink_beside_an_add_of_the_same_title_leaves_one_entry_with_it() {
+    let picked = "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at)
+        VALUES (9, 'film', 9, 'Salt Roads', now(), now());";
+    let server = Running::beside(nobody(), &format!("{TITLES}{picked}")).await;
+    assert_eq!(server.ask("POST /media", &token(1), FILM).await.status, 201);
+    let token = token(1);
+    let (relinked, added) = tokio::join!(
+        server.ask("PATCH /media/1", &token, r#"{"title_id": 9}"#),
+        server.ask(
+            "POST /media",
+            &token,
+            r#"{"media_type": "film", "title_id": 9}"#
+        ),
+    );
+    let statuses = (relinked.status, added.status);
+    assert!(matches!(statuses, (200, 409) | (409, 201)), "{statuses:?}");
+    let schema = server.stop().await;
+    let kept = "SELECT count(*)::text FROM media_items WHERE title_id = 9";
+    assert_eq!(schema.lines(kept).await, ["1"]);
     schema.remove().await;
 }
