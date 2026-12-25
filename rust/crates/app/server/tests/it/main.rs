@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.866179
-+ Revised: 	2026/12/25 20:36:57.519510
++ Revised: 	2026/12/26 00:31:13.116680
 */
 
 //! The whole server over real connections: the answers recorded from the Python server
@@ -15,6 +15,7 @@ mod contract;
 mod held;
 mod inside;
 mod library;
+mod own;
 mod panel;
 mod running;
 mod social;

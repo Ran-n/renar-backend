@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.722503
-+ Revised: 	2026/12/25 18:39:39.178015
++ Revised: 	2026/12/26 00:27:26.290956
 */
 
 //! What must be right before the server answers anyone.
 
 use renar_api_shared::{App, Options, Outside, load_site_settings};
-use renar_platform_database::{ConnectError, Database, Failure, Prepared, SchemaError};
+use renar_platform_database::{ConnectError, Database, Failure, History, Prepared, SchemaError};
 use renar_platform_settings::Settings;
 
 use crate::version;
@@ -54,7 +54,7 @@ pub async fn prepare_with(settings: Settings, outside: Outside) -> Result<App, S
         return Err(StartError::ForgeableKey(problem));
     }
     let database = Database::new(&settings.database_url, settings.database_limits)?;
-    match database.prepare().await? {
+    match database.prepare(History::OURS).await? {
         Prepared::Created => tracing::warn!("the database was empty: its tables were made"),
         Prepared::Recognised => tracing::info!("the database has the schema this server knows"),
     }

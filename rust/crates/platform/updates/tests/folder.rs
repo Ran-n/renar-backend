@@ -1,0 +1,101 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/26 00:29:27.277140
++ Revised: 	2026/12/26 00:29:27.277140
+*/
+
+//! What the panel makes of the folder.
+
+use std::fs::File;
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use renar_platform_updates::{Last, Outcome, Phase, Status, Updates};
+
+/// A folder of the test's own, gone at its end.
+struct Place(Updates, PathBuf);
+
+impl Place {
+    fn new(test: &str) -> Self {
+        let name = format!("renar-updates-{}-{test}", std::process::id());
+        let folder = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(folder.join("asked")).expect("a folder");
+        Self(Updates::new(folder.clone()), folder)
+    }
+
+    fn phase(&self) -> Phase {
+        self.0.phase(&self.0.last())
+    }
+
+    /// Makes a file look as if it was written so long ago.
+    fn age(&self, file: &str, seconds: u64) {
+        let file = File::options().write(true).open(self.1.join(file));
+        let then = SystemTime::now() - Duration::from_secs(seconds);
+        let aged = file.expect("the file").set_modified(then);
+        aged.expect("its time changes");
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        drop(std::fs::remove_dir_all(&self.1));
+    }
+}
+
+#[test]
+fn a_server_without_an_updater_is_told_by_its_folder() {
+    let place = Place::new("installed");
+    assert!(place.0.are_installed());
+    assert!(!Updates::new(place.1.join("nowhere")).are_installed());
+    assert_eq!((place.0.last(), place.phase()), (Last::Never, Phase::Idle));
+}
+
+#[test]
+fn a_request_counts_until_the_updater_answers_it() {
+    let place = Place::new("asked");
+    place.0.ask().expect("asked");
+    assert_eq!(place.phase(), Phase::Running);
+    place.age("asked/now", 90);
+    assert_eq!(place.phase(), Phase::Unheard);
+    let mut status = Status::begun("1.0.0");
+    status.write(&place.0.status_file()).expect("written");
+    assert_eq!(place.phase(), Phase::Running);
+    place.age("status.json", 90);
+    assert_eq!(place.phase(), Phase::Stopped);
+    Status::beat(&place.0.status_file()).expect("alive");
+    assert_eq!(place.phase(), Phase::Running);
+    status.outcome = Outcome::Ok;
+    status.write(&place.0.status_file()).expect("written");
+    assert_eq!(place.phase(), Phase::Idle);
+    place.0.ask().expect("asked again");
+    assert_eq!(place.phase(), Phase::Running);
+}
+
+#[test]
+fn an_outcome_is_seen_once() {
+    let place = Place::new("seen");
+    let status = Status::begun("1.0.0");
+    assert!(!place.0.was_seen(&status));
+    place.0.mark_seen(&status);
+    assert!(place.0.was_seen(&status));
+    let mut next = status;
+    next.started_at += Duration::from_secs(1);
+    assert!(!place.0.was_seen(&next));
+}
+
+#[test]
+fn a_status_is_read_as_it_was_written_and_a_broken_one_is_told() {
+    let place = Place::new("read");
+    let status = Status {
+        outcome: Outcome::RolledBack,
+        failed_step: Some("verify".to_owned()),
+        ..Status::begun("1.0.0")
+    };
+    status.write(&place.0.status_file()).expect("written");
+    let written = std::fs::read_to_string(place.0.status_file()).expect("the file");
+    assert!(written.contains("\"status\": \"rolled_back\""), "{written}");
+    assert_eq!(place.0.last(), Last::Known(status));
+    std::fs::write(place.0.status_file(), "{\"status\":").expect("written");
+    assert!(matches!(place.0.last(), Last::Unreadable(_)));
+    assert_eq!(place.phase(), Phase::Idle);
+}

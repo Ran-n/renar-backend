@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 22:13:11.629262
++ Revised: 	2026/12/26 00:35:38.671185
 -->
 
 # The Rust server
@@ -49,6 +49,7 @@ rust/
     │   ├── settings/        the environment
     │   ├── logging/         the console and the daily files
     │   ├── pictures/        uploaded pictures: checking, cropping, the files
+    │   ├── updates/         the folder through which the server and its updater speak
     │   └── database/        connections, the schema, every SQL statement
     ├── outside/             other people's services, one crate each
     │   ├── http/            the client they share: patience, caches, pictures
@@ -58,7 +59,7 @@ rust/
     │   ├── tvdb/            episodes TMDB doesn't have
     │   ├── access/          Cloudflare Access: whether a request to the panel came through it
     │   ├── mail/            e-mail, through Brevo
-    │   ├── forges/          the newest release of this server; nothing uses it yet
+    │   ├── forges/          the newest release of this server, its program and whether it is signed
     │   └── turnstile/       the check that a person signs up
     ├── api/
     │   ├── shared/          a request's way in and out; reading and refusing it
@@ -78,7 +79,8 @@ rust/
     └── tools/
         ├── contract-server/ the same server for `tests/contract/check.py`, with its test-only routes
         ├── fake-service/    a stand-in for an outside service, for a test
-        └── test-database/   a throwaway schema for a test
+        ├── test-database/   a throwaway schema for a test
+        └── test-release/    a release signed with a key that is no secret, for a test
 ```
 
 `api/shared/src/server.rs` lists the layers a request goes through, in order.
@@ -148,6 +150,13 @@ running server's. It ends once its letters are sent. A password is typed without
 script sends (`… | renar-server user-password ada`), or made with `--generate-password` and shown once: never an
 argument, and never logged.
 
+Two more are for the program itself, and the Python server has none like them:
+
+```bash
+renar-server migrate                        # bring the database up to date; back it up and stop the server first
+renar-server schema                         # which database this program needs; asks nobody
+```
+
 ### At the start
 
 When it starts it looks at the database:
@@ -155,7 +164,8 @@ When it starts it looks at the database:
 | The database | What happens |
 |---|---|
 | Empty | It gets the tables, and alembic's version table says so |
-| At the alembic revision this server knows | Nothing is changed |
+| At the revision this server needs | Nothing is changed |
+| At an older one it knows | The server doesn't start, and says to run `renar-server migrate` |
 | At another revision | The server doesn't start; it names both |
 | Has tables but no revision | The server doesn't start |
 
@@ -381,6 +391,17 @@ A piece two areas need goes in a shared crate. These are there:
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
 
+### To change the schema
+
+`migrations/baseline.sql` never changes again. A change is a file beside it, `0001_what_it_does.sql`, and a line in
+`MIGRATIONS` (`platform/database/src/schema/history.rs`) with its revision, which is the file's name without its end, at
+most 32 characters. It is only SQL, without `BEGIN` or `COMMIT`: all the changes a database lacks are made in one transaction.
+It has no way back: the updater restores a dump.
+
+**The first one ends the time when either server works on the same database.** The Python server doesn't start on it
+after that, so it waits for the switch. `the_baseline_is_the_last_migration` goes with it, and so does
+`rust/scripts/baseline.py`.
+
 ### Statistics
 
 What other areas call:
@@ -444,6 +465,7 @@ These stay in Python, because they run on the developer's PC: signing a release 
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
 instead of running `uv sync` and alembic there.
 
-How a compiled server is updated isn't decided. `self_update.py` fetches the source and restarts, which only works
-without a compiler in between. Until then the Rust server doesn't look for releases; `renar-outside-forges` can ask.
-The panel's page of server updates waits for it too.
+How it is updated [is decided](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26)
+and half made. There are: the check and download of a signed program (`renar-outside-forges`), changing the database
+(`renar-server migrate`) and the folder of the updater (`renar-platform-updates`). Missing: `renar-server update`, its
+systemd units, the panel's page of server updates and the install guide.

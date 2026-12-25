@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:38:40.543775
++ Revised: 	2026/12/26 00:38:57.142494
 -->
 
 # Changelog
@@ -66,6 +66,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A test shows that the Rust server's clean-up keeps an export its owner asked for again meanwhile
 - GitHub checks the Rust server on Linux for pull requests and by hand: lint, tests, the shipped build and a clean stop
 - The Rust server's client for outside services takes an answer in pieces, so a file larger than the memory can go straight to the disk, and has a form for asking the server on the same computer
+- `renar-server migrate` brings an older database up to date: every missing change in one transaction, after the ownership check alembic makes, with the revision kept in alembic's table. The server refuses an older database and names the command
+- The Rust server can download a release's program, only when one of the two release keys signed its version, name and content
+- `renar-backend-sign` signs and verifies the Rust server's program too (`renar-server-<version>-linux-x86_64`)
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

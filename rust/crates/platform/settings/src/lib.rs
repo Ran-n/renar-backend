@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.931609
-+ Revised: 	2026/12/25 14:35:55.931609
++ Revised: 	2026/12/26 00:29:27.462433
 */
 
 //! The server's settings, read once from the environment: the names, defaults and refusals of the Python server.
@@ -93,6 +93,8 @@ pub struct Settings {
     pub update_release_url: String,
     /// Where new releases are looked for.
     pub update_feeds: Vec<String>,
+    /// The folder through which the server and its updater speak.
+    pub update_dir: PathBuf,
     /// Whether requests are counted, throttled and banned at all.
     pub abuse_guard_enabled: bool,
     /// Whether the API's description is served.
@@ -132,6 +134,7 @@ impl Settings {
             internal_service_secret: env.secret("INTERNAL_SERVICE_SECRET", ""),
             update_release_url: env.text("UPDATE_RELEASE_URL", ""),
             update_feeds: update_feeds(&mut env),
+            update_dir: root.join(env.text("UPDATE_DIR", "/var/lib/renar-update")),
             abuse_guard_enabled: env.on_by_default("ABUSE_GUARD_ENABLED"),
             enable_docs: env.off_by_default("ENABLE_DOCS"),
             seeds: Seeds::read(&mut env),

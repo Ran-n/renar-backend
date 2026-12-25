@@ -1,0 +1,11 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:23:35.641631
+#+ Revised: 	2026/12/26 00:23:35.641631
+# ------------------------------------------------------------------------------
+
+# The public keys a release of the server is signed with, in minisign's form, the signing key first. The second is
+# kept offline and only signs a change of key. The same two are in README.md ("Check a download") and in
+# src/renar_backend/release_signature.py; tests compare the three.
+RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3
+RWSdWd9Evx6J7NrIz0fL6K5FDbtgwzDmNkU/JlH3j35T4Qi+w/Ems1ID

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 22:03:58.455739
++ Revised: 	2026/12/26 00:35:38.638858
 -->
 
 # Design decisions
@@ -5225,8 +5225,26 @@ both servers over HTTP, would keep the Python server needed for every test run.
 
 An empty database gets `baseline.sql`, a dump of what the migrations make, and alembic's own version table with
 the head's revision. A database at that revision is recognised and nothing in it is touched; any other is refused with
-both revisions named. While both servers exist, alembic stays the only one that changes a schema: either server can be
-stopped and the other started on the same database. sqlx's own migrations start when the Python server is gone.
+both revisions named. Until the Rust server has a change of its own, either server can be stopped and the other started
+on the same database.
+
+### The Rust server carries its database's changes, in alembic's table (decided 2026-12-26)
+
+Someone who runs a server has one program and no checkout, so the program brings the database up to date itself:
+`History::OURS` is the baseline and a list of changes in SQL, and `renar-server migrate` makes those a database lacks.
+Which one it is at stays in `alembic_version`, where alembic wrote it. So today's database is taken over as it is, the
+Python server goes on working on it, and that ends by itself with the first change made here: alembic doesn't know its
+name and stops. sqlx's own migrations would need a table of their own that says the same as alembic's, or something
+else.
+
+- **All or nothing:** every missing change is made in one transaction, with the version. alembic could commit half of
+  them (`autocommit_block`); here a test refuses `COMMIT` and `CONCURRENTLY` in a change. A new value of an enum can be
+  added in the transaction, but only used by a later release.
+- **The ownership check of `alembic/preflight.py` comes first**, with the same statement (a test compares them).
+- **The server never changes an older database when it starts**: it refuses, and names the command. Starting by itself
+  would skip the backup.
+- **There is no way back in SQL.** A `downgrade` is written for every change and tried almost never, and one that drops
+  a column can't bring its values back. The updater restores the dump it made a moment before, which works for all.
 
 ### No repository traits (decided 2026-12-25)
 
@@ -5331,3 +5349,71 @@ bytes aren't safe Rust, and both were read for this decision: a loop of the LZMA
 of fixed length, and zip's headers (`format/blocks.rs`), which are read as plain numbers of fixed length. They are
 worth another look when either crate is updated. csv, flate2 and the checksum crate have some too, which wasn't read.
 A name in an archive is only ever compared with the names an export has. No path is made from one.
+
+### The Rust server is updated by a program apart from it (decided 2026-12-26)
+
+The panel's **Update** button stays (the owner's decision): whoever runs a server of their own has no other way. But a
+compiled server isn't updated by changing files under a reloader, and the server that answers the internet must not be
+able to replace itself: whoever breaks into it would stay in it for good. So the button only leaves a request, and
+`renar-server update`, started by systemd with rights of its own, does the work. How to install both is in the
+[user guide](user-guide.md#install-the-rust-server-on-linux).
+
+**What each side may do**
+
+| | The server (`renar`) | The updater (root, without capabilities) |
+|---|---|---|
+| Answers the internet | yes | no, it only asks the forges |
+| May write | its own folder, and `asked/` | the program and `/var/lib/renar-update` |
+| May start and stop services | no | yes |
+
+**What an attacker could try**
+
+- **From inside the server, install something.** All that a request says is that the file changed. The updater never
+  opens it, nor anything else in a folder the server can write, so no path, link, address or version comes from there.
+  It finds the release itself. What can be had that way is an update to the newest signed release, which is no harm,
+  or many requests, which systemd limits.
+- **From inside the server, reach the updater's files.** The program, the environment file, the journal and the dumps
+  are root's, and the updater refuses to begin when the program, its own folder or any folder above them can be written
+  by another account. The dumps can't be read by the server either.
+- **With a forge, or on the way to it.** The version, the name and the BLAKE3 hash of the program are signed with the
+  release key, and the signature is checked against the keys inside the installed program before the program is
+  downloaded, and against its bytes afterwards. No setting adds a key. Two forges must agree on the newest version
+  while both answer.
+- **With an old release that is really signed**, to bring back a hole that was closed. Only a higher version than the
+  installed one is installed, and the signature says the version.
+- **By hiding a new release.** A forge that is broken into can go on saying that the old one is the newest, if the other
+  one doesn't answer. Nothing here can tell; the panel shows the version and when it was last checked.
+- **With the release key.** Whoever has it has every server that updates, as root: the updater of the next update is
+  the program of this one. It was the server's own account with the Python server. So the key stays off the forges, and the
+  program that is signed is built on the maintainer's PC, not by a forge's machine, whose work the key would only
+  vouch for blindly.
+- **On the same computer, by looking.** The database's password reaches `pg_dump` and `psql` in the environment, never
+  as an argument, and the status, which everyone may read, never quotes what these programs or the database say. That goes to the
+  journal of the service.
+
+**What can go wrong**
+
+- **At any moment, the power.** Before anything is changed, a journal says how things were and how they shall be. Every
+  file is written beside its place, flushed, and renamed. Whoever runs the updater next looks at the installed program
+  and at the database's revision, not at a list of steps done: if both are the new ones, only the check was missing;
+  otherwise the dump and the old program are put back, whichever isn't there. `renar-update-recover.service` does so
+  when the computer starts and whenever the updater dies.
+- **A migration.** The new program makes it, because only that has it, with the server stopped. It is one transaction. If the program
+  is killed in the middle, the updater waits for the database's own lock before it looks at the revision, so a
+  transaction that is still being undone, or that was committed after all, isn't mistaken.
+- **A new version that doesn't work.** It has two minutes to answer `GET /` with its version. Then the old program and,
+  if it was changed, the database come back. The dump is made after the server has stopped, so nothing written before
+  the update is lost. What the new version accepted before it was given up is kept in a second dump beside the first.
+- **Two at once.** The kernel's lock on a file, which goes with whoever holds it. The Python server's went by the age of
+  a file, because its helper had no process to hold one.
+- **No room.** What the program and the dumps need is looked at first, and running out all the same is a failed step
+  like any other.
+
+**Why root.** It has to write a program the server can't, and to stop a service. An account of its own would need rules
+for polkit, which many servers don't have, and would be root in all but name: it chooses what the service runs. Without
+capabilities, with a file system that is read-only but for two folders and without new privileges, root is only the
+owner of its files.
+
+**Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
+says the version, which is what shows that the new program answers and not the old one. A server that answers it has
+read its settings and found its database at the right revision, or it wouldn't have started.

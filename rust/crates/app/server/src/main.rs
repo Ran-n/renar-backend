@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.596247
-+ Revised: 	2026/12/25 18:39:39.119674
++ Revised: 	2026/12/26 00:29:27.388743
 */
 
 //! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything else is set in the
@@ -9,6 +9,7 @@
 //! that instead: `renar-server site-task title_gc off`.
 
 mod command;
+mod own;
 
 use std::error::Error;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};

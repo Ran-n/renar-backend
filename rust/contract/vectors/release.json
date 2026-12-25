@@ -1,0 +1,8 @@
+{
+ "public_key": "RWQIcfOqvCbkWOpKbGPinFIKvvVQexMuxfmVR3auvr57kkIe6mkURtIs",
+ "version": "1.2.3",
+ "file": "renar-server-1.2.3-linux-x86_64",
+ "blake3": "4cc055d7da5017e5152209015053c2db4c75c1b9b68d56f11f3f4d7962410e38",
+ "blake2b": "7fab7675c90b3b181c1c3237438b266b9b6753b5198ddcd9d7c9d16e010a38e3fdafd4fd589df6b5a470608d6379f02cf844107d843b11e8156376b73eed09d4",
+ "minisig": "untrusted comment: signature from renar-backend-sign\nRUQIcfOqvCbkWPZFKyzALHSY4FUZAPigFK/a1DZKF+s4h2pPqEwFuPclxkmyGk9FHTBoyTRtXO9uYTCAm6AHKPX7z0xIZ3enbA4=\ntrusted comment: renar-backend-release-v2 version:1.2.3 file:renar-server-1.2.3-linux-x86_64 blake3:4cc055d7da5017e5152209015053c2db4c75c1b9b68d56f11f3f4d7962410e38\nNhOXNHzG3xaAF5QJMSUjQ6t1V2Epnl+Uz+GaTcHoquIAukjyixVtASSTQ1cL8zGEafSK0ZTr5n80K7pTTwS0Ag==\n"
+}

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:31:52.855933
-+ Revised: 	2026/12/25 18:31:52.855933
++ Revised: 	2026/12/26 00:24:19.007152
 */
 
 //! The newest release of the server, as the forges tell it: `GitHub`'s "latest release" and
@@ -10,15 +10,22 @@
 //! Every one is asked. One that can't be reached or answers nonsense is left out and the others
 //! decide; when two name different releases nothing is offered, so a forge that was broken into
 //! can't decide alone while another answers. Whoever installs a release checks its signature all
-//! the same. Nothing is downloaded here.
+//! the same ([`Forges::fetch`]): that, and not the forges, says what may run.
 
+mod program;
 mod read;
+mod signature;
 
 use std::time::Duration;
 
 use renar_outside_http::{Client, Extras, Redirects, Reply};
 
+pub use program::{LARGEST_PROGRAM, NoProgram, NotFetched, Program, program_name};
+pub use signature::{BadSignature, Keys, Signed, Statement};
+
 const WAIT: Duration = Duration::from_secs(20);
+/// How long a whole program may take to come.
+const DOWNLOAD: Duration = Duration::from_mins(15);
 const AGENT: &str = "renar-backend-self-update";
 /// The most of a release's notes that is shown, in characters.
 const MOST_NOTES: usize = 4000;
@@ -96,11 +103,17 @@ impl Release {
 
 /// See the module.
 #[derive(Debug, Clone)]
-pub struct Forges(Client);
+pub struct Forges {
+    asking: Client,
+    fetching: Client,
+}
 
 impl Default for Forges {
     fn default() -> Self {
-        Self(Client::new(WAIT, Redirects::Followed))
+        Self {
+            asking: Client::new(WAIT, Redirects::Followed),
+            fetching: Client::new(DOWNLOAD, Redirects::Followed),
+        }
     }
 }
 
@@ -117,7 +130,7 @@ impl Forges {
             query: &[],
             headers: &headers,
         };
-        let reply = self.0.get(feed, extras).await;
+        let reply = self.asking.get(feed, extras).await;
         let reply = reply.map_err(|error| error.to_string())?;
         if !reply.is_ok() {
             return Err(format!("HTTP {}", reply.status));

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:26:37.017272
-Revised: 2026/12/14 03:00:18.719239
+Revised: 2026/12/26 00:27:26.460823
 
 Release signatures (release_signature.py) and the ``renar-backend-sign``
 command (release_sign.py): a signature verifies; a changed byte, another key,
@@ -133,6 +133,14 @@ def test_sign_then_verify(checkout, capsys):
     assert f"{NAME}: signed by a release key" in capsys.readouterr().out
 
 
+def test_the_rust_servers_program_is_signed_as_the_tarball_is(checkout, capsys):
+    program = "renar-server-1.2.3-linux-x86_64"
+    (checkout / program).write_bytes(DATA)
+    assert release_sign.main(["sign", "secret.key", program]) == 0
+    assert release_sign.main(["verify", program]) == 0
+    assert f"version:1.2.3 file:{program} blake3:" in (checkout / f"{program}.minisig").read_text(encoding="utf-8")
+
+
 def test_sign_reads_the_key_from_standard_input(checkout, monkeypatch):
     monkeypatch.setattr("sys.stdin", io.StringIO(TEST_SECRET.hex()))
     assert release_sign.main(["sign", "-", NAME]) == 0
@@ -151,7 +159,7 @@ def test_verify_reports_a_bad_or_missing_signature(checkout, capsys):
 @pytest.mark.parametrize(
     ("argv", "message"),
     [
-        (["sign", "secret.key", "renar_backend-9.9.9.tar.gz"], "is named renar_backend-1.2.3.tar.gz"),
+        (["sign", "secret.key", "renar_backend-9.9.9.tar.gz"], "named renar_backend-1.2.3.tar.gz and renar-server-"),
         (["sign", "other.key", NAME], "not one of the built-in release keys"),
         (["sign", "bad.key", NAME], "not hex"),
         (["sign", "short.key", NAME], "must be 32 bytes"),

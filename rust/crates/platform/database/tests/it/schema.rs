@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.111066
-+ Revised: 	2026/12/25 14:35:55.111066
++ Revised: 	2026/12/26 00:27:26.249910
 */
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use renar_platform_database::{BASELINE, Prepared, SchemaError};
+use renar_platform_database::{BASELINE, History, Prepared, SchemaError};
 use renar_test_database::TestSchema;
 
 use crate::{done, made, open};
@@ -26,7 +26,10 @@ async fn an_empty_database_gets_the_schema_and_a_known_one_is_left_alone() {
             .await,
         [BASELINE]
     );
-    let again = database.prepare().await.expect("a known schema");
+    let again = database
+        .prepare(History::OURS)
+        .await
+        .expect("a known schema");
     assert_eq!(again, Prepared::Recognised);
     assert_eq!(schema.lines(TABLES).await, before);
     done((schema, database)).await;
@@ -36,7 +39,10 @@ async fn an_empty_database_gets_the_schema_and_a_known_one_is_left_alone() {
 async fn two_servers_starting_at_once_make_it_once() {
     let schema = TestSchema::new().await;
     let database = open(&schema);
-    let (one, other) = tokio::join!(database.prepare(), database.prepare());
+    let (one, other) = tokio::join!(
+        database.prepare(History::OURS),
+        database.prepare(History::OURS)
+    );
     let mut prepared = [one.expect("prepared"), other.expect("prepared")];
     prepared.sort_by_key(|prepared| *prepared == Prepared::Created);
     assert_eq!(prepared, [Prepared::Recognised, Prepared::Created]);
@@ -53,8 +59,13 @@ async fn another_revision_is_refused_and_left_as_it_was() {
         )
         .await;
     let database = open(&schema);
-    let refused = database.prepare().await.expect_err("another revision");
-    assert!(matches!(&refused, SchemaError::OtherRevision(found) if found == "0123456789ab"));
+    let refused = database
+        .prepare(History::OURS)
+        .await
+        .expect_err("another revision");
+    assert!(
+        matches!(&refused, SchemaError::OtherRevision { found, .. } if found == "0123456789ab")
+    );
     assert!(refused.to_string().contains(BASELINE));
     assert_eq!(schema.lines(TABLES).await.len(), 1);
     done((schema, database)).await;
@@ -70,7 +81,10 @@ async fn tables_without_a_revision_are_refused() {
         schema.run(tables).await;
         let database = open(&schema);
         assert!(
-            matches!(database.prepare().await, Err(SchemaError::Unknown)),
+            matches!(
+                database.prepare(History::OURS).await,
+                Err(SchemaError::Unknown)
+            ),
             "{tables}"
         );
         done((schema, database)).await;
@@ -92,7 +106,8 @@ fn quoted(migration: &str, name: &str) -> Vec<String> {
 }
 
 /// A migration added to the Python server makes the baseline old: run `scripts/baseline.py`, and
-/// give `BASELINE` the new revision.
+/// give `BASELINE` the new revision. That ends with the first change in `History::OURS`: from then on
+/// only this server changes the schema.
 #[test]
 fn the_baseline_is_the_last_migration() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../alembic/versions");

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/25 20:36:58.545509
++ Revised: 	2026/12/26 00:27:26.213450
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -9,6 +9,7 @@
 mod bans;
 mod failures;
 mod library;
+mod migrations;
 mod panel;
 mod pictures;
 mod schema;
@@ -20,7 +21,7 @@ mod transfers;
 mod upkeep;
 mod usage;
 
-use renar_platform_database::Database;
+use renar_platform_database::{Database, History};
 use renar_platform_settings::{DatabaseLimits, Env, Seeds, Settings};
 use renar_test_database::TestSchema;
 
@@ -37,7 +38,10 @@ fn open(schema: &TestSchema) -> Database {
 async fn made() -> (TestSchema, Database) {
     let schema = TestSchema::new().await;
     let database = open(&schema);
-    database.prepare().await.expect("an empty schema");
+    database
+        .prepare(History::OURS)
+        .await
+        .expect("an empty schema");
     (schema, database)
 }
 

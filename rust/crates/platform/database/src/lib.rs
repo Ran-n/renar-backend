@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/25 16:38:27.604171
++ Revised: 	2026/12/26 00:27:26.173235
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -48,7 +48,7 @@ pub use notices::Notice;
 pub use pictures::Unhung;
 pub use profiles::{OwnPicture, Preferences};
 pub use registration::{EMAIL_INDEXES, IDENTITY_INDEXES, NAME_INDEXES, NewAccount};
-pub use schema::{BASELINE, Prepared, SchemaError};
+pub use schema::{BASELINE, History, Migration, Prepared, SCHEMA_LOCK, SchemaError};
 pub use site::{Perks, SiteSettings};
 pub use tasks::{Outcome, TaskState};
 pub use titles::{

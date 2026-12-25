@@ -2,22 +2,24 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:20:52.530491
-Revised: 2026/12/14 03:00:17.538013
+Revised: 2026/12/26 00:27:26.366882
 
 ``uv run renar-backend-sign``: makes and checks the release signatures the
 one-click update trusts (minisign's format, see release_signature.py).
 
     renar-backend-sign keygen <secret-file>          new secret key (hex), prints its public key; never overwrites
     renar-backend-sign public <secret-file>          the public key, in hex and in minisign's form
-    renar-backend-sign sign <secret-file> <tarball>  writes <tarball>.minisig, signed as this checkout's version
-    renar-backend-sign verify <tarball>              checks <tarball>.minisig against the built-in keys
+    renar-backend-sign sign <secret-file> <file>     writes <file>.minisig, signed as this checkout's version
+    renar-backend-sign verify <file>                 checks <file>.minisig against the built-in keys
     renar-backend-sign keys                          the built-in keys in minisign's form, signing key first
 
 ``<secret-file>`` may be ``-``: the key is then read from standard input (a
 decrypted key piped in,
 ``gpg --batch -q -d …key.gpg | uv run renar-backend-sign sign - …``), so it
-never rests in a plain file. A tarball not named ``renar_backend-<version>.tar.gz``
-for this checkout's version is refused: sign from the release's checkout.
+never rests in a plain file. ``<file>`` is the release's tarball
+(``renar_backend-<version>.tar.gz``) or the Rust server's program
+(``renar-server-<version>-linux-x86_64``); one named otherwise, or for another
+version than this checkout's, is refused: sign from the release's checkout.
 """
 
 import argparse
@@ -36,6 +38,7 @@ from .release_signature import ReleaseKey, SignatureError
 _CHUNK = 1 << 16
 _SECRET_BYTES = 32
 _PACKAGE = "renar_backend"
+_PROGRAM = "renar-server"
 
 
 def parse_secret(text: str) -> bytes:
@@ -94,10 +97,15 @@ def checkout_version(pyproject: Path | None = None) -> str:
         raise SystemExit(f"{path} has no project version: {exc}") from None
 
 
+def signed_names(version: str) -> tuple[str, str]:
+    """The files of a release that are signed: the tarball and the Rust server's program."""
+    return f"{_PACKAGE}-{version}.tar.gz", f"{_PROGRAM}-{version}-linux-x86_64"
+
+
 def signature_text(secret: bytes, tarball: Path, version: str, *, keys: tuple[ReleaseKey, ...] | None = None) -> str:
-    """The ``.minisig`` text for ``tarball``, stating ``version`` and its file name."""
-    if tarball.name != f"{_PACKAGE}-{version}.tar.gz":
-        raise SystemExit(f"{tarball.name}: the tarball of {version} is named {_PACKAGE}-{version}.tar.gz")
+    """The ``.minisig`` text for ``tarball`` (or the program), stating ``version`` and its file name."""
+    if tarball.name not in (names := signed_names(version)):
+        raise SystemExit(f"{tarball.name}: the files of {version} that are signed are named {' and '.join(names)}")
     key = release_key(release_signature.public_key(secret))
     if key not in (release_signature.RELEASE_KEYS if keys is None else keys):
         raise SystemExit("this secret key is not one of the built-in release keys")

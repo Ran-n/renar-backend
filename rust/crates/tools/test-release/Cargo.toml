@@ -1,0 +1,23 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/26 00:24:16.734201
+#+ Revised: 	2026/12/26 00:24:16.734201
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-test-release"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+blake2.workspace = true
+blake3.workspace = true
+data-encoding.workspace = true
+ring.workspace = true
+
+[lints]
+workspace = true

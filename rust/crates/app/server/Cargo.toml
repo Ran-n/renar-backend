@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 20:57:16.772203
+#+ Revised: 	2026/12/26 00:29:27.350902
 # ------------------------------------------------------------------------------
 
 [package]
@@ -33,6 +33,7 @@ renar-platform-logging.workspace = true
 renar-platform-settings.workspace = true
 renar-upkeep.workspace = true
 rpassword.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-rustls.workspace = true
@@ -60,7 +61,6 @@ rcgen.workspace = true
 renar-test-database.workspace = true
 rqrr.workspace = true
 rsa.workspace = true
-serde_json.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 sha2 = { workspace = true, features = ["oid"] }
 tracing-subscriber.workspace = true

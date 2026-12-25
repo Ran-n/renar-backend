@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 19:20:53.926070
++ Revised: 	2026/12/26 00:27:26.330209
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use renar_api_shared::{App, Outside};
+use renar_platform_database::{Database, History};
 use renar_platform_settings::{Env, Settings};
 use renar_server::{listen, prepare, prepare_with, serve};
 use renar_test_database::TestSchema;
@@ -88,17 +89,13 @@ impl Ground {
         std::fs::create_dir_all(&folder).expect("a folder");
         let key: Vec<u8> = (0..32).collect();
         std::fs::write(folder.join("admin.key"), key).expect("a key file");
-        schema
-            .run(include_str!(
-                "../../../../platform/database/migrations/baseline.sql"
-            ))
-            .await;
-        let stamp = renar_platform_database::BASELINE;
-        schema
-            .run(&format!(
-                "INSERT INTO alembic_version VALUES ('{stamp}'); {SEED}"
-            ))
-            .await;
+        let settings = settings(&schema, &folder, &[]);
+        let database = Database::new(&settings.database_url, settings.database_limits);
+        let database = database.expect("an address");
+        let made = database.prepare(History::OURS).await;
+        made.expect("an empty schema");
+        database.close().await;
+        schema.run(SEED).await;
         schema.run(first).await;
         Self { schema, folder }
     }

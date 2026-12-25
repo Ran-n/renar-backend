@@ -1,0 +1,75 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/26 00:29:27.189804
++ Revised: 	2026/12/26 00:29:27.189804
+*/
+
+//! Writing a file so that a power cut leaves the old one or the new one, never a half.
+
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
+
+/// Who may read a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readers {
+    /// Every account of the computer.
+    Everyone,
+    /// Only the one that wrote it.
+    Owner,
+}
+
+#[cfg(unix)]
+fn let_read(file: &File, readers: Readers) -> io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = match readers {
+        Readers::Everyone => 0o644,
+        Readers::Owner => 0o600,
+    };
+    file.set_permissions(fs::Permissions::from_mode(mode))
+}
+
+/// Elsewhere a file is read by whoever may read its folder.
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on the other systems")]
+const fn let_read(_file: &File, _readers: Readers) -> io::Result<()> {
+    Ok(())
+}
+
+/// Makes sure that what was renamed in a folder stays so after a power cut.
+#[cfg(unix)]
+fn settle(folder: &Path) -> io::Result<()> {
+    File::open(folder)?.sync_all()
+}
+
+/// Elsewhere a folder can't be opened as a file.
+#[cfg(not(unix))]
+#[expect(clippy::unnecessary_wraps, reason = "it can fail on the other systems")]
+const fn settle(_folder: &Path) -> io::Result<()> {
+    Ok(())
+}
+
+/// Moves a file, which is on the disk already, to the place of another of the same folder.
+///
+/// # Errors
+///
+/// When the disk refuses; the other one is still there then.
+pub fn put_in_place(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)?;
+    settle(to.parent().unwrap_or(to))
+}
+
+/// Gives a file this content.
+///
+/// # Errors
+///
+/// When the disk refuses; the file is as it was then.
+pub fn replace(file: &Path, content: &[u8], readers: Readers) -> io::Result<()> {
+    let part = file.with_added_extension("part");
+    let mut new = File::create(&part)?;
+    let_read(&new, readers)?;
+    new.write_all(content)?;
+    new.sync_all()?;
+    drop(new);
+    put_in_place(&part, file)
+}
