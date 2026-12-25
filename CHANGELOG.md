@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
 - `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
+- The Rust server has the statistics and the ranking (`GET /stats`, `/stats/ranking`), with the numbers the Python server gives for the same rows
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
