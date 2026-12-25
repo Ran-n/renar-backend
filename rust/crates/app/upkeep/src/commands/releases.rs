@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.244732
-+ Revised: 	2026/12/25 18:37:27.244732
++ Revised: 	2026/12/25 19:02:25.351719
 */
 
 //! `app-release-list` and `app-release-delete`. Publishing one is the panel's.
@@ -10,11 +10,10 @@ use renar_api_statistics::releases::{ReleaseOut, all_by_platform, delete as remo
 
 use super::{Called, Said, number, refused};
 
-/// Of a megabyte, in bytes.
-const TENTH: i64 = 1024 * 1024 / 10;
+const MEGABYTE: i64 = 1024 * 1024;
 
 fn described(release: &ReleaseOut) -> String {
-    let tenths = (release.size_bytes + TENTH / 2) / TENTH;
+    let tenths = (release.size_bytes * 10 + MEGABYTE / 2) / MEGABYTE;
     let signed = match release.signature {
         Some(_) => "",
         None => "  unsigned",

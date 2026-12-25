@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.356656
-+ Revised: 	2026/12/25 18:50:36.356507
++ Revised: 	2026/12/25 19:02:25.389205
 */
 
 //! The commands for the server's own machine.
@@ -151,7 +151,7 @@ async fn testers_are_listed_with_those_who_still_wait() {
 
 const RELEASES: &str = "INSERT INTO app_releases
         (id, platform, version, size_bytes, sha256, blake3, signature, uploaded_at)
-    VALUES (1, 'windows', '1.9.0', 1572864, 's1', 'a1', 's', '2026-01-02 03:04:05+00'),
+    VALUES (1, 'windows', '1.9.0', 157601152, 's1', 'a1', 's', '2026-01-02 03:04:05+00'),
         (2, 'windows', '1.10.0', 104857, 's2', 'b2', NULL, '2026-01-02 03:04:05+00'),
         (3, 'android', '1.0.0', 1, 's3', 'c3', 's', '2026-01-02 03:04:05+00');";
 
@@ -165,7 +165,7 @@ async fn a_release_is_deleted_once_its_id_is_typed() {
     let expected = [
         "android  1.0.0  id 3  0.0 MB  uploaded 2026-01-02 03:04 UTC",
         "windows  1.10.0  id 2  0.1 MB  uploaded 2026-01-02 03:04 UTC  unsigned",
-        "windows  1.9.0  id 1  1.5 MB  uploaded 2026-01-02 03:04 UTC",
+        "windows  1.9.0  id 1  150.3 MB  uploaded 2026-01-02 03:04 UTC",
     ];
     assert_eq!(list.lines().collect::<Vec<_>>(), expected);
 

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:54:56.362168
++ Revised: 	2026/12/25 19:02:53.332585
 -->
 
 # Changelog
@@ -67,6 +67,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
 - The Rust server makes the folder of `ADMIN_KEY_FILE` when it makes the file, and logs a warning to back it up, as the Python server does
 - The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
+- `app-release-list` of the Rust server rounds large sizes as the Python one does
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
