@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The tests of the leftover sweep take turns, so one test worker no longer clears what another has just made
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
+- The Rust server's routes can count an offence against an address and ban it, as its guard does
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
