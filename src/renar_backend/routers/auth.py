@@ -624,15 +624,23 @@ def _replace_image(user: User, column: str, image_id: int | None, *, db: Session
     gc_image(old_id, db)
 
 
-def _apply_images(user: User, data: ProfileUpdate, db: Session) -> None:
-    """An empty string clears the image."""
-    for column, encoded, size, crop in (
-        ("avatar_id", data.avatar_b64, AVATAR_MAX, data.avatar_crop),
-        ("background_id", data.background_b64, BACKGROUND_MAX, data.background_crop),
-    ):
-        if encoded is None:
-            continue
-        raw = normalize_jpeg(decode_b64_image(encoded), size, crop) if encoded else None
+def _normalized_images(data: ProfileUpdate, db: Session) -> dict[str, bytes | None]:
+    """The images to store, by column; None clears one (sent as an empty string).
+    The connection goes back to the pool first: decoding can wait its turn."""
+    sent = {
+        "avatar_id": (data.avatar_b64, AVATAR_MAX, data.avatar_crop),
+        "background_id": (data.background_b64, BACKGROUND_MAX, data.background_crop),
+    }
+    db.commit()  # nothing was written yet
+    return {
+        column: normalize_jpeg(decode_b64_image(encoded), size, crop) if encoded else None
+        for column, (encoded, size, crop) in sent.items()
+        if encoded is not None
+    }
+
+
+def _apply_images(user: User, images: dict[str, bytes | None], db: Session) -> None:
+    for column, raw in images.items():
         _replace_image(user, column, image_row_for(raw, db).id if raw else None, db=db)
 
 
@@ -653,11 +661,12 @@ def update_profile(
     """All or nothing: every refusal comes before the single commit, which
     the code e-mail's own commit doubles as."""
     _require_premium_choices(data, user)
+    images = _normalized_images(data, db)
     if data.email:
         lock_unchanged(user, db)  # before anything is changed on `user`: _set_pending_email reads both addresses
     _rename(user, data.username, db)
     send_code = _set_pending_email(user, data, db)
-    _apply_images(user, data, db)
+    _apply_images(user, images, db)
     _apply_preferences(user, data)
     if send_code:
         create_and_send_code(db, user, "change_authorize", background_tasks=background_tasks)
