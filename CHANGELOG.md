@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 22:37:52.974729
++ Revised: 	2026/12/26 00:38:40.543775
 -->
 
 # Changelog
@@ -65,6 +65,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests of the Rust server send it archives made to do harm: ones that unpack to far more than they are, name a file twice or lead out of the archive, and a good one with each of its bytes changed
 - A test shows that the Rust server's clean-up keeps an export its owner asked for again meanwhile
 - GitHub checks the Rust server on Linux for pull requests and by hand: lint, tests, the shipped build and a clean stop
+- The Rust server's client for outside services takes an answer in pieces, so a file larger than the memory can go straight to the disk, and has a form for asking the server on the same computer
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

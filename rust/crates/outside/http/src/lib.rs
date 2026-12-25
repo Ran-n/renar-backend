@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.624826
-+ Revised: 	2026/12/25 16:38:27.207689
++ Revised: 	2026/12/26 00:23:35.528699
 */
 
 //! Asking other servers: one client a service, whose failures can be logged. An address is never
@@ -12,6 +12,7 @@
 mod cache;
 mod patience;
 mod picture;
+mod pieces;
 
 use std::sync::Once;
 use std::time::Duration;
@@ -25,6 +26,7 @@ use serde_json::Value;
 
 pub use cache::Cache;
 pub use picture::{NoPicture, picture_of};
+pub use pieces::NotTaken;
 
 /// How many redirects are followed, where they are at all.
 const REDIRECTS: usize = 20;
@@ -136,12 +138,28 @@ impl Client {
             Redirects::Followed => Policy::limited(REDIRECTS),
             Redirects::Given => Policy::none(),
         };
-        let built = reqwest::Client::builder()
-            .timeout(wait)
-            .redirect(policy)
-            .build();
+        Self::built(reqwest::Client::builder().timeout(wait).redirect(policy))
+    }
+
+    /// A client for a server on this same computer, asked at `127.0.0.1`. No proxy is used, and
+    /// any certificate is taken: the server's is for its public name.
+    ///
+    /// # Panics
+    ///
+    /// As [`Client::new`].
+    #[must_use]
+    pub fn of_this_computer(wait: Duration) -> Self {
+        CRYPTOGRAPHY.call_once(choose_cryptography);
+        let builder = reqwest::Client::builder().timeout(wait).no_proxy();
+        let builder = builder.redirect(Policy::none());
+        Self::built(builder.tls_danger_accept_invalid_certs(true))
+    }
+
+    fn built(builder: reqwest::ClientBuilder) -> Self {
         Self {
-            inner: built.expect("the system can make TLS connections"),
+            inner: builder
+                .build()
+                .expect("the system can make TLS connections"),
             most: LARGEST_JSON,
         }
     }
