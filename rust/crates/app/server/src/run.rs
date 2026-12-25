@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 16:38:26.401252
++ Revised: 	2026/12/25 19:45:11.337553
 */
 
 //! Listening, and the chores beside it.
@@ -78,6 +78,7 @@ fn start_chores(app: &App) -> JoinSet<()> {
 ///
 /// When the port fails.
 pub async fn serve(app: App, port: TcpListener, stop: impl Future<Output = ()>) -> io::Result<()> {
+    renar_api_transfers::sweep(&app);
     let mut chores = start_chores(&app);
     let server = Arc::new(Server::new(app.clone(), routes()));
     let router = Router::new().fallback(answer).with_state(server);
