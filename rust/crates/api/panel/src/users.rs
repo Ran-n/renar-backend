@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.666650
-+ Revised: 	2026/12/25 19:30:17.236870
++ Revised: 	2026/12/25 20:06:20.236390
 */
 
 //! Accounts: the list of them, the page of each, and what an admin changes in one.
@@ -11,6 +11,7 @@ mod detail;
 mod edit;
 mod library;
 mod list;
+mod make;
 mod premium;
 
 use axum::response::Response;
@@ -19,7 +20,7 @@ use renar_api_shared::Route;
 use crate::route::{Visit, button, form, page};
 
 pub use edit::{Edit, is_address};
-pub use premium::Grant;
+pub use premium::{Grant, is_forever};
 
 /// Back to the account's own page.
 pub fn back_to(visit: &Visit, id: i64) -> Response {

@@ -33,7 +33,8 @@ pub fn routes() -> [Route; 5] {
     ]
 }
 
-fn last_admin(name: &str) -> Stop {
+/// Nothing may leave the panel without an admin.
+pub fn last_admin(name: &str) -> Stop {
     let why = format!("{name}: it is the last admin account; grant another admin first");
     ApiError::Explained(StatusCode::CONFLICT, why).into()
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.462647
-+ Revised: 	2026/12/25 18:34:03.462647
++ Revised: 	2026/12/25 20:06:19.972069
 */
 
 //! The fields of the settings form, each named as its column is. The order is that of the form's
@@ -61,6 +61,17 @@ const SETTINGS: [(&str, Kind); 27] = [
     ("deletion_grace_days", Kind::Number(1, 365)),
 ];
 
+/// The names of the settings.
+pub const NAMES: [&str; SETTINGS.len()] = {
+    let mut names = [""; SETTINGS.len()];
+    let mut at = 0;
+    while at < names.len() {
+        names[at] = SETTINGS[at].0;
+        at += 1;
+    }
+    names
+};
+
 /// The least and the most a number may be.
 pub fn bounds(name: &str) -> (i64, i64) {
     let kinds = SETTINGS.iter().find(|(known, _)| *known == name);
@@ -104,13 +115,31 @@ impl Rule for Address {
     }
 }
 
+fn sender_name() -> Stripped {
+    Stripped(Text::storable().long(1, NAME_MOST))
+}
+
+/// One setting as somebody typed it, or what is wrong with it; nothing when there is none of this
+/// name.
+pub fn checked(name: &str, typed: &str) -> Option<(&'static str, Result<Value, Vec<Problem>>)> {
+    let (name, kind) = SETTINGS.into_iter().find(|(known, _)| *known == name)?;
+    let typed = Value::from(typed);
+    let value = match kind {
+        Kind::Switch => Flag.read(&typed).map(Value::from),
+        Kind::Number(least, most) => Whole::between(least, most).read(&typed).map(Value::from),
+        Kind::List => Text::storable().read(&typed).map(Value::from),
+        Kind::Name => sender_name().read(&typed).map(Value::from),
+        Kind::Address => Address.read(&typed).map(Value::from),
+    };
+    Some((name, value))
+}
+
 /// Every setting as it was submitted.
 #[derive(Default)]
 pub struct Submitted(pub Vec<(&'static str, Value)>);
 
 impl Submitted {
     pub fn read(form: &mut Fields) -> Self {
-        let name = || Stripped(Text::storable().long(1, NAME_MOST));
         let read = |(field, kind)| {
             let value = match kind {
                 Kind::Switch => Value::from(form.or(field, &Flag, false)),
@@ -118,7 +147,7 @@ impl Submitted {
                     Value::from(form.required(field, &Whole::between(least, most)))
                 }
                 Kind::List => Value::from(form.or(field, &Text::storable(), String::new())),
-                Kind::Name => Value::from(form.required(field, &name())),
+                Kind::Name => Value::from(form.required(field, &sender_name())),
                 Kind::Address => Value::from(form.required(field, &Address)),
             };
             (field, value)

@@ -1,17 +1,40 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.321013
-+ Revised: 	2026/12/25 18:37:27.321013
++ Revised: 	2026/12/25 20:06:21.585432
 */
 
 //! `site-task` and `site-task-interval`: which background tasks run, and how often.
 
+use renar_api_panel::Switch;
 use renar_api_shared::App;
 use renar_platform_database::upkeep::{INTERVALS, TASKS, TaskSpec};
 
-use super::{Called, Refusal, Said, needed, number, refused, wrong};
+use super::arguments::choice;
+use super::{Called, Command, Refusal, Said, needed, number, refused};
 
-const SEEN_SOON: &str = "The running server uses it within 5 seconds.";
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "site-task",
+        takes: "[KEY [on|off]]",
+        about: "Show the background tasks, or switch one on or off.",
+        work: |called| Box::pin(task(called)),
+    },
+    Command {
+        name: "site-task-interval",
+        takes: "KEY MINUTES",
+        about: "Set how often a background task runs.",
+        work: |called| Box::pin(interval(called)),
+    },
+];
+
+pub const SEEN_SOON: &str = "The running server uses it within 5 seconds.";
+
+/// Which way something is to be switched.
+pub fn state(given: &str) -> Result<Switch, Refusal> {
+    let is_on = choice("state", given, &["off", "on"])? == "on";
+    Ok(if is_on { Switch::On } else { Switch::Off })
+}
 
 async fn line(app: &App, task: &TaskSpec) -> Result<String, Refusal> {
     let state = app.database.task_state(task.key).await?;
@@ -24,8 +47,8 @@ fn known(key: &str) -> Result<&'static TaskSpec, Refusal> {
     TaskSpec::named(key).ok_or_else(|| refused("Unknown periodic task"))
 }
 
-pub async fn task(called: Called) -> Said {
-    let [key, state] = called.at_most()?;
+async fn task(called: Called) -> Said {
+    let [key, to] = called.at_most()?;
     let app = &called.app;
     let Some(key) = key else {
         let mut lines = Vec::with_capacity(TASKS.len());
@@ -34,20 +57,17 @@ pub async fn task(called: Called) -> Said {
         }
         return Ok(lines.join("\n"));
     };
-    match state {
-        None => return line(app, known(key)?).await,
-        Some("on") => app.database.enable_task(known(key)?).await?,
-        Some("off") => app.database.disable_task(known(key)?).await?,
-        Some(other) => {
-            let reason = format!("argument state: invalid choice: '{other}' (choose from off, on)");
-            return Err(wrong(reason));
-        }
+    let (to, task) = (to.map(state).transpose()?, known(key)?);
+    match to {
+        None => return line(app, task).await,
+        Some(Switch::On) => app.database.enable_task(task).await?,
+        Some(Switch::Off) => app.database.disable_task(task).await?,
     }
     tracing::info!("admin=shell switched periodic task {key}");
-    Ok(format!("{}\n{SEEN_SOON}", line(app, known(key)?).await?))
+    Ok(format!("{}\n{SEEN_SOON}", line(app, task).await?))
 }
 
-pub async fn interval(called: Called) -> Said {
+async fn interval(called: Called) -> Said {
     let [key, minutes] = called.at_most()?;
     let key = needed("key", key)?;
     let minutes: i32 = number("minutes", minutes)?;

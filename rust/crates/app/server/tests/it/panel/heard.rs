@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:24:23.094882
-+ Revised: 	2026/12/25 19:24:23.094882
++ Revised: 	2026/12/25 20:06:20.755644
 */
 
 //! What the server says to its log while a test runs, and what it must never say.
@@ -20,7 +20,7 @@ use super::{Browser, server};
 
 /// The lines so far. A test and its server share a thread, so they are only its own.
 #[derive(Clone, Default)]
-struct Heard(Arc<Mutex<Vec<String>>>);
+pub struct Heard(Arc<Mutex<Vec<String>>>);
 
 struct Line(String);
 
@@ -39,21 +39,21 @@ impl<S: Subscriber> Layer<S> for Heard {
 }
 
 impl Heard {
-    fn listen() -> (Self, DefaultGuard) {
+    pub fn listen() -> (Self, DefaultGuard) {
         let heard = Self::default();
         let lines = tracing_subscriber::registry().with(heard.clone());
         (heard, tracing::subscriber::set_default(lines))
     }
 
     /// The lines with this in them.
-    fn with(&self, part: &str) -> Vec<String> {
+    pub fn with(&self, part: &str) -> Vec<String> {
         let lines = self.0.lock().expect("the lines");
         let found = lines.iter().filter(|line| line.contains(part));
         found.cloned().collect()
     }
 
     /// None of these was said.
-    fn keeps(&self, secrets: &[&str]) {
+    pub fn keeps(&self, secrets: &[&str]) {
         for secret in secrets {
             assert!(secret.len() > 8 && self.with(secret).is_empty(), "{secret}");
         }

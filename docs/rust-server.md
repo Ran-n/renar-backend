@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:16:43.958868
++ Revised: 	2026/12/25 20:43:44.312640
 -->
 
 # The Rust server
@@ -26,7 +26,7 @@ gets banned.
 | Imports and exports | all of `/import` (Renar's own exports and TV Time's) and `/export` |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
 | The panel | everything under `ADMIN_PATH` but the server's own update (`/admin/update`, Upkeep's): signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage and app releases, with Cloudflare Access before it when it is set up |
-| Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [seven commands](#commands) |
+| Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [the operator's commands](#commands) |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -125,9 +125,22 @@ renar-server app-release-delete 12 [--yes]
 renar-server tester-list
 ```
 
-They take and say what the Python ones do ([user guide](user-guide.md)). What was done goes to standard output, the
-rest to standard error; the exit code is 1 when it was refused and 2 when it was called wrongly. A command logs to the
-console only, because the daily files are the running server's.
+These are some of them. There is one for each `uv run <command>` of the
+[user guide](user-guide.md#server-commands) but the three that run on the developer's PC (`backup-pull`, `deploy-prod`,
+`renar-backend-sign`), with the same options and words; a name that is none of them lists them
+all, and `renar-server <command> --help` says what one takes. On a new server, once it was started and has its tables,
+two of them make the first admin:
+
+```bash
+renar-server user-create ada ada@example.com        # asks for the password twice
+renar-server admin-grant ada admin
+```
+
+What was done goes to standard output; questions, refusals and the log go to standard error. The exit code is 1 when it
+was refused and 2 when it was called wrongly. A command logs to the console only, because the daily files are the
+running server's. It ends once its letters are sent. A password is typed without being shown, or is the one line a
+script sends (`… | renar-server user-password ada`), or made with `--generate-password` and shown once: never an
+argument, and never logged.
 
 ### At the start
 
@@ -288,51 +301,47 @@ On purpose, and only where no client can depend on it:
 - An import that fails names at most 20 titles nobody knew, as one that ends well does.
 - An export's pictures aren't packed again, because a JPEG gets no smaller, and each file is a block of its own, so
   that an import unpacks only what it wants. Either server reads the other's exports.
+- `site-setting` checks the one setting it changes. The Python command checks all of them, so an old value outside its
+  bounds keeps every other from being changed.
+- `admin-grant` looks at whether the account is banned or about to be deleted while it holds it, so a ban at the same
+  moment is seen or waits.
+- A change of a role or an authenticator is logged with the account's number, not its name.
+- Where a command names another, it leaves `uv run` out.
 
-## What is left
+## Changing it
 
-Transfers, and the commands under [Upkeep](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
-with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its name in each of
-`app/server/tests/it/` and `platform/database/tests/it/`. All of that exists already, empty, and is named in the
-workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
+An area is a crate with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its
+name in each of `app/server/tests/it/` and `platform/database/tests/it/`.
 
-Whoever merges puts together what everyone does touch: `CHANGELOG.md`, the table at the top of this page, `Cargo.lock`,
-and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. `app/server/` is Upkeep's.
+| Area | Routes | SQL module | Contract areas |
+|---|---|---|---|
+| Accounts | `api/account` | `accounts.rs` and its neighbours | `accounts` |
+| Titles and the catalogue | `api/titles`, `api/catalogue` | `titles/` | `catalogue` |
+| Library | `api/library` | `library/` | `library`, `lists` |
+| Social | `api/social` | `social/` | `social`, `comments`, `notifications` |
+| [Statistics](#statistics) | `api/statistics` | `statistics/` | `stats`, `premium`, `server` |
+| [Transfers](#transfers) | `api/transfers` | `transfers/` | `transfers` |
+| [Panel](#panel) | `api/panel` | `panel/` | `admin`, `moderation` |
+| [Upkeep](#upkeep) | `app/upkeep`, `app/server` | `upkeep/` | none |
 
-A case file is named after what it is about, so some of its cases call another area's routes. They pass once that area
-is in too; the numbers below say which.
+### To add or change a route
 
-| Area | Crate | SQL module | Python lines | Contract areas |
-|---|---|---|---|---|
-| [Library](#library) | `api/library` | `library/` | 4,900 | `library`, `lists` |
-| [Social](#social) | `api/social` | `social/` | 2,200 | `social`, `comments`, `notifications` |
-| [Statistics](#statistics) | `api/statistics` | `statistics/` | 2,400 | `stats`, `premium`, `server` |
-| [Transfers](#transfers) | `api/transfers` | `transfers/` | 6,500 | `transfers` |
-| [Panel](#panel) | `api/panel` | `panel/` | 11,100 | `admin`, `moderation` |
-| [Upkeep](#upkeep) | `app/upkeep`, `app/server` | `upkeep/` | 5,900 | none |
-
-Paths of Python files are under `src/renar_backend/`.
-
-### To port an area
-
-1. Read its cases in `tests/contract/cases/`, what `tests/contract/uncovered.json` says they don't reach, and the
-   Python files below. Do what they do, oddities included; what differs on purpose goes in
+1. Its recorded cases are in `tests/contract/cases/`, and `tests/contract/uncovered.json` says what they don't reach.
+   As long as the Python server runs, both answer the same; what differs on purpose goes in
    [Where it differs](#where-it-differs).
-2. Add its routes to its crate's `routes()`, in the order the Python router has them: the first route that fits a path
-   wins. `every_route_can_be_reached` in `app/server/tests/it/start.rs` fails when one is hidden by another.
+2. Add it to its crate's `routes()`, in the order the Python router has them: the first route that fits a path
+   wins, across areas too (`app/server/src/run.rs`). `every_route_can_be_reached` in `app/server/tests/it/start.rs` fails when one is hidden by another.
 3. Put its SQL in its own module, as methods of `Work`. The module is public, so its types need no line in `lib.rs`.
    A number from a request that has no upper limit in Python is read with `Whole::any()` and bound as
    `$1::bigint::integer`: one too large is then refused by PostgreSQL and answered with the same 422.
-4. Run its cases until none differs, then write tests for what the cases don't reach: two requests at once, someone
+4. Run the cases of its area, then write tests for what the cases don't reach: two requests at once, someone
    else's things, a service that is away.
 
 ```bash
 uv run python tests/contract/check.py http://127.0.0.1:8011 --area library
 ```
 
-A piece two areas need goes in a shared crate in a commit of its own, before either uses it. These are there. No
-recorded case reaches `Page`, `NamedTitle` by name, `EntryOut::for_others`, `EntryOut::named` or `Work::notify` yet:
-they are written from the Python code, so whoever calls one first checks it.
+A piece two areas need goes in a shared crate. These are there:
 
 | Need | Use |
 |---|---|
@@ -352,43 +361,18 @@ they are written from the Python code, so whoever calls one first checks it.
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
 
-### Library
-
-- **Routes:** the rest of `/media` (the list, keys, by title, ratings, changing and deleting an entry, own pictures,
-  episodes, rewatches, watch dates and places, `/media/{item_id}/seasons`), `/lists`, `/upcoming`, `/diary`.
-- **Python:** `routers/media.py`, `seasons.py`, `lists.py`, `upcoming.py`, `diary.py`, `_book_editions.py`,
-  `_book_entries.py`, `_media_fields.py`, `_row_refresh.py`; `catalog/progress.py`, `watch_dates.py`, `watch_next.py`,
-  `watch_places.py`, `status_history.py`; `list_locks.py`; `schemas/media.py`, `watch.py`, `lists.py`.
-- **Cases:** `library.json` (233), `lists.json` (50), and in `stats.json` the 28 of `/diary` and `/upcoming`.
-- `GET /media` has a page size of its own (`_page_size` in `media.py`), which depends on who asks: not `Page`.
-- **Uses:** titles, editions, episodes, entries and watches. It owns `library/` of the database crate and
-  `renar-model-library`; the watch order (`watch_next.py`) and the watch dates it adds there are what Transfers needs.
-
-### Social
-
-- **Routes:** `/media/reviews`, `/users` (search, profiles, following, blocking, reporting, another's library),
-  `/feed`, `/comments`, `/notifications`, `/events`.
-- **Python:** `routers/reviews.py`, `social.py`, `blocks.py`, `comments.py`, `notifications.py`, `events.py`;
-  `social/` but for `notifier.py`; `schemas/community.py`.
-- **Cases:** `social.json` (69), `comments.json` (106, of them 43 of reviews), `notifications.json` (27). Those of
-  another person's badges are in `stats.json`, those of a premium profile in `premium.json`.
-- **Uses:** `NamedTitle`, `EntryOut::for_others`, `Page`, `App::events`. Its routes come before the library's, or
-  `/media/{item_id}` would take `/media/reviews`.
-
 ### Statistics
 
-Ported. What other areas call:
+What other areas call:
 
 - **Panel:** publishing, listing and deleting app releases are `store_upload`, `all_by_platform` and `delete` of
   `renar_api_statistics::releases`.
 - **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
   `Telling::Nothing`, one account at a time.
-- **Not ported:** `flair` of `users/premium.py` has no caller in this area. Social, which shows
-  the badge and colours beside a name, brings it.
 
 ### Transfers
 
-Ported. What other areas call, and what they should know:
+What other areas call, and what they should know:
 
 - **Upkeep:** the daily clean-up calls `renar_api_transfers::purge_expired_exports`; whoever deletes an account calls
   `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
@@ -402,7 +386,7 @@ Ported. What other areas call, and what they should know:
 
 ### Panel
 
-Ported. What to know when changing it, and what other areas call:
+What to know when changing it, and what other areas call:
 
 - `api/panel/src/roles.rs` says what a moderator may open; everything else is for admins. A route also needs a line in the
   table of `app/server/tests/it/panel/roles.rs`, or a test fails.
@@ -413,34 +397,28 @@ Ported. What to know when changing it, and what other areas call:
 - What an admin does is a method of `renar_api_panel::Acting`, which knows the server and a name, and no request:
   `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
   `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
-  reviews and reports. The commands under [Upkeep](#upkeep) call these with the operator's name. A letter is sent after
-  the answer (`App::later`), so a command waits for `App::settled` before it ends.
+  reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
+  `reset_authenticator` and `create_account` are only the operator's: no page has them. Taking an admin's role or
+  account counts a banned admin as one that is left, as the Python server does; a ban doesn't.
 - `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
-  [isn't decided](#upkeep). The first page has their tile, which leads to a 404.
+  [isn't decided](#what-is-left). Until it is, the first page has no "Server Update" tile, which the Python server shows
+  between "App Releases" and "Security". Whoever writes the page puts it back in `TILES` (`dashboard.rs`), with its
+  icon. The recorded answers don't keep the tiles, so no case tells.
 
 ### Upkeep
 
-Ported, but for some commands and for what waits for a decision. What others call or need to know:
+What others call or need to know:
 
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
-  (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`. `remove_account` was taken from Panel as it is.
+  (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`.
 - **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `renar_api_transfers::purge_expired_exports`, once a day.
-  When exports keep something in memory about a job, that has to be forgotten there too.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
-- **A new command** needs an entry in `COMMANDS` (`app/upkeep/src/commands.rs`).
+- **A new command** needs an entry in the `COMMANDS` of a file in `app/upkeep/src/commands/`; a new file of them, one in
+  `AREAS` (`commands.rs`). A test compares the names with those of `pyproject.toml`. What changes something calls
+  `Called::acting`, which reads the site's settings first, because no server runs in a command to keep them fresh.
+  `Command::run` waits for the letters; one that shows what became of them waits for `App::settled` itself.
 
-Commands that are still to be written. Those that change accounts or decide on reports call [Panel](#panel)'s `Acting`
-and `Judge`, and those that switch a perk `Acting::switch_perk`:
-
-| Commands | Need |
-|---|---|
-| `admin-grant`, `admin-revoke`, `admin-list`, `admin-reset-totp` | roles and authenticators (`users/admin_accounts.py`) |
-| `user-create`, `user-password`, `user-edit`, `user-delete`, `user-cancel-deletion`, `user-reset-onboarding`, `user-list` | the panel's changes to accounts (`users/account_*.py`) |
-| `user-verify`, `user-unverify`, `user-verify-deny`, `user-premium`, `tester-add`, `tester-remove` | the same, with their notifications |
-| `user-ban`, `user-unban`, `user-review-whitelist`, `user-review-unwhitelist` | `moderation/account_moderation.py` |
-| `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss`, `decision-resend` | reports, decisions and their letters (`moderation/`) |
-| `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`, `invite-reset-uses`, `invite-delete` | `invite_codes.py` |
-| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `users/premium.py`, `legal_notices.py` |
+## What is left
 
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
@@ -448,5 +426,4 @@ instead of running `uv sync` and alembic there.
 
 How a compiled server is updated isn't decided. `self_update.py` fetches the source and restarts, which only works
 without a compiler in between. Until then the Rust server doesn't look for releases; `renar-outside-forges` can ask.
-
-Not there yet: the panel's page of server updates.
+The panel's page of server updates waits for it too.

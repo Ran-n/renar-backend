@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 19:45:10.950954
++ Revised: 	2026/12/25 20:43:26.264473
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -28,7 +28,7 @@ mod setup;
 mod sign_up;
 
 pub use codes::{Checked, Kinds, reserve_guess, try_code};
-pub use credentials::{hashed, password_opens, slow_down};
+pub use credentials::{hashed, new_password, password_opens, slow_down};
 pub use enrolment::{
     Enrolled, begin_enrolment, finish_enrolment, pending_secret, replace_recovery_codes,
 };
@@ -38,7 +38,7 @@ use renar_api_shared::Route;
 
 pub use me::account_as_stored;
 pub use profile::restored_preferences;
-pub use sign_up::name_is_held;
+pub use sign_up::{name_is_held, new_username};
 
 /// The routes of this area, in the order of the Python server's `routers/auth.py` and
 /// `routers/auth_authenticator.py`.

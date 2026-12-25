@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:16:43.914370
++ Revised: 	2026/12/25 20:43:26.150821
 -->
 
 # Changelog
@@ -54,7 +54,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's logging can leave out the daily files, for a command that runs beside the server
 - The Rust server's database layer deletes an account with everything of its, and leaves a placeholder where others answered a comment
 - The Rust server has the eleven periodic tasks, with the same intervals, order and run records as the Python server: new episodes, episode history, film dates, details, unmatched titles, editions, adaptations, and the clean-up of titles, exports and accounts
+- The Rust server's database layer locks, takes and lists the panel's roles, puts an address on the testers' list or takes it off, and counts what every account holds
 - The Rust server has the commands `admin-unban`, `app-release-list`, `app-release-delete`, `badge-backfill`, `site-task`, `site-task-interval` and `tester-list`, with the arguments and words of the Python ones
+- The Rust server's panel gives and takes roles, resets an authenticator and makes an account for whoever is named, without a page: only the operator's commands do these. An admin is always left, also when two are taken away at the same moment (a banned one counts, as on the Python server)
+- The Rust server has the rest of the operator's commands (`admin-*`, `user-*`, `tester-*`, `comment-*`, `review-*`, `profile-dismiss`, `decision-resend`, `invite-*`, `site-setting`, `site-premium`, `legal-notices-send`), with the options, words and exit codes of the Python ones. A password is typed unseen, piped or made, and never logged
 - `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
 - The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
 - `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute; `tests/contract/unported.json` lists what may still be missing, and a listed case that is right again fails the check
@@ -88,6 +91,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
 - `app-release-list` of the Rust server rounds large sizes as the Python one does
 - The Rust server answers an app release sent twice at the same moment as already published, not with 409
+- The first page of the Rust server's panel has no "Server Update" tile, which led to a 404: how a compiled server is updated isn't decided yet
+- A command of the Rust server asks for a confirmation on standard error, as the Python one does, so its result can go to a file
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there

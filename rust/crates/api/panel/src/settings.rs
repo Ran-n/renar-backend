@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.384712
-+ Revised: 	2026/12/25 19:30:17.126190
++ Revised: 	2026/12/25 20:06:19.649162
 */
 
 //! `/admin/settings`: who may sign up, the guard's limits, the e-mail and the accounts' terms,
@@ -13,7 +13,7 @@ mod hosts;
 
 use askama::Template;
 use axum::http::StatusCode;
-use renar_api_shared::{ApiError, App, Fields, Flag, Route, load_site_settings};
+use renar_api_shared::{ApiError, App, Fields, Flag, Problem, Route, load_site_settings};
 use renar_platform_database::Work;
 use renar_platform_database::panel::StoredSettings;
 use serde_json::Value;
@@ -24,8 +24,10 @@ use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
 use about::About;
-use fields::{Submitted, bounds};
+use fields::{NAMES, Submitted, bounds, checked};
 use hosts::{checked_addresses, checked_hosts};
+
+pub use hosts::quoted;
 
 const HOSTS: &str = "turnstile_dev_hostnames";
 const ADDRESSES: &str = "exempt_ips";
@@ -158,6 +160,36 @@ async fn save(mut visit: Visit, admin: Admin) -> Shown {
 }
 
 impl Acting<'_> {
+    /// Every setting of the form with what is stored, in the form's order. A list is a list.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn settings(self) -> Result<Vec<(&'static str, Value)>, Stop> {
+        let (work, mut stored) = hold(self.app).await?;
+        drop(work);
+        let value = |name| (name, stored.remove(name).unwrap_or_default());
+        Ok(NAMES.map(value).into())
+    }
+
+    /// Stores one setting as somebody typed it, with the checks of the form.
+    ///
+    /// # Errors
+    ///
+    /// When there is none of this name, or it can't be that.
+    pub async fn change_setting(self, name: &str, typed: &str) -> Result<(), Stop> {
+        let Some((name, value)) = checked(name, typed) else {
+            let name = quoted(name);
+            return Err(explained(format!("no site setting is called {name}")));
+        };
+        let refused = |problems: Vec<Problem>| {
+            let why = problems.first().map_or("", Problem::message);
+            explained(format!("{name}: {why}"))
+        };
+        self.change_settings(vec![(name, value.map_err(refused)?)])
+            .await
+    }
+
     /// Stores these settings of the site, which this server follows from its next request on. A list
     /// is one text with commas. Numbers and texts are stored as they are: whoever calls this has
     /// checked them.

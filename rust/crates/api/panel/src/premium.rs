@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.304201
-+ Revised: 	2026/12/25 19:30:16.927373
++ Revised: 	2026/12/25 20:06:19.485541
 */
 
 //! `/admin/premium`: a switch for each thing that a premium account gets, for the whole site.
@@ -182,6 +182,24 @@ async fn switch(mut visit: Visit, admin: Admin) -> Shown {
 }
 
 impl Acting<'_> {
+    /// Every perk by its name, and whether those with premium have it.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn perks(self) -> Result<Vec<(&'static str, bool)>, Stop> {
+        let (work, stored) = hold(self.app).await?;
+        drop(work);
+        let state = |perk: &Perk| {
+            (
+                perk.key,
+                stored.get(perk.column) == Some(&Value::Bool(true)),
+            )
+        };
+        let perks = PERKS.iter().flat_map(|(_, perks)| perks);
+        Ok(perks.map(state).collect())
+    }
+
     /// Gives a perk to everyone who has premium, or to nobody.
     ///
     /// # Errors

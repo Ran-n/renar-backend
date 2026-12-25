@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.327141
-+ Revised: 	2026/12/25 18:30:31.853077
++ Revised: 	2026/12/25 20:06:21.831699
 */
 
 //! The periodic tasks and the commands of the server's own machine.
@@ -15,6 +15,6 @@ mod tasks;
 
 pub use books::WaitingBook;
 pub use expiry::Leaving;
-pub use operator::{Lifted, Tester};
+pub use operator::{AccountRow, Invited, Lifted, Tester};
 pub use scans::{Aired, Scan, Tracked};
 pub use tasks::{INTERVALS, TASKS, TaskSpec};

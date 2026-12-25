@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.131447
-+ Revised: 	2026/12/25 17:57:55.131447
++ Revised: 	2026/12/25 20:06:18.291075
 */
 
 //! The first page of the panel: a tile for each part of it, and the phones to be confirmed.
@@ -29,7 +29,7 @@ struct Tile {
     icon: &'static str,
 }
 
-const TILES: [Tile; 16] = [
+const TILES: [Tile; 15] = [
     Tile {
         page: "/users",
         name: "User Manager",
@@ -101,12 +101,6 @@ const TILES: [Tile; 16] = [
         name: "App Releases",
         about: "Android builds served to in-app updates",
         icon: include_str!("../templates/icons/app_releases.svg"),
-    },
-    Tile {
-        page: "/update",
-        name: "Server Update",
-        about: "Pull the latest version and restart",
-        icon: include_str!("../templates/icons/update.svg"),
     },
     Tile {
         page: "/security",

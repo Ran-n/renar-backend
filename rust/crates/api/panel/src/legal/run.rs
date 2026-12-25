@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.439390
-+ Revised: 	2026/12/25 18:37:36.439390
++ Revised: 	2026/12/25 20:06:18.463427
 */
 
 //! Telling every account that wasn't told yet, after the answer to whoever asked for it.
@@ -23,13 +23,28 @@ const BATCH: i64 = 200;
 
 /// What a run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Outcome {
+pub struct Outcome {
     /// Accounts told, and those of them told in the app.
     told: u32,
     notified: u32,
     mailed: u32,
     failed: u32,
     error: Option<&'static str>,
+}
+
+impl Outcome {
+    /// The same in words.
+    pub fn told(&self) -> String {
+        let error = self.error.map(|error| format!(" {error}."));
+        format!(
+            "{} accounts told ({} in the app), {} e-mails sent, {} failed.{}",
+            self.told,
+            self.notified,
+            self.mailed,
+            self.failed,
+            error.unwrap_or_default()
+        )
+    }
 }
 
 /// How the last run ended, and whether one is going on.
@@ -43,18 +58,8 @@ impl LastRun {
     /// The same in words; nothing before the first.
     pub fn told(&self) -> String {
         let outcome = self.outcome.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(outcome) = outcome.as_ref() else {
-            return String::new();
-        };
-        let error = outcome.error.map(|error| format!(" {error}."));
-        format!(
-            "Last run: {} accounts told ({} in the app), {} e-mails sent, {} failed.{}",
-            outcome.told,
-            outcome.notified,
-            outcome.mailed,
-            outcome.failed,
-            error.unwrap_or_default()
-        )
+        let told = |outcome: &Outcome| format!("Last run: {}", outcome.told());
+        outcome.as_ref().map(told).unwrap_or_default()
     }
 
     fn end(&self, outcome: Outcome) {
@@ -162,23 +167,34 @@ async fn run(app: &App, outcome: &mut Outcome) -> Result<(), Failure> {
     mail_all(app, outcome).await
 }
 
-/// Starts a run, unless one is going on.
+/// Does a run, unless one is going on, and gives how it went.
+///
+/// # Errors
+///
+/// When the database fails, which is noted as the last run's end too.
+pub async fn run_now(app: &App) -> Result<Outcome, Failure> {
+    let last = app.memory::<LastRun>();
+    let mut outcome = Outcome::default();
+    if last.is_running.swap(true, Ordering::SeqCst) {
+        outcome.error = Some("a send is already running");
+        last.end(outcome.clone());
+        return Ok(outcome);
+    }
+    let done = run(app, &mut outcome).await;
+    if let Err(failure) = &done {
+        tracing::error!("legal notices: the run failed: {failure}");
+        outcome.error = Some("the run failed; see the server log");
+    }
+    last.is_running.store(false, Ordering::SeqCst);
+    last.end(outcome.clone());
+    done.map(|()| outcome)
+}
+
+/// Starts a run that goes on by itself.
 pub fn start(app: &App) {
     let runner = app.clone();
-    app.later(async move {
-        let last = runner.memory::<LastRun>();
-        let mut outcome = Outcome::default();
-        if last.is_running.swap(true, Ordering::SeqCst) {
-            outcome.error = Some("a send is already running");
-            return last.end(outcome);
-        }
-        if let Err(failure) = run(&runner, &mut outcome).await {
-            tracing::error!("legal notices: the run failed: {failure}");
-            outcome.error = Some("the run failed; see the server log");
-        }
-        last.is_running.store(false, Ordering::SeqCst);
-        last.end(outcome);
-    });
+    // How it went is on the page and in the log.
+    app.later(async move { drop(run_now(&runner).await) });
 }
 
 #[cfg(test)]

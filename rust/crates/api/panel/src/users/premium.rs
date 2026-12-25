@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.269587
-+ Revised: 	2026/12/25 19:30:17.334690
++ Revised: 	2026/12/25 20:06:20.410375
 */
 
 //! Premium time and the verified badge.
@@ -26,6 +26,8 @@ fn forever() -> DateTime<Utc> {
     forever.unwrap_or(DateTime::<Utc>::MAX_UTC)
 }
 
+/// Whether premium until then is premium for good.
+#[must_use]
 pub fn is_forever(until: DateTime<Utc>) -> bool {
     until >= forever()
 }
@@ -68,6 +70,9 @@ impl Grant {
         let days = self
             .days
             .ok_or("one of days, until_date, forever is required")?;
+        if days < 1 {
+            return Err("days must be at least 1");
+        }
         // What is left is kept; what lapsed begins again now.
         let from = present.filter(|until| *until > now).unwrap_or(now);
         if days < (forever() - from).num_days() {
@@ -114,12 +119,12 @@ pub async fn deny(visit: Visit, admin: Admin) -> Shown {
 }
 
 impl Acting<'_> {
-    /// Gives the account premium.
+    /// Gives the account premium, and says until when it has it.
     ///
     /// # Errors
     ///
     /// When it isn't there, or nothing says for how long.
-    pub async fn grant_premium(self, id: i64, grant: &Grant) -> Result<(), Stop> {
+    pub async fn grant_premium(self, id: i64, grant: &Grant) -> Result<DateTime<Utc>, Stop> {
         let mut work = self.app.database.begin().await?;
         let user = person(&mut work, id).await?;
         let present = work.account(user.id).await?;
@@ -128,11 +133,9 @@ impl Acting<'_> {
         let until = until.map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, why))?;
         work.set_premium(user.id, Some(until)).await?;
         work.commit().await?;
-        let (who, name, until) = (self.who, &user.username, until.to_rfc3339());
-        tracing::info!(
-            "admin={who} granted premium to user id={id} username={name} (until {until})"
-        );
-        Ok(())
+        let (who, name, end) = (self.who, &user.username, until.to_rfc3339());
+        tracing::info!("admin={who} granted premium to user id={id} username={name} (until {end})");
+        Ok(until)
     }
 
     /// Ends the account's premium.
@@ -191,6 +194,14 @@ mod tests {
         assert_eq!(days(2).ends(None, now), Ok(now + day * 2));
         assert_eq!(days(2).ends(Some(now - day), now), Ok(now + day * 2));
         assert_eq!(days(2).ends(Some(now + day), now), Ok(now + day * 3));
+    }
+
+    #[test]
+    fn no_days_are_no_grant() {
+        for none in [0, -1, i64::MIN] {
+            let given = days(none).ends(None, moment(1_790_000_000));
+            assert_eq!(given, Err("days must be at least 1"));
+        }
     }
 
     #[test]

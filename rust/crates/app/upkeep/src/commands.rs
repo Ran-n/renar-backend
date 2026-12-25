@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.994872
-+ Revised: 	2026/12/25 18:37:26.994872
++ Revised: 	2026/12/25 20:06:21.194995
 */
 
 //! What an operator does on the server's own machine: `renar-server site-task title_gc off`. Each
@@ -11,17 +11,35 @@
 //! A command works on the database beside the running server, which reads what was changed
 //! within its own time; it opens no port and never makes or changes tables.
 
+mod account_list;
+mod accounts;
+mod arguments;
 mod badges;
 mod bans;
+mod console;
+mod invites;
+mod measures;
 mod releases;
+mod reports;
+mod roles;
+mod site;
+mod standing;
 mod switches;
 mod testers;
 
-use std::io;
 use std::pin::Pin;
 
-use renar_api_shared::{ApiError, App};
-use renar_platform_database::Failure;
+use renar_api_panel::{Acting, BREACHES, Stop};
+use renar_api_shared::{ApiError, App, Problem, load_site_settings};
+use renar_platform_database::panel::Reason;
+use renar_platform_database::{Account, Failure};
+
+use arguments::{Given, Options, needed, number};
+
+pub use console::Console;
+
+/// Whom a command names as the one who acts, in the log and in the decisions it takes.
+const SHELL: &str = "shell";
 
 /// Why a command did nothing, or not all of it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,11 +58,25 @@ impl From<Failure> for Refusal {
     }
 }
 
+/// Only the reason: what was given may be a password.
 impl From<ApiError> for Refusal {
     fn from(error: ApiError) -> Self {
         match error {
             ApiError::Database(failure) => failure.into(),
-            other => Self::Refused(format!("{other:?}")),
+            ApiError::Refused(_, why) | ApiError::SignedOut(why) | ApiError::Throttled(why, _) => {
+                refused(why)
+            }
+            ApiError::Explained(_, why) | ApiError::Crash(why) => refused(why),
+            ApiError::Invalid(problems) => refused(problems.first().map_or("", Problem::message)),
+        }
+    }
+}
+
+impl From<Stop> for Refusal {
+    fn from(stop: Stop) -> Self {
+        match stop {
+            Stop::Error(error) => error.into(),
+            Stop::Page(_) => refused("only the panel's own pages can do that"),
         }
     }
 }
@@ -52,15 +84,6 @@ impl From<ApiError> for Refusal {
 /// What a command says when it is done.
 pub type Said = Result<String, Refusal>;
 type Work = Pin<Box<dyn Future<Output = Said> + Send>>;
-
-/// Where a command can ask whoever runs it.
-#[derive(Debug, Clone, Copy)]
-pub struct Console {
-    /// Whether a person is there to answer.
-    pub is_terminal: bool,
-    /// Asks for a line.
-    pub ask: fn(&str) -> io::Result<String>,
-}
 
 /// What a command was called with.
 struct Called {
@@ -80,57 +103,33 @@ pub struct Command {
     work: fn(Called) -> Work,
 }
 
-/// Every command.
-pub const COMMANDS: &[Command] = &[
-    Command {
-        name: "admin-unban",
-        takes: "IP",
-        about: "Lift every ban on an IP address.",
-        work: |called| Box::pin(bans::lift(called)),
-    },
-    Command {
-        name: "app-release-delete",
-        takes: "ID [--yes]",
-        about: "Remove an uploaded app release and its file.",
-        work: |called| Box::pin(releases::delete(called)),
-    },
-    Command {
-        name: "app-release-list",
-        takes: "",
-        about: "List the uploaded app releases.",
-        work: |called| Box::pin(releases::list(called)),
-    },
-    Command {
-        name: "badge-backfill",
-        takes: "[--user ID]",
-        about: "Award the badges already earned by the watches in the database.",
-        work: |called| Box::pin(badges::backfill(called)),
-    },
-    Command {
-        name: "site-task",
-        takes: "[KEY [on|off]]",
-        about: "Show the background tasks, or switch one on or off.",
-        work: |called| Box::pin(switches::task(called)),
-    },
-    Command {
-        name: "site-task-interval",
-        takes: "KEY MINUTES",
-        about: "Set how often a background task runs.",
-        work: |called| Box::pin(switches::interval(called)),
-    },
-    Command {
-        name: "tester-list",
-        takes: "",
-        about: "List the testers and the addresses still waiting.",
-        work: |called| Box::pin(testers::list(called)),
-    },
+/// Every command, in the order they are listed.
+const AREAS: &[&[Command]] = &[
+    roles::COMMANDS,
+    bans::COMMANDS,
+    accounts::COMMANDS,
+    account_list::COMMANDS,
+    standing::COMMANDS,
+    testers::COMMANDS,
+    measures::COMMANDS,
+    reports::COMMANDS,
+    invites::COMMANDS,
+    site::COMMANDS,
+    switches::COMMANDS,
+    badges::COMMANDS,
+    releases::COMMANDS,
 ];
 
 impl Command {
+    /// Every one.
+    pub fn all() -> impl Iterator<Item = &'static Self> {
+        AREAS.iter().copied().flatten()
+    }
+
     /// The command of this name.
     #[must_use]
     pub fn named(name: &str) -> Option<&'static Self> {
-        COMMANDS.iter().find(|command| command.name == name)
+        Self::all().find(|command| command.name == name)
     }
 
     /// How to call it, in one line.
@@ -141,21 +140,34 @@ impl Command {
             .to_owned()
     }
 
-    /// Does it. `arguments` are those after its name.
+    /// The same with what it does, and the rules that a measure may name.
+    fn help(&self) -> String {
+        let help = format!("{}\n\n{}", self.usage(), self.about);
+        if self.takes.contains("RULE") {
+            let rules = BREACHES.map(Reason::name).join(", ");
+            return format!("{help}\n\nRULE is one of: {rules}");
+        }
+        help
+    }
+
+    /// Does it, with every letter it leaves for afterwards. `arguments` are those after its name.
     ///
     /// # Errors
     ///
     /// [`Refusal`].
     pub async fn run(&self, app: App, arguments: Vec<String>, console: Console) -> Said {
         if arguments.iter().any(|one| one == "--help" || one == "-h") {
-            return Ok(format!("{}\n\n{}", self.usage(), self.about));
+            return Ok(self.help());
         }
         let called = Called {
-            app,
+            app: app.clone(),
             arguments,
             console,
         };
-        (self.work)(called).await
+        let said = (self.work)(called).await;
+        // The program ends after this, and a letter on its way would be lost with it.
+        app.settled().await;
+        said
     }
 }
 
@@ -168,54 +180,29 @@ fn refused(text: impl Into<String>) -> Refusal {
 }
 
 impl Called {
-    /// Takes an option out of the arguments. Whether it was there.
-    fn take(&mut self, option: &str) -> bool {
-        let before = self.arguments.len();
-        self.arguments.retain(|one| one != option);
-        self.arguments.len() < before
+    /// Tells the arguments apart.
+    fn read(&self, options: Options) -> Result<Given<'_>, Refusal> {
+        options.read(&self.arguments)
     }
 
-    /// The arguments, of which there may be so many at most.
+    /// The arguments of a command without options, of which there may be so many at most.
     fn at_most<const MOST: usize>(&self) -> Result<[Option<&str>; MOST], Refusal> {
-        if let Some(option) = self.arguments.iter().find(|one| one.starts_with("--")) {
-            return Err(wrong(format!("unrecognized arguments: {option}")));
-        }
-        if let Some(more) = self.arguments.get(MOST) {
-            return Err(wrong(format!("unrecognized arguments: {more}")));
-        }
-        Ok(std::array::from_fn(|at| {
-            self.arguments.get(at).map(String::as_str)
-        }))
+        self.read(Options::default())?.at_most()
     }
-}
 
-/// An argument that must be there.
-fn needed<'a>(name: &str, given: Option<&'a str>) -> Result<&'a str, Refusal> {
-    given.ok_or_else(|| wrong(format!("the following arguments are required: {name}")))
-}
+    /// The operator, who does what an admin of the panel does. The site's settings are read first:
+    /// a letter's sender and the names held back are among them, and no server runs here to keep
+    /// them fresh.
+    async fn acting(&self) -> Result<Acting<'_>, Refusal> {
+        load_site_settings(&self.app).await?;
+        let (app, who) = (&self.app, SHELL);
+        Ok(Acting { app, who })
+    }
 
-/// An argument that is a number.
-fn number<T: std::str::FromStr>(name: &str, given: Option<&str>) -> Result<T, Refusal> {
-    let given = needed(name, given)?;
-    let read = given.trim().parse();
-    read.map_err(|_| wrong(format!("argument {name}: invalid int value: '{given}'")))
-}
-
-impl Console {
-    /// Has the operator type something again before what can't be undone.
-    fn confirm(self, expected: &str, what: &str) -> Result<(), Refusal> {
-        if !self.is_terminal {
-            let reason = "no terminal to confirm on; add --yes to run it from a script";
-            return Err(refused(reason));
-        }
-        let typed = (self.ask)(&format!("Type the {what} to confirm: "));
-        let typed = typed.map_err(|error| refused(format!("nothing can be typed: {error}")))?;
-        if typed.trim() == expected {
-            Ok(())
-        } else {
-            Err(refused(format!(
-                "the {what} typed doesn't match; nothing changed"
-            )))
-        }
+    /// The operator and the account that the only argument names.
+    async fn user(&self) -> Result<(Acting<'_>, Account), Refusal> {
+        let username = self.read(Options::default())?.only("username")?;
+        let acting = self.acting().await?;
+        Ok((acting, acting.account_named(username).await?))
     }
 }

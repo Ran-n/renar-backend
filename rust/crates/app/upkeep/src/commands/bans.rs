@@ -1,16 +1,23 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.151363
-+ Revised: 	2026/12/25 18:37:27.151363
++ Revised: 	2026/12/25 20:06:21.447094
 */
 
 //! `admin-unban`: for whoever locked themselves out.
 
 use std::net::IpAddr;
 
-use super::{Called, Said, needed, wrong};
+use super::{Called, Command, Said, needed, wrong};
 
-pub async fn lift(called: Called) -> Said {
+pub const COMMANDS: &[Command] = &[Command {
+    name: "admin-unban",
+    takes: "IP",
+    about: "Lift every ban on an IP address.",
+    work: |called| Box::pin(lift(called)),
+}];
+
+async fn lift(called: Called) -> Said {
     let [ip] = called.at_most()?;
     let given = needed("ip", ip)?;
     let ip: IpAddr = given
