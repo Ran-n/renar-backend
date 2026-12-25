@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:48:01.281461
++ Revised: 	2026/12/25 20:48:15.712274
 -->
 
 # Changelog
@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server reads stored pictures piece by piece while it sends them
 - The Rust server looks at an account again, and holds it, before it finishes a sign-in, a change of password, a confirmation or a change of address, so of two requests at the same moment the second sees what the first did
 - The Rust server decodes two pictures at a time and holds no database connection meanwhile; one that needs over 200 MB in memory is refused as too large
+- The Rust server uses one database connection, not two, to delete a picture nothing shows
 
 ## [0.32.0] - 2026-12-23
 
