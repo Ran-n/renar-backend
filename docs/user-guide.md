@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/23 23:15:20.031391
++ Revised: 	2026/12/26 00:42:09.047372
 -->
 
 # User guide
@@ -299,7 +299,7 @@ unban needs a restart.
 | `legal-notices-send` | Tell every account not told yet that the legal texts changed | `uv run legal-notices-send --owner-approved` |
 | `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `uv run app-release-delete 3` |
 | `admin-grant` / `admin-revoke` / `admin-list` | Give an account a panel role (`admin` or `moderator`) or change it, take it away, show who has one; never leaves no admin | `uv run admin-grant ada admin` |
-| `admin-reset-totp` | Clear a lost authenticator (and its recovery codes) of any account, with a role or not; the password alone signs in again, and an account with a role sets one up again at the next sign-in | `uv run admin-reset-totp ada` |
+| `admin-reset-totp` | Clear a lost authenticator (and its recovery codes) of any account, with a role or not, and remove its paired phones; the password alone signs in again, and an account with a role sets one up again at the next sign-in | `uv run admin-reset-totp ada` |
 | `admin-unban` | Lift every ban and strike on an IP; restart the server afterwards | `uv run admin-unban 203.0.113.9` |
 | `backup-pull` | Copy prod's database dump and images here ([Backups](#backups)) | `uv run backup-pull --dest <folder>` |
 | `deploy-prod` | Deploy a release tag to prod ([Updating the server](#updating-the-server)) | `uv run deploy-prod v1.2.3` |

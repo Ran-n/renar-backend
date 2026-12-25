@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.479870
-Revised: 2026/12/14 18:46:30.996554
+Revised: 2026/12/26 00:42:09.283447
 
 Phones paired with admin accounts: a phone proves it is the paired one by
 signing a fresh challenge with its own P-256 key, made inside its secure
@@ -18,7 +18,10 @@ password, and each phone can be cut off alone.
   fake server can't relay the challenge to the real one.
 
 Pairing codes and challenges live in memory (one uvicorn worker; a restart
-only means scanning or asking again), bounded in number and age. Every
+only means scanning or asking again), bounded in number and age. A pairing code
+is held with the fingerprint of the password, role and authenticator it was made
+under, and dies when any of them changes: the commands that change one run in
+another process, so they can't reach the codes themselves. Every
 failure raises ``DeviceRefused`` with one answer whatever was wrong.
 """
 
@@ -38,6 +41,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 from ..models import AdminAccount, AdminDevice, User, utcnow
+from .admin_session import account_fingerprint, same_secret
 
 _log = logging.getLogger(__name__)
 
@@ -62,6 +66,7 @@ class UnknownPhone(DeviceRefused):
 class _Pending:
     owner: int  # the account (pairing code) or the device (challenge)
     expires: float
+    credentials: str = ""  # what a pairing code was made under (account_fingerprint)
 
 
 def _drop_oldest(items: dict[str, _Pending], owner: int, keep: int) -> None:
@@ -80,7 +85,7 @@ class _OneUseStore:
         self._items: dict[str, _Pending] = {}
         self._lock = threading.Lock()
 
-    def issue(self, owner: int, token: str, *, keep: int | None = None) -> str:
+    def issue(self, owner: int, token: str, *, keep: int | None = None, credentials: str = "") -> str:
         """Hold ``token`` for ``owner``. ``keep`` caps how many tokens the owner
         holds, the newest ones: the oldest beyond it are dropped."""
         now = time.monotonic()
@@ -90,16 +95,16 @@ class _OneUseStore:
                 _drop_oldest(live, owner, keep - 1)  # room for the new token
             if len(live) >= _MAX_PENDING:
                 raise DeviceRefused("too many pending codes")
-            live[token] = _Pending(owner, now + self._lifetime)
+            live[token] = _Pending(owner, now + self._lifetime, credentials)
             self._items = live
         return token
 
-    def take(self, token: str) -> int:
+    def take(self, token: str) -> _Pending:
         with self._lock:
             pending = self._items.pop(token, None)
         if pending is None or pending.expires <= time.monotonic():
             raise DeviceRefused("unknown, used or expired")
-        return pending.owner
+        return pending
 
     def clear(self) -> None:
         with self._lock:
@@ -129,9 +134,10 @@ def _unb64(text: str, limit: int) -> bytes:
         raise DeviceRefused("malformed field") from exc
 
 
-def new_pairing_code(user_id: int) -> str:
-    """A pairing code for ``user_id``'s next phone (shown once, in the QR)."""
-    return _pairing_codes.issue(user_id, _b64(secrets.token_bytes(16)))
+def new_pairing_code(db: Session, user_id: int) -> str:
+    """A pairing code for the next phone of ``user_id``, who has a role (shown once, in the QR)."""
+    credentials = account_fingerprint(db.get_one(AdminAccount, user_id), db.get_one(User, user_id))
+    return _pairing_codes.issue(user_id, _b64(secrets.token_bytes(16)), credentials=credentials)
 
 
 def _public_key(der: bytes) -> ec.EllipticCurvePublicKey:
@@ -150,17 +156,22 @@ def _device_count(db: Session, user_id: int) -> int:
 
 def pair(db: Session, code: str, name: str, *, public_key_b64: str) -> AdminDevice:
     """Pair the phone holding ``public_key_b64`` with the account ``code`` was
-    made for. Commits."""
-    user_id = _pairing_codes.take(code)
+    made for. The account's row is held (FOR SHARE) until then: a password change
+    waits and finds the new phone to remove, or came first and ended the code. Commits."""
+    pending = _pairing_codes.take(code)
+    user_id = pending.owner
     der = _unb64(public_key_b64, 512)
     _public_key(der)
     name = (name or "").strip()[:NAME_MAX] or "Phone"
     account = db.get(AdminAccount, user_id, with_for_update=True)  # one pairing at a time per account
-    user = db.get(User, user_id)
+    user = db.get(User, user_id, with_for_update={"read": True}, populate_existing=True)
     if account is None or user is None or user.banned or user.deletion_requested_at is not None:
         # the role was revoked (or the account closed) after the code was made
         db.rollback()
         raise DeviceRefused(f"user id={user_id} can no longer pair a phone")
+    if not same_secret(pending.credentials, account_fingerprint(account, user)):
+        db.rollback()
+        raise DeviceRefused(f"user id={user_id}: the password, role or authenticator changed after the code was made")
     if _device_count(db, user_id) >= MAX_DEVICES:
         db.rollback()
         raise DeviceRefused(f"user id={user_id} already has {MAX_DEVICES} phones")
@@ -221,7 +232,7 @@ def check_signature(db: Session, host: str, answer: SignedChallenge) -> AdminDev
     """The device whose key signed this one-use challenge for ``host``. Commits
     its last use."""
     device_id, challenge, signature_b64 = answer.device_id, answer.challenge, answer.signature_b64
-    owner = _challenges.take(challenge)
+    owner = _challenges.take(challenge).owner
     if owner != device_id:
         raise DeviceRefused(f"challenge was for device id={owner}, not {device_id}")
     device = _usable_device(db, device_id)
@@ -254,9 +265,12 @@ def acknowledge(db: Session, user_id: int, device_id: int) -> bool:
     return db.execute(stmt).rowcount == 1
 
 
-def forget_all(db: Session, user_id: int) -> None:
-    """Remove every phone of ``user_id`` (no commit): after a ban or a new password."""
-    db.execute(delete(AdminDevice).where(AdminDevice.user_id == user_id))
+def forget_all(db: Session, user_id: int) -> int:
+    """Remove every phone of ``user_id`` (no commit) and say how many: after a ban, a new
+    password or a lost phone. The caller's own change to the account is written first, so it
+    waits for a pairing in progress (see ``pair``) and the phone that one adds goes too."""
+    db.flush()
+    return db.execute(delete(AdminDevice).where(AdminDevice.user_id == user_id)).rowcount
 
 
 def devices_of(db: Session, user_id: int) -> list[AdminDevice]:

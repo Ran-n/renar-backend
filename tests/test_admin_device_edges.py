@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 09:14:02.501333
-Revised: 2026/12/07 15:39:14.741805
+Revised: 2026/12/26 00:42:09.538786
 
 Paired phones at the edges: half a Cloudflare Access token in the settings,
 removing a phone that isn't yours, a flood of pending codes, oversized
@@ -53,12 +53,13 @@ def test_removing_a_phone_that_isnt_yours_changes_nothing(client, enrolled, cloc
         assert db.query(AdminDevice).count() == 1
 
 
-def test_too_many_pending_codes_are_refused(monkeypatch):
+def test_too_many_pending_codes_are_refused(client, ada, monkeypatch):
     monkeypatch.setattr(admin_devices, "_MAX_PENDING", 2)
-    admin_devices.new_pairing_code(1)
-    admin_devices.new_pairing_code(1)
-    with pytest.raises(admin_devices.DeviceRefused):
-        admin_devices.new_pairing_code(1)
+    with SessionLocal() as db:
+        admin_devices.new_pairing_code(db, ada["id"])
+        admin_devices.new_pairing_code(db, ada["id"])
+        with pytest.raises(admin_devices.DeviceRefused):
+            admin_devices.new_pairing_code(db, ada["id"])
 
 
 def test_an_oversized_field_is_refused_before_decoding():

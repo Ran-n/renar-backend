@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 04:03:59.313118
-Revised: 2026/12/23 16:34:57.552561
+Revised: 2026/12/26 00:42:09.650555
 
 Managing the app's authenticator while signed in (routers/auth_authenticator.py):
 its status, set-up, new recovery codes and turning it off, and the routes that
@@ -236,7 +236,7 @@ def test_resetting_an_ordinary_accounts_authenticator(client, armed, capsys):
         assert recovery_codes.codes_left(db, user_id()) == 0
 
     assert admin_cli.reset_totp_main(["alice"]) == 1
-    assert "alice has no authenticator" in capsys.readouterr().err
+    assert "alice has no authenticator and no paired phone" in capsys.readouterr().err
     assert admin_cli.reset_totp_main(["nobody"]) == 1
     assert "no account is called 'nobody'" in capsys.readouterr().err
 
