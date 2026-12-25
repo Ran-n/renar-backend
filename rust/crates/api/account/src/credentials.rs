@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 18:17:05.614396
++ Revised: 	2026/12/25 20:06:18.202255
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -43,6 +43,7 @@ fn fits_the_hash(password: &str) -> Result<(), String> {
 }
 
 /// What a new password may be.
+#[must_use]
 pub fn new_password() -> Text {
     Text::any().long(SHORTEST, LONGEST).then(fits_the_hash)
 }

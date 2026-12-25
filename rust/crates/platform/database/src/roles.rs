@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.462058
-+ Revised: 	2026/12/25 15:41:06.174921
++ Revised: 	2026/12/25 20:06:21.728745
 */
 
 //! Roles in the admin panel.
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
+use crate::panel::PanelRole;
 use crate::{Result, Work};
 
 impl Work {
@@ -35,5 +36,41 @@ impl Work {
         let set = sqlx::query(set).bind(id).bind(role).bind(Utc::now());
         set.execute(&mut *self.0).await?;
         Ok(())
+    }
+
+    /// The account's role, its row locked until the transaction ends. Take
+    /// [`Work::is_last_admin`] first: every change of a role locks the admins before anything else.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn lock_role(&mut self, id: i32) -> Result<Option<PanelRole>> {
+        let lock = "SELECT role FROM admin_accounts WHERE user_id = $1 FOR UPDATE";
+        let lock = sqlx::query_scalar::<_, String>(lock).bind(id);
+        let role = lock.fetch_optional(&mut *self.0).await?;
+        Ok(role.and_then(|name| PanelRole::named(&name)))
+    }
+
+    /// Takes the account's role away. Its paired phones go with it.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn remove_role(&mut self, id: i32) -> Result<()> {
+        let remove = "DELETE FROM admin_accounts WHERE user_id = $1";
+        let remove = sqlx::query(remove).bind(id);
+        remove.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// The name of everyone with a role, the role and since when: admins first, then by name.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn everyone_with_a_role(&mut self) -> Result<Vec<(String, String, DateTime<Utc>)>> {
+        let list = "SELECT username, role, granted_at FROM admin_accounts
+            JOIN users ON users.id = user_id ORDER BY role, username";
+        Ok(sqlx::query_as(list).fetch_all(&mut *self.0).await?)
     }
 }

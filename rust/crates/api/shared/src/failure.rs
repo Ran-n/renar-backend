@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.329620
-+ Revised: 	2026/12/25 15:41:00.282643
++ Revised: 	2026/12/25 20:06:20.473702
 */
 
 //! Why a request isn't answered as asked.
@@ -57,6 +57,12 @@ impl Problem {
     #[must_use]
     pub fn reason(&self) -> &str {
         self.msg.strip_prefix("Value error, ").unwrap_or(&self.msg)
+    }
+
+    /// The whole message, as a validation error has it. It never holds what was given.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.msg
     }
 
     /// The same inside a part of the request: `body`, a field's name, a position.
