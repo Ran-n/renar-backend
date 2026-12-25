@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.974496
-+ Revised: 	2026/12/25 16:38:48.342779
++ Revised: 	2026/12/25 17:08:54.079144
 */
 
 //! An entry: what someone keeps about one title.
@@ -85,6 +85,8 @@ macro_rules! select_entries {
         )
     };
 }
+pub(crate) use select_entries;
+
 /// An entry to be made.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NewEntry {
