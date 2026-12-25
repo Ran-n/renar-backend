@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 16:51:03.586705
++ Revised: 	2026/12/25 17:30:19.599203
 -->
 
 # Changelog
@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server has every route of `/catalog` and `/streaming`: it searches TMDB, Open Library and Wikidata, fills in episodes from TheTVDB, keeps their answers as the Python server does, and gives the same answer to the 97 recorded cases
 - The Rust server adds titles to a library (`POST /media`) and reads an entry back (`GET /media/{item_id}`)
 - The Rust server's database layer works out the home page's watch order, dates and re-dates watches as the Python server does, and reads and writes an entry's status history, which its imports will build on
+- The Rust server can refuse the members a request body does not take, with the Python server's answer
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
