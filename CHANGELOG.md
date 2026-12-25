@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:46:28.680201
++ Revised: 	2026/12/26 00:46:55.378057
 -->
 
 # Changelog
@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - The last admin who can sign in keeps the role and the account: a banned admin no longer counts as another one
+- Importing a Renar export no longer renames an author other readers' books share: the author ids in the file are ignored
 
 ## [0.32.1] - 2026-12-25
 
