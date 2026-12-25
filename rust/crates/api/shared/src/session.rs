@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.279215
-+ Revised: 	2026/12/25 15:41:00.680352
++ Revised: 	2026/12/25 19:45:11.153144
 */
 
 //! Who is signed in: the bearer token of a request.
@@ -58,6 +58,25 @@ impl App {
     ///
     /// When nobody is, not any more, or the account is banned.
     pub async fn signed_in(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
+        let (work, account) = self.token_owner(asked).await?;
+        if account.banned {
+            return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
+        }
+        self.touch(work, account).await
+    }
+
+    /// The same, also for a banned account: it keeps the right to a copy of its data.
+    ///
+    /// # Errors
+    ///
+    /// When nobody is signed in, or not any more.
+    pub async fn signed_in_even_banned(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
+        let (work, account) = self.token_owner(asked).await?;
+        self.touch(work, account).await
+    }
+
+    /// The account of the request's token, which must still be good.
+    async fn token_owner(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
         let token = Self::bearer(asked)?;
         let access = self.access(&token).ok_or(ApiError::SignedOut(NO_LONGER))?;
         let mut work = self.database.begin().await?;
@@ -71,10 +90,7 @@ impl App {
         {
             return Err(ApiError::SignedOut(NO_LONGER));
         }
-        if account.banned {
-            return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
-        }
-        self.touch(work, account).await
+        Ok((work, account))
     }
 
     async fn touch(&self, mut work: Work, account: Account) -> Result<(Work, Account), ApiError> {

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.457219
-+ Revised: 	2026/12/25 15:41:00.404197
++ Revised: 	2026/12/25 19:45:11.097273
 */
 
 //! Forms, sent as a query-like text or in parts. A field left empty counts as missing, and the
@@ -20,7 +20,7 @@ use percent_encoding::percent_decode;
 use crate::asked::latin1;
 use crate::{ApiError, Call, Fields};
 
-const NO_BOUNDARY: &str = "Missing boundary in multipart.";
+pub(crate) const NO_BOUNDARY: &str = "Missing boundary in multipart.";
 
 impl Call {
     /// The fields of the body's form; none when the body is of another type.
