@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 12:20:11.736668
++ Revised: 	2026/12/25 13:04:34.183329
 -->
 
 # Changelog
@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval
 - The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
 - `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release
 - `ruff` is locked at 0.12.3, so every machine lints with the same version

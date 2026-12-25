@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 04:33:23.571427
-Revised: 2026/12/14 04:33:23.571427
+Revised: 2026/12/25 13:04:34.239922
 
 
 A moderation measure is one transaction: its decision and the measure commit
@@ -70,6 +70,18 @@ def test_a_ban_is_queued_only_after_its_decision_is_committed(alice):
         account_measures.ban(db, db.get(User, alice[0]["id"]), SPAM, background_tasks=recording)
 
     assert recording.committed_when_queued == [True]
+
+
+def test_a_decision_whose_send_is_already_claimed_is_recorded_but_not_queued_again(alice, caplog):
+    first_decision_id = 1  # every test starts from an empty schema
+    assert decisions.claim_send(first_decision_id)
+    recording = _Recording()
+    with SessionLocal() as db:
+        account_measures.ban(db, db.get(User, alice[0]["id"]), SPAM, background_tasks=recording)
+
+    assert _decisions_for(alice[0]["id"]) == 1
+    assert recording.committed_when_queued == []
+    assert f"moderation decision id={first_decision_id} was already being sent: not queued again" in caplog.text
 
 
 def test_a_double_submit_of_a_ban_is_refused_and_records_one_decision(alice):

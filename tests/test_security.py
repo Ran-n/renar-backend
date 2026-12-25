@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 21:52:41.555295
+Revised: 2026/12/25 13:04:34.212190
 
 AbuseGuardMiddleware + login backoff: what gets stopped, and — just as
 important for a commercial deployment — what must never be flagged.
@@ -17,6 +17,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -30,7 +31,7 @@ from fastapi.testclient import TestClient
 from renar_backend import site_settings
 from renar_backend.config import settings
 from renar_backend.database import SessionLocal
-from renar_backend.models import BannedIP
+from renar_backend.models import BannedIP, Strike, utcnow
 from renar_backend.users import security
 from renar_backend.users.security import (
     AbuseGuardMiddleware,
@@ -999,6 +1000,26 @@ def test_cleanup_old_strikes_when_disabled(monkeypatch):
     monkeypatch.setattr(task_runs, "is_enabled", lambda key: False)
     security._last_strike_cleanup = 0.0
     security._cleanup_old_strikes(0.0)  # must return early without DB access
+
+
+def test_cleanup_old_strikes_waits_out_its_interval(monkeypatch):
+    """A second clean-up within the interval leaves the old strikes; once it has passed, they go."""
+    monkeypatch.setattr(security.task_runs, "get_interval_minutes", lambda key: 60)
+
+    def strikes() -> int:
+        with SessionLocal() as db:
+            return db.query(Strike).count()
+
+    first = time.time()
+    security._cleanup_old_strikes(first)
+    with SessionLocal() as db:
+        db.add(Strike(ip="203.0.113.9", count=1, reason="flood", last_offense_at=utcnow() - timedelta(days=31)))
+        db.commit()
+
+    security._cleanup_old_strikes(first + 59 * 60)
+    assert strikes() == 1
+    security._cleanup_old_strikes(first + 60 * 60)
+    assert strikes() == 0
 
 
 def test_cleanup_old_strikes_db_exception_is_swallowed(monkeypatch):
