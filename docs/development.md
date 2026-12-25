@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/24 19:54:02.478788
++ Revised: 	2026/12/25 12:20:03.693557
 -->
 
 # Development guide
@@ -89,7 +89,8 @@ bash scripts/ci.sh full    # before a release: every test under the coverage gat
 
 Format, lint and the size limits run first, and a failure there ends the run.
 The whole default run took 54 minutes on the dev PC while other builds kept it
-busy, so its slowest group, the tests of single migrations, runs only in `full`.
+busy, so its slowest group, the tests of single migrations, runs only in `full`;
+without them it takes about 45 minutes, with three workers.
 Run it yourself after touching a migration: `uv run pytest tests/test_migration*.py -n 4`.
 `tests/test_migrations.py`, which replays every migration, stays in both.
 
@@ -150,7 +151,11 @@ percent an hour, `select 1` taking seconds), count the files in the test
 database's folder (`data/base/<oid of reska>`): on 2026-12-09 a killed run
 plus a hung one left 1.1 million, and every create or drop slowed to
 seconds. Stop the run, wait for the count to fall (the next checkpoints
-remove them, usually within ten minutes), then start again.
+remove them, usually within ten minutes), then start again. A whole `full`
+run reaches that number by itself, so give it a throwaway server started with
+`fsync=off`, which clears the files as it goes: put its administrator's address
+in `RENAR_TEST_DATABASE_URL` (`postgres://postgres@127.0.0.1:<port>/postgres`)
+and `scripts/ci.sh` makes the tests' account there.
 
 Mutation testing (`mutmut`, config in `pyproject.toml`'s `[tool.mutmut]`)
 needs WSL or Linux — it has no native Windows support and isn't runnable
