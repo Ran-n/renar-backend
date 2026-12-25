@@ -82,6 +82,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
 - `app-release-list` of the Rust server rounds large sizes as the Python one does
 - The Rust server answers an app release sent twice at the same moment as already published, not with 409
+- The first page of the Rust server's panel has no "Server Update" tile, which led to a 404: how a compiled server is updated isn't decided yet
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
