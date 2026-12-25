@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:47:03.090046
++ Revised: 	2026/12/26 00:47:10.593735
 -->
 
 # Changelog
@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Importing a Renar export no longer renames an author other readers' books share: the author ids in the file are ignored
 - `admin-reset-totp` also removes the account's paired phones, even when it has no authenticator, so a lost phone can't open the panel any more
 - A pairing code stops working when the account's password, role or authenticator changes, also when a command on the server changes it
+- A moderator can't delete a comment while a reply beneath it belongs to somebody else with a panel role, since the reply would go with it: the list shows no Delete button and the request answers 403
 
 ## [0.32.1] - 2026-12-25
 

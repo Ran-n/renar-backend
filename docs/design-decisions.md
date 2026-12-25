@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 19:50:20.201368
++ Revised: 	2026/12/26 00:42:09.015364
 -->
 
 # Design decisions
@@ -4843,9 +4843,13 @@ to and answers 403, and the lists show such rows without buttons
 (`_user_roles.out_of_reach`). Only an admin acts on them; a moderator's own
 content counts as a role holder's.
 
-One exception, on purpose: deleting an ordinary account's comment still removes
-the replies under it, a role holder's included. Otherwise one reply from an
-admin would keep an abusive comment out of every moderator's reach.
+Deleting an ordinary account's comment removes the replies under it, so a
+moderator is refused that too (same 403, no Delete button) when one of them, at
+any depth, belongs to somebody else with a role. Until 0.32.1 this was allowed
+on purpose, so that a reply from an admin couldn't keep an abusive comment out
+of every moderator's reach; but it let a moderator remove an admin's words by
+deleting what they answer. An admin deletes such a comment; dismissing its
+reports stays open to moderators.
 
 ### Paired admin phones sign a challenge with a key that never leaves them
 
