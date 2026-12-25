@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:32:41.315864
++ Revised: 	2026/12/25 18:33:11.853001
 -->
 
 # Changelog
@@ -51,6 +51,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 - The Rust server's routes can count an offence against an address and ban it, as its guard does
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
+- The Rust server doesn't keep a season's episodes in memory once they are in the database
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served

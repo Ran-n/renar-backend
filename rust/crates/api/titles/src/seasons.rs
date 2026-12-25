@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.959533
-+ Revised: 	2026/12/25 16:38:33.809452
++ Revised: 	2026/12/25 18:28:59.646766
 */
 
 //! Keeping the episodes of series up to date.
@@ -87,7 +87,9 @@ impl Series<'_> {
     /// it never stops the others.
     async fn fetch(self, app: &App, (season, newer_than): Wish) -> Result<(), ApiError> {
         let fetch = Fetch {
-            newer_than,
+            // Never through the memory of answers: the task that brings every series up to date
+            // would fill it with seasons that are in the database already.
+            newer_than: newer_than.or(Some(DateTime::UNIX_EPOCH)),
             ..Fetch::english(Wanted::Season(season))
         };
         let told = match answer(app, (self.title.kind, self.number), &fetch).await {
