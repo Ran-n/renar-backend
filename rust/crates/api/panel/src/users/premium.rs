@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.269587
-+ Revised: 	2026/12/25 18:17:14.269587
++ Revised: 	2026/12/25 19:30:17.334690
 */
 
 //! Premium time and the verified badge.
@@ -12,6 +12,7 @@ use renar_api_shared::{Day, Fields, Flag, Whole};
 use renar_platform_database::panel::Verdict;
 
 use super::back_to;
+use crate::acting::Acting;
 use crate::route::Visit;
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
@@ -30,10 +31,13 @@ pub fn is_forever(until: DateTime<Utc>) -> bool {
 }
 
 /// How long to give: more days, until a day, or for good.
-struct Grant {
-    days: Option<i64>,
-    until: Option<NaiveDate>,
-    forever: bool,
+pub struct Grant {
+    /// So many days more.
+    pub days: Option<i64>,
+    /// Until this day; it goes before the days.
+    pub until: Option<NaiveDate>,
+    /// For good; it goes before both.
+    pub forever: bool,
 }
 
 impl Grant {
@@ -77,59 +81,92 @@ impl Grant {
 /// `POST /admin/users/{user_id}/premium`
 pub async fn grant(mut visit: Visit, admin: Admin) -> Shown {
     let (id, grant) = numbered(&mut visit, "user_id", Grant::read)?;
-    let mut work = visit.app.database.begin().await?;
-    let user = person(&mut work, id).await?;
-    let present = work.account(user.id).await?;
-    let present = present.and_then(|account| account.premium_until);
-    let until = grant.ends(present, Utc::now());
-    let until = until.map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, why))?;
-    work.set_premium(user.id, Some(until)).await?;
-    work.commit().await?;
-    let (who, name, until) = (&admin.username, &user.username, until.to_rfc3339());
-    tracing::info!("admin={who} granted premium to user id={id} username={name} (until {until})");
-    Ok(back_to(&visit, user.id))
+    visit.acting(&admin).grant_premium(id, &grant).await?;
+    Ok(back_to(&visit, id))
 }
 
 /// `POST /admin/users/{user_id}/premium/revoke`
 pub async fn revoke(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "user_id")?;
-    let mut work = visit.app.database.begin().await?;
-    let user = person(&mut work, id).await?;
-    work.set_premium(user.id, None).await?;
-    work.commit().await?;
-    tracing::info!("admin={} revoked premium for user id={id}", admin.username);
-    Ok(back_to(&visit, user.id))
+    visit.acting(&admin).revoke_premium(id).await?;
+    Ok(back_to(&visit, id))
 }
 
-async fn judge(visit: &mut Visit, verdict: Verdict) -> Result<i32, Stop> {
-    let id = number(visit, "user_id")?;
-    let mut work = visit.app.database.begin().await?;
-    let user = person(&mut work, id).await?;
-    work.judge_verified(user.id, verdict).await?;
-    work.commit().await?;
-    Ok(user.id)
+async fn judge(mut visit: Visit, admin: Admin, verdict: Verdict) -> Shown {
+    let id = number(&mut visit, "user_id")?;
+    visit.acting(&admin).judge_verified(id, verdict).await?;
+    Ok(back_to(&visit, id))
 }
 
 /// `POST /admin/users/{user_id}/verify`
-pub async fn verify(mut visit: Visit, admin: Admin) -> Shown {
-    let id = judge(&mut visit, Verdict::Granted).await?;
-    tracing::info!("admin={} verified user id={id}", admin.username);
-    Ok(back_to(&visit, id))
+pub async fn verify(visit: Visit, admin: Admin) -> Shown {
+    judge(visit, admin, Verdict::Granted).await
 }
 
 /// `POST /admin/users/{user_id}/unverify`
-pub async fn unverify(mut visit: Visit, admin: Admin) -> Shown {
-    let id = judge(&mut visit, Verdict::Revoked).await?;
-    tracing::info!("admin={} unverified user id={id}", admin.username);
-    Ok(back_to(&visit, id))
+pub async fn unverify(visit: Visit, admin: Admin) -> Shown {
+    judge(visit, admin, Verdict::Revoked).await
 }
 
 /// `POST /admin/users/{user_id}/verify/deny`
-pub async fn deny(mut visit: Visit, admin: Admin) -> Shown {
-    let id = judge(&mut visit, Verdict::Denied).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} denied verification request for user id={id}");
-    Ok(back_to(&visit, id))
+pub async fn deny(visit: Visit, admin: Admin) -> Shown {
+    judge(visit, admin, Verdict::Denied).await
+}
+
+impl Acting<'_> {
+    /// Gives the account premium.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't there, or nothing says for how long.
+    pub async fn grant_premium(self, id: i64, grant: &Grant) -> Result<(), Stop> {
+        let mut work = self.app.database.begin().await?;
+        let user = person(&mut work, id).await?;
+        let present = work.account(user.id).await?;
+        let present = present.and_then(|account| account.premium_until);
+        let until = grant.ends(present, Utc::now());
+        let until = until.map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, why))?;
+        work.set_premium(user.id, Some(until)).await?;
+        work.commit().await?;
+        let (who, name, until) = (self.who, &user.username, until.to_rfc3339());
+        tracing::info!(
+            "admin={who} granted premium to user id={id} username={name} (until {until})"
+        );
+        Ok(())
+    }
+
+    /// Ends the account's premium.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't there.
+    pub async fn revoke_premium(self, id: i64) -> Result<(), Stop> {
+        let mut work = self.app.database.begin().await?;
+        let user = person(&mut work, id).await?;
+        work.set_premium(user.id, None).await?;
+        work.commit().await?;
+        tracing::info!("admin={} revoked premium for user id={id}", self.who);
+        Ok(())
+    }
+
+    /// Gives or takes the check mark, or refuses a request for it.
+    ///
+    /// # Errors
+    ///
+    /// When the account isn't there.
+    pub async fn judge_verified(self, id: i64, verdict: Verdict) -> Result<(), Stop> {
+        let mut work = self.app.database.begin().await?;
+        let user = person(&mut work, id).await?;
+        work.judge_verified(user.id, verdict).await?;
+        work.commit().await?;
+        let done = match verdict {
+            Verdict::Granted => "verified",
+            Verdict::Revoked => "unverified",
+            Verdict::Denied => "denied verification request for",
+        };
+        tracing::info!("admin={} {done} user id={id}", self.who);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.666650
-+ Revised: 	2026/12/25 19:06:52.729136
++ Revised: 	2026/12/25 19:30:17.236870
 */
 
 //! Accounts: the list of them, the page of each, and what an admin changes in one.
@@ -18,10 +18,11 @@ use renar_api_shared::Route;
 
 use crate::route::{Visit, button, form, page};
 
-pub use edit::is_address;
+pub use edit::{Edit, is_address};
+pub use premium::Grant;
 
 /// Back to the account's own page.
-pub fn back_to(visit: &Visit, id: i32) -> Response {
+pub fn back_to(visit: &Visit, id: i64) -> Response {
     visit.go_to(&format!("/users/{id}"))
 }
 

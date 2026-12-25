@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 19:20:53.793890
++ Revised: 	2026/12/25 19:30:15.893750
 -->
 
 # The Rust server
@@ -364,8 +364,8 @@ Ported. What other areas call:
   `renar_api_statistics::releases`.
 - **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
   `Telling::Nothing`, one account at a time.
-- **Not ported:** `flair` and `switch_feature` of `users/premium.py` have no caller in this area. Social, which shows
-  the badge and colours beside a name, and Panel, which switches the perks, bring them.
+- **Not ported:** `flair` of `users/premium.py` has no caller in this area. Social, which shows
+  the badge and colours beside a name, brings it.
 
 ### Transfers
 
@@ -387,13 +387,17 @@ Ported. What to know when changing it, and what other areas call:
   on markup the server made itself.
 - `uv run python rust/scripts/crate_licences.py` writes `api/panel/data/crates.json`, the list "About" shows. Run it
   when `Cargo.lock` changes: a test compares them.
-- **Upkeep** brings `/admin/update` and `/admin/update/status`, which rest on `update_check.py` and `self_update.py`.
-  The dashboard has their tile already, and it leads to a 404 until then. The commands that grant roles, delete
-  accounts, decide on reports and send legal notices call the same modules as the pages.
+- What an admin does is a method of `renar_api_panel::Acting`, which knows the server and a name, and no request:
+  `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
+  `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
+  reviews and reports. The commands under [Upkeep](#upkeep) call these with the operator's name. A letter is sent after
+  the answer (`App::later`), so a command waits for `App::settled` before it ends.
+- `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
+  [isn't decided](#upkeep). The first page has their tile, which leads to a 404.
 
 ### Upkeep
 
-Ported, but for what waits for Panel and for a decision. What others call or need to know:
+Ported, but for some commands and for what waits for a decision. What others call or need to know:
 
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
   (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`. `remove_account` was taken from Panel as it is.
@@ -402,7 +406,8 @@ Ported, but for what waits for Panel and for a decision. What others call or nee
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
 - **A new command** needs an entry in `COMMANDS` (`app/upkeep/src/commands.rs`).
 
-Commands that wait for Panel's modules, because they change accounts or decide on reports:
+Commands that are still to be written. Those that change accounts or decide on reports call [Panel](#panel)'s `Acting`
+and `Judge`, and those that switch a perk `Acting::switch_perk`:
 
 | Commands | Need |
 |---|---|
@@ -412,7 +417,7 @@ Commands that wait for Panel's modules, because they change accounts or decide o
 | `user-ban`, `user-unban`, `user-review-whitelist`, `user-review-unwhitelist` | `moderation/account_moderation.py` |
 | `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss`, `decision-resend` | reports, decisions and their letters (`moderation/`) |
 | `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`, `invite-reset-uses`, `invite-delete` | `invite_codes.py` |
-| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `switch_feature` of `users/premium.py`, `legal_notices.py` |
+| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `users/premium.py`, `legal_notices.py` |
 
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server

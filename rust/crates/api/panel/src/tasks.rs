@@ -1,34 +1,29 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.343218
-+ Revised: 	2026/12/25 19:07:20.226429
++ Revised: 	2026/12/25 19:30:17.180239
 */
 
 //! `/admin/periodic-tasks`: what the server does every so often, how it went, whether it is done
 //! at all and how often.
 
-mod list;
-
 use askama::Template;
 use axum::http::StatusCode;
 use chrono::TimeDelta;
 use renar_api_shared::{Fields, Route, Text, Whole};
-use renar_platform_database::panel::{TaskChange, TaskRun};
+use renar_platform_database::panel::TaskRun;
+use renar_platform_database::upkeep::{INTERVALS, TASKS, TaskSpec};
 
+use crate::acting::Switch;
 use crate::html::{Frame, show_ok, some_stamp, stamp};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
 use crate::target::refused;
-use list::{TASKS, Task};
-
-/// The minutes there may be between two runs: up to a week.
-const LEAST: i64 = 1;
-const MOST: i64 = 10_080;
 
 /// A chore as the page shows it.
 struct Card {
-    task: &'static Task,
+    task: &'static TaskSpec,
     is_on: bool,
     minutes: i32,
     status: String,
@@ -38,14 +33,14 @@ struct Card {
 }
 
 impl Card {
-    fn new(task: &'static Task, run: Option<&TaskRun>) -> Self {
+    fn new(task: &'static TaskSpec, run: Option<&TaskRun>) -> Self {
         let is_on = run.is_none_or(|run| run.enabled);
         let mut card = Self {
             task,
             is_on,
             minutes: run
                 .and_then(|run| run.interval_minutes)
-                .unwrap_or(task.minutes),
+                .unwrap_or(task.interval_minutes),
             status: if is_on { "Never run" } else { "Disabled" }.to_owned(),
             colour: "--off",
             last: some_stamp(None),
@@ -89,8 +84,8 @@ impl Card {
 struct TasksPage<'a> {
     frame: Frame<'a>,
     groups: Vec<(&'static str, Vec<Card>)>,
-    least: i64,
-    most: i64,
+    least: i32,
+    most: i32,
 }
 
 pub fn routes() -> [Route; 3] {
@@ -124,33 +119,27 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
             icon: "&#x23F1;",
         },
         groups: grouped(&runs),
-        least: LEAST,
-        most: MOST,
+        least: *INTERVALS.start(),
+        most: *INTERVALS.end(),
     })
 }
 
-async fn set(visit: &Visit, key: &str, change: TaskChange) -> Result<(), Stop> {
-    if !TASKS.iter().any(|task| task.key == key) {
-        let status = StatusCode::UNPROCESSABLE_ENTITY;
-        return Err(refused(status, "Unknown periodic task"));
-    }
-    let mut work = visit.app.database.begin().await?;
-    work.set_task(key, change).await?;
-    Ok(work.commit().await?)
+fn known(key: &str) -> Result<&'static TaskSpec, Stop> {
+    let unknown = || refused(StatusCode::UNPROCESSABLE_ENTITY, "Unknown periodic task");
+    TaskSpec::named(key).ok_or_else(unknown)
 }
 
 async fn switch(mut visit: Visit, admin: Admin) -> Shown {
     let mut form = std::mem::replace(&mut visit.form, Fields::none());
     let key = form.required("task_key", &Text::any());
-    let is_on = form.required("value", &Text::any()) == "1";
+    let to = Switch::sent(&form.required("value", &Text::any()));
     form.finish()?;
-    let change = if is_on {
-        TaskChange::On
-    } else {
-        TaskChange::Off
-    };
-    set(&visit, &key, change).await?;
-    let who = &admin.username;
+    let task = known(&key)?;
+    match to {
+        Switch::On => visit.app.database.enable_task(task).await?,
+        Switch::Off => visit.app.database.disable_task(task).await?,
+    }
+    let (who, is_on) = (&admin.username, to.is_on());
     tracing::info!("admin={who} set periodic task {key} enabled={is_on}");
     Ok(visit.go_to("/periodic-tasks"))
 }
@@ -158,9 +147,12 @@ async fn switch(mut visit: Visit, admin: Admin) -> Shown {
 async fn space(mut visit: Visit, admin: Admin) -> Shown {
     let mut form = std::mem::replace(&mut visit.form, Fields::none());
     let key = form.required("task_key", &Text::any());
-    let minutes = form.required("minutes", &Whole::between(LEAST, MOST));
+    let (least, most) = INTERVALS.into_inner();
+    let minutes = form.required("minutes", &Whole::between(least.into(), most.into()));
     form.finish()?;
-    set(&visit, &key, TaskChange::Every(minutes)).await?;
+    let (task, minutes) = (known(&key)?, i32::try_from(minutes).unwrap_or(most));
+    let database = &visit.app.database;
+    database.set_task_interval(task, minutes).await?;
     let who = &admin.username;
     tracing::info!("admin={who} set periodic task {key} interval={minutes} min");
     Ok(visit.go_to("/periodic-tasks"))

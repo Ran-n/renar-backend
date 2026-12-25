@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.424099
-+ Revised: 	2026/12/25 18:17:09.424099
++ Revised: 	2026/12/25 19:30:16.142844
 */
 
 //! Moderation: what a moderator decides, why, and the people who are told.
@@ -21,6 +21,7 @@ use axum::http::StatusCode;
 use renar_api_shared::{Fields, Route, Text};
 use renar_platform_database::panel::{Action, Reason};
 
+pub use contents::Judge;
 pub use ledger::{Measure, close, record};
 
 use crate::stop::Stop;
@@ -62,12 +63,14 @@ pub const fn reason_label(reason: Reason) -> &'static str {
 
 /// The reason and the facts that a form brings.
 pub struct Ruling {
-    reason: String,
+    /// The reason's name, or nothing for routine work.
+    pub reason: String,
+    /// The facts, in the moderator's words.
     pub details: String,
 }
 
 impl Ruling {
-    pub fn read(form: &mut Fields) -> Self {
+    pub(crate) fn read(form: &mut Fields) -> Self {
         Self {
             reason: form.or("reason", &Text::any(), String::new()),
             details: form.or("details", &Text::any().at_most(FACTS), String::new()),
@@ -75,7 +78,7 @@ impl Ruling {
     }
 
     /// The reason, if it fits: a measure needs a breach, and a dismissal is that there was none.
-    pub fn reason(&self, action: Action) -> Result<Reason, Stop> {
+    pub(crate) fn reason(&self, action: Action) -> Result<Reason, Stop> {
         let Some(reason) = Reason::named(&self.reason) else {
             return Err(refused(UNPROCESSABLE, "Pick a reason for this decision"));
         };
@@ -95,7 +98,7 @@ impl Ruling {
     }
 
     /// The same where it can be no measure at all but routine work: `None` then.
-    pub fn optional_reason(&self, action: Action) -> Result<Option<Reason>, Stop> {
+    pub(crate) fn optional_reason(&self, action: Action) -> Result<Option<Reason>, Stop> {
         if self.reason.is_empty() {
             Ok(None)
         } else {

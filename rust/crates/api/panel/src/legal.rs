@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.365045
-+ Revised: 	2026/12/25 18:37:36.365045
++ Revised: 	2026/12/25 19:30:16.034214
 */
 
 //! `/admin/legal-notices`: how many accounts are still to be told that the legal texts changed,
@@ -15,6 +15,7 @@ use axum::http::StatusCode;
 use chrono::{Days, NaiveDate, Utc};
 use renar_api_shared::{Fields, Route, Text};
 
+use crate::acting::Acting;
 use crate::html::{Frame, show};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
@@ -95,8 +96,15 @@ async fn send(mut visit: Visit, admin: Admin) -> Shown {
         let note = "Tick the box to confirm the text was approved.";
         return page_with(&visit, (StatusCode::UNPROCESSABLE_ENTITY, note)).await;
     }
-    let who = &admin.username;
-    tracing::warn!("admin {who} started sending the legal notices");
-    start(&visit.app);
+    visit.acting(&admin).tell_everyone();
     Ok(visit.go_to("/legal-notices"))
+}
+
+impl Acting<'_> {
+    /// Starts telling every account of the new legal texts that wasn't told yet. It goes on by
+    /// itself, and how it went is on the page.
+    pub fn tell_everyone(self) {
+        tracing::warn!("admin {} started sending the legal notices", self.who);
+        start(self.app);
+    }
 }

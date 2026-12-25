@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.304201
-+ Revised: 	2026/12/25 18:34:03.304201
++ Revised: 	2026/12/25 19:30:16.927373
 */
 
 //! `/admin/premium`: a switch for each thing that a premium account gets, for the whole site.
@@ -11,11 +11,12 @@ use axum::http::StatusCode;
 use renar_api_shared::{Fields, Route, Text};
 use serde_json::Value;
 
+use crate::acting::{Acting, Switch};
 use crate::html::{Frame, show_ok};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::settings::{hold, keep};
-use crate::stop::Shown;
+use crate::stop::{Shown, Stop};
 use crate::target::refused;
 
 const CROWN: &str = include_str!("../templates/icons/crown.svg");
@@ -172,21 +173,32 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
 }
 
 async fn switch(mut visit: Visit, admin: Admin) -> Shown {
-    let form = &mut visit.form;
+    let mut form = std::mem::replace(&mut visit.form, Fields::none());
     let key = form.required("feature", &Text::any());
-    let is_on = form.required("value", &Text::any()) == "1";
-    let form = std::mem::replace(&mut visit.form, Fields::none());
+    let to = Switch::sent(&form.required("value", &Text::any()));
     form.finish()?;
-    let mut perks = PERKS.iter().flat_map(|(_, perks)| perks);
-    let Some(perk) = perks.find(|perk| perk.key == key) else {
-        let status = StatusCode::UNPROCESSABLE_ENTITY;
-        return Err(refused(status, "Unknown premium feature"));
-    };
-    let (mut work, _) = hold(&visit.app).await?;
-    let changed = [(perk.column.to_owned(), Value::Bool(is_on))];
-    work.store_settings(changed.into_iter().collect()).await?;
-    keep(&visit.app, work).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} set premium feature {key} enabled={is_on}");
+    visit.acting(&admin).switch_perk(&key, to).await?;
     Ok(visit.go_to("/premium"))
+}
+
+impl Acting<'_> {
+    /// Gives a perk to everyone who has premium, or to nobody.
+    ///
+    /// # Errors
+    ///
+    /// When there is none of this name.
+    pub async fn switch_perk(self, key: &str, to: Switch) -> Result<(), Stop> {
+        let mut perks = PERKS.iter().flat_map(|(_, perks)| perks);
+        let Some(perk) = perks.find(|perk| perk.key == key) else {
+            let status = StatusCode::UNPROCESSABLE_ENTITY;
+            return Err(refused(status, "Unknown premium feature"));
+        };
+        let (mut work, _) = hold(self.app).await?;
+        let changed = [(perk.column.to_owned(), Value::Bool(to.is_on()))];
+        work.store_settings(changed.into_iter().collect()).await?;
+        keep(self.app, work).await?;
+        let (who, is_on) = (self.who, to.is_on());
+        tracing::info!("admin={who} set premium feature {key} enabled={is_on}");
+        Ok(())
+    }
 }

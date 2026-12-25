@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.209537
-+ Revised: 	2026/12/25 18:37:36.209537
++ Revised: 	2026/12/25 19:30:15.957517
 */
 
 //! `/admin/invites`: the codes that let someone sign up while the site is by invitation only.
@@ -15,10 +15,12 @@ mod state;
 
 use askama::Template;
 use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
 use renar_api_shared::{Fields, Route, Text};
 use renar_platform_database::NewInvite;
 use renar_platform_database::panel::{InviteChange, ListedInvite};
 
+use crate::acting::Acting;
 use crate::html::{Frame, show_ok};
 use crate::one_use::random_token;
 use crate::route::{Visit, button, form, page};
@@ -69,7 +71,7 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
     let token = query.optional("shown", &Text::any());
     query.finish()?;
     let invites = visit.app.database.begin().await?.invites().await?;
-    let now = chrono::Utc::now();
+    let now = Utc::now();
     let row = |invite: ListedInvite| Row::new(invite, now);
     let shown = visit.app.memory::<ShownOnce>();
     show_ok(&InvitesPage {
@@ -115,7 +117,7 @@ fn expiry(form: &mut Fields) -> Option<String> {
 }
 
 /// Until when a code is good; nothing means for ever.
-fn until(typed: Option<&str>) -> Result<Option<chrono::DateTime<chrono::Utc>>, Stop> {
+fn until(typed: Option<&str>) -> Result<Option<DateTime<Utc>>, Stop> {
     let read = |typed| moment(typed).ok_or_else(|| unusable("Invalid expires_at format"));
     typed.map(read).transpose()
 }
@@ -127,43 +129,78 @@ async fn create(mut visit: Visit, admin: Admin) -> Shown {
     form.finish()?;
     let max_uses = uses(max_uses.as_deref()).map_err(unusable)?;
     let expires_at = until(expires_at.as_deref())?;
-    let (code, who) = (random_token::<10>(), &admin.username);
-    let new = NewInvite {
-        code: &code,
-        admin: who,
-        max_uses,
-        expires_at,
-    };
-    let mut work = visit.app.database.begin().await?;
-    let id = work.add_invite(&new).await?;
-    work.commit().await?;
-    tracing::info!(
-        "admin={who} generated invite id={id} max_uses={max_uses:?} expires={expires_at:?}"
-    );
+    let code = visit
+        .acting(&admin)
+        .add_invite(max_uses, expires_at)
+        .await?;
     let token = visit.app.memory::<ShownOnce>().put(code);
     Ok(visit.go_to(&format!("/invites?shown={token}")))
 }
 
-/// Changes the code of the address, says so in the log and goes back to the list.
-async fn change(visit: &Visit, admin: &Admin, (id, how): (i64, (InviteChange, &str))) -> Shown {
-    let (change, done) = how;
-    let mut work = visit.app.database.begin().await?;
-    if !work.change_invite(id, change).await? {
-        return Err(not_there("Invite code not found"));
+impl Acting<'_> {
+    /// Makes a code to sign up with, for so many uses and until then; nothing means for ever.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn add_invite(
+        self,
+        max_uses: Option<i32>,
+        expires_at: Option<DateTime<Utc>>,
+    ) -> Result<String, Stop> {
+        let (code, who) = (random_token::<10>(), self.who);
+        let new = NewInvite {
+            code: &code,
+            admin: who,
+            max_uses,
+            expires_at,
+        };
+        let mut work = self.app.database.begin().await?;
+        let id = work.add_invite(&new).await?;
+        work.commit().await?;
+        tracing::info!(
+            "admin={who} generated invite id={id} max_uses={max_uses:?} expires={expires_at:?}"
+        );
+        Ok(code)
     }
-    work.commit().await?;
-    tracing::info!("admin={} {done} invite id={id}", admin.username);
+
+    /// Changes a code or deletes it.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't there.
+    pub async fn change_invite(self, id: i64, change: InviteChange) -> Result<(), Stop> {
+        let mut work = self.app.database.begin().await?;
+        if !work.change_invite(id, change).await? {
+            return Err(not_there("Invite code not found"));
+        }
+        work.commit().await?;
+        let done = match change {
+            InviteChange::Revoke => "revoked",
+            InviteChange::Restore => "restored",
+            InviteChange::Renew(_) => "restored expired",
+            InviteChange::ResetUses => "reset uses on",
+            InviteChange::Delete => "deleted",
+        };
+        tracing::info!("admin={} {done} invite id={id}", self.who);
+        Ok(())
+    }
+}
+
+/// Changes the code of the address and goes back to the list.
+async fn change(visit: &Visit, admin: &Admin, (id, how): (i64, InviteChange)) -> Shown {
+    visit.acting(admin).change_invite(id, how).await?;
     Ok(visit.go_to("/invites"))
 }
 
 async fn revoke(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "code_id")?;
-    change(&visit, &admin, (id, (InviteChange::Revoke, "revoked"))).await
+    change(&visit, &admin, (id, InviteChange::Revoke)).await
 }
 
 async fn restore(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "code_id")?;
-    change(&visit, &admin, (id, (InviteChange::Restore, "restored"))).await
+    change(&visit, &admin, (id, InviteChange::Restore)).await
 }
 
 async fn renew(mut visit: Visit, admin: Admin) -> Shown {
@@ -173,18 +210,17 @@ async fn renew(mut visit: Visit, admin: Admin) -> Shown {
         return Err(not_there("Invite code not found"));
     }
     let renewed = InviteChange::Renew(until(typed.as_deref())?);
-    change(&visit, &admin, (id, (renewed, "restored expired"))).await
+    change(&visit, &admin, (id, renewed)).await
 }
 
 async fn reset_uses(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "code_id")?;
-    let how = (InviteChange::ResetUses, "reset uses on");
-    change(&visit, &admin, (id, how)).await
+    change(&visit, &admin, (id, InviteChange::ResetUses)).await
 }
 
 async fn delete(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "code_id")?;
-    change(&visit, &admin, (id, (InviteChange::Delete, "deleted"))).await
+    change(&visit, &admin, (id, InviteChange::Delete)).await
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.605301
-+ Revised: 	2026/12/25 18:17:10.605301
++ Revised: 	2026/12/25 19:30:16.344410
 */
 
 //! `GET /admin/decisions`: what was decided, and whether those it falls on were told.
@@ -11,7 +11,7 @@ use renar_api_shared::Route;
 use renar_platform_database::panel::{Action, Decision, Outcome, PanelRole};
 
 use super::reason_label;
-use super::resend::{can_resend, is_lost, resend};
+use super::resend::{can_resend, is_lost};
 use super::sending::Claims;
 use crate::html::{Back, Frame, show_ok};
 use crate::route::{Visit, button, page};
@@ -110,8 +110,6 @@ async fn read(visit: Visit, admin: Admin) -> Shown {
 /// `POST /admin/decisions/{decision_id}/resend`
 async fn send_again(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "decision_id")?;
-    resend(&visit.app, id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} resent the statement of decision id={id}");
+    visit.acting(&admin).resend(id).await?;
     Ok(visit.go_to("/decisions"))
 }

@@ -1,25 +1,36 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.531656
-+ Revised: 	2026/12/25 18:17:10.531656
++ Revised: 	2026/12/25 19:30:16.296547
 */
 
 //! Decisions on comments, reviews and profiles that somebody reported, or that a moderator found.
 
-use renar_api_shared::App;
 use renar_platform_database::Work;
 use renar_platform_database::panel::{Action, Held, Person, Reason, Reported};
 
 use super::ledger::Due;
 use super::{Measure, Ruling, close, record};
+use crate::acting::Acting;
+use crate::route::Visit;
+use crate::session::Admin;
 use crate::stop::Stop;
 use crate::target::{not_there, person};
 
 /// Who decides, and what with.
 pub struct Judge<'a> {
-    pub app: &'a App,
-    pub moderator: &'a str,
+    /// Whoever decides.
+    pub by: Acting<'a>,
+    /// Why, and the facts.
     pub ruling: &'a Ruling,
+}
+
+/// The admin of a request, with what they decided there.
+pub fn judge<'a>(visit: &'a Visit, admin: &'a Admin, ruling: &'a Ruling) -> Judge<'a> {
+    Judge {
+        by: visit.acting(admin),
+        ruling,
+    }
 }
 
 const NO_COMMENT: &str = "Comment not found";
@@ -42,14 +53,18 @@ impl Judge<'_> {
         measure.target_id = Some(held.id);
         measure.content = Some(&held.text);
         measure.reporters = &reporters;
-        let due = record(work, self.moderator, &measure).await?;
+        let due = record(work, self.by.who, &measure).await?;
         Ok((due, reporters))
     }
 
     /// Removes a comment and every reply beneath it; the author of each is told. Gives the id of
     /// the comment's author.
+    ///
+    /// # Errors
+    ///
+    /// When there is none, or the reason doesn't fit.
     pub async fn remove_comment(&self, id: i64) -> Result<i32, Stop> {
-        let mut work = self.app.database.begin().await?;
+        let mut work = self.by.app.database.begin().await?;
         let gone = || not_there(NO_COMMENT);
         let comment = work.hold_comment(id).await?.ok_or_else(gone)?;
         // A deleted account's placeholder has nothing to remove.
@@ -70,13 +85,19 @@ impl Judge<'_> {
         }
         work.delete_comment(comment.id.into()).await?;
         work.prune_placeholders(comment.parent_id).await?;
-        close(self.app, work, due).await?;
+        close(self.by.app, work, due).await?;
+        let who = self.by.who;
+        tracing::info!("admin={who} deleted comment id={id} author id={author_id}");
         Ok(author_id)
     }
 
     /// Removes a review. Gives the id of its author.
+    ///
+    /// # Errors
+    ///
+    /// When there is none, or the reason doesn't fit.
     pub async fn remove_review(&self, id: i64) -> Result<i32, Stop> {
-        let mut work = self.app.database.begin().await?;
+        let mut work = self.by.app.database.begin().await?;
         let gone = || not_there("Review not found");
         let review = work.hold_review(id).await?.ok_or_else(gone)?;
         let action = Action::ReviewRemoved;
@@ -86,13 +107,19 @@ impl Judge<'_> {
         let what = (&review, &author, Reported::Review);
         let (due, _) = self.decide(&mut work, what, (action, reason)).await?;
         work.remove_review(review.id).await?;
-        close(self.app, work, vec![due]).await?;
+        close(self.by.app, work, vec![due]).await?;
+        let who = self.by.who;
+        tracing::info!("admin={who} deleted review id={id} author id={author_id}");
         Ok(author_id)
     }
 
     /// Keeps a comment and tells whoever reported it so. Gives how many they were.
+    ///
+    /// # Errors
+    ///
+    /// When it has no reports, or the reason doesn't fit.
     pub async fn clear_comment(&self, id: i64) -> Result<usize, Stop> {
-        let mut work = self.app.database.begin().await?;
+        let mut work = self.by.app.database.begin().await?;
         let comment = work.hold_comment(id).await?;
         let comment = comment.ok_or_else(|| not_there(NO_COMMENT))?;
         let none = "This comment has no reports";
@@ -100,12 +127,19 @@ impl Judge<'_> {
         let author = person(&mut work, author_id.into()).await?;
         let what = (&comment, &author, Reported::Comment);
         let action = Action::CommentReportDismissed;
-        self.dismiss(work, what, (action, none)).await
+        let told = self.dismiss(work, what, (action, none)).await?;
+        let who = self.by.who;
+        tracing::info!("admin={who} dismissed {told} report(s) on comment id={id}");
+        Ok(told)
     }
 
     /// Keeps a review and tells whoever reported it so. Gives how many they were.
+    ///
+    /// # Errors
+    ///
+    /// When it has no reports, or the reason doesn't fit.
     pub async fn clear_review(&self, id: i64) -> Result<usize, Stop> {
-        let mut work = self.app.database.begin().await?;
+        let mut work = self.by.app.database.begin().await?;
         let gone = || not_there("Review not found");
         let review = work.hold_review(id).await?.ok_or_else(gone)?;
         let author_id = review.user_id.ok_or_else(gone)?;
@@ -113,7 +147,10 @@ impl Judge<'_> {
         let what = (&review, &author, Reported::Review);
         let action = Action::ReviewReportDismissed;
         let none = "This review has no reports";
-        self.dismiss(work, what, (action, none)).await
+        let told = self.dismiss(work, what, (action, none)).await?;
+        let who = self.by.who;
+        tracing::info!("admin={who} dismissed {told} report(s) on review id={id}");
+        Ok(told)
     }
 
     async fn dismiss(
@@ -134,13 +171,17 @@ impl Judge<'_> {
         let of = (held, author, what);
         let (due, told) = self.decide(&mut work, of, (action, reason)).await?;
         work.clear_reports((what, held.id), &told).await?;
-        close(self.app, work, vec![due]).await?;
+        close(self.by.app, work, vec![due]).await?;
         Ok(told.len())
     }
 
     /// Keeps a profile as it is and tells whoever reported it so. Gives how many they were.
+    ///
+    /// # Errors
+    ///
+    /// When it has no reports, or the reason doesn't fit.
     pub async fn clear_profile(&self, id: i64) -> Result<usize, Stop> {
-        let mut work = self.app.database.begin().await?;
+        let mut work = self.by.app.database.begin().await?;
         let none = || not_there("This user has no reports");
         let id = work.person(id).await?.ok_or_else(none)?.id;
         let user = work.lock_person(id).await?.ok_or_else(none)?;
@@ -152,10 +193,12 @@ impl Judge<'_> {
         let mut measure = Measure::on(&user, (action, self.ruling.reason(action)?));
         measure.details = &self.ruling.details;
         measure.reporters = &reporters;
-        let due = record(&mut work, self.moderator, &measure).await?;
+        let due = record(&mut work, self.by.who, &measure).await?;
         let profile = (Reported::Profile, user.id);
         work.clear_reports(profile, &reporters).await?;
-        close(self.app, work, vec![due]).await?;
-        Ok(reporters.len())
+        close(self.by.app, work, vec![due]).await?;
+        let (who, told) = (self.by.who, reporters.len());
+        tracing::info!("admin={who} dismissed {told} report(s) on user id={id}");
+        Ok(told)
     }
 }

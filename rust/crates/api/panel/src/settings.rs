@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.384712
-+ Revised: 	2026/12/25 18:34:03.384712
++ Revised: 	2026/12/25 19:30:17.126190
 */
 
 //! `/admin/settings`: who may sign up, the guard's limits, the e-mail and the accounts' terms,
@@ -18,6 +18,7 @@ use renar_platform_database::Work;
 use renar_platform_database::panel::StoredSettings;
 use serde_json::Value;
 
+use crate::acting::Acting;
 use crate::html::{Frame, show_ok};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
@@ -128,12 +129,11 @@ fn explained(why: String) -> Stop {
     ApiError::Explained(StatusCode::UNPROCESSABLE_ENTITY, why).into()
 }
 
-/// What the form brings that isn't stored yet, in the form's order.
+/// What of these isn't stored yet, in their order.
 fn changes(
-    submitted: Submitted,
+    mut values: Vec<(&'static str, Value)>,
     stored: &StoredSettings,
 ) -> Result<Vec<(&'static str, Value)>, Stop> {
-    let mut values = submitted.0;
     for (name, checked) in [
         (HOSTS, checked_hosts as fn(&str, &[&str]) -> _),
         (ADDRESSES, checked_addresses),
@@ -148,37 +148,48 @@ fn changes(
     Ok(values)
 }
 
-async fn save(visit: Visit, admin: Admin) -> Shown {
-    let mut form = visit.form.quoting_all();
+async fn save(mut visit: Visit, admin: Admin) -> Shown {
+    let form = std::mem::replace(&mut visit.form, Fields::none());
+    let mut form = form.quoting_all();
     let submitted = Submitted::read(&mut form);
     Fields::finish(form)?;
-    let app = &visit.app;
-    let (mut work, stored) = hold(app).await?;
-    let changed = changes(submitted, &stored)?;
-    let is_confirmation_off = changed
-        .iter()
-        .any(|(name, value)| *name == CONFIRMATION && *value == Value::Bool(false));
-    let mut confirmed = 0;
-    if is_confirmation_off {
-        confirmed = work.confirm_all_addresses().await?;
+    visit.acting(&admin).change_settings(submitted.0).await?;
+    Ok(visit.go_to("/settings?saved=1"))
+}
+
+impl Acting<'_> {
+    /// Stores these settings of the site, which this server follows from its next request on. A list
+    /// is one text with commas. Numbers and texts are stored as they are: whoever calls this has
+    /// checked them.
+    ///
+    /// # Errors
+    ///
+    /// When a list has an entry that can't be used.
+    pub async fn change_settings(self, values: Vec<(&'static str, Value)>) -> Result<(), Stop> {
+        let (mut work, stored) = hold(self.app).await?;
+        let changed = changes(values, &stored)?;
+        let is_confirmation_off = changed
+            .iter()
+            .any(|(name, value)| *name == CONFIRMATION && *value == Value::Bool(false));
+        let mut confirmed = 0;
+        if is_confirmation_off {
+            confirmed = work.confirm_all_addresses().await?;
+        }
+        let new = changed
+            .iter()
+            .map(|(name, value)| ((*name).to_owned(), value.clone()));
+        work.store_settings(new.collect()).await?;
+        keep(self.app, work).await?;
+        let who = self.who;
+        if confirmed > 0 {
+            tracing::info!(
+                "admin={who} disabled email confirmation: bulk-confirmed {confirmed} accounts"
+            );
+        }
+        for (name, new) in changed {
+            let old = stored.get(name).unwrap_or(&Value::Null);
+            tracing::info!("admin={who} changed site setting {name}: {old} -> {new}");
+        }
+        Ok(())
     }
-    let new = changed
-        .iter()
-        .map(|(name, value)| ((*name).to_owned(), value.clone()));
-    work.store_settings(new.collect()).await?;
-    keep(app, work).await?;
-    let who = &admin.username;
-    if confirmed > 0 {
-        tracing::info!(
-            "admin={who} disabled email confirmation: bulk-confirmed {confirmed} accounts"
-        );
-    }
-    for (name, new) in changed {
-        let old = stored.get(name).unwrap_or(&Value::Null);
-        tracing::info!("admin={who} changed site setting {name}: {old} -> {new}");
-    }
-    let root = app.settings.admin.root();
-    Ok(renar_api_shared::see_other(&format!(
-        "{root}/settings?saved=1"
-    )))
 }

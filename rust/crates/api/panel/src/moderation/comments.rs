@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.443287
-+ Revised: 	2026/12/25 18:17:10.443287
++ Revised: 	2026/12/25 19:30:16.237719
 */
 
 //! `GET /admin/comments`: every comment, the most reported first, and what a moderator does with
@@ -12,7 +12,7 @@ use renar_api_shared::{Fields, Route, Whole};
 use renar_platform_database::panel::{FlaggedComment, PanelRole, Person};
 
 use super::Ruling;
-use super::contents::Judge;
+use super::contents::judge;
 use crate::html::{Frame, show_ok};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
@@ -95,27 +95,13 @@ fn judged(visit: &mut Visit) -> Result<(i64, Ruling, String), Stop> {
 /// `POST /admin/comments/{comment_id}/delete`
 async fn delete(mut visit: Visit, admin: Admin) -> Shown {
     let (id, ruling, list) = judged(&mut visit)?;
-    let judge = Judge {
-        app: &visit.app,
-        moderator: &admin.username,
-        ruling: &ruling,
-    };
-    let author = judge.remove_comment(id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} deleted comment id={id} author id={author}");
+    judge(&visit, &admin, &ruling).remove_comment(id).await?;
     Ok(visit.go_to(&list))
 }
 
 /// `POST /admin/comments/{comment_id}/dismiss-reports`
 async fn dismiss(mut visit: Visit, admin: Admin) -> Shown {
     let (id, ruling, list) = judged(&mut visit)?;
-    let judge = Judge {
-        app: &visit.app,
-        moderator: &admin.username,
-        ruling: &ruling,
-    };
-    let told = judge.clear_comment(id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} dismissed {told} report(s) on comment id={id}");
+    judge(&visit, &admin, &ruling).clear_comment(id).await?;
     Ok(visit.go_to(&list))
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:11.229985
-+ Revised: 	2026/12/25 18:17:11.229985
++ Revised: 	2026/12/25 19:30:16.446255
 */
 
 //! What people reported: reviews and profiles, the most reported first.
@@ -11,7 +11,7 @@ use renar_api_shared::Route;
 use renar_platform_database::panel::{FlaggedProfile, FlaggedReview, PanelRole};
 
 use super::Ruling;
-use super::contents::Judge;
+use super::contents::judge;
 use crate::html::{Back, Frame, show_ok};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
@@ -79,34 +79,20 @@ async fn profiles(visit: Visit, admin: Admin) -> Shown {
     })
 }
 
-const fn judge<'a>(visit: &'a Visit, admin: &'a Admin, ruling: &'a Ruling) -> Judge<'a> {
-    Judge {
-        app: &visit.app,
-        moderator: admin.username.as_str(),
-        ruling,
-    }
-}
-
 async fn delete(mut visit: Visit, admin: Admin) -> Shown {
     let (id, ruling) = numbered(&mut visit, "review_id", Ruling::read)?;
-    let author = judge(&visit, &admin, &ruling).remove_review(id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} deleted review id={id} author id={author}");
+    judge(&visit, &admin, &ruling).remove_review(id).await?;
     Ok(visit.go_to("/reported-reviews"))
 }
 
 async fn keep_review(mut visit: Visit, admin: Admin) -> Shown {
     let (id, ruling) = numbered(&mut visit, "review_id", Ruling::read)?;
-    let told = judge(&visit, &admin, &ruling).clear_review(id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} dismissed {told} report(s) on review id={id}");
+    judge(&visit, &admin, &ruling).clear_review(id).await?;
     Ok(visit.go_to("/reported-reviews"))
 }
 
 async fn keep_profile(mut visit: Visit, admin: Admin) -> Shown {
     let (id, ruling) = numbered(&mut visit, "user_id", Ruling::read)?;
-    let told = judge(&visit, &admin, &ruling).clear_profile(id).await?;
-    let who = &admin.username;
-    tracing::info!("admin={who} dismissed {told} report(s) on user id={id}");
+    judge(&visit, &admin, &ruling).clear_profile(id).await?;
     Ok(visit.go_to("/reported-users"))
 }

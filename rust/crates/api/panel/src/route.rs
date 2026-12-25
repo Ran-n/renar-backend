@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.521649
-+ Revised: 	2026/12/25 19:06:52.606895
++ Revised: 	2026/12/25 19:30:17.077167
 */
 
 //! How a request reaches a route of the panel: through the check of its role and its session.
@@ -20,6 +20,7 @@ use renar_api_shared::{ApiError, App, Asked, Call, Fields, Route, see_other};
 use renar_platform_database::Work;
 use renar_platform_database::panel::PanelRole;
 
+use crate::acting::Acting;
 use crate::pages::{admins_only, session_expired};
 use crate::roles::{acts_on_role_holder, may_open};
 use crate::session::{Admin, full_session, require_configured};
@@ -71,6 +72,14 @@ impl Visit {
     /// Sends the browser on to a page of the panel.
     pub fn go_to(&self, page: &str) -> Response {
         see_other(&format!("{}{page}", self.root()))
+    }
+
+    /// The admin as whoever does what this request asks for.
+    pub fn acting<'a>(&'a self, admin: &'a Admin) -> Acting<'a> {
+        Acting {
+            app: &self.app,
+            who: &admin.username,
+        }
     }
 
     /// The caller's address.
