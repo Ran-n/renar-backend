@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 13:56:21.327589
-Revised: 2026/12/25 18:44:14.252827
+Revised: 2026/12/25 22:07:21.201364
 
 Checks a running server against the recorded contract: sends the same cases to its address and reports every
 difference from the recorded files. Only the placeholders of rules.py are let through.
@@ -29,7 +29,6 @@ import cases
 import httpx
 import runner
 import store
-import unported
 
 _log = logging.getLogger("contract.check")
 _LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
@@ -58,14 +57,12 @@ def _check_area(client: httpx.Client, area: dict, folder: Path) -> tuple[set[str
     return ran, differing
 
 
-def _report(count: int, differing: dict[str, list[str]], waiting: int) -> None:
+def _report(count: int, differing: dict[str, list[str]]) -> None:
     for case, lines in differing.items():
         _log.warning("%s", case)
         for line in lines:
             _log.warning("    %s", line)
     _log.info("%d cases checked, %d differ", count, len(differing))
-    if waiting:
-        _log.info("%d more differ and are listed as not ported yet", waiting)
 
 
 def _require_reachable(client: httpx.Client) -> None:
@@ -88,7 +85,6 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--profile", choices=("main", "guarded"), default="main")
     parser.add_argument("--area", help="check only this area (a case file's name)")
     parser.add_argument("--recorded", type=Path, default=store.RECORDED, help="where the recorded files are")
-    parser.add_argument("--unported", type=Path, help="a list of what the server can't answer yet (unported.py)")
     parser.add_argument("--not-local", action="store_true", help="the address is elsewhere and is a throwaway server")
     return parser.parse_args()
 
@@ -108,20 +104,15 @@ def main() -> None:
     except cases.BadCase as exc:
         _log.error("not started: %s", exc)
         sys.exit(2)
-    listed = unported.read(args.unported, args.profile)
-    ran, differing = set(), {}
+    count, differing = 0, {}
     with httpx.Client(base_url=args.address.rstrip("/"), timeout=_TIMEOUT_S, follow_redirects=False) as client:
         _require_reachable(client)
         for area in areas:
-            if area["area"] in listed.areas:
-                _log.info("%s left out: %s", area["area"], listed.areas[area["area"]])
-                continue
             cases_run, found = _check_area(client, area, args.recorded / args.profile)
-            ran |= cases_run
+            count += len(cases_run)
             differing |= found
-    wrong = listed.left_after(ran, differing)
-    _report(len(ran), wrong, waiting=len(differing.keys() & listed.cases.keys()))
-    sys.exit(1 if wrong else 0)
+    _report(count, differing)
+    sys.exit(1 if differing else 0)
 
 
 if __name__ == "__main__":

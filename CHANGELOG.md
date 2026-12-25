@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 22:03:58.419291
++ Revised: 	2026/12/25 22:09:22.151959
 -->
 
 # Changelog
@@ -56,7 +56,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server has the rest of the operator's commands (`admin-*`, `user-*`, `tester-*`, `comment-*`, `review-*`, `profile-dismiss`, `decision-resend`, `invite-*`, `site-setting`, `site-premium`, `legal-notices-send`), with the options, words and exit codes of the Python ones. A password is typed unseen, piped or made, and never logged
 - `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
 - The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
-- `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute; `tests/contract/unported.json` lists what may still be missing, and a listed case that is right again fails the check
+- `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute
 - The Rust server can take a form with a large file straight to the disk, holding no more than a piece of it in memory, and let a banned account through where a route says so
 - The Rust server's account and statistics areas read an account's settings back from an export, by the rules a request is held to
 - The Rust server imports Renar's own exports and TV Time's and makes exports (`/import`, `/export`), with the same answer to the 30 recorded cases. Either server reads the other's exports
@@ -64,8 +64,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What interrupted imports and exports left on the disk is deleted when the Rust server starts
 - Tests of the Rust server send it archives made to do harm: ones that unpack to far more than they are, name a file twice or lead out of the archive, and a good one with each of its bytes changed
 - A test shows that the Rust server's clean-up keeps an export its owner asked for again meanwhile
+- GitHub checks the Rust server on Linux for pull requests and by hand: lint, tests, the shipped build and a clean stop
 
 ### Changed
+- The contract check has no list of what the Rust server can't answer yet: it answers every recorded request
 - The Rust server's badge shelf asks the same lookup as the social pages whether an account may be seen
 - The Rust server's routes can count an offence against an address and ban it, as its guard does
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it

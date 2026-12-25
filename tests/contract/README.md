@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 13:56:21.968407
-+ Revised: 	2026/12/25 18:54:35.184045
++ Revised: 	2026/12/25 22:07:21.240882
 -->
 
 # The contract: what the server answers, written down
@@ -31,7 +31,6 @@ tests/contract/
 ├── recorded/          the answers, one file a case (made by record.py; commit them)
 ├── coverage.md        every route and the cases that call it
 ├── uncovered.json     what no case reaches, and why (coverage.md prints it)
-├── unported.json      what the Rust server can't answer yet, and why (read by unported.py)
 ├── env.py             starts today's server safely       ├── hooks.py     test-only routes under /_contract/
 ├── catalogue.py       the made-up films, series, books   ├── fixtures.py  the files and long values cases send
 ├── cases.py  starting.py  runner.py   read and run scenarios
@@ -77,11 +76,6 @@ It runs the same scenarios against the address and prints, case by case, each pl
 recorded file: `response.json.items.0.title: recorded "x", got "y"`. Exit 0 when nothing differs. It empties the
 server before every scenario, so it only talks to an address on this PC unless `--not-local` is given. The checker
 needs only `httpx`.
-
-While a server is being written, `--unported tests/contract/unported.json` names what it can't answer yet, each with
-its reason: whole areas, which are left out, and single cases, which may differ. A listed case that answers as recorded
-fails the check, so take it out in the change that ports it. When both lists are empty, delete the file, `unported.py`,
-its test and the option.
 
 `rust/scripts/contract_check.py` checks every area of both profiles against the Rust server, several at once.
 

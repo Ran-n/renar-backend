@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 18:44:14.198012
-Revised: 2026/12/25 18:48:25.715051
+Revised: 2026/12/25 22:07:21.286471
 
 Checks the Rust server against the whole recorded contract (`tests/contract`), quickly: a contract server of its own
 for every area, several at once. `scripts/ci.sh` runs it.
@@ -11,10 +11,9 @@ for every area, several at once. `scripts/ci.sh` runs it.
     uv run python rust/scripts/contract_check.py rust/target/debug/renar-contract-server --at-once 2
 
 Each server chooses its own free port and works on a schema and a folder of its own, which it takes away when it is
-told to stop. Every one is stopped, also when a check fails or this script is interrupted. What isn't ported yet is
-listed in `tests/contract/unported.json`, and nowhere else.
+told to stop. Every one is stopped, also when a check fails or this script is interrupted.
 
-Exits 0 when nothing differs but what is listed there, else 1.
+Exits 0 when nothing differs, else 1.
 """
 
 import argparse
@@ -36,9 +35,7 @@ _log = logging.getLogger("contract_check")
 CONTRACT = Path(__file__).resolve().parents[2] / "tests" / "contract"
 sys.path.insert(0, str(CONTRACT))
 import cases  # noqa: E402  # the checker's own reader, beside the cases
-import unported  # noqa: E402
 
-_LISTED = CONTRACT / "unported.json"
 _READY = re.compile(r"answering on (http://\S+)")
 _START_S = 60
 _STOP_S = 30
@@ -52,14 +49,10 @@ class Job(NamedTuple):
 
 
 def _jobs() -> list[Job]:
-    """Every area that is ported, those with the most cases first: the last one to start should be a short one."""
+    """Every area, those with the most cases first: the last one to start should be a short one."""
     found = []
     for profile in ("main", "guarded"):
-        left_out = unported.read(_LISTED, profile).areas
         for area in cases.areas(profile, None):
-            if area["area"] in left_out:
-                _log.info("%s left out: %s", area["area"], left_out[area["area"]])
-                continue
             steps = sum(len(scenario["steps"]) for scenario in area["scenarios"])
             found.append((steps, Job(profile, area["area"])))
     return [job for _, job in sorted(found, reverse=True)]
@@ -111,7 +104,7 @@ def _serving(program: Path, profile: str) -> Iterator[str]:
 def _check(program: Path, job: Job) -> bool:
     """Check one area; whether all is well. Its report is shown whole, so those of others don't mix with it."""
     started = time.monotonic()
-    options = ["--profile", job.profile, "--area", job.area, "--unported", str(_LISTED)]
+    options = ["--profile", job.profile, "--area", job.area]
     try:
         with _serving(program, job.profile) as address:
             command = [sys.executable, str(CONTRACT / "check.py"), address, *options]

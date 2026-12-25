@@ -1,0 +1,63 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 22:05:14.438875
+#+ Revised: 	2026/12/25 22:05:14.438875
+# ------------------------------------------------------------------------------
+
+name: rust-server
+
+# What the maintainer's PC can't check of the Rust server: that it builds, passes its tests and stops as it should on
+# Linux, where it runs. A push to master is checked on that PC (scripts/ci.sh), and nothing here runs for it.
+on:
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust-server.yml"]
+  workflow_dispatch:
+  push:
+    branches: ["ci/**"]
+
+permissions:
+  contents: read  # checks only read the code
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust  # a throwaway server only this job can reach
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          persist-credentials: false
+      - name: the Rust toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
+        with:
+          workspaces: rust
+      - name: the tests' account, which owns its database and nothing else
+        run: |
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE reska LOGIN PASSWORD 'reska'"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE reska OWNER reska"
+          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE started OWNER reska"
+      - name: lint
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: rust
+      - name: tests
+        run: cargo test --workspace --locked --no-fail-fast
+        working-directory: rust
+      - name: the server as it is shipped
+        run: cargo build --release --locked --bin renar-server
+        working-directory: rust
+      - name: start and stop
+        run: >-
+          bash rust/scripts/stop_check.sh rust/target/release/renar-server
+          postgresql+psycopg://reska:reska@127.0.0.1:5432/started
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: renar-server-linux-x86_64
+          path: rust/target/release/renar-server
+          retention-days: 7

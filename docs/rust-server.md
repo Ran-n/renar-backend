@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 21:52:51.804024
++ Revised: 	2026/12/25 22:07:21.085118
 -->
 
 # The Rust server
@@ -193,8 +193,9 @@ cd rust && cargo build -p renar-contract-server && cd ..
 uv run python rust/scripts/contract_check.py rust/target/debug/renar-contract-server
 ```
 
-What isn't ported yet is left out there by `tests/contract/unported.json`, and nowhere else. A case listed in it that
-answers as recorded is an error too, so whoever ports it takes it out.
+GitHub checks on Linux what the dev PC can't (`.github/workflows/rust-server.yml`): lint, tests, the shipped build, and
+that it starts and stops as systemd has it (`rust/scripts/stop_check.sh`). It runs for pull requests, by hand and for
+branches named `ci/…`.
 
 The contract server logs `answering on http://…` when it is ready. It uses the tests' scratch
 database (`RENAR_TEST_DATABASE_URL`, else `reska` on this PC) in a schema of its

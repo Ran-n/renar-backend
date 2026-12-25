@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/25 18:48:25.752341
+#+ Revised: 	2026/12/25 22:07:21.161832
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -68,7 +68,7 @@ check "Rust format" cargo fmt --manifest-path rust/Cargo.toml --all --check
 stop_if_failed # seconds so far: the long run would only repeat the refusal
 check "Rust lint" cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
 check "Rust tests" cargo test --manifest-path rust/Cargo.toml --workspace --locked
-# The recorded contract, but for what tests/contract/unported.json lists.
+# The recorded contract: the Rust server answers what the Python one does.
 check "Rust contract server" cargo build --manifest-path rust/Cargo.toml -p renar-contract-server --locked
 stop_if_failed
 check "Rust contract" uv run --no-sync python rust/scripts/contract_check.py \
