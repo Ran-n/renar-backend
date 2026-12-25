@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.551043
-+ Revised: 	2026/12/25 14:35:55.551043
++ Revised: 	2026/12/25 18:51:24.893765
 */
 
 //! Logging, as the Python server does it: a skimmable console, a file with everything and one
@@ -57,9 +57,26 @@ pub fn start(level: LevelFilter, folder: &Path) -> Result<(), StartError> {
         let path = folder.join(name);
         DailyFile::open(&path).map_err(|error| StartError::File(path, error))
     };
+    let files = (open(LOG_FILE)?, open(ERRORS_FILE)?);
+    begin(Lines::new(level, files, paint()))
+}
+
+/// Starts logging to standard error only: for a command, because the files are the running
+/// server's, and two programs can't both start a new one at midnight.
+///
+/// # Errors
+///
+/// When logging was started before.
+pub fn start_on_console(level: LevelFilter) -> Result<(), StartError> {
+    begin(Lines::on_console(level, paint()))
+}
+
+fn paint() -> Paint {
     let colors = io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    let paint = if colors { Paint::Colors } else { Paint::Plain };
-    let lines = Lines::new(level, (open(LOG_FILE)?, open(ERRORS_FILE)?), paint);
+    if colors { Paint::Colors } else { Paint::Plain }
+}
+
+fn begin(lines: Lines) -> Result<(), StartError> {
     tracing::subscriber::set_global_default(tracing_subscriber::registry().with(lines))?;
     Ok(())
 }

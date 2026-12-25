@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.485280
-+ Revised: 	2026/12/25 14:35:55.485280
++ Revised: 	2026/12/25 18:51:24.934085
 */
 
 //! Takes what the server logs and writes it where it belongs.
@@ -20,12 +20,16 @@ use tracing_subscriber::layer::Context;
 use crate::access::{ACCESS, is_quiet, redacted};
 use crate::{DailyFile, Entry, Paint};
 
-/// Writes every entry to the console and the files.
+/// Writes every entry to the console and the files, if there are any.
 pub struct Lines {
     level: LevelFilter,
+    files: Option<Files>,
+    paint: Paint,
+}
+
+struct Files {
     everything: Mutex<DailyFile>,
     warnings: Mutex<DailyFile>,
-    paint: Paint,
 }
 
 /// The text of an event: its message, then any other field as `name=value`.
@@ -58,15 +62,36 @@ fn to_console(line: &str) {
     drop(io::stderr().lock().write_all(line.as_bytes()));
 }
 
+impl Files {
+    fn write(&self, (level, line): (Level, &str), now: DateTime<Utc>) {
+        write_to(&self.everything, line, now);
+        if level <= Level::WARN {
+            write_to(&self.warnings, line, now);
+        }
+    }
+}
+
 impl Lines {
     /// Writes `level` and up to `files`: the one for everything, and the one for warnings.
     #[must_use]
     pub fn new(level: LevelFilter, files: (DailyFile, DailyFile), paint: Paint) -> Self {
-        let (everything, warnings) = (Mutex::new(files.0), Mutex::new(files.1));
+        let files = Files {
+            everything: Mutex::new(files.0),
+            warnings: Mutex::new(files.1),
+        };
         Self {
             level,
-            everything,
-            warnings,
+            files: Some(files),
+            paint,
+        }
+    }
+
+    /// Writes `level` and up to the console only.
+    #[must_use]
+    pub const fn on_console(level: LevelFilter, paint: Paint) -> Self {
+        Self {
+            level,
+            files: None,
             paint,
         }
     }
@@ -86,10 +111,8 @@ impl<S: Subscriber> Layer<S> for Lines {
         let is_access = target == ACCESS;
         let message = if is_access { redacted(&text.0) } else { text.0 };
         let (entry, now) = (Entry::new(level, target, &message), Utc::now());
-        let line = entry.in_file(now);
-        write_to(&self.everything, &line, now);
-        if level <= Level::WARN {
-            write_to(&self.warnings, &line, now);
+        if let Some(files) = &self.files {
+            files.write((level, &entry.in_file(now)), now);
         }
         if !(is_access && is_quiet(&message)) {
             to_console(&entry.on_console(now, self.paint));
