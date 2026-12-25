@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 20:36:49.421184
++ Revised: 	2026/12/25 20:57:14.952288
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{ApiError, App, Text, aside};
 use renar_model_auth::{BCRYPT_MAX_BYTES, normalize_email, password_fits, username_key};
-use renar_model_guard::{LONGEST_NAME, Subject};
+use renar_model_guard::{Subject, is_nobodys};
 use renar_platform_database::{Account, Failure, Work};
 
 pub const TOO_MANY: &str = "Too many failed sign-in attempts. Please try again later.";
@@ -52,9 +52,8 @@ pub fn new_password() -> Text {
 /// The address wins: an old account may have someone else's address as its name, and must not
 /// catch that person's sign-ins.
 async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
-    // No stored value holds a NUL, and the database refuses to compare with one. A text too long
-    // to be anyone's isn't looked for: finding what else it could be spelt like takes long.
-    if name.contains('\0') || name.len() > LONGEST_NAME {
+    // No stored value holds a NUL, and the database refuses to compare with one.
+    if name.contains('\0') || is_nobodys(name) {
         return Ok(None);
     }
     match work.account_by_email(&normalize_email(name)).await? {
@@ -65,11 +64,16 @@ async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
 
 /// Checks a password away from the threads that answer requests. Without an account a hash is
 /// checked all the same, so the time it takes doesn't tell which accounts exist.
-async fn fits(app: &App, account: Option<&Account>, password: String) -> Result<bool, ApiError> {
-    let (app, hash) = (
-        app.clone(),
-        account.map(|account| account.password_hash.clone()),
-    );
+///
+/// # Errors
+///
+/// When the check ends early, which is a bug.
+pub async fn password_opens(
+    app: &App,
+    hash: Option<String>,
+    password: String,
+) -> Result<bool, ApiError> {
+    let app = app.clone();
     let check = move || {
         hash.map_or_else(
             || {
@@ -135,7 +139,10 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
         tracing::warn!("a sign-in from {ip} is refused, too many failed: {login:?}");
         account = None;
     }
-    let is_right = fits(app, account.as_ref(), password).await?;
+    let hash = account
+        .as_ref()
+        .map(|account| account.password_hash.clone());
+    let is_right = password_opens(app, hash, password).await?;
     let Some(account) = account.filter(|_| is_right) else {
         slow_down(app, &login.unwrap_or(typed)).await;
         return Err(WRONG);
@@ -148,16 +155,43 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
     Ok(account)
 }
 
-/// The account `seen` as it is now, held until the transaction ends. What a request read of it
-/// before it checked a password, a code or a picture may be out of date by the time it writes.
+/// An account as a request found it when it checked its password, or a session made with it.
+#[derive(Clone, Copy)]
+pub struct Seen<'a> {
+    /// Its id.
+    pub id: i32,
+    /// The hash of the password it had.
+    pub password_hash: &'a str,
+}
+
+impl<'a> From<&'a Account> for Seen<'a> {
+    fn from(account: &'a Account) -> Self {
+        Self {
+            id: account.id,
+            password_hash: &account.password_hash,
+        }
+    }
+}
+
+/// The account as it is now, held until the transaction ends. What a request read of it before it
+/// checked a password, a code or a picture may be out of date by the time it writes. None when it
+/// is gone, or has another password: whoever asks proved the old one.
 ///
 /// # Errors
 ///
-/// When it is gone, or has another password: whoever asks proved the old one.
-pub async fn hold(work: &mut Work, seen: &Account) -> Result<Account, ApiError> {
+/// When the database fails.
+pub async fn unchanged(work: &mut Work, seen: Seen<'_>) -> Result<Option<Account>, ApiError> {
     let now = work.lock_account(seen.id).await?;
-    now.filter(|now| now.password_hash == seen.password_hash)
-        .ok_or(WRONG)
+    Ok(now.filter(|now| now.password_hash == seen.password_hash))
+}
+
+/// The same, where such a change is answered like a wrong password.
+///
+/// # Errors
+///
+/// When it is gone or has another password, or the database fails.
+pub async fn hold(work: &mut Work, seen: &Account) -> Result<Account, ApiError> {
+    unchanged(work, seen.into()).await?.ok_or(WRONG)
 }
 
 /// Asks someone who is signed in for the password again: a stolen token must not give endless
@@ -175,7 +209,8 @@ pub async fn prove_password(
 ) -> Result<(), ApiError> {
     let subject = Subject::PasswordAgain(account.id);
     reserve(app, &subject, ip).map_err(|wait| ApiError::Throttled(TOO_MANY, wait))?;
-    if !fits(app, Some(account), password).await? {
+    let hash = Some(account.password_hash.clone());
+    if !password_opens(app, hash, password).await? {
         return Err(ApiError::Refused(refused, "Current password is incorrect"));
     }
     app.budgets.clear(&subject, ip);

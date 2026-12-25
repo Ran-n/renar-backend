@@ -1,31 +1,7 @@
 {
   "main": {
-    "areas": {
-      "admin": "waits for the panel",
-      "moderation": "waits for the panel",
-      "transfers": "waits for imports and exports"
-    },
-    "cases": {
-      "server/app-releases/upload": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-same-again": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-unsigned-for-another-phone": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-bad-version": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-unknown-platform": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-no-file": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-wrong-token": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-no-token-and-no-admin": "needs the panel's /admin/app-releases",
-      "server/app-releases/upload-no-token": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest-unsigned": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest-platform-without-release": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest-unknown-platform": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest-no-platform": "needs the panel's /admin/app-releases",
-      "server/app-releases/download": "needs the panel's /admin/app-releases",
-      "server/app-releases/download-missing": "needs the panel's /admin/app-releases",
-      "server/app-releases/download-not-a-number": "needs the panel's /admin/app-releases",
-      "server/app-releases/delete-with-the-token": "needs the panel's /admin/app-releases",
-      "server/app-releases/latest-after-delete": "needs the panel's /admin/app-releases"
-    }
+    "areas": {},
+    "cases": {}
   },
   "guarded": {
     "areas": {},

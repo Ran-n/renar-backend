@@ -1,0 +1,23 @@
+{% extends "subpage.html" %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">{{ username }} &middot; {{ label }}</h2>
+        <span class="pill">{{ rows.len() }} titles</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>Title</th><th>Year</th><th>Type</th><th>Status</th><th>Rating</th></tr>
+        </thead>
+        <tbody>{% for row in rows %}
+        <tr>
+          <td class="td-label">{{ row.title }}</td>
+          <td class="td-count">{% if let Some(year) = row.year %}{{ year }}{% else %}&mdash;{% endif %}</td>
+          <td><span class="type-pill">{{ crate::html::spaced(row.media_type) }}</span></td>
+          <td class="td-email">{{ crate::html::spaced(row.status) }}</td>
+          <td class="td-count">{% if let Some(rating) = row.rating %}{{ rating }}{% else %}&mdash;{% endif %}</td>
+        </tr>{% else %}<tr><td colspan="5" class="empty">No titles</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

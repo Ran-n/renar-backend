@@ -1,0 +1,203 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 18:37:36.439390
++ Revised: 	2026/12/25 18:37:36.439390
+*/
+
+//! Telling every account that wasn't told yet, after the answer to whoever asked for it.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+
+use chrono::{NaiveDate, Utc};
+use renar_api_shared::App;
+use renar_outside_mail::{Letter, MailStatus, Sender};
+use renar_platform_database::panel::{Person, UnmailedNotice};
+use renar_platform_database::{Failure, Notice};
+
+use super::message::Message;
+use super::{DATED, NOTICE};
+
+const KIND: &str = "legal_update";
+const BATCH: i64 = 200;
+
+/// What a run did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Outcome {
+    /// Accounts told, and those of them told in the app.
+    told: u32,
+    notified: u32,
+    mailed: u32,
+    failed: u32,
+    error: Option<&'static str>,
+}
+
+/// How the last run ended, and whether one is going on.
+#[derive(Default)]
+pub struct LastRun {
+    is_running: AtomicBool,
+    outcome: Mutex<Option<Outcome>>,
+}
+
+impl LastRun {
+    /// The same in words; nothing before the first.
+    pub fn told(&self) -> String {
+        let outcome = self.outcome.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(outcome) = outcome.as_ref() else {
+            return String::new();
+        };
+        let error = outcome.error.map(|error| format!(" {error}."));
+        format!(
+            "Last run: {} accounts told ({} in the app), {} e-mails sent, {} failed.{}",
+            outcome.told,
+            outcome.notified,
+            outcome.mailed,
+            outcome.failed,
+            error.unwrap_or_default()
+        )
+    }
+
+    fn end(&self, outcome: Outcome) {
+        tracing::warn!(
+            "legal notices: {} accounts told ({} in the app), {} e-mails sent, {} failed{}",
+            outcome.told,
+            outcome.notified,
+            outcome.mailed,
+            outcome.failed,
+            outcome
+                .error
+                .map(|error| format!("; {error}"))
+                .unwrap_or_default()
+        );
+        let mut last = self.outcome.lock().unwrap_or_else(PoisonError::into_inner);
+        *last = Some(outcome);
+    }
+}
+
+/// Writes down that one account is told, with its notification.
+async fn tell(
+    app: &App,
+    (person, applies_on): (&Person, NaiveDate),
+    outcome: &mut Outcome,
+) -> Result<(), Failure> {
+    let mut work = app.database.begin().await?;
+    if !work.note_legal_notice(person, (DATED, applies_on)).await? {
+        // Another run was first.
+        return Ok(());
+    }
+    if !person.banned {
+        let message = Message::new(&person.language, &person.username, applies_on);
+        let notice = Notice {
+            kind: KIND,
+            title: &message.title,
+            body: &message.body,
+            entry_id: None,
+            episode: None,
+        };
+        work.notify(person.id, &notice).await?;
+    }
+    work.commit().await?;
+    outcome.told += 1;
+    outcome.notified += u32::from(!person.banned);
+    Ok(())
+}
+
+async fn tell_all(app: &App, outcome: &mut Outcome) -> Result<(), Failure> {
+    let applies_on = Utc::now().date_naive() + NOTICE;
+    let mut last = 0;
+    loop {
+        let mut work = app.database.begin().await?;
+        let people = work.untold_after(last, (DATED, BATCH)).await?;
+        drop(work);
+        let Some(end) = people.last() else {
+            return Ok(());
+        };
+        last = end.id;
+        for person in &people {
+            tell(app, (person, applies_on), outcome).await?;
+        }
+    }
+}
+
+async fn mail(app: &App, due: &UnmailedNotice) -> MailStatus {
+    let person = &due.person;
+    let message = Message::new(&person.language, &person.username, due.applies_on);
+    let site = app.site();
+    let letter = Letter {
+        from: Sender {
+            name: site.email_sender_name.clone(),
+            address: site.email_sender_address.clone(),
+        },
+        to: person.email.clone(),
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+    };
+    app.mailer.send(letter).await
+}
+
+/// Sends the e-mails that are due, one row held at a time, so two runs never write to the same
+/// account.
+async fn mail_all(app: &App, outcome: &mut Outcome) -> Result<(), Failure> {
+    let mut last = 0;
+    loop {
+        let mut work = app.database.begin().await?;
+        let Some(due) = work.hold_unmailed_after(last, DATED).await? else {
+            return Ok(());
+        };
+        last = due.person.id;
+        if mail(app, &due).await == MailStatus::Sent {
+            work.note_legal_mail(last, DATED).await?;
+            work.commit().await?;
+            outcome.mailed += 1;
+        } else {
+            outcome.failed += 1;
+            tracing::warn!("legal notice e-mail to user id={last} not sent; next run tries again");
+        }
+    }
+}
+
+async fn run(app: &App, outcome: &mut Outcome) -> Result<(), Failure> {
+    tell_all(app, outcome).await?;
+    mail_all(app, outcome).await
+}
+
+/// Starts a run, unless one is going on.
+pub fn start(app: &App) {
+    let runner = app.clone();
+    app.later(async move {
+        let last = runner.memory::<LastRun>();
+        let mut outcome = Outcome::default();
+        if last.is_running.swap(true, Ordering::SeqCst) {
+            outcome.error = Some("a send is already running");
+            return last.end(outcome);
+        }
+        if let Err(failure) = run(&runner, &mut outcome).await {
+            tracing::error!("legal notices: the run failed: {failure}");
+            outcome.error = Some("the run failed; see the server log");
+        }
+        last.is_running.store(false, Ordering::SeqCst);
+        last.end(outcome);
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_is_told_in_words() {
+        let last = LastRun::default();
+        assert_eq!(last.told(), "");
+        last.end(Outcome {
+            told: 3,
+            notified: 2,
+            mailed: 1,
+            failed: 1,
+            error: Some("a send is already running"),
+        });
+        let told = "Last run: 3 accounts told (2 in the app), 1 e-mails sent, 1 failed. \
+            a send is already running.";
+        assert_eq!(last.told(), told);
+    }
+}

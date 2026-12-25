@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.338740
-+ Revised: 	2026/12/25 14:35:52.338740
++ Revised: 	2026/12/25 18:17:07.252779
 */
 
 //! The challenge a right password gets when a step is still missing: a token for that step only, good for ten minutes.
@@ -75,8 +75,14 @@ pub struct Claimed {
 /// every challenge made before stops working.
 #[must_use]
 pub fn fingerprint(password_hash: &str, authenticator_version: i32, key: &str) -> String {
-    let parts = [password_hash, &authenticator_version.to_string(), key].join("\0");
-    let mut digest = blake3::hash(parts.as_bytes()).to_hex().to_string();
+    digest(&[password_hash, &authenticator_version.to_string(), key])
+}
+
+/// A short digest of several texts.
+pub(crate) fn digest(parts: &[&str]) -> String {
+    let mut digest = blake3::hash(parts.join("\0").as_bytes())
+        .to_hex()
+        .to_string();
     digest.truncate(FINGERPRINT_CHARS);
     digest
 }

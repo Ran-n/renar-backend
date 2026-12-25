@@ -1,0 +1,112 @@
+    :root {
+      color-scheme: dark;
+      --bg: #282828;
+      --surface: #3c3836;
+      --surface-hi: #433e3b;
+      --border: #665c54;
+      --border-sub: #504945;
+      --text: #ebdbb2;
+      --text-2: #d5c4a1;
+      --text-3: #bdae93;
+      --accent: #fabd2f;
+      --orange: #feb67c;
+      --red: #ffaa9e;
+      --green: #c3c640;
+      --blue: #b4d2c6;
+      --purple: #eebfcc;
+      --off: #a89984;
+    }
+    @media (prefers-color-scheme: light) {
+    :root {
+      color-scheme: light;
+      --bg: #fbf1c7;
+      --surface: #f9f5d7;
+      --surface-hi: #ebdbb2;
+      --border: #a89984;
+      --border-sub: #ebdbb2;
+      --text: #282828;
+      --text-2: #3c3836;
+      --text-3: #504945;
+      --accent: #7a4d00;
+      --orange: #8f2f02;
+      --red: #9d0006;
+      --green: #565300;
+      --blue: #055061;
+      --purple: #7a3560;
+      --off: #7c6f64;
+    }
+    }
+    :root {
+      --accent-bg: color-mix(in srgb, var(--accent) 8%, transparent);
+      --accent-bg-hi: color-mix(in srgb, var(--accent) 12%, transparent);
+      --accent-line: color-mix(in srgb, var(--accent) 40%, transparent);
+      --orange-bg: color-mix(in srgb, var(--orange) 8%, transparent);
+      --orange-bg-hi: color-mix(in srgb, var(--orange) 12%, transparent);
+      --orange-line: color-mix(in srgb, var(--orange) 40%, transparent);
+      --red-bg: color-mix(in srgb, var(--red) 8%, transparent);
+      --red-bg-hi: color-mix(in srgb, var(--red) 12%, transparent);
+      --red-line: color-mix(in srgb, var(--red) 40%, transparent);
+      --green-bg: color-mix(in srgb, var(--green) 8%, transparent);
+      --green-bg-hi: color-mix(in srgb, var(--green) 12%, transparent);
+      --green-line: color-mix(in srgb, var(--green) 40%, transparent);
+      --blue-bg: color-mix(in srgb, var(--blue) 8%, transparent);
+      --blue-bg-hi: color-mix(in srgb, var(--blue) 12%, transparent);
+      --blue-line: color-mix(in srgb, var(--blue) 40%, transparent);
+      --purple-bg: color-mix(in srgb, var(--purple) 8%, transparent);
+      --purple-bg-hi: color-mix(in srgb, var(--purple) 12%, transparent);
+      --purple-line: color-mix(in srgb, var(--purple) 40%, transparent);
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .topbar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      height: 54px; padding: 0 2rem;
+      display: flex; align-items: center; gap: .875rem;
+    }
+    .logo {
+      width: 30px; height: 30px;
+      background: linear-gradient(135deg, var(--accent), var(--orange));
+      border-radius: 8px;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 15px; flex-shrink: 0;
+    }
+    .logo svg { width: 16px; height: 16px; stroke: var(--bg); }
+    /* the renar mark: the icon's dark tile instead of the gradient one, and
+       no CSS stroke (it would outline the filled spiral; the rings keep the
+       stroke attribute they carry themselves) */
+    .logo.mark { background: #17191a; }  /* the app icon's own tile, in both schemes */
+    .logo.mark svg { width: 30px; height: 30px; stroke: none; }
+    .brand { display: flex; flex-direction: column; gap: 1px; }
+    .brand-name {
+      font-size: .85rem; font-weight: 600; color: var(--text);
+      letter-spacing: -.01em; line-height: 1;
+    }
+    .brand-sub { font-size: .68rem; color: var(--text-2); line-height: 1; }
+    .topbar-fill { flex: 1; }
+    .admin-pill {
+      font-size: .68rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase;
+      color: var(--text-2); background: var(--border-sub); border: 1px solid var(--border);
+      border-radius: 5px; padding: 3px 9px; text-decoration: none;
+      transition: color .15s, border-color .15s;
+    }
+    .admin-pill:hover { color: var(--text); border-color: var(--text-3); }
+    .logout-form { display: contents; }
+    .logout-form button { cursor: pointer; font-family: inherit; margin-left: .5rem; }
+    .topbar-brand-link {
+      display: flex; align-items: center; gap: .875rem;
+      text-decoration: none; color: inherit;
+      align-self: stretch; padding: 0 .5rem 0 0;
+      transition: opacity .15s;
+    }
+    .topbar-brand-link:hover { opacity: .75; }

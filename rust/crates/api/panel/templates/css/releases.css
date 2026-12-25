@@ -1,0 +1,4 @@
+    .pill-latest { background: var(--green-bg); color: var(--green); margin-left: .4rem; }
+    .pill-unsigned { background: var(--orange-bg); color: var(--orange); margin-left: .4rem; }
+    .td-hash { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .76rem; color: var(--text-2); }
+    .td-notes { color: var(--text-2); font-size: .82rem; max-width: 420px; white-space: pre-wrap; }

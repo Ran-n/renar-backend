@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 14:35:57.178035
-Revised: 2026/12/25 16:38:28.375965
+Revised: 2026/12/25 18:17:08.077495
 
 Writes contract/vectors: values made by the Python server's code, which the Rust crates' tests must accept and
 make again. ``uv run python rust/scripts/vectors.py``.
@@ -126,6 +126,20 @@ def _tokens() -> dict:
     return {"key": SIGNING_VALUE, "now": _NOW, "access": access, "cases": cases}
 
 
+def _panel_sessions() -> dict:
+    """Sessions of the admin panel, by the code that signs its cookie."""
+    from renar_backend.users import admin_session
+
+    account = {"role": "admin", "version": 3, "password_hash": "a made-up hash"}
+    cred = admin_session._fingerprint(account["role"], str(account["version"]), account["password_hash"], SIGNING_VALUE)
+    stages = [("full", None), ("full", 7), ("code", None), ("enrol", None)]
+    cases = []
+    for stage, device in stages:
+        claims = {"sub": "acct:42", "cred": cred, "stage": stage} | ({} if device is None else {"dev": device})
+        cases.append({"stage": stage, "device": device, "parts": admin_session._encode(claims, _NOW).split(".")})
+    return {"key": SIGNING_VALUE, "now": int(_NOW), "account": account, "cases": cases}
+
+
 def _passwords() -> list[dict]:
     from renar_backend.users.auth import hash_password, verify_password
 
@@ -201,6 +215,7 @@ def main() -> None:
         # The modules read their settings when they are imported; no database is reached.
         os.environ.update(python_env("postgresql+psycopg://nobody@127.0.0.1:1/none", Path(folder)))
         _write("tokens", _tokens())
+        _write("panel_sessions", _panel_sessions())
         _write("passwords", _passwords())
         _write("names", _names())
         _write("secrets", _secrets())

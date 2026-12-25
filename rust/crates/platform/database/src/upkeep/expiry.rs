@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.627357
-+ Revised: 	2026/12/25 18:30:31.627357
++ Revised: 	2026/12/25 20:16:44.482246
 */
 
 //! What is kept only for a time: accounts nobody confirmed or whose owner left, the names of
@@ -45,16 +45,6 @@ impl Leaving {
     }
 }
 
-/// An export whose time is over, by the reader's plan: a finished one since it was, a failed one
-/// since it was asked for.
-macro_rules! expired_export {
-    () => {
-        "finished AND CASE WHEN error IS NULL THEN completed_at ELSE queued_at END
-            <= now() - make_interval(days => CASE WHEN premium_until > now() THEN 1 ELSE 7 END)
-        AND users.id = user_id"
-    };
-}
-
 impl Work {
     /// The accounts whose time is over.
     ///
@@ -77,35 +67,6 @@ impl Work {
         let ((_, hold), before) = why.queries();
         let hold = sqlx::query_scalar::<_, i32>(hold).bind(before).bind(id);
         Ok(hold.fetch_optional(&mut *self.0).await?.is_some())
-    }
-
-    /// Whose exports are to go.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn expired_exports(&mut self) -> Result<Vec<i32>> {
-        let list = concat!(
-            "SELECT user_id FROM export_jobs, users WHERE ",
-            expired_export!(),
-            " ORDER BY user_id"
-        );
-        Ok(sqlx::query_scalar(list).fetch_all(&mut *self.0).await?)
-    }
-
-    /// Deletes the row of an export if it still is to go: its owner may have asked for a new one
-    /// since it was listed. While this transaction lasts nobody can, so the file goes in it.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn drop_expired_export(&mut self, user: i32) -> Result<bool> {
-        let delete = concat!(
-            "DELETE FROM export_jobs USING users WHERE user_id = $1 AND ",
-            expired_export!()
-        );
-        let done = sqlx::query(delete).bind(user).execute(&mut *self.0).await?;
-        Ok(done.rows_affected() == 1)
     }
 }
 

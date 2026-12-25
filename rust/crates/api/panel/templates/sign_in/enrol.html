@@ -1,0 +1,17 @@
+{% extends "sign_in/base.html" %}
+{% block title %}Set up your authenticator{% endblock %}
+{% block css %}{% include "css/enrol.css" %}{% endblock %}
+{% block body %}<form class="login-card" method="post" action="{{ root }}/enrol">
+      <h1>Set up your authenticator</h1>
+      {% include "sign_in/problem.html" %}
+      <p class="hint">Scan this with an authenticator app (Aegis, Google Authenticator, 1Password, …)
+        for <strong>{{ username }}</strong>, then type the code it shows.</p>
+      <div class="qr">{{ qr|safe }}</div>
+      <p class="hint">Can't scan? Type this key instead:</p>
+      <div class="secret">{{ secret }}</div>
+      <label>Authenticator code
+        <input name="code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9 ]{6,7}"
+               maxlength="7" required autofocus>
+      </label>
+      <button class="login-btn" type="submit">Confirm</button>
+    </form>{% endblock %}

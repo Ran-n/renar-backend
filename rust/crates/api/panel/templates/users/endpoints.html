@@ -1,0 +1,3 @@
+{% extends "subpage.html" %}
+{% import "parts/charts.html" as charts %}
+{% block body %}<div class="detail-head"><div class="detail-id"><div class="detail-name">{{ username }}</div><div class="detail-meta">Full requests-by-endpoint breakdown</div></div></div>{% call charts::endpoints(chart) %}{% endcall %}{% endblock %}

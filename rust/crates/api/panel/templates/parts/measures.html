@@ -1,0 +1,9 @@
+{# The reason of a moderation decision and the facts, for the forms that take one. #}
+{% macro options() %}{% for reason in crate::moderation::BREACHES %}<option value="{{ reason.name() }}">{{ crate::moderation::reason_label(*reason) }}</option>{% endfor %}{% endmacro %}
+{% macro facts(label) %}<input class="action-input" type="text" name="details" maxlength="1000" aria-label="{{ label }}" placeholder="{{ label }} (optional)">{% endmacro %}
+{# For what always is a measure. #}
+{% macro required() %}<select class="action-input" name="reason" aria-label="Reason" required><option value="" disabled selected>Reason&hellip;</option>{% call options() %}{% endcall %}</select>{% call facts("Facts for the user") %}{% endcall %}{% endmacro %}
+{# For what can be routine work too. It isn't `required`: an empty first option would count as none. #}
+{% macro optional() %}<select class="action-input" name="reason" aria-label="Reason"><option value="">Not a moderation measure</option>{% call options() %}{% endcall %}</select>{% call facts("Facts for the user") %}{% endcall %}{% endmacro %}
+{# For reports that found nothing. #}
+{% macro dismissal() %}<input type="hidden" name="reason" value="no_breach">{% call facts("Why it breaks no rule") %}{% endcall %}{% endmacro %}

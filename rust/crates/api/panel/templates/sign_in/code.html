@@ -1,0 +1,16 @@
+{% extends "sign_in/base.html" %}
+{% block title %}Authenticator code{% endblock %}
+{% block css %}{% include "css/code.css" %}{% endblock %}
+{% block body %}<form class="login-card" method="post" action="{{ root }}/login/code">
+      <h1>Authenticator code</h1>
+      {% include "sign_in/problem.html" %}
+      <p class="hint">Type the code your authenticator app shows for <strong>{{ username }}</strong>,
+        or one of your recovery codes.</p>
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>Code
+        <input class="code-input" name="code" autocomplete="one-time-code" maxlength="14" required autofocus
+               spellcheck="false" autocapitalize="off">
+      </label>
+      <button class="login-btn" type="submit">Sign in</button>
+      <button class="link-btn" type="submit" formaction="{{ root }}/logout" formnovalidate>Sign in as someone else</button>
+    </form>{% endblock %}

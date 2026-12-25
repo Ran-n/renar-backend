@@ -1,0 +1,32 @@
+{% extends "subpage.html" %}
+{% import "parts/measures.html" as measures %}
+{% import "parts/reports.html" as reports %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Reported reviews</h2>
+        <span class="pill">{{ reviews.len() }} reported</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Author</th><th>Title</th><th>Review</th><th>Reports</th><th>Latest reasons</th><th>Posted</th><th></th></tr></thead>
+        <tbody>{% for review in reviews %}
+        <tr>
+          <td class="td-label"><a class="td-link" href="{{ frame.root }}/users/{{ review.user_id }}">{{ review.username }}</a></td>
+          <td class="td-email">{{ review.title }}</td>
+          <td><div class="td-text">{{ review.text }}</div></td>
+          <td class="td-count">{% call reports::count(review.reports) %}{% endcall %}</td>
+          <td><div class="td-text">{% call reports::reasons(review.reasons) %}{% endcall %}</div></td>
+          <td class="td-ts">{{ crate::html::stamp(review.created_at) }}</td>
+          <td><div class="td-actions">{% if !(is_moderator && review.has_role) %}<form method="post" action="{{ frame.root }}/reported-reviews/{{ review.id }}/delete" onsubmit="{{ crate::html::confirm("Delete this review by []? They get an e-mail with the reason.", review.username) }}" style="display:contents">
+              {% call measures::required() %}{% endcall %}
+              <button class="btn-sm btn-purge" type="submit">Delete</button>
+            </form>
+            <form method="post" action="{{ frame.root }}/reported-reviews/{{ review.id }}/dismiss" style="display:contents">
+              {% call measures::dismissal() %}{% endcall %}
+              <button class="btn-sm" type="submit">Dismiss reports</button>
+            </form>{% endif %}</div></td>
+        </tr>{% else %}<tr><td colspan="7" class="empty">No reported reviews</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

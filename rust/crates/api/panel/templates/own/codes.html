@@ -1,0 +1,16 @@
+{% extends "document.html" %}
+{% import "parts/cards.html" as cards %}
+{% block css %}{% include "css/cards.css" %}{% include "css/codes.css" %}{% endblock %}
+{% block body %}<div class="pu-stack">{% call cards::card("Recovery codes", "shown once") %}<p class="pu-lead">Save these {{ codes.len() }} codes somewhere safe</p>
+      <p>If you lose your authenticator, each code signs you in once in its place. This is the only time they
+        are shown: a password manager is the best place for them.</p>
+      <ol class="rc-codes">{% for code in codes %}<li><span class="rc-n">{{ loop.index }}</span><span>{{ code }}</span></li>{% endfor %}</ol>
+      <div class="pu-actions">
+        <button class="pu-btn-ghost" type="button" id="rc-copy">Copy all</button>
+        {% if can_save %}<button class="pu-btn-ghost" type="button" id="rc-download">Download .txt</button>
+        <button class="pu-btn-ghost" type="button" id="rc-print">Print</button>{% endif %}
+        <span class="rc-status" aria-live="polite"></span>
+      </div>
+      <label class="rc-ack"><input type="checkbox"> I have saved them somewhere safe</label>
+      <div class="pu-actions"><a class="pu-btn rc-done" href="{{ frame.root }}">I saved them</a></div>{% endcall %}</div>{% endblock %}
+{% block script %}<script>{% include "js/codes.js" %}</script>{% endblock %}

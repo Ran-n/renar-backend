@@ -1,0 +1,28 @@
+{% extends "subpage.html" %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Moderation decisions</h2>
+        <span class="pill">{{ total }} kept</span>
+        <span class="pill">deleted 6 months after the measure ends</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>When</th><th>Decision</th><th>User</th><th>Reason</th><th>Note</th><th>Content</th><th>Report</th><th>E-mail</th><th>Reporters told</th><th>Ended</th><th>By</th></tr></thead>
+        <tbody>{% for row in rows %}{% let made = row.decision %}
+        <tr>
+          <td class="td-ts">{{ crate::html::stamp(made.created_at) }}</td>
+          <td class="td-label">{{ row.action }}</td>
+          <td>{% if let Some(id) = made.user_id %}<a class="td-link" href="{{ frame.root }}/users/{{ id }}">{{ made.username }}</a>{% else %}{{ made.username }} <span style="color:var(--text-2)">(deleted)</span>{% endif %}</td>
+          <td class="td-email">{{ row.reason }}</td>
+          <td><div class="td-text">{% if let Some(note) = made.note %}{{ note }}{% else %}&mdash;{% endif %}</div></td>
+          <td><div class="td-text">{% if let Some(text) = made.content_excerpt %}{{ text }}{% else %}&mdash;{% endif %}</div></td>
+          <td class="td-count">{% if made.from_report %}yes{% else %}no{% endif %}</td>
+          <td><div class="td-actions"><span style="color:{{ row.mail.1 }};font-weight:600">{{ row.mail.0 }}</span>{% if row.can_resend %}<form method="post" action="{{ frame.root }}/decisions/{{ made.id }}/resend" style="display:contents"><button class="btn-sm" type="submit">Send again</button></form>{% endif %}</div></td>
+          <td class="td-count">{{ made.reporters_notified }}</td>
+          <td class="td-ts">{% if let Some(at) = made.measure_ended_at %}{{ crate::html::stamp(at) }}{% else %}in force{% endif %}</td>
+          <td class="td-email">{{ made.moderator }}</td>
+        </tr>{% else %}<tr><td colspan="11" class="empty">No decisions yet</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

@@ -1,0 +1,2 @@
+{# A box drawn as a switch. #}
+{% macro of_form(label, is_on) %}<label class="switch"><input type="checkbox" aria-label="{{ label }}" {% if is_on %}checked {% endif %}onchange="this.form.requestSubmit()"><span class="switch-slider"></span></label>{% endmacro %}

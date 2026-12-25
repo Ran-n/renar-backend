@@ -1,0 +1,17 @@
+{% extends "document.html" %}
+{% import "parts/cards.html" as cards %}
+{% block css %}{% include "css/cards.css" %}{% include "css/devices.css" %}{% endblock %}
+{% block body %}<div class="pu-stack">{% call cards::card("Paired phones", count) %}{% call cards::problem(problem) %}{% endcall %}{% if phones.is_empty() %}<div class="pu-empty"><div class="pu-empty-icon" aria-hidden="true">&#x1F4F1;</div>
+          <p class="pu-lead">No phone is paired with your account.</p>
+          <p>A paired phone opens this panel in the renar admin app without your password.</p></div>{% else %}<div class="pu-list">{% for phone in phones %}<div class="pu-item"><div><div class="pu-item-name">{{ phone.name }}</div>
+          <div class="pu-item-meta">paired {{ crate::html::stamp(phone.created_at) }} &middot; last used {{ crate::html::some_stamp(phone.last_used_at.as_ref()) }}</div>
+          </div><form method="post" action="{{ frame.root }}/devices/{{ phone.id }}/remove">
+          <button class="pu-btn-danger" type="submit">Remove</button></form></div>{% endfor %}</div>{% endif %}{% endcall %}{% call cards::card("Pair a phone", "") %}{% if is_full %}<p>You have {{ most }} phones, the most one account can pair. Remove one first.</p>{% else %}<ol class="pu-steps">
+          <li>Install the renar admin app on the phone.</li>
+          <li>Type a code from your authenticator here.</li>
+          <li>Scan the QR code this shows with the app within 5 minutes.</li>
+        </ol>
+        <form class="pu-row" method="post" action="{{ frame.root }}/devices/pair-code">
+          {% call cards::code_field() %}{% endcall %}
+          <button class="pu-btn" type="submit">Pair a phone</button>
+        </form>{% endif %}{% endcall %}</div>{% endblock %}

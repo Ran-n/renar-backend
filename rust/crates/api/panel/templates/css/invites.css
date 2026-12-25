@@ -1,0 +1,113 @@
+    .status-pill {
+      display: inline-flex; align-items: center; gap: .3rem;
+      font-size: .68rem; font-weight: 600; letter-spacing: .02em;
+      border-radius: 9999px; padding: 2px 9px; white-space: nowrap;
+    }
+    /* Two pills (a code both time-expired and use-exhausted) sit side by
+       side in the same cell, no extra row height. */
+    .status-pills { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: nowrap; }
+    .code-cell { display: flex; align-items: center; gap: .5rem; font-family: monospace; }
+    .btn-copy {
+      background: transparent; border: 1px solid var(--border); color: var(--text-3);
+      border-radius: 6px; padding: 1px 8px; font-size: .68rem; font-family: inherit;
+    }
+    .btn-copy:hover { color: var(--text-2); border-color: var(--text-3); }
+    .uses-cell { display: flex; align-items: center; gap: .5rem; }
+    .uses-track { background: var(--border-sub); border-radius: 5px; height: 6px; width: 60px; overflow: hidden; }
+    .uses-fill { height: 100%; border-radius: 5px; }
+
+    /* Generate-invite card */
+    .gen-card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 14px; padding: 1.5rem; margin-bottom: 1.25rem;
+    }
+    .gen-head { display: flex; align-items: flex-start; gap: .9rem; margin-bottom: 1.4rem; }
+    .gen-icon {
+      width: 42px; height: 42px; border-radius: 11px; flex-shrink: 0;
+      background: var(--accent-bg); color: var(--accent);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .gen-icon svg { width: 22px; height: 22px; }
+    .gen-title { font-size: 1rem; font-weight: 700; color: var(--text); letter-spacing: -.01em; }
+    .gen-sub { font-size: .78rem; color: var(--text-2); margin-top: .15rem; line-height: 1.4; }
+
+    .gen-field { margin-bottom: 1.1rem; }
+    .gen-label {
+      display: block; font-size: .7rem; font-weight: 600; color: var(--text-2);
+      text-transform: uppercase; letter-spacing: .05em; margin-bottom: .55rem;
+    }
+    .chip-group { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+    .chip {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text-2);
+      border-radius: 9999px; padding: .4rem 1rem; font-size: .8rem; font-weight: 500;
+      font-family: inherit; cursor: pointer; transition: all .12s;
+    }
+    .chip:hover { border-color: var(--text-3); color: var(--text); }
+    .chip.active {
+      background: var(--accent-bg); border-color: var(--accent); color: var(--accent); font-weight: 600;
+    }
+    .gen-custom-input {
+      background: var(--bg); border: 1px solid var(--accent); color: var(--text);
+      border-radius: 8px; padding: .45rem .7rem; font-size: .85rem; font-family: inherit;
+      margin-top: .6rem; width: 100%; max-width: 260px;
+    }
+    .gen-custom-input:focus { outline: none; box-shadow: 0 0 0 2px var(--accent-bg-hi); }
+    .gen-custom-input[hidden] { display: none; }
+
+    .gen-submit {
+      display: inline-flex; align-items: center; gap: .5rem;
+      background: var(--accent); border: 1px solid var(--accent); color: var(--bg);
+      border-radius: 9px; padding: .6rem 1.4rem; font-size: .85rem; font-weight: 700;
+      font-family: inherit; cursor: pointer; margin-top: .3rem;
+    }
+    .gen-submit:hover { filter: brightness(1.08); }
+    .gen-submit svg { width: 16px; height: 16px; }
+
+    .just-generated {
+      display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;
+      background: var(--green-bg); border: 1px solid var(--green-line);
+      border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.25rem;
+    }
+    .just-generated-label {
+      font-size: .72rem; color: var(--green); font-weight: 600;
+      text-transform: uppercase; letter-spacing: .05em;
+    }
+    .just-generated-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.15rem; font-weight: 600; color: var(--text); letter-spacing: .02em;
+    }
+    .just-generated { transition: opacity .4s ease; }
+
+    /* Search + status filter toolbar above the table */
+    .invites-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; gap: .6rem;
+      padding: 0 1.25rem 1rem;
+    }
+    .invites-search {
+      background: var(--bg); border: 1px solid var(--border); color: var(--text);
+      border-radius: 8px; padding: .45rem .7rem; font-size: .85rem; font-family: inherit;
+      min-width: 220px; flex: 1 1 220px; max-width: 320px;
+    }
+    .invites-search:focus { outline: none; border-color: var(--accent); }
+    .filter-group { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+    /* Restore-expiry per-row popover: <summary> gets a native disclosure
+       marker by default (a triangle) — strip it so it reads the same as
+       the plain <button> "Restore" used for revoked codes. */
+    .restore-expiry { position: relative; display: inline-block; }
+    .restore-expiry summary {
+      list-style: none; cursor: pointer;
+    }
+    .restore-expiry summary::-webkit-details-marker { display: none; }
+    .restore-expiry summary::marker { content: ""; }
+    .restore-expiry-panel {
+      /* position:fixed (top/left set by JS, see positionRestorePanel) so it
+         escapes the table wrapper's overflow-x:auto clipping instead of
+         getting cut off, which position:absolute doesn't. */
+      position: fixed; z-index: 1000;
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: .9rem; min-width: 240px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.25);
+    }
+    .expiry-picker-form .chip-group { margin-bottom: .7rem; }
+    .expiry-picker-form .gen-custom-input { margin-bottom: .7rem; }

@@ -1,0 +1,3 @@
+{# How often something was reported, and why. #}
+{% macro count(reports) %}<span style="color:var(--red);font-weight:600">&#x2691; {{ reports }}</span>{% endmacro %}
+{% macro reasons(given) %}{% for reason in given.iter() %}{% if !loop.first %}<br>{% endif %}{{ reason }}{% else %}&mdash;{% endfor %}{% endmacro %}

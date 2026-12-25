@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.409161
-+ Revised: 	2026/12/25 20:36:58.079854
++ Revised: 	2026/12/25 20:57:16.956155
 */
 
 //! The guard at the server's door: who a request comes from, how often it may ask, which paths
@@ -20,7 +20,7 @@ mod proxy;
 mod window;
 
 pub use bait::{ROBOTS_TXT, is_honeypot};
-pub use budget::{Budgets, Guess, LONGEST_NAME, Subject};
+pub use budget::{Budgets, Guess, Subject, is_nobodys};
 pub use client::{Origin, forwarded_client, is_address};
 pub use door::{Banning, Barred, Door, Pass, Visit};
 pub use limits::Limits;

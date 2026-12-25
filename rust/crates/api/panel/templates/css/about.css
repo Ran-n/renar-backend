@@ -1,0 +1,15 @@
+    .about-body { padding: 1rem 1.5rem; display: grid; gap: .55rem; }
+    .about-app { display: flex; align-items: center; gap: .8rem; margin-bottom: .25rem; }
+    .about-lead { margin: 0; color: var(--text-2); }
+    .about-card a { color: var(--accent); }
+    .about-card a.about-company { color: var(--text); }
+    .about-row { display: flex; gap: .75rem; flex-wrap: wrap; }
+    .about-label { min-width: 6rem; color: var(--text-3); font-size: .8rem; text-transform: uppercase;
+                   letter-spacing: .06em; padding-top: .1rem; }
+    .about-company { display: flex; align-items: center; gap: .8rem; color: var(--text);
+                     text-decoration: none; margin: .35rem 0; }
+    .about-sub { color: var(--text-3); font-size: .82rem; }
+    .about-card details summary { cursor: pointer; color: var(--text-2); margin-top: .35rem; }
+    .about-card details table { margin-top: .5rem; }
+    .about-license { white-space: pre-wrap; max-height: 24rem; overflow: auto; font-size: .78rem;
+                     color: var(--text-2); background: var(--surface-hi); padding: .75rem; border-radius: 8px; }

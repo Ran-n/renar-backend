@@ -1,0 +1,17 @@
+{% extends "document.html" %}
+{% import "parts/cards.html" as cards %}
+{% block css %}{% include "css/cards.css" %}{% include "css/codes.css" %}{% endblock %}
+{% block body %}<div class="pu-stack">{% call cards::card("Recovery codes", count) %}{% call cards::notice(note) %}{% endcall %}{% call cards::problem(problem) %}{% endcall %}
+      <p>Recovery codes left: <strong>{{ left }}</strong> of {{ total }}.</p>
+      <div class="pu-meter{% if is_low %} low{% endif %}" role="img" aria-label="{{ left }} of {{ total }} left">
+        <span style="width:{{ percent }}%"></span></div>
+      <p>Each code signs you in once if you lose your authenticator. New codes replace all the old ones; type a
+        code from your authenticator to make them.</p>
+      <form class="pu-row" method="post" action="{{ frame.root }}/security/recovery-codes">
+        {% call cards::code_field() %}{% endcall %}
+        <button class="pu-btn" type="submit">New recovery codes</button>
+      </form>{% endcall %}{% call cards::card("Authenticator", "on") %}<p>On. Every sign-in asks for its code after your password, and pairing a phone or making new
+        recovery codes asks for one too.</p>
+      <p>Lost it? Sign in with a recovery code. To set up a new one, run
+        <code>uv run admin-reset-totp {{ username }}</code> on the server: the next sign-in shows a
+        new QR code.</p>{% endcall %}</div>{% endblock %}

@@ -1,0 +1,18 @@
+    .rc-codes { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, 1fr);
+      gap: .5rem; }
+    .rc-codes li { display: flex; align-items: center; gap: .65rem; background: var(--bg);
+      border: 1px solid var(--border-sub); border-radius: 8px; padding: .55rem .75rem; }
+    .rc-n { color: var(--text-3); font-size: .72rem; font-variant-numeric: tabular-nums; min-width: 1.1rem;
+      text-align: right; }
+    .rc-codes li span:last-child { font: 600 1rem/1.2 ui-monospace, monospace; letter-spacing: .06em;
+      color: var(--text); user-select: all; }
+    .rc-status { color: var(--green); font-size: .8rem; min-height: 1.1em; }
+    .rc-ack { display: flex; gap: .55rem; align-items: center; color: var(--text); font-size: .86rem;
+      cursor: pointer; }
+    .rc-ack input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+    .pu-body:has(.rc-ack input:not(:checked)) .rc-done { opacity: .38; pointer-events: none; cursor: not-allowed; }
+    @media (max-width: 480px) { .rc-codes { grid-template-columns: 1fr; } }
+    @media print {
+      .topbar, .pu-actions, .rc-ack, .rc-done, .rc-status, .pill { display: none !important; }
+      .card { border: none; }
+    }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.279215
-+ Revised: 	2026/12/25 20:36:56.129046
++ Revised: 	2026/12/25 20:57:16.679058
 */
 
 //! Who is signed in: the bearer token of a request.
@@ -49,13 +49,9 @@ impl App {
 
     /// Whether a request has a token that is good by itself, without asking the database about its
     /// account: who may send a long body ([`crate::Route::long_bodies`]).
-    ///
-    /// # Errors
-    ///
-    /// When it has none, or one that isn't good.
-    pub fn has_token(&self, asked: &Asked) -> Result<(), ApiError> {
-        let access = self.access(&Self::bearer(asked)?);
-        access.map(drop).ok_or(ApiError::SignedOut(NO_LONGER))
+    #[must_use]
+    pub fn has_token(&self, asked: &Asked) -> bool {
+        self.token_user(asked).is_some()
     }
 
     /// The account a request's token names, without asking the database whether it exists.
@@ -69,6 +65,25 @@ impl App {
     ///
     /// When nobody is, not any more, or the account is banned.
     pub async fn signed_in(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
+        let (work, account) = self.token_owner(asked).await?;
+        if account.banned {
+            return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
+        }
+        self.touch(work, account).await
+    }
+
+    /// The same, also for a banned account: it keeps the right to a copy of its data.
+    ///
+    /// # Errors
+    ///
+    /// When nobody is signed in, or not any more.
+    pub async fn signed_in_even_banned(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
+        let (work, account) = self.token_owner(asked).await?;
+        self.touch(work, account).await
+    }
+
+    /// The account of the request's token, which must still be good.
+    async fn token_owner(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
         let token = Self::bearer(asked)?;
         let access = self.access(&token).ok_or(ApiError::SignedOut(NO_LONGER))?;
         let mut work = self.database.begin().await?;
@@ -82,10 +97,7 @@ impl App {
         {
             return Err(ApiError::SignedOut(NO_LONGER));
         }
-        if account.banned {
-            return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
-        }
-        self.touch(work, account).await
+        Ok((work, account))
     }
 
     async fn touch(&self, mut work: Work, account: Account) -> Result<(Work, Account), ApiError> {

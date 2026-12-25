@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/25 20:36:49.854383
++ Revised: 	2026/12/25 20:57:15.187507
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
 //!
 //! All or nothing: every refusal comes before the one commit.
 
+mod restoring;
 mod wishes;
 
 use axum::http::StatusCode;
@@ -20,6 +21,7 @@ use crate::confirming::{Purpose, cancel_change, claim_send_slot, mail_code};
 use crate::credentials::hold;
 use crate::me::account_as_stored;
 use crate::sign_up::name_is_held;
+pub use restoring::restored_preferences;
 use wishes::Wishes;
 
 const NAME_TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Username already taken");

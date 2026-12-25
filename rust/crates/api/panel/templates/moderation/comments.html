@@ -1,0 +1,37 @@
+{% extends "document.html" %}
+{% import "parts/measures.html" as measures %}
+{% import "parts/reports.html" as reports %}
+{% block body %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Comments</h2>
+        <span class="pill">{{ total }} total</span>{% if (comments.len() as i64) < total %}<span class="pill">showing {{ comments.len() }}, reported ones first</span>{% endif %}{% if let Some(author) = author %}<span class="pill">by {{ author.username }}</span><a class="admin-pill" href="{{ frame.root }}/comments">Clear filter</a>{% endif %}
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>Author</th>
+            <th>Target</th>
+            <th>Comment</th>
+            <th>Likes</th>
+            <th>Reports</th>
+            <th>Posted</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for comment in comments %}
+        <tr>
+          <td class="td-label"><div class="user-cell">{% if let Some(hash) = comment.avatar_hash %}<img class="avatar" src="/images/{{ hash }}" alt="">{% else %}<span class="avatar-fallback">{{ crate::html::first_letter(comment.username) }}</span>{% endif %}<span><a class="td-link" href="{{ frame.root }}/comments?user_id={{ comment.user_id }}">{{ comment.username }}</a></span></div></td>
+          <td class="td-email"><span class="type-pill">{% if let Some(kind) = comment.media_type %}{{ crate::html::spaced(kind) }}{% endif %}</span> {% if let Some(title) = comment.title %}{{ title }}{% else %}(deleted title){% endif %}{% if let (Some(season), Some(episode)) = (comment.season, comment.episode) %} <span class="td-count">S{{ season }}E{{ episode }}</span>{% endif %}{% if comment.is_reply %} <span class="td-count">&#x21B3; reply</span>{% endif %}</td>
+          <td><div class="td-text">{{ comment.text }}</div></td>
+          <td class="td-count">{{ comment.likes }}</td>
+          <td class="td-count"><div class="td-text">{% if comment.reports > 0 %}{% call reports::count(comment.reports) %}{% endcall %}<br>{% call reports::reasons(comment.reasons) %}{% endcall %}{% else %}0{% endif %}</div></td>
+          <td class="td-ts">{{ crate::html::stamp(comment.created_at) }}</td>
+          <td><div class="td-actions">{% if !(is_moderator && comment.has_role) %}<form method="post" action="{{ self.at(comment, "delete") }}" onsubmit="{{ crate::html::confirm("Delete this comment by []? They get an e-mail with the reason.", comment.username) }}" style="display:contents">{% call measures::required() %}{% endcall %}<button class="btn-sm btn-purge" type="submit">Delete</button></form>{% if comment.reports > 0 %}<form method="post" action="{{ self.at(comment, "dismiss-reports") }}" style="display:contents">{% call measures::dismissal() %}{% endcall %}<button class="btn-sm" type="submit">Dismiss reports</button></form>{% endif %}{% endif %}</div></td>
+        </tr>{% else %}<tr><td colspan="7" class="empty">No comments</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>{% endblock %}

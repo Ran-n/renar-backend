@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.291073
-+ Revised: 	2026/12/25 18:51:35.576516
++ Revised: 	2026/12/25 19:20:53.892341
 */
 
 //! The app's own updates: installed apps ask for the newest file for their phone and download it.
@@ -23,7 +23,7 @@ pub(crate) use download::download;
 pub use store::{Stored, UploadMeta, all_by_platform, delete, store_upload};
 
 /// One for each kind of phone the app is built for.
-const PLATFORMS: [(&str, &str); 3] = [
+pub const PLATFORMS: [(&str, &str); 3] = [
     ("android-arm64-v8a", "android-arm64-v8a"),
     ("android-armeabi-v7a", "android-armeabi-v7a"),
     ("android-x86_64", "android-x86_64"),

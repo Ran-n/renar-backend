@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.392579
-+ Revised: 	2026/12/25 17:24:59.370880
++ Revised: 	2026/12/25 19:30:17.379589
 */
 
 //! Publishing and removing releases. A file is named after its BLAKE3 hash under
@@ -114,11 +114,19 @@ async fn same_again(
     Ok(Stored::Already(existing.into()))
 }
 
-/// A file already published under another version is refused.
-async fn require_new_file(work: &mut Work, blake3: &str) -> Result<(), ApiError> {
+/// The release of these bytes when its twin published it since [`of_version`] looked. The same
+/// bytes under another version are refused.
+async fn published_since(
+    work: &mut Work,
+    blake3: &str,
+    meta: UploadMeta<'_>,
+) -> Result<Option<Release>, ApiError> {
     let Some(same) = work.release_of_file(blake3).await? else {
-        return Ok(());
+        return Ok(None);
     };
+    if same.platform == meta.platform && same.version == meta.version {
+        return Ok(Some(same));
+    }
     let (platform, version) = (same.platform, same.version);
     let reason = format!("This file is already published as {platform} {version}");
     Err(ApiError::Explained(StatusCode::CONFLICT, reason))
@@ -144,10 +152,13 @@ async fn publish(
     meta: UploadMeta<'_>,
 ) -> Result<Stored, ApiError> {
     let mut work = app.database.begin().await?;
-    if let Some(existing) = of_version(&mut work, meta).await? {
+    let existing = match of_version(&mut work, meta).await? {
+        None => published_since(&mut work, &digests.blake3, meta).await?,
+        found => found,
+    };
+    if let Some(existing) = existing {
         return same_again(work, (existing, &digests.blake3), meta).await;
     }
-    require_new_file(&mut work, &digests.blake3).await?;
     let release = release_of(meta, digests);
     let path = file_of(app, &release.blake3);
     let moved = fs::rename(part, &path).await;

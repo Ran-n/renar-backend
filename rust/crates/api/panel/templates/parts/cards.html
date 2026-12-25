@@ -1,0 +1,12 @@
+{# The pieces that the pages of one's own account and the forms share. #}
+{% macro card(title, aside) %}<section class="card">
+      <div class="card-header"><span class="card-title">{{ title }}</span>{% if !aside.is_empty() %}<span class="pill">{{ aside }}</span>{% endif %}</div>
+      <div class="pu-body">{{ caller() }}</div>
+    </section>{% endmacro %}
+{% macro notice(text) %}{% if !text.is_empty() %}<div class="pu-notice" role="status">{{ text }}</div>{% endif %}{% endmacro %}
+{% macro problem(text) %}{% if !text.is_empty() %}<div class="pu-error" role="alert">{{ text }}</div>{% endif %}{% endmacro %}
+{# Digits only: a recovery code has a page of its own. #}
+{% macro code_field() %}<label class="pu-field">Authenticator code
+        <input class="pu-code" name="code" autocomplete="one-time-code" inputmode="numeric"
+               pattern="[0-9 ]{6,7}" maxlength="7" placeholder="000000" required>
+      </label>{% endmacro %}

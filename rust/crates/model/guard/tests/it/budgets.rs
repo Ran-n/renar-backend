@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.681496
-+ Revised: 	2026/12/25 20:36:58.143113
++ Revised: 	2026/12/25 20:57:17.022189
 */
 
 use renar_model_guard::{Budgets, Limits, Subject};
@@ -100,4 +100,22 @@ fn a_text_too_long_to_be_a_name_counts_too() {
     assert!(reserve(&other).is_ok());
     // What is kept of it doesn't grow with it.
     assert!(format!("{:?}", Subject::typed(&long)).len() < 200);
+}
+
+#[test]
+fn the_panels_sign_in_has_a_budget_of_its_own_and_an_admin_can_forget_one_whole() {
+    let budgets = Budgets::default();
+    let reserve = |subject: &Subject, ip: &str| {
+        let guess = budgets.reserve((subject.clone(), ip), &LIMITS, at(0));
+        guess.is_ok()
+    };
+    let (panel, typed) = (Subject::panel(" ANA"), Subject::typed("ana"));
+    assert!(reserve(&panel, HERE) && reserve(&Subject::panel("ana"), HERE));
+    assert!(!reserve(&panel, HERE) && reserve(&typed, HERE));
+    for host in 0..3 {
+        assert!(reserve(&panel, &elsewhere(host)) && reserve(&panel, &elsewhere(host)));
+    }
+    budgets.reset(&panel);
+    assert!(reserve(&panel, HERE) && reserve(&panel, &elsewhere(0)));
+    assert!(!budgets.is_over_ceiling(&panel, &LIMITS, at(0)));
 }

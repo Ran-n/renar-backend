@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:50:56.236946
++ Revised: 	2026/12/25 20:58:54.927005
 -->
 
 # Changelog
@@ -25,6 +25,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's database layer works out the home page's watch order, dates and re-dates watches as the Python server does, and reads and writes an entry's status history, which its imports will build on
 - The Rust server can refuse the members a request body does not take, with the Python server's answer
 - `docs/rust-server.md` splits what the Rust server still lacks into six areas that can be ported at the same time, each with its routes, Python files, recorded cases and the shared modules it uses, and lists every known difference from the Python server
+- The Rust server's guard and tokens know the panel: the session of its cookie, signed as the Python server signs it, and budgets of wrong guesses for its sign-in, which an admin can clear
+- The Rust server checks that a request for the panel came through Cloudflare Access (signature, audience, issuer and time, with keys it fetches again when they change), and serves the panel only at `ADMIN_PATH`
+- The Rust server can delete an account with everything of its, as the Python server does: a comment that others answered stays as an empty placeholder
+- The Rust server has the frame of the admin panel: signing in with a password and an authenticator code, sessions that end with a changed password or role, what each role may open, recovery codes, paired phones and the first page
+- An admin of the Rust server can lift the ban of an address with its strikes, and check a name against the ones held back after a deletion
+- The Rust server's panel lists the accounts and changes them: names, addresses, passwords, premium, the check mark, bans and deletion, which the last admin is kept from
+- The Rust server has moderation: comments, reports and banned addresses, a recorded decision with its reason for each measure, and the letters about it in the reader's language, which can be sent again when they failed
+- The Rust server can write a form's file to disk as it arrives, and takes a body over 20 MB only for an import and for the upload of an app release
+- The Rust server's panel has its other pages: site settings, premium perks, periodic tasks, invite codes, legal notices, app releases and usage. Only the page of server updates is missing
+- What an admin does in the Rust server's panel can be done without a request too, by whoever is named, so that the operator's commands can do the same
+- Tests of the Rust server's panel check what its log says and never says, that its cookie is `Secure` behind HTTPS, and which origins may send it a form
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else
@@ -47,6 +58,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
 - The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
 - `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute; `tests/contract/unported.json` lists what may still be missing, and a listed case that is right again fails the check
+- The Rust server can take a form with a large file straight to the disk, holding no more than a piece of it in memory, and let a banned account through where a route says so
+- The Rust server's account and statistics areas read an account's settings back from an export, by the rules a request is held to
+- The Rust server imports Renar's own exports and TV Time's and makes exports (`/import`, `/export`), with the same answer to the 30 recorded cases. Either server reads the other's exports
+- The Rust server reads an uploaded archive with limits on its size, on what it unpacks to and on how many files and values it holds, within a minute, one archive at a time and in little memory; `docs/design-decisions.md` says why that needs no process of its own
+- What interrupted imports and exports left on the disk is deleted when the Rust server starts
+- Tests of the Rust server send it archives made to do harm: ones that unpack to far more than they are, name a file twice or lead out of the archive, and a good one with each of its bytes changed
+- A test shows that the Rust server's clean-up keeps an export its owner asked for again meanwhile
 
 ### Changed
 - The Rust server's badge shelf asks the same lookup as the social pages whether an account may be seen
@@ -69,14 +87,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server makes the folder of `ADMIN_KEY_FILE` when it makes the file, and logs a warning to back it up, as the Python server does
 - The Rust server stops at once while apps listen to `/events`, and waits five seconds at most for the database
 - `app-release-list` of the Rust server rounds large sizes as the Python one does
+- The Rust server answers an app release sent twice at the same moment as already published, not with 409
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
 
 ### Security
-- The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB from someone with a token. A route can set a larger limit of its own (`Route::long_bodies`)
+- The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
 - The Rust server reads JSON and lists the problems of a request without copying the body several times
-- The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,024 bytes as one nobody has
+- The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,000 characters as one nobody has
 - The Rust server finishes storing an offence or a ban also when the caller hangs up
 - The Rust server reads stored pictures piece by piece while it sends them
 - The Rust server looks at an account again, and holds it, before it finishes a sign-in, a change of password, a confirmation or a change of address, so of two requests at the same moment the second sees what the first did

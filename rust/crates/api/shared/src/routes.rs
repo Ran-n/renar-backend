@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.126631
-+ Revised: 	2026/12/25 20:36:55.924957
++ Revised: 	2026/12/25 20:57:16.519792
 */
 
 //! Which route answers a request.
@@ -19,6 +19,9 @@ use crate::body_limit::{LongBodies, MaySend};
 use crate::{Answer, Asked, Call};
 
 type Run = Box<dyn Fn(Call) -> Pin<Box<dyn Future<Output = Answer> + Send>> + Send + Sync>;
+
+/// Where the routes of the panel say they are.
+const PANEL: &str = "/admin";
 
 /// A route: what it answers to, and how.
 pub struct Route {
@@ -89,6 +92,18 @@ impl Routes {
     #[must_use]
     pub const fn new(routes: Vec<Route>) -> Self {
         Self(routes)
+    }
+
+    /// The same with the panel somewhere else than `/admin`, where its routes say they are. The
+    /// new templates are kept for ever: a server makes them once, when it starts.
+    pub(crate) fn with_panel_at(mut self, root: &str) -> Self {
+        for route in self.0.iter_mut().filter(|_| root != PANEL) {
+            let rest = route.template.strip_prefix(PANEL);
+            if let Some(rest) = rest.filter(|rest| rest.is_empty() || rest.starts_with('/')) {
+                route.template = Box::leak(format!("{root}{rest}").into_boxed_str());
+            }
+        }
+        self
     }
 
     /// The routes nobody can reach, because one before them has the same method and fits their
@@ -215,6 +230,21 @@ mod tests {
         };
         let routes = ["/lists/{id}", "/lists/mine", "/lists/{id}/items"].map(route);
         assert_eq!(Routes::new(routes.into()).hidden(), ["/lists/mine"]);
+    }
+
+    #[test]
+    fn the_panel_can_be_moved() {
+        let route = |template| {
+            Route::new(Method::GET, template, async |_| {
+                Err(crate::ApiError::Crash(String::new()))
+            })
+        };
+        let routes = ["/admin", "/admin/users/{id}", "/administer", "/lists"].map(route);
+        let moved = Routes::new(routes.into()).with_panel_at("/a/panel");
+        let templates: Vec<_> = moved.0.iter().map(|route| route.template).collect();
+        let expected = ["/a/panel", "/a/panel/users/{id}", "/administer", "/lists"];
+        assert_eq!(templates, expected);
+        assert!(moved.knows("/a/panel/users/7") && !moved.knows("/admin"));
     }
 
     #[test]

@@ -1,10 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.422961
-+ Revised: 	2026/12/25 17:55:21.934241
++ Revised: 	2026/12/25 18:54:39.558061
 */
 
-//! App releases: publishing and removing them (which the panel will do through these functions),
+//! App releases: publishing and removing them (which the panel does through these functions),
 //! and resuming a download.
 
 use std::path::{Path, PathBuf};

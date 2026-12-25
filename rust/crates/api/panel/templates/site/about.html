@@ -1,0 +1,20 @@
+    <section class="card about-card" aria-labelledby="about-title">
+      <div class="card-header"><span class="card-title" id="about-title">About</span></div>
+      <div class="about-body">
+        <div class="about-app">
+          <div class="logo mark" aria-hidden="true">{% include "parts/mark.html" %}</div>
+          <p class="about-lead"><strong>Renar Backend</strong> &middot; The server behind the Renar app: accounts, libraries, social and the admin panel.</p>
+        </div>
+        <div class="about-row"><span class="about-label">Version</span><span>{{ about.version }} &middot; {{ about.build }}</span></div>
+        <div class="about-row"><span class="about-label">Author</span><span>Ran# &middot; <a href="mailto:ran.hash@proton.me">ran.hash@proton.me</a></span></div>
+        <a class="about-company" href="https://breren.com" rel="noopener">
+          <img src="/breren-logo.svg" width="48" height="48" alt="Breren logo">
+          <span>Made by <strong>Breren</strong><br><span class="about-sub">breren.com</span></span>
+        </a>
+        <div class="about-row"><span class="about-label">License</span><span>{{ about.license }}</span></div>
+        <details><summary>Read the license</summary>
+          <pre class="about-license">{{ about.license_text }}</pre></details>
+        <div class="about-row"><span class="about-label">Problems</span><span><a href="{{ about.report }}">Report a problem</a></span></div>
+        <details><summary>Third-party packages ({{ about.packages.len() }})</summary><table><thead><tr><th>Package</th><th>Version</th><th>License</th></tr></thead><tbody>{% for package in about.packages %}<tr><td>{{ package.name }}</td><td>{{ package.version }}</td><td>{{ package.license }}</td></tr>{% endfor %}</tbody></table></details>
+      </div>
+    </section>

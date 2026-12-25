@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 20:36:52.299109
++ Revised: 	2026/12/25 20:57:15.725665
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -117,6 +117,14 @@ impl App {
         self.to_the_end(punish).await;
     }
 
+    /// Counts a wrong sign-in to the panel as an offence, unless the address is exempt.
+    pub async fn note_panel_offence(&self, ip: &str) {
+        if !self.site().exempt_ips.iter().any(|exempt| exempt == ip) {
+            let punished = self.offence(ip, "admin login failed").await;
+            self.note_unstored(ip, punished.map(drop));
+        }
+    }
+
     /// Counts an offence and bans the address: for a while, or for good after enough of them.
     /// Once begun it is done, whatever becomes of the caller.
     ///
@@ -166,6 +174,12 @@ impl App {
             Ok(())
         };
         self.to_the_end(store).await
+    }
+
+    /// Lifts the ban for good that this server remembers of an address. The stored one is the
+    /// caller's.
+    pub fn pardon(&self, ip: &str) {
+        self.door.pardon(ip);
     }
 
     async fn ban_for_good(&self, ip: &str, reason: &str) {

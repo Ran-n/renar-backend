@@ -1,0 +1,33 @@
+{% extends "document.html" %}
+{% import "parts/switch.html" as switch %}
+{% block css %}{% include "css/switch.css" %}{% include "css/premium.css" %}{% endblock %}
+{% block body %}
+    <div class="status-row">
+      <div class="status-chip">
+        <span class="status-dot" style="background:var({{ colour }})"></span>
+        <span class="status-chip-label">Premium features</span>
+        <span class="status-chip-value">{{ on }}/{{ total }} on</span>
+      </div>
+    </div>
+    <p class="page-intro">
+      Each switch independently rejects that one perk for every user, regardless of
+      individual subscriptions &mdash; changes apply immediately, no save button needed.
+      Existing premium_until dates are kept and take effect again as soon as a switch
+      is turned back on.
+    </p>
+    {% for section in sections %}<div class="feature-section"><div class="feature-section-title">{{ section.title }}</div><div class="feature-grid">{% for card in section.cards %}
+      <div class="feature-card{% if !card.is_on %} disabled{% endif %}">
+        <div class="feature-card-head">
+          <div class="feature-icon"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">{{ card.perk.icon|safe }}</svg></div>
+          <form method="post" action="{{ frame.root }}/premium/toggle" style="display:contents">
+            <input type="hidden" name="feature" value="{{ card.perk.key }}">
+            <input type="hidden" name="value" value="{% if card.is_on %}0{% else %}1{% endif %}">
+            {% call switch::of_form(card.perk.label, card.is_on) %}{% endcall %}
+          </form>
+        </div>
+        <div class="feature-copy">
+          <div class="feature-label">{{ card.perk.label }}</div>
+          <div class="feature-desc">{{ card.perk.about }}</div>
+        </div>
+      </div>{% endfor %}</div></div>{% endfor %}
+  {% endblock %}

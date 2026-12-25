@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.195090
-+ Revised: 	2026/12/25 20:36:58.017454
++ Revised: 	2026/12/25 20:57:16.922390
 */
 
 //! How many wrong passwords and codes a name gets.
@@ -20,9 +20,26 @@ use crate::Limits;
 use crate::limits::over;
 use crate::window::{Hits, Windows, wait_s};
 
-/// The longest typed name that can be somebody's, in bytes: an address has at most 254
-/// characters, and the rest is room for spaces and signs nobody sees.
-pub const LONGEST_NAME: usize = 1024;
+/// The longest typed name that can be somebody's, in characters: an address has at most 254, and
+/// the rest is room for spaces and signs nobody sees.
+const LONGEST_NAME: usize = 1000;
+
+/// Whether a typed text is too long to be anyone's name or address. Finding what else it could be
+/// spelt like would take long, so nobody looks for it.
+#[must_use]
+pub fn is_nobodys(name: &str) -> bool {
+    name.chars().nth(LONGEST_NAME).is_some()
+}
+
+/// A typed name as it is counted. One that is nobody's has no other spelling.
+fn hash_of(name: &str) -> [u8; 32] {
+    let hash = if is_nobodys(name) {
+        blake3::hash(name.as_bytes())
+    } else {
+        blake3::hash(username_key(name).as_bytes())
+    };
+    hash.into()
+}
 
 /// What attempts are counted against.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -36,19 +53,21 @@ pub enum Subject {
     AuthenticatorCode(i32),
     /// An account's password, asked again of whoever is signed in to it.
     PasswordAgain(i32),
+    /// The same for a name typed at the panel's sign-in, apart from the app's.
+    PanelPassword([u8; 32]),
 }
 
 impl Subject {
-    /// A typed name or address; every spelling of one name counts as the same. A text too long
-    /// to be a name has no other spelling.
+    /// A typed name or address; every spelling of one name counts as the same.
     #[must_use]
     pub fn typed(name: &str) -> Self {
-        let hash = if name.len() > LONGEST_NAME {
-            blake3::hash(name.as_bytes())
-        } else {
-            blake3::hash(username_key(name).as_bytes())
-        };
-        Self::Typed(hash.into())
+        Self::Typed(hash_of(name))
+    }
+
+    /// A name typed at the panel's sign-in, under the same rule.
+    #[must_use]
+    pub fn panel(name: &str) -> Self {
+        Self::PanelPassword(hash_of(name))
     }
 }
 
@@ -151,6 +170,13 @@ impl Budgets {
         failures
             .from_address
             .forget(&(subject.clone(), ip.to_owned()));
+        failures.from_anywhere.forget(subject);
+    }
+
+    /// Forgets every attempt on a subject, wherever it came from.
+    pub fn reset(&self, subject: &Subject) {
+        let mut failures = self.failures();
+        failures.from_address.forget_all(|(of, _)| of == subject);
         failures.from_anywhere.forget(subject);
     }
 

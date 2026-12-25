@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 20:36:53.637629
++ Revised: 	2026/12/25 20:57:15.787644
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -78,6 +78,12 @@ impl Fields {
         }
     }
 
+    /// Those of a request that brings none.
+    #[must_use]
+    pub fn none() -> Self {
+        Self::of_texts("body", [])
+    }
+
     /// Fields that came as texts, in the query, the path or a form.
     pub(crate) fn of_texts(
         part: &'static str,
@@ -121,6 +127,20 @@ impl Fields {
         fields.is_refused = problem.is_some();
         fields.problems.extend(problem);
         fields
+    }
+
+    /// The same fields, read as one Python model: a missing one's problem quotes them all.
+    #[must_use]
+    pub fn quoting_all(mut self) -> Self {
+        self.quoted = Quoted::Whole;
+        self
+    }
+
+    /// The fields of an object that didn't come as a request's body, such as one in a file, to be
+    /// held to the rules a body is.
+    #[must_use]
+    pub fn of_object(members: Map<String, Value>) -> Self {
+        Self::new(None, members, Quoted::Whole)
     }
 
     /// The names asked for so far that were there.

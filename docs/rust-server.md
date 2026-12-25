@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:50:56.292030
++ Revised: 	2026/12/25 20:58:54.895430
 -->
 
 # The Rust server
@@ -23,7 +23,9 @@ gets banned.
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
+| Imports and exports | all of `/import` (Renar's own exports and TV Time's) and `/export` |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
+| The panel | everything under `ADMIN_PATH` but the server's own update (`/admin/update`, Upkeep's): signing in, phones, accounts, moderation, invite codes, legal notices, site settings, periodic tasks, usage and app releases, with Cloudflare Access before it when it is set up |
 | Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [seven commands](#commands) |
 
 A session is a token the client keeps. There is no route to renew one or to
@@ -54,6 +56,7 @@ rust/
     │   ├── open-library/    books
     │   ├── wikidata/        which film a book became
     │   ├── tvdb/            episodes TMDB doesn't have
+    │   ├── access/          Cloudflare Access: whether a request to the panel came through it
     │   ├── mail/            e-mail, through Brevo
     │   ├── forges/          the newest release of this server; nothing uses it yet
     │   └── turnstile/       the check that a person signs up
@@ -66,7 +69,9 @@ rust/
     │   ├── catalogue/       the routes of `/catalog`
     │   ├── library/         the routes of `/media`
     │   ├── social/          the routes between accounts: profiles, reviews, comments, notifications, events
-    │   └── statistics/ transfers/ panel/    empty: see "What is left"
+    │   ├── statistics/      the routes of `/stats`, `/badges`, `/premium`, `/svc` and the app's releases
+    │   ├── panel/           the routes under `ADMIN_PATH`, and the pages in its `templates/`
+    │   └── transfers/       the routes of `/import` and `/export`: archives, both importers, the exporter
     ├── app/
     │   ├── server/          the program
     │   └── upkeep/          the periodic tasks, and what the commands do
@@ -247,6 +252,17 @@ On purpose, and only where no client can depend on it:
   a download, is answered as by the Python server.
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
+- A body over 20 MB is read for one route of the panel, the upload of an app release, and only from a full session or
+  the right token. The Python server lets a signed-in browser send 200 MB to any page of the panel.
+- That upload is refused for its session, role or token before the form is read, so a broken form from a stranger is a
+  401, not a 400.
+- A moderator can't act on an account with a role however its number is written. The Python server's check misses
+  `5.0`, which its routes take for 5.
+- The uses of an invite code and the parts of a version are digits 0 to 9 only.
+- Letters outside ASCII are written as they are in the panel's confirmation questions, not as `\u00e9`.
+- The settings page's "About" lists the crates this server is made of, and tells a git checkout from a release by the
+  folder it is started from.
+- A failed run of legal notices says what went wrong without the name of a Python class.
 
 - The titles of a periodic task are read when their turn comes, not all at the start, and what TMDB says of them isn't
   kept in memory. So a run needs little memory, however many titles there are.
@@ -258,12 +274,8 @@ On purpose, and only where no client can depend on it:
   whose owner came back in that moment stays.
 - A caller that never finishes the handshake of HTTPS is dropped after a minute, and holds nobody up meanwhile.
 - `site-task` and the others don't read a `.env` file, as the server doesn't.
-- An ordinary body may have 1 MB, and JSON at most 100,000 values. `PATCH /auth/profile` and the three routes that
-  take a picture for an entry take 20 MB from someone with a token; without one, more than 1 MB is answered with the 401
-  before the body is read. More is refused as ever (413); too many values are answered like JSON nested too deep (400).
+- JSON may have at most 100,000 values. More are answered like JSON nested too deep (400).
 - For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
-- A name or address of over 1,024 bytes typed to sign in is nobody's: it gets the answer of an unknown one, and isn't
-  looked for.
 - Signing in, setting an authenticator up, changing the password and everything about the account's addresses hold the
   account and look at it again before they write. When its password was changed meanwhile, the answer is that of a wrong
   password (401), or of an expired sign-in for the second step (401); when its address was confirmed meanwhile, 400 as
@@ -277,19 +289,36 @@ On purpose, and only where no client can depend on it:
   at the host name only.
 - With only one of the two certificate files the server doesn't start. The Python server speaks plain HTTP then.
 - [Connections](#running-it) have limits: how many, and how long one may stay quiet.
+- An upload is refused for its sender (401, 403) before it is read, so a form that is also malformed isn't answered
+  with 400. Its second upload is refused (409) as soon as it begins, and all uploads coming in at once may take
+  800 MB on the disk (429 past that).
+- A body sent to `/import` that isn't a form in parts, so has no file, may take 1 MB (413), and the start of a part
+  1 MB (400). The Python server reads up to 210 MB of either.
+- A 7z archive packed with anything but LZMA, LZMA2, the x86 filter or nothing is damaged (422). Those are what
+  exports are packed with; the Python server unpacks a dozen more.
+- One entry, comment or other row of a Renar export may take 8 MB of JSON, and one row of a TV Time table 8 MB. The
+  Python server has only its limits for a whole file.
+- A picture in an export may take 10 MB; those of an export take less than one.
+- A TV Time table that is there twice is refused only if it is one the importer reads.
+- A TV Time archive has the same minute to be read as a 7z, and what was imported of its episodes and rewatches is kept
+  entry by entry, so an import that fails halfway keeps all it did until then.
+- A series' number in a TV Time table is a number: `0100` is the series `100`.
+- `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
+  unusable, wherever it is. The Python server takes some of it.
+- A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
+- An import that fails names at most 20 titles nobody knew, as one that ends well does.
+- An export's pictures aren't packed again, because a JPEG gets no smaller, and each file is a block of its own, so
+  that an import unpacks only what it wants. Either server reads the other's exports.
 
 ## What is left
 
-Transfers, Panel, and the commands under [Upkeep](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
+Transfers, and the commands under [Upkeep](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
 with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its name in each of
 `app/server/tests/it/` and `platform/database/tests/it/`. All of that exists already, empty, and is named in the
 workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
 
 Whoever merges puts together what everyone does touch: `CHANGELOG.md`, the table at the top of this page, `Cargo.lock`,
-and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. Two places outside the
-areas have one owner: `api/shared/src/server.rs`, where Cloudflare Access becomes a layer, is Panel's, and
-`app/server/` is Upkeep's. Transfers asks Upkeep for a line in `run.rs` if reading an archive has to be stopped with
-the server.
+and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. `app/server/` is Upkeep's.
 
 A case file is named after what it is about, so some of its cases call another area's routes. They pass once that area
 is in too; the numbers below say which.
@@ -344,7 +373,7 @@ they are written from the Python code, so whoever calls one first checks it.
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
-| A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person (an import: 210 MB); the panel brings its own for its session or API token |
+| A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person, `App::may_upload_to_panel` for the panel's session or API token; `PICTURES` is 20 MB, `FILES` 210 MB |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
@@ -380,42 +409,54 @@ Ported. What other areas call:
   `renar_api_statistics::releases`.
 - **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
   `Telling::Nothing`, one account at a time.
-- **Not ported:** `flair` and `switch_feature` of `users/premium.py` have no caller in this area. Social, which shows
-  the badge and colours beside a name, and Panel, which switches the perks, bring them.
+- **Not ported:** `flair` of `users/premium.py` has no caller in this area. Social, which shows
+  the badge and colours beside a name, brings it.
 
 ### Transfers
 
-- **Routes:** `/import`, `/export`.
-- **Python:** `routers/imports.py`, `export.py`; `users/renar_import*.py`, `tvtime_import.py`, `tvtime_export.py`,
-  `import_*.py`, `export*.py`, `archive_reader.py`, `archive_worker.py`.
-- **Cases:** `transfers.json` (30, of them six that look at the result through other areas' routes). They reach little of the importers: the Python tests of the importers are the
-  better list of what must hold.
-- **Uses:** titles, entries, watches (`Origin::Imported` and `Assumed`), pictures. Export and the readers can start at
-  once; the importers' last step waits for Library's watch order and dates.
+Ported. What other areas call, and what they should know:
+
+- **Upkeep:** the daily clean-up calls `renar_api_transfers::purge_expired_exports`; whoever deletes an account calls
+  `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
+  the folders that imports and exports of a killed server left in `<media>/transfers/`.
+- **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
+  they are asked for, so nothing is called after one.
+- **Exports** hold JSON and pictures, no table a spreadsheet would open, so no cell can be run as a formula.
+- How archives are read, and why in the server itself, is in
+  [Design decisions](design-decisions.md#archives-are-read-in-the-server-itself-decided-2026-12-25).
+- `rust/scripts/python_export.py` writes the export, packed as the Python server packs one, that a test imports.
 
 ### Panel
 
-- **Routes:** everything under `ADMIN_PATH`.
-- **Python:** `routers/admin/`; `moderation/`; `users/admin_*.py`, `account_*.py`, `cf_access.py`; `invite_codes.py`;
-  `legal_notices.py`, `legal_notice_texts.py`; `site_settings_edit.py`.
-- **Cases:** `admin.json` (75), `moderation.json` (46, of them four of Social's routes), and the 10 of
-  `/admin/app-releases` in `server.json`, which upload a version with the token.
-- **Uses:** accounts, roles, authenticator codes, the site's settings, bans, `Work::notify`, the mailer.
-- It is the largest. Once the frame, the sign-in and the role check are in, `moderation/` with its four pages (2,200
-  lines: `account_moderation.py`, `decisions.py`, `moderation.py`, `reports.py`) can go to a second person.
+Ported. What to know when changing it, and what other areas call:
+
+- `api/panel/src/roles.rs` says what a moderator may open; everything else is for admins. A route also needs a line in the
+  table of `app/server/tests/it/panel/roles.rs`, or a test fails.
+- What a person wrote is escaped by the templates. `templates/` is askama's: a filter that turns that off stands only
+  on markup the server made itself.
+- `uv run python rust/scripts/crate_licences.py` writes `api/panel/data/crates.json`, the list "About" shows. Run it
+  when `Cargo.lock` changes: a test compares them.
+- What an admin does is a method of `renar_api_panel::Acting`, which knows the server and a name, and no request:
+  `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
+  `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
+  reviews and reports. The commands under [Upkeep](#upkeep) call these with the operator's name. A letter is sent after
+  the answer (`App::later`), so a command waits for `App::settled` before it ends.
+- `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
+  [isn't decided](#upkeep). The first page has their tile, which leads to a 404.
 
 ### Upkeep
 
-Ported, but for what waits for Panel and for a decision. What others call or need to know:
+Ported, but for some commands and for what waits for a decision. What others call or need to know:
 
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
   (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`. `remove_account` was taken from Panel as it is.
-- **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `app/upkeep/src/exports.rs`.
+- **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `renar_api_transfers::purge_expired_exports`, once a day.
   When exports keep something in memory about a job, that has to be forgotten there too.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
 - **A new command** needs an entry in `COMMANDS` (`app/upkeep/src/commands.rs`).
 
-Commands that wait for Panel's modules, because they change accounts or decide on reports:
+Commands that are still to be written. Those that change accounts or decide on reports call [Panel](#panel)'s `Acting`
+and `Judge`, and those that switch a perk `Acting::switch_perk`:
 
 | Commands | Need |
 |---|---|
@@ -425,7 +466,7 @@ Commands that wait for Panel's modules, because they change accounts or decide o
 | `user-ban`, `user-unban`, `user-review-whitelist`, `user-review-unwhitelist` | `moderation/account_moderation.py` |
 | `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss`, `decision-resend` | reports, decisions and their letters (`moderation/`) |
 | `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`, `invite-reset-uses`, `invite-delete` | `invite_codes.py` |
-| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `switch_feature` of `users/premium.py`, `legal_notices.py` |
+| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `users/premium.py`, `legal_notices.py` |
 
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
@@ -434,4 +475,4 @@ instead of running `uv sync` and alembic there.
 How a compiled server is updated isn't decided. `self_update.py` fetches the source and restarts, which only works
 without a compiler in between. Until then the Rust server doesn't look for releases; `renar-outside-forges` can ask.
 
-Not there yet: the admin panel with Cloudflare Access, imports and exports.
+Not there yet: the panel's page of server updates.

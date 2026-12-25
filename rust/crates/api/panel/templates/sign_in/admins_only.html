@@ -1,0 +1,8 @@
+{% extends "sign_in/base.html" %}
+{% block title %}Admins only{% endblock %}
+{% block body %}<div class="login-card">
+      <h1>Admins only</h1>
+      <p style="color:var(--text-2);font-size:.85rem;margin:0">
+        Your role can't open this page or do this action. Nothing was changed.</p>
+      <a class="login-btn" style="text-align:center;text-decoration:none" href="{{ root }}">Back to the panel</a>
+    </div>{% endblock %}

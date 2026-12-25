@@ -1,15 +1,73 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/25 16:38:31.726573
++ Revised: 	2026/12/25 19:30:16.086530
 */
 
-//! The admin panel and moderation. Nothing is ported yet: "Panel" in docs/rust-server.md says what goes here.
+//! The admin panel and moderation: pages for people, made on the server, under a path that the
+//! settings may move.
+//!
+//! Every page and action passes one check of who asks and what their role may do ([`route`]).
+//! Whatever a person wrote is escaped, because the templates escape by default ([`html`]).
+
+mod acting;
+mod charts;
+mod code_step;
+mod confirm;
+mod dashboard;
+mod enrol;
+mod html;
+mod invites;
+mod legal;
+mod moderation;
+mod next;
+mod one_use;
+mod pages;
+mod phone_keys;
+mod phone_sign_in;
+mod phones;
+mod premium;
+mod qr;
+mod releases;
+mod roles;
+mod route;
+mod security;
+mod session;
+mod settings;
+mod sign_in;
+mod stop;
+mod target;
+mod tasks;
+mod usage;
+mod users;
 
 use renar_api_shared::Route;
 
-/// The routes of this area.
+pub use acting::{Acting, Switch};
+pub use moderation::{Judge, Ruling};
+pub use stop::Stop;
+pub use users::{Edit, Grant};
+
+/// The routes of this area, in the order the Python server has them. Their templates say
+/// `/admin`; the server moves them to where the settings say.
 #[must_use]
 pub fn routes() -> Vec<Route> {
-    Vec::new()
+    let mut routes = Vec::new();
+    routes.extend(dashboard::routes());
+    routes.extend(sign_in::routes());
+    routes.extend(code_step::routes());
+    routes.extend(enrol::routes());
+    routes.extend(security::routes());
+    routes.extend(phones::routes());
+    routes.extend(phone_sign_in::routes());
+    routes.extend(users::routes());
+    routes.extend(usage::routes());
+    routes.extend(moderation::routes());
+    routes.extend(settings::routes());
+    routes.extend(invites::routes());
+    routes.extend(tasks::routes());
+    routes.extend(premium::routes());
+    routes.extend(releases::routes());
+    routes.extend(legal::routes());
+    routes
 }
