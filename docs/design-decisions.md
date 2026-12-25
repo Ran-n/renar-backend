@@ -1993,7 +1993,8 @@ obtained out-of-band with `certbot` + `certbot-dns-cloudflare`, output
 directed at `certs/` (gitignored — nothing under it ships in the repo, only
 exists on a deployment that's actually run `certbot certonly`). `run()`
 checks whether `certs/certbot-config/live/api.renar.app/{fullchain,privkey}.pem`
-exist and falls back to plain HTTP when they don't, rather than crashing —
+exist and falls back to plain HTTP when neither does, rather than crashing (one
+without the other, or one it can't read, stops the start-up instead) —
 this is the one `run()` used both for the public deployment and same-machine
 local dev, and dev shouldn't be blocked on a cert existing.
 

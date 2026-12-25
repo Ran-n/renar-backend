@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:13.871671
-Revised: 2026/12/02 14:55:44.140405
+Revised: 2026/12/25 19:50:20.295272
 """
 
 import logging
@@ -38,8 +38,9 @@ _PORT = 8000
 # unrelated service already owns port 80 on this host). `certs/` is
 # gitignored — nothing here ships in the repo, only exists on this
 # deployment once `certbot certonly` has been run. Falls back to plain HTTP
-# below when the files aren't present (a fresh checkout, or local dev before
-# ever running certbot) rather than crashing — this is the only run() this
+# below when neither file is present (a fresh checkout, or local dev before
+# ever running certbot) rather than crashing; with only one of them, or one that
+# can't be read, it refuses to start (_ssl_kwargs) — this is the only run() this
 # module has, used for both the public deployment and same-machine local
 # dev, and dev shouldn't be blocked on a cert existing.
 #
@@ -155,11 +156,34 @@ def _log_config() -> dict:
     return config
 
 
+def _readable(path: Path) -> bool:
+    """False when there is no such file; OSError when it is there and can't be
+    read, a link to a missing file included (certbot's are links)."""
+    try:
+        with path.open("rb"):
+            return True
+    except FileNotFoundError:
+        if path.is_symlink():
+            raise
+        return False
+
+
+def _ssl_kwargs() -> dict[str, str]:
+    """uvicorn's TLS options, none without a certificate. Half a certificate or an
+    unreadable one stops the start-up: plain HTTP would send passwords in the clear."""
+    try:
+        cert, key = _readable(_SSL_CERTFILE), _readable(_SSL_KEYFILE)
+    except OSError as exc:
+        raise RuntimeError(f"not starting: a TLS certificate file can't be read ({exc})") from exc
+    if cert != key:
+        missing = _SSL_KEYFILE if cert else _SSL_CERTFILE
+        raise RuntimeError(f"not starting: only half of the TLS certificate is there, {missing} is missing")
+    return {"ssl_certfile": str(_SSL_CERTFILE), "ssl_keyfile": str(_SSL_KEYFILE)} if cert else {}
+
+
 def run():
     ensure_port_free(_HOST, _PORT)
-    ssl_kwargs = {}
-    if _SSL_CERTFILE.exists() and _SSL_KEYFILE.exists():
-        ssl_kwargs = {"ssl_certfile": str(_SSL_CERTFILE), "ssl_keyfile": str(_SSL_KEYFILE)}
+    ssl_kwargs = _ssl_kwargs()
     # The admin panel's self-update needs to know a reloader is running
     # (it restarts the worker by changing files) and where to probe it.
     update_check.write_server_pid(_PORT, "https" if ssl_kwargs else "http")
