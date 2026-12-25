@@ -1,0 +1,39 @@
+{
+  "case": "accounts/sign-up/register-name-with-at",
+  "request": {
+    "call": "POST /auth/register",
+    "json": {
+      "accepts_terms": true,
+      "email": "saltwren@example.org",
+      "password": "{{pw}}",
+      "username": "salt@wren"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": "salt@wren",
+          "loc": [
+            "body",
+            "username"
+          ],
+          "msg": "Value error, Username must not contain @",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

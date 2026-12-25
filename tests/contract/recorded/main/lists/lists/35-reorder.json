@@ -1,0 +1,67 @@
+{
+  "case": "lists/lists/reorder",
+  "request": {
+    "as": "amberfox",
+    "call": "PUT /lists/{{list}}/items/reorder",
+    "json": {
+      "item_ids": [
+        "{{item_own}}",
+        "{{item_book}}",
+        "{{item_show}}",
+        "{{item_film}}"
+      ]
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "created_at": "<NOW Z,6>",
+      "id": 1,
+      "item_count": 4,
+      "items": [
+        {
+          "id": 4,
+          "media_type": "film",
+          "position": 0,
+          "poster_url": null,
+          "title": "Hollow Garden",
+          "title_id": 4
+        },
+        {
+          "id": 3,
+          "media_type": "book",
+          "position": 1,
+          "poster_url": "/images/titles/3/poster?size=w342",
+          "title": "The Amber Tide",
+          "title_id": 3
+        },
+        {
+          "id": 2,
+          "media_type": "tv_show",
+          "position": 2,
+          "poster_url": "/images/titles/2/poster?size=w342",
+          "title": "Larkhollow (fixture series)",
+          "title_id": 2
+        },
+        {
+          "id": 1,
+          "media_type": "film",
+          "position": 3,
+          "poster_url": "/images/titles/1/poster?size=w342",
+          "title": "Winter Meridian",
+          "title_id": 1
+        }
+      ],
+      "name": "For the long winter nights",
+      "updated_at": "<NOW Z,6>"
+    },
+    "status": 200
+  }
+}

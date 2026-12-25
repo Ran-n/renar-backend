@@ -1,0 +1,75 @@
+{
+  "case": "stats/totals-and-diary/diary-episodes",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /diary",
+    "query": {
+      "page_size": 3,
+      "type": "episode"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date_origin": "edited",
+        "episode": 10,
+        "episode_name": "Ash Wednesday",
+        "item_id": 2,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/2/poster?size=w342",
+        "provider_id": null,
+        "rating": null,
+        "screen": null,
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 2,
+        "type": "episode",
+        "utc_offset_minutes": 0,
+        "watched_at": "2019-03-10T20:00:00Z"
+      },
+      {
+        "date_origin": "edited",
+        "episode": 9,
+        "episode_name": "Night Shift",
+        "item_id": 2,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/2/poster?size=w342",
+        "provider_id": null,
+        "rating": null,
+        "screen": null,
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 2,
+        "type": "episode",
+        "utc_offset_minutes": 0,
+        "watched_at": "2019-03-10T20:00:00Z"
+      },
+      {
+        "date_origin": "edited",
+        "episode": 8,
+        "episode_name": "The Orchard Gate",
+        "item_id": 2,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/2/poster?size=w342",
+        "provider_id": null,
+        "rating": null,
+        "screen": null,
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 2,
+        "type": "episode",
+        "utc_offset_minutes": 0,
+        "watched_at": "2019-03-10T20:00:00Z"
+      }
+    ],
+    "status": 200
+  }
+}

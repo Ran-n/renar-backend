@@ -1,0 +1,25 @@
+{
+  "case": "stats/totals-and-diary/diary-from-after-to",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /diary",
+    "query": {
+      "from": "2019-04-01",
+      "to": "2019-03-01"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "`from` must not be after `to`"
+    },
+    "status": 422
+  }
+}

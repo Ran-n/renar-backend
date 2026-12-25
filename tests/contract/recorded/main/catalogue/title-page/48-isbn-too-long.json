@@ -1,0 +1,34 @@
+{
+  "case": "catalogue/title-page/isbn-too-long",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/isbn/978100000003097810000000"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "max_length": 20
+          },
+          "input": "978100000003097810000000",
+          "loc": [
+            "path",
+            "isbn"
+          ],
+          "msg": "String should have at most 20 characters",
+          "type": "string_too_long"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

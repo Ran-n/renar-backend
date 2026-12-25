@@ -1,0 +1,43 @@
+{
+  "case": "catalogue/title-page/people-of-a-series",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{show}}/credits"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "cast": [
+        {
+          "character": "Mara Vale",
+          "id": 1,
+          "name": "Fixture Actor One",
+          "profile_url": null
+        },
+        {
+          "character": "Tobin Reed",
+          "id": 2,
+          "name": "Fixture Actor Two",
+          "profile_url": null
+        },
+        {
+          "character": "Ilse Marr",
+          "id": 3,
+          "name": "Fixture Actor Three",
+          "profile_url": null
+        }
+      ],
+      "crew": [],
+      "director_role": "Created by",
+      "directors": []
+    },
+    "status": 200
+  }
+}

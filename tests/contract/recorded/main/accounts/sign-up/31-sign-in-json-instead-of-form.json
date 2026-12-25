@@ -1,0 +1,43 @@
+{
+  "case": "accounts/sign-up/sign-in-json-instead-of-form",
+  "request": {
+    "call": "POST /auth/login",
+    "json": {
+      "password": "{{pw}}",
+      "username": "amberfox"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": null,
+          "loc": [
+            "body",
+            "username"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        },
+        {
+          "input": null,
+          "loc": [
+            "body",
+            "password"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

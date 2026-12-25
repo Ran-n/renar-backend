@@ -1,0 +1,21 @@
+{
+  "case": "comments/comments/report-own",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /comments/{{comment}}/report"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "You can't report your own comment"
+    },
+    "status": 400
+  }
+}

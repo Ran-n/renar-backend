@@ -1,0 +1,54 @@
+{
+  "case": "notifications/notifications/all",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /notifications"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "60"
+    },
+    "json": [
+      {
+        "body": "S01E03 is now available.",
+        "created_at": "<NOW Z,6>",
+        "episode": 1,
+        "id": 3,
+        "kind": "new_episode",
+        "media_item_id": null,
+        "read": false,
+        "season": 1,
+        "title": "Larkhollow"
+      },
+      {
+        "body": "S01E02 is now available.",
+        "created_at": "<NOW Z,6>",
+        "episode": 1,
+        "id": 2,
+        "kind": "new_episode",
+        "media_item_id": null,
+        "read": false,
+        "season": 1,
+        "title": "Larkhollow"
+      },
+      {
+        "body": "S01E01 is now available.",
+        "created_at": "<NOW Z,6>",
+        "episode": 1,
+        "id": 1,
+        "kind": "new_episode",
+        "media_item_id": null,
+        "read": false,
+        "season": 1,
+        "title": "Larkhollow"
+      }
+    ],
+    "status": 200
+  }
+}

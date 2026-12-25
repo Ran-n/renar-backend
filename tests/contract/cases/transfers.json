@@ -1,0 +1,67 @@
+{
+  "area": "transfers",
+  "about": "Bringing a library in from a file and taking the account's data out as one.",
+  "scenarios": [
+    {
+      "name": "import-from-tv-time",
+      "about": "A TV Time export is read in the background; the status route follows it.",
+      "users": ["amberfox"],
+      "steps": [
+        {"id": "sources-need-no-session", "call": "GET /import/sources", "expect": 200},
+        {"id": "status-before", "call": "GET /import/status", "as": "amberfox", "expect": 200},
+        {"id": "status-no-session", "call": "GET /import/status", "expect": 401},
+        {"id": "not-an-export", "call": "POST /import", "as": "amberfox", "files": {"file": {"name": "export.zip", "fixture": "not_an_archive", "type": "application/zip"}}, "expect": 422},
+        {"id": "claimed-as-another-kind", "call": "POST /import", "as": "amberfox", "files": {"file": {"name": "export.zip", "fixture": "tvtime_zip", "type": "application/zip"}}, "form": {"claimed_kind": "renar"}, "expect": 422},
+        {"id": "no-file", "call": "POST /import", "as": "amberfox", "form": {"claimed_kind": "tvtime"}, "expect": 422},
+        {"id": "no-session", "call": "POST /import", "files": {"file": {"name": "export.zip", "fixture": "tvtime_zip", "type": "application/zip"}}, "expect": 401},
+        {"id": "started", "call": "POST /import", "as": "amberfox", "files": {"file": {"name": "export.zip", "fixture": "tvtime_zip", "type": "application/zip"}}, "form": {"claimed_kind": "tvtime"}, "expect": 202},
+        {"id": "finished", "call": "GET /import/status", "as": "amberfox", "until": {"path": "finished", "in": [true]}, "expect": 200},
+        {"id": "library-after", "call": "GET /media", "as": "amberfox", "expect": 200},
+        {"id": "diary-after", "call": "GET /diary", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "export-and-import-back",
+      "about": "An account's export is built in the background, downloaded, and read into another account.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"call": "GET /catalog/search", "as": "amberfox", "query": {"q": "Winter Meridian", "type": "film"}, "expect": 200, "save": {"film": "0.id"}, "setup": true},
+        {"call": "GET /catalog/search", "as": "amberfox", "query": {"q": "Larkhollow", "type": "series"}, "expect": 200, "save": {"show": "0.id"}, "setup": true},
+        {"call": "POST /media", "as": "amberfox", "json": {"media_type": "film", "title_id": "{{film}}", "status": "completed", "rating": 80, "notes": "Seen on a ferry."}, "expect": 201, "save": {"entry": "id"}, "setup": true},
+        {"call": "PATCH /media/{{entry}}/watch-date", "as": "amberfox", "json": {"watched_at": "2019-03-01T20:00:00Z"}, "expect": 200, "setup": true},
+        {"call": "POST /media", "as": "amberfox", "json": {"media_type": "tv_show", "title_id": "{{show}}", "status": "watching"}, "expect": 201, "save": {"show_entry": "id"}, "setup": true},
+        {"call": "POST /media/{{show_entry}}/episodes/bulk", "as": "amberfox", "json": {"season": 1, "episodes": [1, 2, 3], "watched_at": "2019-03-10T20:00:00Z"}, "expect": 200, "setup": true},
+        {"call": "POST /lists", "as": "amberfox", "json": {"name": "For the long winter"}, "expect": 201, "save": {"list": "id"}, "setup": true},
+        {"call": "POST /lists/{{list}}/items", "as": "amberfox", "json": {"media_type": "film", "title_id": "{{film}}"}, "expect": 201, "setup": true},
+        {"call": "POST /comments", "as": "amberfox", "json": {"media_type": "film", "title_id": "{{film}}", "text": "An invented comment."}, "expect": 201, "setup": true},
+        {"id": "status-never-asked", "call": "GET /export/data/status", "as": "amberfox", "expect": 200},
+        {"id": "status-no-session", "call": "GET /export/data/status", "expect": 401},
+        {"id": "download-nothing-ready", "call": "GET /export/data/download", "as": "amberfox", "expect": 404},
+        {"id": "download-no-session", "call": "GET /export/data/download", "expect": 401},
+        {"id": "ask-no-session", "call": "POST /export/data", "expect": 401},
+        {"id": "ask", "call": "POST /export/data", "as": "amberfox", "expect": 202},
+        {"id": "ready", "call": "GET /export/data/status", "as": "amberfox", "until": {"path": "state", "in": ["ready", "failed"]}, "expect": 200},
+        {"id": "ask-again-too-soon", "call": "POST /export/data", "as": "amberfox", "volatile": {"detail": "TEXT"}, "expect": 429},
+        {"id": "download", "call": "GET /export/data/download", "as": "amberfox", "expect": 200, "save": {"export_file": "body"}},
+        {"id": "download-of-another-account", "call": "GET /export/data/download", "as": "saltwren", "expect": 404},
+        {"id": "import-started", "call": "POST /import", "as": "saltwren", "files": {"file": {"name": "renar-export.7z", "value": "export_file", "type": "application/x-7z-compressed"}}, "expect": 202},
+        {"id": "import-finished", "call": "GET /import/status", "as": "saltwren", "until": {"path": "finished", "in": [true]}, "expect": 200},
+        {"id": "library-brought-back", "call": "GET /media", "as": "saltwren", "expect": 200},
+        {"id": "lists-brought-back", "call": "GET /lists", "as": "saltwren", "expect": 200},
+        {"id": "comments-brought-back", "call": "GET /comments", "as": "saltwren", "query": {"title_id": "{{film}}"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "export-while-suspended",
+      "about": "A suspended account keeps its right to take its data out.",
+      "users": ["amberfox"],
+      "steps": [
+        {"call": "POST /_contract/ban/amberfox", "expect": 200},
+        {"id": "ask", "call": "POST /export/data", "as": "amberfox", "expect": 202},
+        {"id": "ready", "call": "GET /export/data/status", "as": "amberfox", "until": {"path": "state", "in": ["ready", "failed"]}, "expect": 200},
+        {"id": "download", "call": "GET /export/data/download", "as": "amberfox", "expect": 200},
+        {"id": "anything-else-is-refused", "call": "GET /media", "as": "amberfox", "expect": 403}
+      ]
+    }
+  ]
+}

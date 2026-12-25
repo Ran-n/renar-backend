@@ -1,0 +1,32 @@
+{
+  "case": "server/app-releases/latest",
+  "request": {
+    "call": "GET /app-releases/latest",
+    "query": {
+      "platform": "android-arm64-v8a"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "blake3": "75cd3e9595484cd638bca49480e7b44045be3b5e5a9410dd825b2bac53424dc5",
+      "download_url": "/app-releases/1/download",
+      "id": 1,
+      "notes": "An invented release.",
+      "platform": "android-arm64-v8a",
+      "sha256": "a7b8187fa4c625fc323624e6ea7ca6d901ab8b808167706de5456d507f5a7e42",
+      "signature": "invented-signature",
+      "size_bytes": 2624,
+      "uploaded_at": "<NOW Z,6>",
+      "version": "1.2.3"
+    },
+    "status": 200
+  }
+}

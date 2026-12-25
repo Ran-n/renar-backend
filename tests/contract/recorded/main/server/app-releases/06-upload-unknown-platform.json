@@ -1,0 +1,46 @@
+{
+  "case": "server/app-releases/upload-unknown-platform",
+  "request": {
+    "bearer": "{{admin_api_token}}",
+    "call": "POST /admin/app-releases",
+    "files": {
+      "file": {
+        "fixture": "app_package",
+        "name": "renar.apk",
+        "type": "application/vnd.android.package-archive"
+      }
+    },
+    "form": {
+      "platform": "ios",
+      "version": "1.2.3"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "expected": "'android-arm64-v8a', 'android-armeabi-v7a' or 'android-x86_64'"
+          },
+          "input": "ios",
+          "loc": [
+            "body",
+            "platform"
+          ],
+          "msg": "Input should be 'android-arm64-v8a', 'android-armeabi-v7a' or 'android-x86_64'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

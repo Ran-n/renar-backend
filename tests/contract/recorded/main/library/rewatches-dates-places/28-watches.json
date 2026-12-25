@@ -1,0 +1,50 @@
+{
+  "case": "library/rewatches-dates-places/watches",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /media/{{entry}}/rewatch-events"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date_origin": "marked",
+        "id": 4,
+        "is_initial": false,
+        "provider_id": 9001,
+        "rating": null,
+        "screen": "tv",
+        "utc_offset_minutes": null,
+        "watched_at": "<NOW Z,6>"
+      },
+      {
+        "date_origin": "edited",
+        "id": 3,
+        "is_initial": false,
+        "provider_id": 9001,
+        "rating": null,
+        "screen": "tv",
+        "utc_offset_minutes": 0,
+        "watched_at": "2020-05-05T20:00:00Z"
+      },
+      {
+        "date_origin": "edited",
+        "id": 1,
+        "is_initial": true,
+        "provider_id": 9001,
+        "rating": 80,
+        "screen": "tv",
+        "utc_offset_minutes": 120,
+        "watched_at": "2018-06-01T17:30:00Z"
+      }
+    ],
+    "status": 200
+  }
+}

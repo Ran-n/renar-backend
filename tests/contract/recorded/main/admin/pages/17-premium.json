@@ -1,0 +1,102 @@
+{
+  "case": "admin/pages/premium",
+  "request": {
+    "as": "hollowowl",
+    "call": "GET /admin/premium",
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/admin/logout",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/premium/toggle",
+          "fields": [
+            "feature",
+            "value"
+          ],
+          "method": "post"
+        }
+      ],
+      "title": "Premium Features · renar"
+    },
+    "status": 200
+  }
+}

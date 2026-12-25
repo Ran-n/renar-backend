@@ -1,0 +1,18 @@
+{
+  "case": "admin/sign-in/panel-no-session",
+  "request": {
+    "call": "GET /admin"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "location": "/admin/login?next=%2Fadmin",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 303
+  }
+}

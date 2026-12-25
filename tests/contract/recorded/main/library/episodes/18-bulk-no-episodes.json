@@ -1,0 +1,40 @@
+{
+  "case": "library/episodes/bulk-no-episodes",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/{{entry}}/episodes/bulk",
+    "json": {
+      "episodes": [],
+      "season": 1
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "actual_length": 0,
+            "field_type": "List",
+            "min_length": 1
+          },
+          "input": [],
+          "loc": [
+            "body",
+            "episodes"
+          ],
+          "msg": "List should have at least 1 item after validation, not 0",
+          "type": "too_short"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

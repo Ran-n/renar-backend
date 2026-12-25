@@ -1,0 +1,21 @@
+{
+  "case": "moderation/account-measures/suspended-session-refused",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /auth/me"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "This account has been banned"
+    },
+    "status": 403
+  }
+}

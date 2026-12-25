@@ -1,0 +1,26 @@
+{
+  "case": "moderation/reported-content/remove-comment-no-session",
+  "request": {
+    "call": "POST /admin/comments/{{kept}}/delete",
+    "form": {
+      "details": "An invented statement of the facts.",
+      "reason": "spam"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [],
+      "title": "Session expired · renar admin"
+    },
+    "status": 401
+  }
+}

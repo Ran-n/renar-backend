@@ -1,0 +1,38 @@
+{
+  "case": "library/save-and-list/save-title-id-too-big",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /media",
+    "json": {
+      "media_type": "film",
+      "title_id": "{{big_id}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "le": 2147483647
+          },
+          "input": 1099511627776,
+          "loc": [
+            "body",
+            "title_id"
+          ],
+          "msg": "Input should be less than or equal to 2147483647",
+          "type": "less_than_equal"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

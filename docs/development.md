@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/25 12:20:03.693557
++ Revised: 	2026/12/25 13:56:22.239739
 -->
 
 # Development guide
@@ -30,7 +30,7 @@ folder, so clone both side by side.
 | `src/renar_backend/` | The server: `routers/` (the routes), `catalog/`, `tmdb/`, `openlibrary/`, `wikidata/` and `tvdb/` (titles and where they come from), `media/`, `social/`, `badges/`, `moderation/`, `users/`, and one `*_cli.py` per group of server commands |
 | `src/renar_backend/models.py` | The database tables |
 | `alembic/versions/` | The migrations; they own the schema |
-| `tests/` | The suite; `tests/integration/` starts a real server |
+| `tests/` | The suite; `tests/integration/` starts a real server, and `tests/contract/` holds what the server answers to about a thousand requests, for the Rust rewrite to match |
 | `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units |
 | `docs/` | These documents, and the legal texts users accept |
 | `assets/renar-mark.svg` | The Renar mark in the README, light and dark in one file |
@@ -156,6 +156,15 @@ run reaches that number by itself, so give it a throwaway server started with
 `fsync=off`, which clears the files as it goes: put its administrator's address
 in `RENAR_TEST_DATABASE_URL` (`postgres://postgres@127.0.0.1:<port>/postgres`)
 and `scripts/ci.sh` makes the tests' account there.
+
+`tests/contract/` is not part of any test run. It records what this server answers
+and checks another server against that; its [README](../tests/contract/README.md)
+says how. A change to an answer needs the case recorded again.
+
+```powershell
+uv run python tests/contract/record.py                       # and again with --profile guarded
+uv run python tests/contract/check.py http://127.0.0.1:8000
+```
 
 Mutation testing (`mutmut`, config in `pyproject.toml`'s `[tool.mutmut]`)
 needs WSL or Linux — it has no native Windows support and isn't runnable

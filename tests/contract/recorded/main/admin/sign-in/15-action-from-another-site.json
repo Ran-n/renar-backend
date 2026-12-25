@@ -1,0 +1,25 @@
+{
+  "case": "admin/sign-in/action-from-another-site",
+  "request": {
+    "as": "hollowowl",
+    "call": "POST /admin/invites/create",
+    "form": {
+      "max_uses": "1"
+    },
+    "headers": {
+      "Origin": "https://elsewhere.example"
+    },
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-Page-Size, X-Catalog-Partial",
+      "content-type": "application/json"
+    },
+    "json": {
+      "detail": "Origin not allowed"
+    },
+    "status": 403
+  }
+}

@@ -1,0 +1,30 @@
+{
+  "case": "admin/pages/usage",
+  "request": {
+    "as": "hollowowl",
+    "call": "GET /admin/usage",
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/admin/logout",
+          "fields": [],
+          "method": "post"
+        }
+      ],
+      "title": "Usage & Analytics · renar"
+    },
+    "status": 200
+  }
+}

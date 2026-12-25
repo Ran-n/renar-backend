@@ -1,0 +1,60 @@
+{
+  "case": "stats/upcoming/history-before-a-day",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /upcoming/history",
+    "query": {
+      "before": "2001-02-01",
+      "limit": 3
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date": "2001-01-28",
+        "days_until": "<DAYS_TO 2001-01-28>",
+        "episode": 3,
+        "episode_name": "Lantern Week",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-01-21",
+        "days_until": "<DAYS_TO 2001-01-21>",
+        "episode": 2,
+        "episode_name": "Salt on the Stair",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-01-14",
+        "days_until": "<DAYS_TO 2001-01-14>",
+        "episode": 1,
+        "episode_name": "The Quiet Bell",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      }
+    ],
+    "status": 200
+  }
+}

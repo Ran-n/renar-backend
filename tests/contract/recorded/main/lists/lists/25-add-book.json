@@ -1,0 +1,30 @@
+{
+  "case": "lists/lists/add-book",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /lists/{{list}}/items",
+    "json": {
+      "media_type": "book",
+      "title_id": "{{book}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "id": 3,
+      "media_type": "book",
+      "position": 2,
+      "poster_url": "/images/titles/3/poster?size=w342",
+      "title": "The Amber Tide",
+      "title_id": 3
+    },
+    "status": 201
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "case": "accounts/human-check-off/token-unknown-session",
+  "request": {
+    "call": "GET /auth/turnstile-token/no-such-session"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "token": null
+    },
+    "status": 200
+  }
+}

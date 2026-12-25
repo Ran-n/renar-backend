@@ -1,0 +1,43 @@
+{
+  "case": "catalogue/title-page/editions-spanish-first",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{book}}/editions",
+    "query": {
+      "language": "es"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "edition_id": 2,
+        "isbn_10": null,
+        "isbn_13": "9781000000023",
+        "language": "spa",
+        "page_count": 298,
+        "poster_url": null,
+        "publish_year": 2010,
+        "publisher": "Second Fixture House"
+      },
+      {
+        "edition_id": 1,
+        "isbn_10": null,
+        "isbn_13": "9781000000016",
+        "language": "eng",
+        "page_count": 336,
+        "poster_url": "/images/editions/1?size=w342",
+        "publish_year": 1999,
+        "publisher": "Fixture Press"
+      }
+    ],
+    "status": 200
+  }
+}

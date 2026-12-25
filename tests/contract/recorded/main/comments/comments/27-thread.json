@@ -1,0 +1,122 @@
+{
+  "case": "comments/comments/thread",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /comments",
+    "query": {
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "60"
+    },
+    "json": [
+      {
+        "author_rating": null,
+        "avatar": null,
+        "background": null,
+        "badge": null,
+        "created_at": "<NOW Z,6>",
+        "disliked_by_me": false,
+        "dislikes": 0,
+        "id": 2,
+        "is_reviewer": false,
+        "is_tester": false,
+        "liked_by_me": false,
+        "likes": 0,
+        "mine": true,
+        "name_color": null,
+        "parent_id": null,
+        "replies": [],
+        "reported_by_me": false,
+        "ring_color": null,
+        "seen_by_author": false,
+        "text": "Another invented comment.",
+        "user_id": 2,
+        "username": "saltwren"
+      },
+      {
+        "author_rating": null,
+        "avatar": null,
+        "background": null,
+        "badge": null,
+        "created_at": "<NOW Z,6>",
+        "disliked_by_me": true,
+        "dislikes": 1,
+        "id": 1,
+        "is_reviewer": false,
+        "is_tester": false,
+        "liked_by_me": false,
+        "likes": 1,
+        "mine": false,
+        "name_color": null,
+        "parent_id": null,
+        "replies": [
+          {
+            "author_rating": null,
+            "avatar": null,
+            "background": null,
+            "badge": null,
+            "created_at": "<NOW Z,6>",
+            "disliked_by_me": false,
+            "dislikes": 0,
+            "id": 3,
+            "is_reviewer": false,
+            "is_tester": false,
+            "liked_by_me": false,
+            "likes": 0,
+            "mine": true,
+            "name_color": null,
+            "parent_id": 1,
+            "replies": [
+              {
+                "author_rating": null,
+                "avatar": null,
+                "background": null,
+                "badge": null,
+                "created_at": "<NOW Z,6>",
+                "disliked_by_me": false,
+                "dislikes": 0,
+                "id": 4,
+                "is_reviewer": false,
+                "is_tester": false,
+                "liked_by_me": false,
+                "likes": 0,
+                "mine": false,
+                "name_color": null,
+                "parent_id": 3,
+                "replies": [],
+                "reported_by_me": false,
+                "ring_color": null,
+                "seen_by_author": false,
+                "text": "A reply to the reply.",
+                "user_id": 1,
+                "username": "amberfox"
+              }
+            ],
+            "reported_by_me": false,
+            "ring_color": null,
+            "seen_by_author": false,
+            "text": "An invented reply.",
+            "user_id": 2,
+            "username": "saltwren"
+          }
+        ],
+        "reported_by_me": false,
+        "ring_color": null,
+        "seen_by_author": false,
+        "text": "An invented comment.",
+        "user_id": 1,
+        "username": "amberfox"
+      }
+    ],
+    "status": 200
+  }
+}

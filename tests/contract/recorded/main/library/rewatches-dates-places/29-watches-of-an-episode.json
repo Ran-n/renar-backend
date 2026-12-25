@@ -1,0 +1,44 @@
+{
+  "case": "library/rewatches-dates-places/watches-of-an-episode",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /media/{{show_entry}}/rewatch-events",
+    "query": {
+      "episode": 1,
+      "season": 1
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date_origin": "edited",
+        "id": 5,
+        "is_initial": false,
+        "provider_id": null,
+        "rating": null,
+        "screen": "phone",
+        "utc_offset_minutes": null,
+        "watched_at": "2021-01-01T12:00:00Z"
+      },
+      {
+        "date_origin": "edited",
+        "id": 2,
+        "is_initial": true,
+        "provider_id": null,
+        "rating": null,
+        "screen": "phone",
+        "utc_offset_minutes": null,
+        "watched_at": "2019-03-01T10:00:00Z"
+      }
+    ],
+    "status": 200
+  }
+}

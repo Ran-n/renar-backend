@@ -1,0 +1,26 @@
+{
+  "case": "accounts/sign-up/name-too-short",
+  "request": {
+    "call": "GET /auth/username-available",
+    "query": {
+      "username": "ab"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "available": false,
+      "message": "String should have at least 3 characters",
+      "reason": "invalid"
+    },
+    "status": 200
+  }
+}

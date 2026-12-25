@@ -1,0 +1,36 @@
+{
+  "case": "server/app-releases/upload-no-file",
+  "request": {
+    "bearer": "{{admin_api_token}}",
+    "call": "POST /admin/app-releases",
+    "form": {
+      "platform": "android-arm64-v8a",
+      "version": "1.2.5"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": null,
+          "loc": [
+            "body",
+            "file"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

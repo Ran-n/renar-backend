@@ -1,0 +1,24 @@
+{
+  "case": "accounts/sign-up/status",
+  "request": {
+    "call": "GET /auth/registration-status"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "email_confirmation_enabled": true,
+      "invite_only": false,
+      "registration_open": true,
+      "turnstile_site_key": null
+    },
+    "status": 200
+  }
+}

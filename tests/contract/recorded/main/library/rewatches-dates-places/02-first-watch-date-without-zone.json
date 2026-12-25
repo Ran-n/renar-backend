@@ -1,0 +1,34 @@
+{
+  "case": "library/rewatches-dates-places/first-watch-date-without-zone",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}/watch-date",
+    "json": {
+      "watched_at": "2018-06-01T19:30:00"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": "2018-06-01T19:30:00",
+          "loc": [
+            "body",
+            "watched_at"
+          ],
+          "msg": "Input should have timezone info",
+          "type": "timezone_aware"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

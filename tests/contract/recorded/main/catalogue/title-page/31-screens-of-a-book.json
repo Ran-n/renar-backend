@@ -1,0 +1,38 @@
+{
+  "case": "catalogue/title-page/screens-of-a-book",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{book}}/adaptations"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "id": 9,
+        "in_library": false,
+        "match": "direct",
+        "poster_url": "/images/titles/9/poster?size=w342",
+        "title": "The Amber Tide (series)",
+        "type": "series",
+        "year": 1989
+      },
+      {
+        "id": 1,
+        "in_library": false,
+        "match": "direct",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "title": "The Amber Tide (film)",
+        "type": "film",
+        "year": 2001
+      }
+    ],
+    "status": 200
+  }
+}

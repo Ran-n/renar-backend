@@ -1,0 +1,105 @@
+{
+  "area": "limits",
+  "about": "What the abuse guard refuses: too many wrong passwords, too many name checks, sign-ups and code e-mails, bait paths, banned addresses. Recorded with the guard on (the guarded profile); every scenario lowers one limit so few requests reach it.",
+  "scenarios": [
+    {
+      "name": "wrong-passwords",
+      "about": "After the allowed wrong passwords for one account from one address, even the right one waits.",
+      "settings": {"trust_proxy_headers": true, "login_backoff_threshold": 3},
+      "users": ["amberfox"],
+      "steps": [
+        {"id": "third-wrong-password", "call": "POST /auth/login", "headers": {"X-Forwarded-For": "198.51.100.23"}, "form": {"username": "amberfox", "password": "wrong"}, "repeat": 3, "expect": 401},
+        {"id": "fourth-is-refused-unchecked", "call": "POST /auth/login", "headers": {"X-Forwarded-For": "198.51.100.23"}, "form": {"username": "amberfox", "password": "wrong"}, "expect": 429},
+        {"id": "right-password-waits-too", "call": "POST /auth/login", "headers": {"X-Forwarded-For": "198.51.100.23"}, "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 429},
+        {"id": "other-routes-still-answer", "call": "GET /auth/me", "headers": {"X-Forwarded-For": "198.51.100.23"}, "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "wrong-current-password",
+      "about": "A session guessing at its own password runs out of guesses.",
+      "settings": {"trust_proxy_headers": true, "login_backoff_threshold": 2},
+      "users": ["amberfox"],
+      "steps": [
+        {"id": "second-wrong", "call": "POST /auth/change_password", "headers": {"X-Forwarded-For": "198.51.100.23"}, "as": "amberfox", "json": {"current_password": "wrong", "new_password": "{{pw2}}"}, "repeat": 2, "expect": 401},
+        {"id": "third-is-refused", "call": "POST /auth/change_password", "headers": {"X-Forwarded-For": "198.51.100.23"}, "as": "amberfox", "json": {"current_password": "{{pw}}", "new_password": "{{pw2}}"}, "expect": 429}
+      ]
+    },
+    {
+      "name": "name-checks",
+      "about": "The sign-up's live name check has its own budget a minute.",
+      "settings": {"trust_proxy_headers": true, "username_check_per_minute": 3},
+      "steps": [
+        {"id": "third-check", "call": "GET /auth/username-available", "headers": {"X-Forwarded-For": "198.51.100.23"}, "query": {"username": "paperlynx"}, "repeat": 3, "expect": 200},
+        {"id": "fourth-check", "call": "GET /auth/username-available", "headers": {"X-Forwarded-For": "198.51.100.23"}, "query": {"username": "paperlynx"}, "expect": 429},
+        {"id": "sign-up-form-still-answers", "call": "GET /auth/registration-status", "headers": {"X-Forwarded-For": "198.51.100.23"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "sign-ups",
+      "about": "New accounts from one address are limited an hour.",
+      "settings": {"trust_proxy_headers": true, "register_per_hour_per_ip": 2},
+      "steps": [
+        {"id": "first", "call": "POST /auth/register", "headers": {"X-Forwarded-For": "198.51.100.23"}, "json": {"username": "paperlynx1", "email": "paperlynx1@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 201},
+        {"id": "second", "call": "POST /auth/register", "headers": {"X-Forwarded-For": "198.51.100.23"}, "json": {"username": "paperlynx2", "email": "paperlynx2@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 201},
+        {"id": "third", "call": "POST /auth/register", "headers": {"X-Forwarded-For": "198.51.100.23"}, "json": {"username": "paperlynx3", "email": "paperlynx3@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 429}
+      ]
+    },
+    {
+      "name": "sign-in-requests",
+      "about": "Requests to the routes that check a credential are limited a minute, whatever they carry.",
+      "settings": {"trust_proxy_headers": true, "auth_rate_limit_per_minute": 3},
+      "steps": [
+        {"id": "third", "call": "POST /auth/login", "headers": {"X-Forwarded-For": "198.51.100.23"}, "form": {"username": "nobody-here", "password": "x"}, "repeat": 3, "expect": 401},
+        {"id": "fourth", "call": "POST /auth/login", "headers": {"X-Forwarded-For": "198.51.100.23"}, "form": {"username": "someone-else", "password": "x"}, "expect": 429}
+      ]
+    },
+    {
+      "name": "every-request",
+      "about": "Past the ceiling of requests a minute the address is slowed, not banned.",
+      "settings": {"trust_proxy_headers": true, "rate_limit_per_minute": 5},
+      "steps": [
+        {"id": "health-is-never-counted", "call": "GET /health", "headers": {"X-Forwarded-For": "198.51.100.23"}, "repeat": 8, "expect": 200},
+        {"id": "over-the-ceiling", "call": "GET /badges/catalog", "headers": {"X-Forwarded-For": "198.51.100.23"}, "repeat": 6, "expect": 429}
+      ]
+    },
+    {
+      "name": "too-many-code-mails",
+      "about": "Three code e-mails in five minutes are sent; the fourth is refused.",
+      "users": [{"name": "saltwren", "confirm": false}],
+      "steps": [
+        {"id": "fourth-resend", "call": "POST /auth/resend-confirmation-session", "as": "saltwren", "repeat": 4, "expect": 429}
+      ]
+    },
+    {
+      "name": "bait",
+      "about": "Paths only scanners ask for: robots.txt points at one, and asking for one bans the address for good. The caller's address comes from a trusted proxy's X-Forwarded-For, so the ban does not reach the runner itself.",
+      "settings": {"trust_proxy_headers": true},
+      "steps": [
+        {"id": "robots", "call": "GET /robots.txt", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 200},
+        {"id": "bait-from-another-sites-page", "note": "A page elsewhere can make a visitor's browser ask: no ban.", "call": "GET /.env", "headers": {"X-Forwarded-For": "198.51.100.7", "Sec-Fetch-Site": "cross-site"}, "expect": 404},
+        {"id": "still-welcome", "call": "GET /health", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 200},
+        {"id": "bait", "call": "GET /wp-login.php", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 404},
+        {"id": "banned-for-good", "call": "GET /health", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 403},
+        {"id": "banned-everywhere", "call": "GET /auth/registration-status", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 403}
+      ]
+    },
+    {
+      "name": "probing",
+      "about": "Asking for paths that are no route at all earns a temporary ban.",
+      "settings": {"trust_proxy_headers": true, "probe_ban_threshold": 3},
+      "steps": [
+        {"id": "third-unknown-path", "call": "GET /no/such/path", "repeat": 3, "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 404},
+        {"id": "banned-for-a-while", "call": "GET /health", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 429}
+      ]
+    },
+    {
+      "name": "wrong-service-secret",
+      "about": "Guessing at the service secret is answered 404 each time and ends in a ban.",
+      "settings": {"trust_proxy_headers": true},
+      "steps": [
+        {"id": "sixth-wrong-secret", "call": "GET /svc/bans", "headers": {"X-Forwarded-For": "198.51.100.7", "X-Internal-Secret": "wrong"}, "repeat": 6, "expect": 404},
+        {"id": "banned-for-a-while", "call": "GET /health", "headers": {"X-Forwarded-For": "198.51.100.7"}, "expect": 429}
+      ]
+    }
+  ]
+}

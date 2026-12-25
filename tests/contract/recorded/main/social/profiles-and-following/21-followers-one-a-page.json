@@ -1,0 +1,44 @@
+{
+  "case": "social/profiles-and-following/followers-one-a-page",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /users/{{saltwren_id}}/followers",
+    "query": {
+      "limit": 1,
+      "offset": 1
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "1"
+    },
+    "json": [
+      {
+        "avatar": null,
+        "background": null,
+        "badge": null,
+        "created_at": "<NOW Z,6>",
+        "followers": 0,
+        "following": 1,
+        "id": 1,
+        "is_following": false,
+        "is_me": true,
+        "is_reviewer": false,
+        "is_tester": false,
+        "items": 0,
+        "name_color": null,
+        "reported_by_me": false,
+        "ring_color": null,
+        "total_watch_minutes": 0,
+        "username": "amberfox"
+      }
+    ],
+    "status": 200
+  }
+}

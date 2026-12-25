@@ -1,0 +1,28 @@
+{
+  "case": "stats/badges/shelf",
+  "request": {
+    "as": "copperjay",
+    "call": "GET /badges/mine",
+    "headers": {
+      "X-UTC-Offset": "60"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "badges": [],
+      "streak": {
+        "current": 1,
+        "longest": 1
+      }
+    },
+    "status": 200
+  }
+}

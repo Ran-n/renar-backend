@@ -1,0 +1,24 @@
+{
+  "case": "library/custom-pictures/poster-not-a-picture",
+  "request": {
+    "as": "copperjay",
+    "call": "PUT /media/{{entry}}/poster",
+    "json": {
+      "image_b64": "bm90IGEgcGljdHVyZQ=="
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Could not read that image file"
+    },
+    "status": 422
+  }
+}

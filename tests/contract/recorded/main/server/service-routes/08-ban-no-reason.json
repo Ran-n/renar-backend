@@ -1,0 +1,38 @@
+{
+  "case": "server/service-routes/ban-no-reason",
+  "request": {
+    "call": "POST /svc/bans",
+    "headers": {
+      "X-Internal-Secret": "{{svc}}"
+    },
+    "json": {
+      "ip": "203.0.113.10"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": {
+            "ip": "203.0.113.10"
+          },
+          "loc": [
+            "body",
+            "reason"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

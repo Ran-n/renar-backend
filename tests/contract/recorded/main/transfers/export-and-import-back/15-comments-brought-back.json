@@ -1,0 +1,72 @@
+{
+  "case": "transfers/export-and-import-back/comments-brought-back",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /comments",
+    "query": {
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "60"
+    },
+    "json": [
+      {
+        "author_rating": 80,
+        "avatar": null,
+        "background": null,
+        "badge": null,
+        "created_at": "<NOW Z,6>",
+        "disliked_by_me": false,
+        "dislikes": 0,
+        "id": 2,
+        "is_reviewer": false,
+        "is_tester": false,
+        "liked_by_me": false,
+        "likes": 0,
+        "mine": true,
+        "name_color": null,
+        "parent_id": null,
+        "replies": [],
+        "reported_by_me": false,
+        "ring_color": null,
+        "seen_by_author": true,
+        "text": "An invented comment.",
+        "user_id": 2,
+        "username": "saltwren"
+      },
+      {
+        "author_rating": 80,
+        "avatar": null,
+        "background": null,
+        "badge": null,
+        "created_at": "<NOW Z,6>",
+        "disliked_by_me": false,
+        "dislikes": 0,
+        "id": 1,
+        "is_reviewer": false,
+        "is_tester": false,
+        "liked_by_me": false,
+        "likes": 0,
+        "mine": false,
+        "name_color": null,
+        "parent_id": null,
+        "replies": [],
+        "reported_by_me": false,
+        "ring_color": null,
+        "seen_by_author": true,
+        "text": "An invented comment.",
+        "user_id": 1,
+        "username": "amberfox"
+      }
+    ],
+    "status": 200
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "case": "accounts/fix-address-before-confirming/bad-address",
+  "request": {
+    "call": "POST /auth/change-unconfirmed-email",
+    "json": {
+      "email": "nowhere",
+      "password": "{{pw}}",
+      "username": "saltwren"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "reason": "An email address must have an @-sign."
+          },
+          "input": "nowhere",
+          "loc": [
+            "body",
+            "email"
+          ],
+          "msg": "value is not a valid email address: An email address must have an @-sign.",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

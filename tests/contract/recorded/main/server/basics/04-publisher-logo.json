@@ -1,0 +1,24 @@
+{
+  "case": "server/basics/publisher-logo",
+  "request": {
+    "call": "GET /breren-logo.svg"
+  },
+  "response": {
+    "binary": {
+      "blake3": "7882be44f81687cb4dfce64cece1971b57a20abfccbf2dfd525addc1f3440559",
+      "empty": false,
+      "length": 2672,
+      "starts": "3c73766720786d6c"
+    },
+    "headers": {
+      "cache-control": "public, max-age=86400",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "image/svg+xml",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 200
+  }
+}

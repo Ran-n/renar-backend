@@ -1,0 +1,38 @@
+{
+  "case": "accounts/sign-up/confirm-code-too-short",
+  "request": {
+    "call": "POST /auth/confirm-email",
+    "json": {
+      "code": "123",
+      "password": "{{pw}}",
+      "username": "amberfox"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "min_length": 6
+          },
+          "input": "123",
+          "loc": [
+            "body",
+            "code"
+          ],
+          "msg": "String should have at least 6 characters",
+          "type": "string_too_short"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

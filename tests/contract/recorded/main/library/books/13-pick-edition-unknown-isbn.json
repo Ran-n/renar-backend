@@ -1,0 +1,24 @@
+{
+  "case": "library/books/pick-edition-unknown-isbn",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}",
+    "json": {
+      "isbn": "9789999999908"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "No book with that ISBN"
+    },
+    "status": 404
+  }
+}

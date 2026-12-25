@@ -1,0 +1,109 @@
+{
+  "area": "social",
+  "about": "Other accounts: finding them, their profiles and libraries, following, blocking, reporting, and the activity feed.",
+  "scenarios": [
+    {
+      "name": "profiles-and-following",
+      "about": "Three accounts find and follow each other; the feed shows what the followed ones saved.",
+      "users": ["amberfox", "saltwren", "copperjay"],
+      "steps": [
+        {"call": "GET /catalog/search", "as": "saltwren", "query": {"q": "Winter Meridian", "type": "film"}, "expect": 200, "save": {"film": "0.id"}, "setup": true},
+        {"call": "POST /media", "as": "saltwren", "json": {"media_type": "film", "title_id": "{{film}}", "status": "completed", "rating": 70, "notes": "A private note."}, "expect": 201, "setup": true},
+        {"id": "search", "call": "GET /users/search", "as": "amberfox", "query": {"q": "SALT"}, "expect": 200},
+        {"id": "search-nobody", "call": "GET /users/search", "as": "amberfox", "query": {"q": "zzzz"}, "expect": 200},
+        {"id": "search-no-query", "call": "GET /users/search", "as": "amberfox", "expect": 422},
+        {"id": "search-query-over-50", "call": "GET /users/search", "as": "amberfox", "query": {"q": "{{name_101}}"}, "expect": 422},
+        {"id": "search-no-session", "call": "GET /users/search", "query": {"q": "salt"}, "expect": 401},
+        {"id": "profile", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 200},
+        {"id": "profile-own", "call": "GET /users/{{amberfox_id}}", "as": "amberfox", "expect": 200},
+        {"id": "profile-missing", "call": "GET /users/999999", "as": "amberfox", "expect": 404},
+        {"id": "profile-zero", "call": "GET /users/0", "as": "amberfox", "expect": 422},
+        {"id": "profile-no-session", "call": "GET /users/{{saltwren_id}}", "expect": 401},
+        {"id": "follow", "call": "POST /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204},
+        {"id": "follow-twice", "call": "POST /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204},
+        {"id": "follow-oneself", "call": "POST /users/{{amberfox_id}}/follow", "as": "amberfox", "expect": 400},
+        {"id": "follow-missing", "call": "POST /users/999999/follow", "as": "amberfox", "expect": 404},
+        {"id": "follow-no-session", "call": "POST /users/{{saltwren_id}}/follow", "expect": 401},
+        {"call": "POST /users/{{saltwren_id}}/follow", "as": "copperjay", "expect": 204, "setup": true},
+        {"id": "profile-followed", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 200},
+        {"id": "following", "call": "GET /users/{{amberfox_id}}/following", "as": "amberfox", "expect": 200},
+        {"id": "following-of-missing", "call": "GET /users/999999/following", "as": "amberfox", "expect": 404},
+        {"id": "following-no-session", "call": "GET /users/{{amberfox_id}}/following", "expect": 401},
+        {"id": "followers", "call": "GET /users/{{saltwren_id}}/followers", "as": "amberfox", "expect": 200},
+        {"id": "followers-one-a-page", "call": "GET /users/{{saltwren_id}}/followers", "as": "amberfox", "query": {"limit": 1, "offset": 1}, "expect": 200},
+        {"id": "followers-limit-over-500", "call": "GET /users/{{saltwren_id}}/followers", "as": "amberfox", "query": {"limit": 501}, "expect": 422},
+        {"id": "followers-no-session", "call": "GET /users/{{saltwren_id}}/followers", "expect": 401},
+        {"id": "library-of-another", "note": "Private notes are the owner's alone.", "call": "GET /users/{{saltwren_id}}/media", "as": "amberfox", "expect": 200},
+        {"id": "library-of-missing", "call": "GET /users/999999/media", "as": "amberfox", "expect": 404},
+        {"id": "library-no-session", "call": "GET /users/{{saltwren_id}}/media", "expect": 401},
+        {"id": "feed", "call": "GET /feed", "as": "amberfox", "expect": 200},
+        {"id": "feed-follows-nobody", "call": "GET /feed", "as": "saltwren", "expect": 200},
+        {"id": "feed-limit-zero", "call": "GET /feed", "as": "amberfox", "query": {"limit": 0}, "expect": 422},
+        {"id": "feed-no-session", "call": "GET /feed", "expect": 401},
+        {"id": "unfollow", "call": "DELETE /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204},
+        {"id": "unfollow-twice", "call": "DELETE /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204},
+        {"id": "unfollow-no-session", "call": "DELETE /users/{{saltwren_id}}/follow", "expect": 401},
+        {"id": "feed-after-unfollow", "call": "GET /feed", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "blocking",
+      "about": "A block hides both accounts from each other, like accounts that don't exist.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"call": "POST /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204, "setup": true},
+        {"id": "none-blocked", "call": "GET /users/blocked", "as": "amberfox", "expect": 200},
+        {"id": "block", "call": "POST /users/{{saltwren_id}}/block", "as": "amberfox", "expect": 204},
+        {"id": "block-twice", "call": "POST /users/{{saltwren_id}}/block", "as": "amberfox", "expect": 204},
+        {"id": "block-oneself", "call": "POST /users/{{amberfox_id}}/block", "as": "amberfox", "expect": 400},
+        {"id": "block-missing", "call": "POST /users/999999/block", "as": "amberfox", "expect": 404},
+        {"id": "block-no-session", "call": "POST /users/{{saltwren_id}}/block", "expect": 401},
+        {"id": "blocked", "call": "GET /users/blocked", "as": "amberfox", "expect": 200},
+        {"id": "blocked-no-session", "call": "GET /users/blocked", "expect": 401},
+        {"id": "blocked-profile-from-blocker", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 404},
+        {"id": "blocker-profile-from-blocked", "call": "GET /users/{{amberfox_id}}", "as": "saltwren", "expect": 404},
+        {"id": "blocker-library-from-blocked", "call": "GET /users/{{amberfox_id}}/media", "as": "saltwren", "expect": 404},
+        {"id": "follow-across-a-block", "call": "POST /users/{{amberfox_id}}/follow", "as": "saltwren", "expect": 404},
+        {"id": "search-leaves-blocked-out", "call": "GET /users/search", "as": "saltwren", "query": {"q": "amber"}, "expect": 200},
+        {"id": "following-lost-the-blocked", "call": "GET /users/{{amberfox_id}}/following", "as": "amberfox", "expect": 200},
+        {"id": "unblock", "call": "DELETE /users/{{saltwren_id}}/block", "as": "amberfox", "expect": 204},
+        {"id": "unblock-twice", "call": "DELETE /users/{{saltwren_id}}/block", "as": "amberfox", "expect": 204},
+        {"id": "unblock-no-session", "call": "DELETE /users/{{saltwren_id}}/block", "expect": 401},
+        {"id": "profile-after-unblock", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "reporting-a-profile",
+      "about": "Reporting an account to the moderators and taking the report back.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"id": "report", "call": "POST /users/{{saltwren_id}}/report", "as": "amberfox", "json": {"reason": "An invented reason."}, "expect": 204},
+        {"id": "report-twice", "call": "POST /users/{{saltwren_id}}/report", "as": "amberfox", "expect": 204},
+        {"id": "report-oneself", "call": "POST /users/{{amberfox_id}}/report", "as": "amberfox", "expect": 400},
+        {"id": "report-missing", "call": "POST /users/999999/report", "as": "amberfox", "expect": 404},
+        {"id": "report-reason-over-500", "call": "POST /users/{{saltwren_id}}/report", "as": "amberfox", "json": {"reason": "{{text_2001}}"}, "expect": 422},
+        {"id": "report-no-session", "call": "POST /users/{{saltwren_id}}/report", "expect": 401},
+        {"id": "profile-says-reported", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 200},
+        {"id": "take-back", "call": "DELETE /users/{{saltwren_id}}/report", "as": "amberfox", "expect": 204},
+        {"id": "take-back-twice", "call": "DELETE /users/{{saltwren_id}}/report", "as": "amberfox", "expect": 204},
+        {"id": "take-back-no-session", "call": "DELETE /users/{{saltwren_id}}/report", "expect": 401}
+      ]
+    },
+    {
+      "name": "suspended-account",
+      "about": "A suspended account's profile answers 410 and it leaves every list.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"call": "POST /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 204, "setup": true},
+        {"call": "POST /_contract/ban/saltwren", "expect": 200},
+        {"id": "profile", "call": "GET /users/{{saltwren_id}}", "as": "amberfox", "expect": 410},
+        {"id": "library", "call": "GET /users/{{saltwren_id}}/media", "as": "amberfox", "expect": 410},
+        {"id": "followers", "call": "GET /users/{{saltwren_id}}/followers", "as": "amberfox", "expect": 410},
+        {"id": "badges", "call": "GET /users/{{saltwren_id}}/badges", "as": "amberfox", "expect": 410},
+        {"id": "search-leaves-it-out", "call": "GET /users/search", "as": "amberfox", "query": {"q": "salt"}, "expect": 200},
+        {"id": "following-leaves-it-out", "call": "GET /users/{{amberfox_id}}/following", "as": "amberfox", "expect": 200},
+        {"id": "follow", "call": "POST /users/{{saltwren_id}}/follow", "as": "amberfox", "expect": 410}
+      ]
+    }
+  ]
+}

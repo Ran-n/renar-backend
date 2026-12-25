@@ -1,0 +1,33 @@
+{
+  "case": "catalogue/title-page/backdrops",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{film}}/artwork",
+    "query": {
+      "kind": "backdrop"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "artwork_id": "L2FtYmVyLWZpbG0tYmFja2Ryb3AucG5n",
+        "preview_url": "/images/artwork/L2FtYmVyLWZpbG0tYmFja2Ryb3AucG5n?size=w300",
+        "url": "/images/artwork/L2FtYmVyLWZpbG0tYmFja2Ryb3AucG5n?size=w780"
+      },
+      {
+        "artwork_id": "L2FtYmVyLWZpbG0tYmFja2Ryb3AtYWx0LnBuZw",
+        "preview_url": "/images/artwork/L2FtYmVyLWZpbG0tYmFja2Ryb3AtYWx0LnBuZw?size=w300",
+        "url": "/images/artwork/L2FtYmVyLWZpbG0tYmFja2Ryb3AtYWx0LnBuZw?size=w780"
+      }
+    ],
+    "status": 200
+  }
+}

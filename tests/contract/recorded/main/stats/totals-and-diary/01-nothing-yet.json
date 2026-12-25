@@ -1,0 +1,44 @@
+{
+  "case": "stats/totals-and-diary/nothing-yet",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /stats"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "activity_by_weekday": {},
+      "avg_rating": null,
+      "books_read": 0,
+      "books_reading": 0,
+      "by_status": {},
+      "by_type": {},
+      "current_streak_days": 0,
+      "episodes_last_30_days": 0,
+      "episodes_last_7_days": 0,
+      "episodes_watched": 0,
+      "favorites": 0,
+      "film_minutes": 0,
+      "films_watched": 0,
+      "longest_streak_days": 0,
+      "most_active_day": null,
+      "most_watched_shows": [],
+      "pages_read": 0,
+      "rating_distribution": {},
+      "shows_completed": 0,
+      "shows_watching": 0,
+      "top_genres": [],
+      "total_items": 0,
+      "total_watch_minutes": 0,
+      "tv_minutes": 0
+    },
+    "status": 200
+  }
+}

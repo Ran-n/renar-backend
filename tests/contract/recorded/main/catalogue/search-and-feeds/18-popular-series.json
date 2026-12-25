@@ -1,0 +1,36 @@
+{
+  "case": "catalogue/search-and-feeds/popular-series",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/popular",
+    "query": {
+      "language": "es",
+      "type": "series"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "authors": [],
+        "id": 7,
+        "overview": "An invented series made from the invented novel The Amber Tide.",
+        "page_count": null,
+        "poster_url": "/images/titles/7/poster?size=w342",
+        "title": "The Amber Tide (series)",
+        "type": "series",
+        "vote_average": 75,
+        "vote_count": 120,
+        "year": 1989
+      }
+    ],
+    "status": 200
+  }
+}

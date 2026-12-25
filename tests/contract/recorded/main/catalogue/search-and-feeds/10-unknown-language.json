@@ -1,0 +1,39 @@
+{
+  "case": "catalogue/search-and-feeds/unknown-language",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/search",
+    "query": {
+      "language": "xx",
+      "q": "amber",
+      "type": "film"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "pattern": "^(en|gl|pt|es|eo)$"
+          },
+          "input": "xx",
+          "loc": [
+            "query",
+            "language"
+          ],
+          "msg": "String should match pattern '^(en|gl|pt|es|eo)$'",
+          "type": "string_pattern_mismatch"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

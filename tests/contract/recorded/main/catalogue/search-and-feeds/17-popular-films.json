@@ -1,0 +1,47 @@
+{
+  "case": "catalogue/search-and-feeds/popular-films",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/popular",
+    "query": {
+      "type": "film"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "authors": [],
+        "id": 1,
+        "overview": "An invented film made from the invented novel The Amber Tide.",
+        "page_count": null,
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "title": "The Amber Tide (film)",
+        "type": "film",
+        "vote_average": 75,
+        "vote_count": 120,
+        "year": 2001
+      },
+      {
+        "authors": [],
+        "id": 6,
+        "overview": "An invented film about a lighthouse keeper who maps the stars of one long night.",
+        "page_count": null,
+        "poster_url": "/images/titles/6/poster?size=w342",
+        "title": "Winter Meridian",
+        "type": "film",
+        "vote_average": 75,
+        "vote_count": 120,
+        "year": 2011
+      }
+    ],
+    "status": 200
+  }
+}

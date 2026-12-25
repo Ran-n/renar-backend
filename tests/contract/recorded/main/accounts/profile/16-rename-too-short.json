@@ -1,0 +1,39 @@
+{
+  "case": "accounts/profile/rename-too-short",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /auth/profile",
+    "json": {
+      "username": "ab"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "actual_length": 2,
+            "field_type": "Value",
+            "min_length": 3
+          },
+          "input": "ab",
+          "loc": [
+            "body",
+            "username"
+          ],
+          "msg": "Value should have at least 3 items after validation, not 2",
+          "type": "too_short"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

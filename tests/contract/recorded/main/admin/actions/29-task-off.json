@@ -1,0 +1,24 @@
+{
+  "case": "admin/actions/task-off",
+  "request": {
+    "as": "hollowowl",
+    "call": "POST /admin/periodic-tasks/toggle",
+    "form": {
+      "task_key": "strike_cleanup",
+      "value": "0"
+    },
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "location": "/admin/periodic-tasks",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 303
+  }
+}

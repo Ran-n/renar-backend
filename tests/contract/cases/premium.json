@@ -1,0 +1,63 @@
+{
+  "area": "premium",
+  "about": "What a subscription unlocks: profile colours, themes and background, the verified-badge request, and a longer library page.",
+  "scenarios": [
+    {
+      "name": "style",
+      "about": "The colours of a premium profile, and the switches an admin can turn each perk off with.",
+      "users": [{"name": "copperjay", "premium": true}, "amberfox"],
+      "steps": [
+        {"id": "me-premium", "call": "GET /auth/me", "as": "copperjay", "expect": 200},
+        {"id": "palette", "call": "GET /premium/palette", "as": "amberfox", "expect": 200},
+        {"id": "palette-no-session", "call": "GET /premium/palette", "expect": 401},
+        {"id": "colours", "call": "PATCH /premium/style", "as": "copperjay", "json": {"ring_color": "#d79921", "name_color": "#B16286", "home_season_color": "#458588", "home_series_color": "#98971a"}, "expect": 200},
+        {"id": "countdown-colours", "call": "PATCH /premium/style", "as": "copperjay", "json": {"countdown_colors": {"urgent": "#cc241d", "soon": "#d79921"}}, "expect": 200},
+        {"id": "countdown-colours-merge", "call": "PATCH /premium/style", "as": "copperjay", "json": {"countdown_colors": {"urgent": null, "later": "#458588"}}, "expect": 200},
+        {"id": "status-colours", "call": "PATCH /premium/style", "as": "copperjay", "json": {"status_colors": {"watching": "#98971a", "dropped": "#cc241d"}}, "expect": 200},
+        {"id": "clear-one", "call": "PATCH /premium/style", "as": "copperjay", "json": {"ring_color": null, "status_colors": null}, "expect": 200},
+        {"id": "nothing-sent", "call": "PATCH /premium/style", "as": "copperjay", "json": {}, "expect": 200},
+        {"id": "not-a-colour", "call": "PATCH /premium/style", "as": "copperjay", "json": {"ring_color": "gold"}, "expect": 422},
+        {"id": "short-hex", "call": "PATCH /premium/style", "as": "copperjay", "json": {"name_color": "#fff"}, "expect": 422},
+        {"id": "unknown-countdown-tier", "call": "PATCH /premium/style", "as": "copperjay", "json": {"countdown_colors": {"tomorrow": "#cc241d"}}, "expect": 422},
+        {"id": "unknown-status", "call": "PATCH /premium/style", "as": "copperjay", "json": {"status_colors": {"seen": "#cc241d"}}, "expect": 422},
+        {"id": "needs-premium", "call": "PATCH /premium/style", "as": "amberfox", "json": {"ring_color": "#d79921"}, "expect": 403},
+        {"id": "no-session", "call": "PATCH /premium/style", "json": {"ring_color": "#d79921"}, "expect": 401},
+        {"id": "profile-shows-the-flair", "call": "GET /users/{{copperjay_id}}", "as": "amberfox", "expect": 200},
+        {"id": "theme", "call": "PATCH /auth/profile", "as": "copperjay", "json": {"theme": "nord", "home_progress_style": "chips", "episode_label_style": "verbose"}, "expect": 200},
+        {"id": "background", "call": "PATCH /auth/profile", "as": "copperjay", "json": {"background_b64": "{{png_b64}}", "background_crop": {"x": 0, "y": 0.25, "w": 1, "h": 0.5}}, "expect": 200},
+        {"id": "background-cleared", "call": "PATCH /auth/profile", "as": "copperjay", "json": {"background_b64": ""}, "expect": 200},
+        {"call": "POST /_contract/site_settings", "json": {"premium_style_enabled": false, "premium_themes_enabled": false, "premium_background_enabled": false}, "expect": 200},
+        {"id": "style-switched-off", "call": "PATCH /premium/style", "as": "copperjay", "json": {"ring_color": "#d79921"}, "expect": 403},
+        {"id": "theme-switched-off", "call": "PATCH /auth/profile", "as": "copperjay", "json": {"theme": "dracula"}, "expect": 403},
+        {"id": "background-switched-off", "call": "PATCH /auth/profile", "as": "copperjay", "json": {"background_b64": "{{png_b64}}"}, "expect": 403},
+        {"id": "profile-while-switched-off", "call": "GET /users/{{copperjay_id}}", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "verified-badge-request",
+      "about": "Asking for the verified badge and withdrawing the request.",
+      "users": [{"name": "copperjay", "premium": true}, "amberfox"],
+      "steps": [
+        {"id": "ask", "call": "POST /premium/verification-request", "as": "copperjay", "expect": 200},
+        {"id": "ask-twice", "call": "POST /premium/verification-request", "as": "copperjay", "expect": 200},
+        {"id": "ask-needs-premium", "call": "POST /premium/verification-request", "as": "amberfox", "expect": 403},
+        {"id": "ask-no-session", "call": "POST /premium/verification-request", "expect": 401},
+        {"id": "withdraw", "call": "DELETE /premium/verification-request", "as": "copperjay", "expect": 200},
+        {"id": "withdraw-nothing", "call": "DELETE /premium/verification-request", "as": "amberfox", "expect": 200},
+        {"id": "withdraw-no-session", "call": "DELETE /premium/verification-request", "expect": 401},
+        {"call": "POST /_contract/site_settings", "json": {"premium_verification_enabled": false}, "expect": 200},
+        {"id": "ask-switched-off", "call": "POST /premium/verification-request", "as": "copperjay", "expect": 403}
+      ]
+    },
+    {
+      "name": "tester",
+      "about": "A closed-test tester has premium for life and a mark of its own.",
+      "users": ["amberfox"],
+      "steps": [
+        {"call": "POST /_itest/make_tester/amberfox", "expect": 200},
+        {"id": "me", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "library-page-of-a-premium-account", "note": "A premium page holds up to 240 entries; X-Page-Size says so.", "call": "GET /media", "as": "amberfox", "query": {"limit": 500}, "expect": 200}
+      ]
+    }
+  ]
+}

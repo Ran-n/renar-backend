@@ -1,0 +1,25 @@
+{
+  "case": "comments/comments/post-neither-id-nor-name",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /comments",
+    "json": {
+      "media_type": "film",
+      "text": "x"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Provide title_id, or media_type and title"
+    },
+    "status": 422
+  }
+}

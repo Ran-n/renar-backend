@@ -1,0 +1,35 @@
+{
+  "case": "library/rewatches-dates-places/rewatch-episode",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/{{show_entry}}/rewatch",
+    "json": {
+      "episode": 1,
+      "season": 1,
+      "watched_at": "2021-01-01T12:00:00Z"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "combined_score": null,
+      "episode_avg": null,
+      "item_current_episode": 1,
+      "item_current_season": 1,
+      "item_episodes_watched": 1,
+      "item_status": "watching",
+      "overall_rating": null,
+      "rated_episodes": 0,
+      "rewatch_count": 0,
+      "season_completed": false
+    },
+    "status": 200
+  }
+}

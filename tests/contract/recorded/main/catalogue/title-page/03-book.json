@@ -1,0 +1,48 @@
+{
+  "case": "catalogue/title-page/book",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{book}}"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authors": [
+        {
+          "name": "Fixture Author One"
+        }
+      ],
+      "backdrop_url": null,
+      "genres": [
+        "Fiction",
+        "Sea stories"
+      ],
+      "id": 4,
+      "last_air_year": null,
+      "original_title": null,
+      "overview": "An invented novel: a harbour town counts its tides in amber for one summer.",
+      "page_count": 320,
+      "poster_url": "/images/titles/4/poster?size=w342",
+      "release_date": null,
+      "runtime_minutes": null,
+      "seasons": null,
+      "show_status": null,
+      "tagline": null,
+      "title": "The Amber Tide",
+      "total_episodes": null,
+      "total_seasons": null,
+      "type": "book",
+      "vote_average": null,
+      "vote_count": 0,
+      "year": 1978
+    },
+    "status": 200
+  }
+}

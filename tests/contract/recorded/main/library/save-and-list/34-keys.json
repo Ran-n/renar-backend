@@ -1,0 +1,44 @@
+{
+  "case": "library/save-and-list/keys",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /media/keys"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "media_type": "film",
+        "title": "Winter Meridian",
+        "title_id": 1,
+        "url": null
+      },
+      {
+        "media_type": "tv_show",
+        "title": "Larkhollow (fixture series)",
+        "title_id": 2,
+        "url": null
+      },
+      {
+        "media_type": "book",
+        "title": "The Amber Tide",
+        "title_id": 3,
+        "url": null
+      },
+      {
+        "media_type": "film",
+        "title": "Hollow Garden",
+        "title_id": 4,
+        "url": "https://example.org/hollow-garden"
+      }
+    ],
+    "status": 200
+  }
+}

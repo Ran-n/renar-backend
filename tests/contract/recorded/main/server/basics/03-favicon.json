@@ -1,0 +1,24 @@
+{
+  "case": "server/basics/favicon",
+  "request": {
+    "call": "GET /favicon.ico"
+  },
+  "response": {
+    "binary": {
+      "blake3": "62ca1048799afb6b01ed1cba9efb1dc01d7566d5c10980ec227c097e9f9a93bc",
+      "empty": false,
+      "length": 12545,
+      "starts": "0000010004001010"
+    },
+    "headers": {
+      "cache-control": "public, max-age=86400",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "image/x-icon",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 200
+  }
+}

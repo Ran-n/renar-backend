@@ -1,0 +1,24 @@
+{
+  "case": "accounts/authenticator/disable-wrong-code",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /auth/authenticator/disable",
+    "json": {
+      "code": "not-a-code"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Wrong authenticator code"
+    },
+    "status": 400
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "case": "catalogue/search-and-feeds/trending-no-type",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/trending"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": null,
+          "loc": [
+            "query",
+            "type"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

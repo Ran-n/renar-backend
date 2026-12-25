@@ -1,0 +1,35 @@
+{
+  "case": "accounts/authenticator/code-step-no-code",
+  "request": {
+    "call": "POST /auth/login/code",
+    "json": {
+      "challenge": "{{challenge}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": {
+            "challenge": "<TOKEN>"
+          },
+          "loc": [
+            "body",
+            "code"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

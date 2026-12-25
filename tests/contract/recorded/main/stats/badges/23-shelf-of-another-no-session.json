@@ -1,0 +1,21 @@
+{
+  "case": "stats/badges/shelf-of-another-no-session",
+  "request": {
+    "call": "GET /users/{{copperjay_id}}/badges"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "www-authenticate": "Bearer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Not authenticated"
+    },
+    "status": 401
+  }
+}

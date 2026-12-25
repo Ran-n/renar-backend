@@ -1,0 +1,25 @@
+{
+  "case": "library/save-and-list/save-film-twice",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media",
+    "json": {
+      "media_type": "film",
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "You already saved this title"
+    },
+    "status": 409
+  }
+}

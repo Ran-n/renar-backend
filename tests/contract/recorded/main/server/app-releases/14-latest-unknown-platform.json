@@ -1,0 +1,36 @@
+{
+  "case": "server/app-releases/latest-unknown-platform",
+  "request": {
+    "call": "GET /app-releases/latest",
+    "query": {
+      "platform": "ios"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "expected": "'android-arm64-v8a', 'android-armeabi-v7a' or 'android-x86_64'"
+          },
+          "input": "ios",
+          "loc": [
+            "query",
+            "platform"
+          ],
+          "msg": "Input should be 'android-arm64-v8a', 'android-armeabi-v7a' or 'android-x86_64'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "case": "accounts/profile/avatar-crop-outside",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /auth/profile",
+    "json": {
+      "avatar_b64": "{{png_b64}}",
+      "avatar_crop": {
+        "h": 0.5,
+        "w": 0.5,
+        "x": 0.8,
+        "y": 0
+      }
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {
+            "h": 0.5,
+            "w": 0.5,
+            "x": 0.8,
+            "y": 0
+          },
+          "loc": [
+            "body",
+            "avatar_crop"
+          ],
+          "msg": "Value error, the crop box must lie inside the image (x + w <= 1 and y + h <= 1)",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

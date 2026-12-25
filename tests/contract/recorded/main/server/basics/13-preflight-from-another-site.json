@@ -1,0 +1,20 @@
+{
+  "case": "server/basics/preflight-from-another-site",
+  "request": {
+    "call": "OPTIONS /media",
+    "headers": {
+      "Access-Control-Request-Method": "GET",
+      "Origin": "https://elsewhere.example"
+    }
+  },
+  "response": {
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-allow-headers": "Accept, Accept-Language, Authorization, Content-Language, Content-Type, X-UTC-Offset",
+      "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE",
+      "content-type": "text/plain; charset=utf-8"
+    },
+    "status": 400,
+    "text": "Disallowed CORS origin"
+  }
+}

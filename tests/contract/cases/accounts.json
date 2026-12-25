@@ -1,0 +1,283 @@
+{
+  "area": "accounts",
+  "about": "Signing up, confirming the address, signing in (with and without an authenticator), the profile, the password and deleting the account.",
+  "scenarios": [
+    {
+      "name": "sign-up",
+      "about": "A new account from the first look at the form to its first sign-in.",
+      "steps": [
+        {"id": "status", "call": "GET /auth/registration-status", "expect": 200},
+        {"id": "name-free", "call": "GET /auth/username-available", "query": {"username": "amberfox"}, "expect": 200},
+        {"id": "name-too-short", "call": "GET /auth/username-available", "query": {"username": "ab"}, "expect": 200},
+        {"id": "name-with-at", "call": "GET /auth/username-available", "query": {"username": "amber@fox"}, "expect": 200},
+        {"id": "name-mixed-alphabets", "call": "GET /auth/username-available", "query": {"username": "amberfoх"}, "expect": 200},
+        {"id": "name-missing", "call": "GET /auth/username-available", "expect": 422},
+        {"id": "register", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "Amberfox@Example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 201, "save": {"amberfox_id": "id"}},
+        {"id": "name-taken-other-case", "call": "GET /auth/username-available", "query": {"username": "AmberFox"}, "expect": 200},
+        {"id": "register-same-name", "call": "POST /auth/register", "json": {"username": "Amberfox", "email": "other@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 409},
+        {"id": "register-same-email", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 409},
+        {"id": "register-terms-not-accepted", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "saltwren@example.org", "password": "{{pw}}"}, "expect": 422},
+        {"id": "register-short-password", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "saltwren@example.org", "password": "short", "accepts_terms": true}, "expect": 422},
+        {"id": "register-password-over-72-bytes", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "saltwren@example.org", "password": "{{pwx}}", "accepts_terms": true}, "expect": 422},
+        {"id": "register-bad-email", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "not-an-address", "password": "{{pw}}", "accepts_terms": true}, "expect": 422},
+        {"id": "register-name-with-at", "call": "POST /auth/register", "json": {"username": "salt@wren", "email": "saltwren@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 422},
+        {"id": "register-name-too-short", "call": "POST /auth/register", "json": {"username": " ab ", "email": "saltwren@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 422},
+        {"id": "register-empty-body", "call": "POST /auth/register", "json": {}, "expect": 422},
+        {"id": "register-not-json", "call": "POST /auth/register", "content": "{not json", "headers": {"Content-Type": "application/json"}, "expect": 422},
+        {"id": "sign-in-unconfirmed-in-grace", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200, "save": {"amberfox_token": "access_token"}},
+        {"id": "me-unconfirmed", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"code": "code"}},
+        {"id": "confirm-wrong-password", "call": "POST /auth/confirm-email", "json": {"username": "amberfox", "password": "wrong", "code": "{{code}}"}, "expect": 401},
+        {"id": "confirm-code-too-short", "call": "POST /auth/confirm-email", "json": {"username": "amberfox", "password": "{{pw}}", "code": "123"}, "expect": 422},
+        {"id": "confirm", "call": "POST /auth/confirm-email", "json": {"username": "amberfox", "password": "{{pw}}", "code": "{{code}}"}, "expect": 200},
+        {"id": "confirm-code-used", "call": "POST /auth/confirm-email", "json": {"username": "amberfox", "password": "{{pw}}", "code": "{{code}}"}, "expect": 400},
+        {"id": "resend-when-confirmed", "call": "POST /auth/resend-confirmation", "json": {"username": "amberfox", "password": "{{pw}}"}, "expect": 400},
+        {"id": "me-confirmed", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "sign-in-by-email", "call": "POST /auth/login", "form": {"username": "AMBERFOX@example.org", "password": "{{pw}}"}, "expect": 200},
+        {"id": "sign-in-wrong-password", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "wrong"}, "expect": 401},
+        {"id": "sign-in-unknown-name", "call": "POST /auth/login", "form": {"username": "nobody-here", "password": "{{pw}}"}, "expect": 401},
+        {"id": "sign-in-no-password", "call": "POST /auth/login", "form": {"username": "amberfox"}, "expect": 422},
+        {"id": "sign-in-json-instead-of-form", "call": "POST /auth/login", "json": {"username": "amberfox", "password": "{{pw}}"}, "expect": 422}
+      ]
+    },
+    {
+      "name": "confirm-signed-in",
+      "about": "An unconfirmed account confirms with its session instead of its password, and runs out of code e-mails.",
+      "users": [{"name": "saltwren", "confirm": false}],
+      "steps": [
+        {"id": "no-session", "call": "POST /auth/confirm-email-session", "json": {"code": "123456"}, "expect": 401},
+        {"id": "code-too-long", "call": "POST /auth/confirm-email-session", "as": "saltwren", "json": {"code": "1234567"}, "expect": 422},
+        {"id": "resend", "call": "POST /auth/resend-confirmation-session", "as": "saltwren", "expect": 204},
+        {"id": "resend-no-session", "call": "POST /auth/resend-confirmation-session", "expect": 401},
+        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"code": "code"}},
+        {"id": "confirm", "call": "POST /auth/confirm-email-session", "as": "saltwren", "json": {"code": "{{code}}"}, "expect": 200},
+        {"id": "resend-when-confirmed", "call": "POST /auth/resend-confirmation-session", "as": "saltwren", "expect": 400},
+        {"id": "change-address-when-confirmed", "call": "POST /auth/change-unconfirmed-email-session", "as": "saltwren", "json": {"email": "wren@example.org"}, "expect": 400}
+      ]
+    },
+    {
+      "name": "fix-address-before-confirming",
+      "about": "A mistyped address is corrected before the account was ever confirmed.",
+      "users": ["amberfox", {"name": "saltwren", "confirm": false}],
+      "steps": [
+        {"id": "wrong-password", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "wrong", "email": "wren@example.org"}, "expect": 401},
+        {"id": "bad-address", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": "nowhere"}, "expect": 422},
+        {"id": "address-taken", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": "amberfox@example.org"}, "expect": 409},
+        {"id": "changed", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": " Wren@Example.org"}, "expect": 200},
+        {"id": "changed-signed-in", "call": "POST /auth/change-unconfirmed-email-session", "as": "saltwren", "json": {"email": "wren2@example.org"}, "expect": 200},
+        {"id": "changed-signed-in-no-session", "call": "POST /auth/change-unconfirmed-email-session", "json": {"email": "wren3@example.org"}, "expect": 401},
+        {"id": "resend-with-password", "call": "POST /auth/resend-confirmation", "json": {"username": "saltwren", "password": "{{pw}}"}, "expect": 204},
+        {"id": "resend-wrong-password", "call": "POST /auth/resend-confirmation", "json": {"username": "saltwren", "password": "wrong"}, "expect": 401},
+        {"id": "confirmed-account-refused", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "amberfox", "password": "{{pw}}", "email": "fox@example.org"}, "expect": 400}
+      ]
+    },
+    {
+      "name": "grace-over",
+      "about": "An account never confirmed can no longer sign in after the grace days, but can still confirm with its password.",
+      "users": [{"name": "saltwren", "confirm": false, "sign_in": false}],
+      "steps": [
+        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"code": "code"}},
+        {"call": "POST /_contract/age_account/saltwren", "query": {"days": 8}, "expect": 200},
+        {"id": "sign-in-refused", "call": "POST /auth/login", "form": {"username": "saltwren", "password": "{{pw}}"}, "expect": 403},
+        {"id": "confirm-with-password", "call": "POST /auth/confirm-email", "json": {"username": "saltwren", "password": "{{pw}}", "code": "{{code}}"}, "expect": 200},
+        {"id": "sign-in", "call": "POST /auth/login", "form": {"username": "saltwren", "password": "{{pw}}"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "profile",
+      "about": "Reading and changing the profile: name, language, pictures, preferences, and what needs premium.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"id": "me", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "me-no-session", "call": "GET /auth/me", "expect": 401},
+        {"id": "me-bad-token", "call": "GET /auth/me", "bearer": "not-a-token", "expect": 401},
+        {"id": "language", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"language": "gl"}, "expect": 200},
+        {"id": "language-malformed", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"language": "GL"}, "expect": 422},
+        {"id": "preferences", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"show_original_titles": true, "home_hero_enabled": false, "home_on_launch": false, "has_seen_welcome": true}, "expect": 200},
+        {"id": "theme-unknown", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"theme": "no-such-theme"}, "expect": 422},
+        {"id": "theme-needs-premium", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"theme": "nord"}, "expect": 403},
+        {"id": "progress-style-needs-premium", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"home_progress_style": "chips"}, "expect": 403},
+        {"id": "episode-label-needs-premium", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"episode_label_style": "verbose"}, "expect": 403},
+        {"id": "background-needs-premium", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"background_b64": "{{png_b64}}"}, "expect": 403},
+        {"id": "rename", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"username": " emberfox "}, "expect": 200},
+        {"id": "rename-own-other-case", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"username": "EmberFox"}, "expect": 200},
+        {"id": "rename-taken", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"username": "SaltWren"}, "expect": 409},
+        {"id": "rename-with-at", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"username": "ember@fox"}, "expect": 422},
+        {"id": "rename-too-short", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"username": "ab"}, "expect": 422},
+        {"id": "avatar", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"avatar_b64": "{{png_b64}}", "avatar_crop": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}}, "expect": 200, "save": {"avatar": "avatar"}},
+        {"id": "avatar-file", "call": "GET {{avatar}}", "expect": 200},
+        {"id": "avatar-crop-outside", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"avatar_b64": "{{png_b64}}", "avatar_crop": {"x": 0.8, "y": 0, "w": 0.5, "h": 0.5}}, "expect": 422},
+        {"id": "avatar-not-a-picture", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"avatar_b64": "bm90IGEgcGljdHVyZQ=="}, "expect": 422},
+        {"id": "avatar-cleared", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"avatar_b64": ""}, "expect": 200},
+        {"id": "no-session", "call": "PATCH /auth/profile", "json": {"language": "en"}, "expect": 401}
+      ]
+    },
+    {
+      "name": "change-address",
+      "about": "A confirmed account moves to another address in two steps: the old address approves, the new one confirms.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"id": "address-taken", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "saltwren@example.org"}, "expect": 409},
+        {"id": "started", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org"}, "expect": 200},
+        {"id": "cancelled", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "amberfox@example.org"}, "expect": 200},
+        {"id": "started-again", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org"}, "expect": 200},
+        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"old_code": "code"}},
+        {"id": "old-address-approves", "call": "POST /auth/confirm-email-session", "as": "amberfox", "json": {"code": "{{old_code}}"}, "expect": 200},
+        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"new_code": "code"}},
+        {"id": "new-address-confirms", "call": "POST /auth/confirm-email-session", "as": "amberfox", "json": {"code": "{{new_code}}"}, "expect": 200},
+        {"id": "me-after", "call": "GET /auth/me", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "password",
+      "about": "Changing the password ends every earlier session and hands back a new one.",
+      "users": ["amberfox"],
+      "steps": [
+        {"call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200, "save": {"old": "access_token"}, "setup": true},
+        {"id": "wrong-current", "call": "POST /auth/change_password", "as": "amberfox", "json": {"current_password": "wrong", "new_password": "{{pw2}}"}, "expect": 401},
+        {"id": "new-too-short", "call": "POST /auth/change_password", "as": "amberfox", "json": {"current_password": "{{pw}}", "new_password": "short"}, "expect": 422},
+        {"id": "no-session", "call": "POST /auth/change_password", "json": {"current_password": "{{pw}}", "new_password": "{{pw2}}"}, "expect": 401},
+        {"id": "changed", "call": "POST /auth/change_password", "as": "amberfox", "json": {"current_password": "{{pw}}", "new_password": "{{pw2}}"}, "expect": 200, "save": {"amberfox_token": "access_token"}},
+        {"id": "old-session-ended", "call": "GET /auth/me", "bearer": "{{old}}", "expect": 401},
+        {"id": "new-session-works", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "old-password-refused", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 401},
+        {"id": "new-password-signs-in", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw2}}"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "delete-account",
+      "about": "Asking to delete the account starts a grace period that a cancel or a new sign-in ends.",
+      "users": ["amberfox"],
+      "steps": [
+        {"id": "no-session", "call": "DELETE /auth/me", "expect": 401},
+        {"id": "asked", "call": "DELETE /auth/me", "as": "amberfox", "expect": 204},
+        {"id": "me-while-pending", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "cancelled", "call": "POST /auth/me/cancel-deletion", "as": "amberfox", "expect": 200},
+        {"id": "cancel-no-session", "call": "POST /auth/me/cancel-deletion", "expect": 401},
+        {"id": "cancel-nothing-pending", "call": "POST /auth/me/cancel-deletion", "as": "amberfox", "expect": 200},
+        {"id": "asked-again", "call": "DELETE /auth/me", "as": "amberfox", "expect": 204},
+        {"id": "sign-in-cancels", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200},
+        {"id": "me-after-sign-in", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "web-page", "call": "GET /auth/account-deletion", "expect": 200},
+        {"id": "web-page-wrong-password", "call": "POST /auth/account-deletion", "form": {"username": "amberfox", "password": "wrong"}, "expect": 200},
+        {"id": "web-page-asked", "call": "POST /auth/account-deletion", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200},
+        {"id": "me-after-web-page", "call": "GET /auth/me", "as": "amberfox", "expect": 200}
+      ]
+    },
+    {
+      "name": "authenticator",
+      "about": "Turning an authenticator on, signing in with its code or a recovery code, new recovery codes, turning it off.",
+      "users": ["amberfox"],
+      "steps": [
+        {"id": "status-off", "call": "GET /auth/authenticator", "as": "amberfox", "expect": 200},
+        {"id": "status-no-session", "call": "GET /auth/authenticator", "expect": 401},
+        {"id": "begin-no-password", "call": "POST /auth/authenticator/begin", "as": "amberfox", "expect": 400},
+        {"id": "begin-wrong-password", "call": "POST /auth/authenticator/begin", "as": "amberfox", "json": {"current_password": "wrong"}, "expect": 400},
+        {"id": "begin-no-session", "call": "POST /auth/authenticator/begin", "json": {"current_password": "{{pw}}"}, "expect": 401},
+        {"id": "confirm-before-begin", "call": "POST /auth/authenticator/confirm", "as": "amberfox", "json": {"code": "123456"}, "expect": 400},
+        {"id": "disable-when-off", "call": "POST /auth/authenticator/disable", "as": "amberfox", "json": {"code": "123456"}, "expect": 400},
+        {"id": "recovery-codes-when-off", "call": "POST /auth/authenticator/recovery-codes", "as": "amberfox", "json": {"code": "123456"}, "expect": 400},
+        {"id": "begin", "call": "POST /auth/authenticator/begin", "as": "amberfox", "json": {"current_password": "{{pw}}"}, "expect": 200},
+        {"id": "confirm-wrong-code", "call": "POST /auth/authenticator/confirm", "as": "amberfox", "json": {"code": "not-a-code"}, "expect": 400},
+        {"id": "confirm-code-too-long", "call": "POST /auth/authenticator/confirm", "as": "amberfox", "json": {"code": "123456789012345678901234567890123"}, "expect": 422},
+        {"call": "GET /_itest/authenticator_code/amberfox", "expect": 200, "save": {"code": "code"}},
+        {"id": "confirm", "call": "POST /auth/authenticator/confirm", "as": "amberfox", "json": {"code": "{{code}}"}, "expect": 200, "save": {"recovery": "recovery_codes.0"}},
+        {"id": "begin-when-on", "call": "POST /auth/authenticator/begin", "as": "amberfox", "json": {"current_password": "{{pw}}"}, "expect": 409},
+        {"id": "status-on", "call": "GET /auth/authenticator", "as": "amberfox", "expect": 200},
+        {"id": "me-says-on", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "password-step", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 401, "save": {"challenge": "challenge"}},
+        {"id": "challenge-is-no-session", "call": "GET /auth/me", "bearer": "{{challenge}}", "expect": 401},
+        {"id": "code-step-wrong", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "not-a-code"}, "expect": 401},
+        {"id": "code-step-bad-challenge", "call": "POST /auth/login/code", "json": {"challenge": "not-a-challenge", "code": "123456"}, "expect": 401},
+        {"id": "code-step-no-code", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}"}, "expect": 422},
+        {"id": "code-step-same-step-as-set-up", "note": "The code that confirmed the set-up is right but its 30 seconds were used.", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "{{code}}"}, "expect": 401},
+        {"call": "POST /_itest/reset_authenticator_step/amberfox", "expect": 200},
+        {"call": "GET /_itest/authenticator_code/amberfox", "expect": 200, "save": {"code": "code"}},
+        {"id": "code-step", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "{{code}}"}, "expect": 200, "save": {"amberfox_token": "access_token"}},
+        {"id": "code-step-challenge-spent", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "{{code}}"}, "expect": 401},
+        {"call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 401, "save": {"challenge": "challenge"}, "setup": true},
+        {"id": "code-step-recovery-code", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "{{recovery}}"}, "expect": 200},
+        {"id": "status-one-code-used", "call": "GET /auth/authenticator", "as": "amberfox", "expect": 200},
+        {"id": "password-change-needs-code", "call": "POST /auth/change_password", "as": "amberfox", "json": {"current_password": "{{pw}}", "new_password": "{{pw2}}"}, "expect": 400},
+        {"id": "recovery-codes-wrong-code", "call": "POST /auth/authenticator/recovery-codes", "as": "amberfox", "json": {"code": "not-a-code"}, "expect": 400},
+        {"call": "POST /_itest/reset_authenticator_step/amberfox", "expect": 200},
+        {"call": "GET /_itest/authenticator_code/amberfox", "expect": 200, "save": {"code": "code"}},
+        {"id": "recovery-codes-new", "call": "POST /auth/authenticator/recovery-codes", "as": "amberfox", "json": {"code": "{{code}}"}, "expect": 200},
+        {"id": "disable-wrong-code", "call": "POST /auth/authenticator/disable", "as": "amberfox", "json": {"code": "not-a-code"}, "expect": 400},
+        {"id": "disable-no-session", "call": "POST /auth/authenticator/disable", "json": {"code": "123456"}, "expect": 401},
+        {"call": "POST /_itest/reset_authenticator_step/amberfox", "expect": 200},
+        {"call": "GET /_itest/authenticator_code/amberfox", "expect": 200, "save": {"code": "code"}},
+        {"id": "disable", "call": "POST /auth/authenticator/disable", "as": "amberfox", "json": {"code": "{{code}}"}, "expect": 204},
+        {"id": "sign-in-without-code-again", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "role-needs-authenticator",
+      "about": "An account with a role must set an authenticator up before its first sign-in, and can't turn it off.",
+      "users": [{"name": "hollowowl", "sign_in": false}],
+      "steps": [
+        {"call": "POST /_itest/grant_role/hollowowl", "expect": 200},
+        {"id": "password-step", "call": "POST /auth/login", "form": {"username": "hollowowl", "password": "{{pw}}"}, "expect": 403, "save": {"challenge": "challenge"}},
+        {"id": "code-step-refuses-set-up-challenge", "call": "POST /auth/login/code", "json": {"challenge": "{{challenge}}", "code": "123456"}, "expect": 401},
+        {"id": "begin-with-challenge", "call": "POST /auth/authenticator/begin", "bearer": "{{challenge}}", "expect": 200},
+        {"call": "GET /_itest/authenticator_code/hollowowl", "expect": 200, "save": {"code": "code"}},
+        {"id": "confirm-with-challenge", "call": "POST /auth/authenticator/confirm", "bearer": "{{challenge}}", "json": {"code": "{{code}}"}, "expect": 200, "save": {"hollowowl_token": "access_token"}},
+        {"id": "status", "call": "GET /auth/authenticator", "as": "hollowowl", "expect": 200},
+        {"call": "POST /_itest/reset_authenticator_step/hollowowl", "expect": 200},
+        {"id": "disable-refused", "call": "POST /auth/authenticator/disable", "as": "hollowowl", "json": {"code": "{{code}}"}, "expect": 409},
+        {"id": "last-admin-cannot-delete-account", "call": "DELETE /auth/me", "as": "hollowowl", "expect": 409}
+      ]
+    },
+    {
+      "name": "banned",
+      "about": "A suspended account: its session and its sign-in are refused.",
+      "users": ["amberfox"],
+      "steps": [
+        {"call": "POST /_contract/ban/amberfox", "expect": 200},
+        {"id": "session-refused", "call": "GET /auth/me", "as": "amberfox", "expect": 403},
+        {"id": "sign-in-refused", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 403},
+        {"id": "wrong-password-says-nothing", "call": "POST /auth/login", "form": {"username": "amberfox", "password": "wrong"}, "expect": 401}
+      ]
+    },
+    {
+      "name": "closed-and-invite-only",
+      "about": "Registration closed, then open by invite only.",
+      "steps": [
+        {"call": "POST /_contract/site_settings", "json": {"registration_open": false}, "expect": 200},
+        {"id": "status-closed", "call": "GET /auth/registration-status", "expect": 200},
+        {"id": "register-closed", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 403},
+        {"call": "POST /_contract/site_settings", "json": {"registration_open": true, "invite_only": true}, "expect": 200},
+        {"id": "status-invite-only", "call": "GET /auth/registration-status", "expect": 200},
+        {"id": "register-no-invite", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 400},
+        {"id": "register-unknown-invite", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true, "invite_code": "no-such-invite"}, "expect": 400},
+        {"call": "POST /_contract/invite", "query": {"max_uses": "1"}, "expect": 200, "save": {"invite": "code"}},
+        {"id": "register-with-invite", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true, "invite_code": " {{invite}} "}, "expect": 201},
+        {"id": "register-invite-used-up", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "saltwren@example.org", "password": "{{pw}}", "accepts_terms": true, "invite_code": "{{invite}}"}, "expect": 400},
+        {"call": "POST /_contract/invite", "query": {"expires_at": "2020-01-01"}, "expect": 200, "save": {"old_invite": "code"}},
+        {"id": "register-invite-expired", "call": "POST /auth/register", "json": {"username": "saltwren", "email": "saltwren@example.org", "password": "{{pw}}", "accepts_terms": true, "invite_code": "{{old_invite}}"}, "expect": 400}
+      ]
+    },
+    {
+      "name": "no-confirmation",
+      "about": "With e-mail confirmation switched off a new account is confirmed at once, marked as never proved.",
+      "settings": {"email_confirmation_enabled": false},
+      "steps": [
+        {"id": "status", "call": "GET /auth/registration-status", "expect": 200},
+        {"id": "register", "call": "POST /auth/register", "json": {"username": "amberfox", "email": "amberfox@example.org", "password": "{{pw}}", "accepts_terms": true}, "expect": 201},
+        {"call": "POST /auth/login", "form": {"username": "amberfox", "password": "{{pw}}"}, "expect": 200, "save": {"amberfox_token": "access_token"}, "setup": true},
+        {"id": "me", "call": "GET /auth/me", "as": "amberfox", "expect": 200},
+        {"id": "may-still-ask-for-a-code", "call": "POST /auth/resend-confirmation-session", "as": "amberfox", "expect": 204}
+      ]
+    },
+    {
+      "name": "human-check-off",
+      "about": "The sign-up's human check is switched off on the contract server: its routes say so.",
+      "steps": [
+        {"id": "session", "call": "POST /auth/turnstile-session", "expect": 404},
+        {"id": "token-unknown-session", "call": "GET /auth/turnstile-token/no-such-session", "expect": 200},
+        {"id": "widget-unknown-session", "call": "GET /auth/turnstile-widget/no-such-session", "expect": 404},
+        {"id": "callback-unknown-session", "call": "POST /auth/turnstile-callback/no-such-session", "query": {"token": "any"}, "expect": 404}
+      ]
+    }
+  ]
+}

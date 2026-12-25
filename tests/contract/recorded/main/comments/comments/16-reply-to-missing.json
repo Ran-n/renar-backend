@@ -1,0 +1,27 @@
+{
+  "case": "comments/comments/reply-to-missing",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /comments",
+    "json": {
+      "media_type": "film",
+      "parent_id": 999999,
+      "text": "x",
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Parent comment not found"
+    },
+    "status": 404
+  }
+}

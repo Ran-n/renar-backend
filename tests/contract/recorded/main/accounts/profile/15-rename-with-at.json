@@ -1,0 +1,24 @@
+{
+  "case": "accounts/profile/rename-with-at",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /auth/profile",
+    "json": {
+      "username": "ember@fox"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Username must not contain @"
+    },
+    "status": 422
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "case": "catalogue/title-page/season-in-spanish",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{show}}/seasons/2",
+    "query": {
+      "language": "es"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "air_date": "2002-01-06",
+        "episode": 1,
+        "guest_stars": [],
+        "name": "Hollow Tide",
+        "overview": "Fixture episode 1 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/1/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-01-13",
+        "episode": 2,
+        "guest_stars": [],
+        "name": "Painted Door",
+        "overview": "Fixture episode 2 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/2/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-01-20",
+        "episode": 3,
+        "guest_stars": [],
+        "name": "Forty Steps",
+        "overview": "Fixture episode 3 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/3/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-01-27",
+        "episode": 4,
+        "guest_stars": [],
+        "name": "Winter Map",
+        "overview": "Fixture episode 4 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/4/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-02-03",
+        "episode": 5,
+        "guest_stars": [],
+        "name": "Glass Hive",
+        "overview": "Fixture episode 5 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/5/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-02-10",
+        "episode": 6,
+        "guest_stars": [],
+        "name": "Borrowed Name",
+        "overview": "Fixture episode 6 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/6/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-02-17",
+        "episode": 7,
+        "guest_stars": [],
+        "name": "Final Chime",
+        "overview": "Fixture episode 7 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/7/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2002-02-24",
+        "episode": 8,
+        "guest_stars": [],
+        "name": "Morning Ledger",
+        "overview": "Fixture episode 8 of season 2 of Larkhollow.",
+        "runtime": 44,
+        "season": 2,
+        "still_url": "/images/titles/3/seasons/2/episodes/8/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      }
+    ],
+    "status": 200
+  }
+}

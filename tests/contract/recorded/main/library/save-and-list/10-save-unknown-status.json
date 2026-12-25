@@ -1,0 +1,39 @@
+{
+  "case": "library/save-and-list/save-unknown-status",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /media",
+    "json": {
+      "media_type": "film",
+      "status": "seen",
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "expected": "'want_to_watch', 'watching', 'paused', 'completed' or 'dropped'"
+          },
+          "input": "seen",
+          "loc": [
+            "body",
+            "status"
+          ],
+          "msg": "Input should be 'want_to_watch', 'watching', 'paused', 'completed' or 'dropped'",
+          "type": "enum"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

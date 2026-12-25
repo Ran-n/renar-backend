@@ -1,0 +1,26 @@
+{
+  "case": "accounts/sign-up/name-free",
+  "request": {
+    "call": "GET /auth/username-available",
+    "query": {
+      "username": "amberfox"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "available": true,
+      "message": null,
+      "reason": null
+    },
+    "status": 200
+  }
+}

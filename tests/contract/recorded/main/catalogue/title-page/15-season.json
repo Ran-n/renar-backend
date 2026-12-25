@@ -1,0 +1,140 @@
+{
+  "case": "catalogue/title-page/season",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{show}}/seasons/1"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "air_date": "2001-01-14",
+        "episode": 1,
+        "guest_stars": [],
+        "name": "The Quiet Bell",
+        "overview": "Fixture episode 1 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/1/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-01-21",
+        "episode": 2,
+        "guest_stars": [],
+        "name": "Salt on the Stair",
+        "overview": "Fixture episode 2 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/2/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-01-28",
+        "episode": 3,
+        "guest_stars": [],
+        "name": "Lantern Week",
+        "overview": "Fixture episode 3 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/3/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-02-04",
+        "episode": 4,
+        "guest_stars": [],
+        "name": "A Debt of Clocks",
+        "overview": "Fixture episode 4 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/4/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-02-11",
+        "episode": 5,
+        "guest_stars": [],
+        "name": "The Long Shadow",
+        "overview": "Fixture episode 5 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/5/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-02-18",
+        "episode": 6,
+        "guest_stars": [],
+        "name": "Wet Ink",
+        "overview": "Fixture episode 6 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/6/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-02-25",
+        "episode": 7,
+        "guest_stars": [],
+        "name": "Three Hats",
+        "overview": "Fixture episode 7 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/7/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-03-04",
+        "episode": 8,
+        "guest_stars": [],
+        "name": "The Orchard Gate",
+        "overview": "Fixture episode 8 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/8/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-03-11",
+        "episode": 9,
+        "guest_stars": [],
+        "name": "Night Shift",
+        "overview": "Fixture episode 9 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/9/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      },
+      {
+        "air_date": "2001-03-18",
+        "episode": 10,
+        "guest_stars": [],
+        "name": "Ash Wednesday",
+        "overview": "Fixture episode 10 of season 1 of Larkhollow.",
+        "runtime": 44,
+        "season": 1,
+        "still_url": "/images/titles/3/seasons/1/episodes/10/still?size=w300",
+        "vote_average": 72,
+        "vote_count": 40
+      }
+    ],
+    "status": 200
+  }
+}

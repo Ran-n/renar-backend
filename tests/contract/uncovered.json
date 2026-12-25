@@ -1,0 +1,25 @@
+{
+  "without_case": {},
+  "in_part": {
+    "GET /events": "Only the refusals without a session: the stream never ends, so its events (and the 429 past ten streams) are not recorded.",
+    "POST /import": "Not the 409 while another import runs, the 413 for a file too large to read, the 429 when every upload slot is taken, nor the 503 when the reader can't start: each needs a race or a file of hundreds of megabytes.",
+    "POST /export/data": "Not the 409 while an export is still being built: the build of a small account ends before a second request can be sent.",
+    "GET /catalog/search": "Not the answers with an outside catalogue down (502 for books, the stored titles for films): the fake catalogues never fail.",
+    "GET /catalog/{title_id}/adaptations": "Not the 503 with Wikidata down nor the 502 with Open Library down, for the same reason.",
+    "GET /streaming/providers": "Not the stored-copy answer marked X-Catalog-Partial, for the same reason.",
+    "GET /images/titles/{title_id}/poster": "Not the 429 after too many new pictures from one address (a budget of hundreds).",
+    "GET /app-releases/{release_id}/download": "Not the 500 when the stored file is missing from the disk.",
+    "POST /media": "Not the 409s of linking an entry to a catalogue title the account already tracks.",
+    "POST /comments": "Not the 422 at the ninth level of replies.",
+    "POST /lists/{list_id}/items": "Not the 409 past 2000 titles in one list.",
+    "POST /auth/register": "Not the human check (400 and 503): it is switched off on the contract server.",
+    "POST /auth/login/code": "Not the 401 of a challenge older than ten minutes: the server's clock can't be moved.",
+    "every route": "Not the 503s and the 422 the server gives for database trouble (a time limit, a lost connection, a value Postgres refuses beyond the id case in library/save-and-list), nor the 413 for a body over 20 MB."
+  },
+  "outside": {
+    "/admin/update, /admin/update/status": "Not called: the update page asks the release feeds and runs git.",
+    "/admin/enrol, /admin/devices/*, /admin/devices/pair|challenge|session": "Not called: setting an authenticator up in the panel reads the secret from the page, and pairing a phone needs its key pair.",
+    "POST /admin/settings, POST /admin/legal-notices/send (confirmed)": "Not called with valid input: the settings form sends every setting at once, and a sent legal notice e-mails every account.",
+    "GET /auth/turnstile-widget, POST /auth/turnstile-callback": "Only their 404s: the human check is off."
+  }
+}

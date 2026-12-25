@@ -1,0 +1,34 @@
+{
+  "case": "library/custom-pictures/still-no-source",
+  "request": {
+    "as": "copperjay",
+    "call": "PUT /media/{{show_entry}}/episodes/1/1/still",
+    "json": {}
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {},
+          "loc": [
+            "body"
+          ],
+          "msg": "Value error, Provide exactly one of image_b64 or artwork_id",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

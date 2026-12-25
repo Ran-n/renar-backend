@@ -1,0 +1,44 @@
+{
+  "case": "social/profiles-and-following/feed",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /feed"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "60"
+    },
+    "json": [
+      {
+        "background": null,
+        "badge": null,
+        "episodes_watched": 0,
+        "is_reviewer": false,
+        "is_tester": false,
+        "item_id": 1,
+        "media_type": "film",
+        "name_color": null,
+        "page_count": null,
+        "pages_read": 0,
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "rating": 70,
+        "ring_color": null,
+        "status": "completed",
+        "title": "Winter Meridian",
+        "title_id": 1,
+        "total_episodes": null,
+        "updated_at": "<NOW Z,6>",
+        "user_id": 2,
+        "username": "saltwren",
+        "year": 2011
+      }
+    ],
+    "status": 200
+  }
+}

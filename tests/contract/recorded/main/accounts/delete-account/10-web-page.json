@@ -1,0 +1,32 @@
+{
+  "case": "accounts/delete-account/web-page",
+  "request": {
+    "call": "GET /auth/account-deletion"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/auth/account-deletion",
+          "fields": [
+            "code",
+            "password",
+            "username"
+          ],
+          "method": "post"
+        }
+      ],
+      "title": "Renar — Delete account"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "case": "admin/pages/settings",
+  "request": {
+    "as": "hollowowl",
+    "call": "GET /admin/settings",
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/admin/logout",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/settings",
+          "fields": [
+            "auth_rate_limit_per_minute",
+            "ban_minutes",
+            "confirmation_code_ttl_minutes",
+            "deletion_grace_days",
+            "email_confirmation_enabled",
+            "email_confirmation_grace_days",
+            "email_sender_address",
+            "email_sender_name",
+            "exempt_ips",
+            "flood_ban_per_minute",
+            "invite_only",
+            "login_backoff_account_threshold",
+            "login_backoff_minutes",
+            "login_backoff_threshold",
+            "probe_ban_threshold",
+            "probe_window_minutes",
+            "rate_limit_per_minute",
+            "register_per_hour_per_ip",
+            "registration_open",
+            "strike_ban_threshold",
+            "tmdb_db_cache_hours",
+            "trust_proxy_headers",
+            "turnstile_dev_hostnames",
+            "turnstile_enabled",
+            "unconfirmed_account_cleanup_days",
+            "username_check_per_minute",
+            "username_cooldown_days"
+          ],
+          "method": "post"
+        }
+      ],
+      "title": "Site Settings · renar"
+    },
+    "status": 200
+  }
+}

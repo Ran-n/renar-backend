@@ -1,0 +1,28 @@
+{
+  "case": "limits/sign-in-requests/fourth",
+  "request": {
+    "call": "POST /auth/login",
+    "form": {
+      "password": "x",
+      "username": "someone-else"
+    },
+    "headers": {
+      "X-Forwarded-For": "198.51.100.23"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "retry-after": "<SECONDS>",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Too many requests"
+    },
+    "status": 429
+  }
+}

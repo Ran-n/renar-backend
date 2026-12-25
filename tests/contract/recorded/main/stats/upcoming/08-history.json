@@ -1,0 +1,236 @@
+{
+  "case": "stats/upcoming/history",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /upcoming/history"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date": "2002-02-24",
+        "days_until": "<DAYS_TO 2002-02-24>",
+        "episode": 8,
+        "episode_name": "Morning Ledger",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-02-17",
+        "days_until": "<DAYS_TO 2002-02-17>",
+        "episode": 7,
+        "episode_name": "Final Chime",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-02-10",
+        "days_until": "<DAYS_TO 2002-02-10>",
+        "episode": 6,
+        "episode_name": "Borrowed Name",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-02-03",
+        "days_until": "<DAYS_TO 2002-02-03>",
+        "episode": 5,
+        "episode_name": "Glass Hive",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-01-27",
+        "days_until": "<DAYS_TO 2002-01-27>",
+        "episode": 4,
+        "episode_name": "Winter Map",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-01-20",
+        "days_until": "<DAYS_TO 2002-01-20>",
+        "episode": 3,
+        "episode_name": "Forty Steps",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-01-13",
+        "days_until": "<DAYS_TO 2002-01-13>",
+        "episode": 2,
+        "episode_name": "Painted Door",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2002-01-06",
+        "days_until": "<DAYS_TO 2002-01-06>",
+        "episode": 1,
+        "episode_name": "Hollow Tide",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 2,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-03-18",
+        "days_until": "<DAYS_TO 2001-03-18>",
+        "episode": 10,
+        "episode_name": "Ash Wednesday",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-03-11",
+        "days_until": "<DAYS_TO 2001-03-11>",
+        "episode": 9,
+        "episode_name": "Night Shift",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-03-04",
+        "days_until": "<DAYS_TO 2001-03-04>",
+        "episode": 8,
+        "episode_name": "The Orchard Gate",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-02-25",
+        "days_until": "<DAYS_TO 2001-02-25>",
+        "episode": 7,
+        "episode_name": "Three Hats",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-02-18",
+        "days_until": "<DAYS_TO 2001-02-18>",
+        "episode": 6,
+        "episode_name": "Wet Ink",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-02-11",
+        "days_until": "<DAYS_TO 2001-02-11>",
+        "episode": 5,
+        "episode_name": "The Long Shadow",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-02-04",
+        "days_until": "<DAYS_TO 2001-02-04>",
+        "episode": 4,
+        "episode_name": "A Debt of Clocks",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-01-28",
+        "days_until": "<DAYS_TO 2001-01-28>",
+        "episode": 3,
+        "episode_name": "Lantern Week",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-01-21",
+        "days_until": "<DAYS_TO 2001-01-21>",
+        "episode": 2,
+        "episode_name": "Salt on the Stair",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      },
+      {
+        "date": "2001-01-14",
+        "days_until": "<DAYS_TO 2001-01-14>",
+        "episode": 1,
+        "episode_name": "The Quiet Bell",
+        "item_id": 1,
+        "media_type": "tv_show",
+        "poster_url": "/images/titles/1/poster?size=w342",
+        "season": 1,
+        "title": "Larkhollow (fixture series)",
+        "title_id": 1
+      }
+    ],
+    "status": 200
+  }
+}
