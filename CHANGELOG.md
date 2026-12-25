@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:47:15.062370
++ Revised: 	2026/12/26 00:47:27.682935
 -->
 
 # Changelog
@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A pairing code stops working when the account's password, role or authenticator changes, also when a command on the server changes it
 - A moderator can't delete a comment while a reply beneath it belongs to somebody else with a panel role, since the reply would go with it: the list shows no Delete button and the request answers 403
 - While Cloudflare Access's keys can't be fetched, panel requests are refused at once instead of waiting in line for one more failed fetch each: a failure is remembered for 10 seconds
+- Imported comments dated in the future get the time of the import, so they no longer stay above everybody else's (Renar and TV Time)
 
 ## [0.32.1] - 2026-12-25
 

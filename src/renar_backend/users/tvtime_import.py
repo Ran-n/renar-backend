@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/23 14:19:50.168416
+Revised: 2026/12/26 00:47:27.720139
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -243,6 +243,14 @@ def _parse_dt(value: str | None) -> datetime | None:
     except ValueError:
         _log.info("TV Time date not read, the import's own time is used: %s", bounded_repr(value))
         return None
+
+
+def _comment_date(value: str | None) -> datetime:
+    """When a TV Time comment was written; the import's own time when the file doesn't say, or
+    names a moment still to come, which would keep the comment above everybody's until then."""
+    now = datetime.now(UTC)
+    written = _parse_dt(value)
+    return written if written is not None and written <= now else now
 
 
 def _results(data: dict, key: str = "results") -> list[dict]:
@@ -1885,7 +1893,7 @@ class _Import:
         for done, (tvtime_id, parent_tvtime_id, item_id, season, episode, text, row) in enumerate(jobs, 1):
             if done % 100 == 0:
                 _set(user_id, done=done)
-            created_at = _parse_dt(row.get("created_at")) or datetime.now(UTC)
+            created_at = _comment_date(row.get("created_at"))
             if parent_tvtime_id:
                 pending.append((tvtime_id, parent_tvtime_id, text, created_at))
                 continue

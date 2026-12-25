@@ -2,14 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:12.279088
-Revised: 2026/12/07 15:39:18.747966
+Revised: 2026/12/26 00:42:09.774304
 
 TV Time import runs that hit the leftover summary/edge branches: a movie row
 that lost a same-run insert race or resolved to nothing, two unmatched
 names that the episode fallback maps to the same episode, a re-import whose
 rewatches are already all logged, a comment on a show deleted mid-import,
-and a reply with no TV Time id of its own.
+a reply with no TV Time id of its own, and comments dated in the future.
 """
+
+from datetime import UTC, datetime
 
 from test_tvtime_import_gaps import _build_zip, _patch_tmdb, _run
 
@@ -152,3 +154,21 @@ def test_import_stamps_last_watched_from_the_imported_history(client, alice, mon
         assert (entry.status.value, entry.last_watched_at.date().isoformat()) == ("watching", "2026-01-02")
     finally:
         db.close()
+
+
+def test_comments_dated_in_the_future_get_the_import_time(client, alice, monkeypatch):
+    user, _ = alice
+    _patch_tmdb(monkeypatch, show_matches={"100": ({"id": 555, "name": "Dark"}, {})})
+    future = "2999-01-01 00:00:00"
+    comments = [
+        {"id": "root", "parent_comment_id": "", "tv_show_id": "100", "comment": "Wow", "created_at": future},
+        {"id": "reply", "parent_comment_id": "root", "tv_show_id": "100", "comment": "Same", "created_at": future},
+    ]
+    before = datetime.now(UTC)
+
+    _run(user["id"], _build_zip(shows=[_DARK], followed=[_FOLLOWED], show_comments=comments))
+
+    with SessionLocal() as db:
+        dates = [comment.created_at for comment in db.query(Comment)]
+    assert len(dates) == 2
+    assert all(before <= date <= datetime.now(UTC) for date in dates)
