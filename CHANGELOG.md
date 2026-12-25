@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 21:01:47.974992
++ Revised: 	2026/12/25 21:58:15.515646
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.32.1] - 2026-12-25
 
 ### Added
 - Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval
