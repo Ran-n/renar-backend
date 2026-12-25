@@ -1,0 +1,30 @@
+    @media (max-width: 640px) {
+      .topbar { padding: 0 1rem; gap: .6rem; }
+      .brand-sub { display: none; }
+      .page { padding: 1.1rem .85rem; }
+
+      .stats { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: .6rem; }
+      .stat { padding: .7rem .9rem; }
+      .stat-value { font-size: 1.3rem; }
+
+      .card-header { flex-wrap: wrap; row-gap: .4rem; }
+      th, td { padding: .5rem .6rem; }
+
+      .detail-head { flex-wrap: wrap; }
+      .detail-avatar, .detail-avatar-fallback { width: 48px; height: 48px; }
+      .detail-name { font-size: 1.1rem; }
+
+      .actions-grid { grid-template-columns: 1fr; }
+
+      .charts-grid { grid-template-columns: 1fr; }
+      .hbar-row { grid-template-columns: 68px 1fr 30px; gap: .4rem; }
+
+      .settings-grid { grid-template-columns: 1fr; }
+      .status-row { gap: .5rem; }
+
+      .gen-card { padding: 1.1rem .9rem; }
+      .gen-head { flex-wrap: wrap; }
+
+      .grid { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+      .tile { padding: 1.1rem .9rem; }
+    }

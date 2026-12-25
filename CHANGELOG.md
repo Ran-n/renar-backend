@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:18:11.101676
++ Revised: 	2026/12/25 18:18:21.390984
 -->
 
 # Changelog
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's guard and tokens know the panel: the session of its cookie, signed as the Python server signs it, and budgets of wrong guesses for its sign-in, which an admin can clear
 - The Rust server checks that a request for the panel came through Cloudflare Access (signature, audience, issuer and time, with keys it fetches again when they change), and serves the panel only at `ADMIN_PATH`
 - The Rust server can delete an account with everything of its, as the Python server does: a comment that others answered stays as an empty placeholder
+- The Rust server has the frame of the admin panel: signing in with a password and an authenticator code, sessions that end with a changed password or role, what each role may open, recovery codes, paired phones and the first page
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else

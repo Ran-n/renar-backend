@@ -1,0 +1,3 @@
+    .qr { align-self: center; background: #fff; padding: 10px; border-radius: 8px; line-height: 0; }
+    .secret { font-family: ui-monospace, monospace; font-size: .85rem; color: var(--text); word-break: break-all;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: .45rem .6rem; }

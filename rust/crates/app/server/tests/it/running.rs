@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 17:08:53.987293
++ Revised: 	2026/12/25 18:17:07.092246
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -115,6 +115,13 @@ impl Running {
     pub async fn beside(outside: Outside, first: &str) -> Self {
         let ground = Ground::new(first).await;
         let app = prepare_with(settings(&ground.schema, &ground.folder, &[]), outside).await;
+        Self::on(ground, app.expect("it starts")).await
+    }
+
+    /// The same with these settings too.
+    pub async fn with((outside, first): (Outside, &str), more: &[(&str, &str)]) -> Self {
+        let ground = Ground::new(first).await;
+        let app = prepare_with(settings(&ground.schema, &ground.folder, more), outside).await;
         Self::on(ground, app.expect("it starts")).await
     }
 

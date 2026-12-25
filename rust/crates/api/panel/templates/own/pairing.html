@@ -1,0 +1,9 @@
+{% extends "document.html" %}
+{% import "parts/cards.html" as cards %}
+{% block css %}{% include "css/cards.css" %}{% include "css/devices.css" %}{% endblock %}
+{% block body %}<div class="pu-stack">{% call cards::card("Pair a phone", "") %}<p class="pu-lead">Scan this with the renar admin app</p>
+      <p>It works once, within 5 minutes.</p>
+      <div class="pu-qr">{{ qr|safe }}</div>
+      <div class="pair-countdown" aria-live="polite">Expires in 5:00</div>
+      <div class="pu-actions"><a class="pu-btn-ghost" href="{{ frame.root }}/devices">Done</a></div>{% endcall %}</div>{% endblock %}
+{% block script %}<script>{% include "js/countdown.js" %}</script>{% endblock %}

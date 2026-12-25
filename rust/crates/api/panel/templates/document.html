@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ frame.title }} &middot; renar</title>
+  <link rel="icon" href="/favicon.ico">
+  <style>{% include "css/base.css" %}{% include "css/page.css" %}{% block css %}{% endblock %}{% include "css/responsive.css" %}</style>
+</head>
+<body>
+
+  <header class="topbar">
+    <a class="topbar-brand-link" href="{{ frame.root }}">
+      <div class="logo">{{ frame.icon|safe }}</div>
+      <div class="brand">
+        <span class="brand-name">{{ frame.title }}</span>
+        <span class="brand-sub">renar</span>
+      </div>
+    </a>
+    <div class="topbar-fill"></div>
+    <a class="admin-pill" href="{{ frame.root }}">Admin</a>
+    {% let root = frame.root %}{% include "parts/log_out.html" %}
+  </header>
+
+  <div class="page">
+    {% block body %}{% endblock %}
+  </div>
+{% block script %}{% endblock %}
+</body>
+</html>

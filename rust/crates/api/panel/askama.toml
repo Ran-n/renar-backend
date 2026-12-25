@@ -1,0 +1,14 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 17:49:05.930608
+#+ Revised: 	2026/12/25 17:49:05.930608
+# ------------------------------------------------------------------------------
+
+[general]
+dirs = ["templates"]
+whitespace = "preserve"
+
+# What goes into a page is escaped unless the template says `|safe`, with the same letters as the Python server's.
+[[escaper]]
+path = "crate::html::Escaped"
+extensions = ["html"]
