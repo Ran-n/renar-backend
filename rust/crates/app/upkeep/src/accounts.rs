@@ -1,17 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.844625
-+ Revised: 	2026/12/25 18:37:26.844625
++ Revised: 	2026/12/25 20:16:44.275128
 */
 
 //! Deleting the accounts whose time is over, and what is kept of deleted ones for a while.
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
+use renar_api_transfers::delete_export;
 use renar_platform_database::Failure;
 use renar_platform_database::upkeep::Leaving;
 
-use crate::exports::delete_file;
 use crate::lasting::to_its_end;
 use crate::run::{Done, Failed};
 
@@ -35,7 +35,7 @@ async fn delete(app: App, id: i32, why: Leaving) -> Result<bool, ApiError> {
     let pictures = work.remove_account(id).await?;
     work.commit().await?;
     app.drop_pictures(pictures).await;
-    delete_file(&app, id).await;
+    delete_export(&app, id).await;
     tracing::info!("deleted account id={id}");
     Ok(true)
 }

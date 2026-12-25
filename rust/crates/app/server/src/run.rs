@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 18:54:46.998967
++ Revised: 	2026/12/25 20:16:44.647089
 */
 
 //! Listening, and the chores beside it.
@@ -112,6 +112,7 @@ pub async fn serve<P: Listener<Addr = SocketAddr>>(
 where
     Caller: for<'a> Connected<IncomingStream<'a, P>>,
 {
+    renar_api_transfers::sweep(&app);
     let mut chores = start_chores(&app, tasks);
     let server = Arc::new(Server::new(app.clone(), routes()));
     let router = Router::new().fallback(answer).with_state(server);

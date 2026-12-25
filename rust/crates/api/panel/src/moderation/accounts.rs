@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/25 19:30:16.188998
++ Revised: 	2026/12/25 20:16:44.118746
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -10,7 +10,8 @@
 //! in force instead of recording it twice, and a failure takes the decision back too.
 
 use axum::http::StatusCode;
-use renar_api_shared::{ApiError, App, Route};
+use renar_api_shared::{ApiError, Route};
+use renar_api_transfers::delete_export;
 use renar_platform_database::Work;
 use renar_platform_database::panel::{Action, Person, Reported};
 
@@ -194,21 +195,10 @@ impl Acting<'_> {
         let pictures = work.remove_account(user.id).await?;
         close(self.app, work, due).await?;
         self.app.drop_pictures(pictures).await;
-        remove_export(self.app, user.id).await;
+        // The copy of its data that the account had made is a file: it goes once the account is gone.
+        delete_export(self.app, user.id).await;
         tracing::info!("deleted account id={}", user.id);
         tracing::info!("admin={who} deleted user id={id}");
         Ok(())
-    }
-}
-
-/// The copy of its data that the account had made is a file, so it goes only once the account is
-/// gone.
-async fn remove_export(app: &App, id: i32) {
-    let exports = app.settings.media_dir.join("exports");
-    let removed = tokio::fs::remove_file(exports.join(format!("{id}.7z"))).await;
-    if let Err(error) = removed
-        && error.kind() != std::io::ErrorKind::NotFound
-    {
-        tracing::error!("the export of the deleted account {id} can't be removed: {error}");
     }
 }

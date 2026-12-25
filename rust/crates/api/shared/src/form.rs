@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.457219
-+ Revised: 	2026/12/25 19:06:53.430876
++ Revised: 	2026/12/25 19:45:11.097273
 */
 
 //! Forms, sent as a query-like text or in parts. A field left empty counts as missing, and the

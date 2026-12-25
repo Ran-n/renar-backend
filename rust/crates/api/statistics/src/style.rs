@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.752844
-+ Revised: 	2026/12/25 17:24:59.714309
++ Revised: 	2026/12/25 19:45:11.225661
 */
 
 //! `/premium`: the colours a premium account chooses, and asking for the verified mark. The apps
 //! lock these controls on their own, but this is what enforces it.
 
 mod colors;
+mod restoring;
 
 use axum::http::StatusCode;
 use renar_api_account::account_as_stored;
@@ -18,6 +19,7 @@ use serde::Serialize;
 
 use crate::premium::{Perk, require_perk, require_premium};
 use colors::Changes;
+pub use restoring::restored_style;
 
 /// Colours readable on both themes, offered by the pickers; any `#rrggbb` may be saved.
 const PALETTE: [&str; 15] = [

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.146662
-+ Revised: 	2026/12/25 19:06:53.648449
++ Revised: 	2026/12/25 19:45:11.181376
 */
 
 //! Statistics, badges, premium's options, app versions and what the service routes keep.
@@ -19,6 +19,8 @@ pub use svc::canonical_address;
 
 use axum::http::Method;
 use renar_api_shared::{Route, WatchListener};
+
+pub use style::restored_style;
 
 /// What is called when someone's watches changed, in this order.
 pub const WATCHERS: &[WatchListener] = &[badges::after_watch];

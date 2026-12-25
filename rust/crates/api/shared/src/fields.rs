@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 19:06:53.324332
++ Revised: 	2026/12/25 20:16:44.590015
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -131,6 +131,13 @@ impl Fields {
     pub fn quoting_all(mut self) -> Self {
         self.quoted = Quoted::Whole;
         self
+    }
+
+    /// The fields of an object that didn't come as a request's body, such as one in a file, to be
+    /// held to the rules a body is.
+    #[must_use]
+    pub fn of_object(members: Map<String, Value>) -> Self {
+        Self::new(None, members, Quoted::Whole)
     }
 
     /// The names asked for so far that were there.

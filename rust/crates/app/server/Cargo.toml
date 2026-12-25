@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 19:30:17.441602
+#+ Revised: 	2026/12/25 19:45:11.309483
 # ------------------------------------------------------------------------------
 
 [package]
@@ -39,6 +39,7 @@ chrono.workspace = true
 data-encoding.workspace = true
 p256.workspace = true
 rand.workspace = true
+image.workspace = true
 renar-fake-service.workspace = true
 renar-model-auth.workspace = true
 renar-outside-access.workspace = true
@@ -55,6 +56,8 @@ rsa.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, features = ["oid"] }
 tracing-subscriber.workspace = true
+sevenz-rust2.workspace = true
+zip.workspace = true
 
 [lints]
 workspace = true

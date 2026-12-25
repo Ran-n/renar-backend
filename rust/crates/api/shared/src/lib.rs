@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.882252
-+ Revised: 	2026/12/25 19:06:53.552544
++ Revised: 	2026/12/25 19:45:11.125130
 */
 
 //! What every route shares: how a request is read, how it is refused, and what happens to it
@@ -32,6 +32,7 @@ mod json;
 mod moment;
 mod origin;
 mod outside;
+mod paced;
 mod paging;
 mod panel;
 mod pictures;

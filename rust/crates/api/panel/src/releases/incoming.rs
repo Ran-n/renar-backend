@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.172835
-+ Revised: 	2026/12/25 18:44:02.172835
++ Revised: 	2026/12/25 20:16:44.173382
 */
 
 //! A file on its way in. It waits on the disk until the rest of the form is known to be right:
@@ -51,6 +51,7 @@ impl Incoming {
     /// Reads the form of a request, with its field `file` written down here.
     pub async fn take(&mut self, call: &mut Call) -> Result<Taken, ApiError> {
         let place = Place {
+            texts: &["platform", "version", "notes", "signature", "file"],
             name: "file",
             file: self.file()?,
             room: &mut |_| Ok(()),
