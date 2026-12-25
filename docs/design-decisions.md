@@ -1968,9 +1968,12 @@ precisely because there's nothing in front to set `X-Forwarded-For`
 correctly (see `security.py`).
 
 Body size is the app's job too: `users/request_limits.py` refuses a body
-over 20 MB with 413, by its declared length or, chunked, as it arrives. Only
-`/import` with a valid token and admin paths with a valid session or API
-token may send up to 210 MB.
+over 1 MB with 413, by its declared length or, chunked, as it arrives. The
+largest ordinary body (an entry with 10,000 characters of notes, a list of
+2,000 items reordered) stays well under 200 KB. With a valid token, the routes
+that carry base64 pictures (`PATCH /auth/profile`, a custom poster, backdrop
+or still) take up to 20 MB and `/import` up to 210 MB; so do admin paths with
+a valid session or API token.
 
 **Why before authentication:** FastAPI reads the whole body (JSON into
 memory, uploads onto the disk) before any dependency checks who is sending.

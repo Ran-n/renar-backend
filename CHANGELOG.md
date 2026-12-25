@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:43:10.196811
++ Revised: 	2026/12/25 20:43:16.291617
 -->
 
 # Changelog
@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The tests of the leftover sweep take turns, so one test worker no longer clears what another has just made
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
+- Limited ordinary request bodies to 1 MB; the profile and custom picture requests of a signed-in user keep 20 MB, imports and app releases their own limit
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
