@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/16 00:00:00.000000
-Revised: 2026/12/23 13:09:26.801234
+Revised: 2026/12/25 21:01:47.188375
 
 Shared image-normalization helpers used by routers/auth.py and routers/media.py.
 
@@ -14,6 +14,7 @@ identical, tested processing code.
 import base64
 import io
 import logging
+import threading
 
 from fastapi import HTTPException, status
 from PIL import Image as PILImage
@@ -35,6 +36,10 @@ _FORMATS = ("JPEG", "PNG", "WEBP", "GIF")
 # A tiny file can declare a huge canvas (a 13000x13000 PNG is ~20 KB), and
 # decoding allocates for the canvas. 50 Mpx fits the largest phone photos.
 _MAX_PIXELS = 50_000_000
+# A 50 Mpx picture takes some 300 MB while it is worked on: one at a time, the
+# others wait, so a request gives its database connection back before it asks.
+_DECODES_AT_ONCE = 1
+_decoding = threading.BoundedSemaphore(_DECODES_AT_ONCE)
 # What a corrupt, truncated or oversized image raises while Pillow decodes it.
 # Anything else is a bug here and is not hidden behind a 422.
 _DECODE_ERRORS = (OSError, SyntaxError, ValueError, PILImage.DecompressionBombError)
@@ -60,6 +65,11 @@ def normalize_jpeg(
     Raises HTTP 422 if the bytes are not a valid image, or one of more than
     50 million pixels. `crop` is relative to the upright image.
     """
+    with _decoding:
+        return _normalized(raw, max_size, crop)
+
+
+def _normalized(raw: bytes, max_size: tuple[int, int], crop: CropBox | None) -> bytes:
     try:
         img = _open_upright(raw)
         if crop is not None:

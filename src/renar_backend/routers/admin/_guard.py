@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:25:00.356823
-Revised: 2026/12/19 23:05:07.870939
+Revised: 2026/12/25 19:50:20.506796
 
 The role check every admin route passes through (a dependency of the whole
 admin router): a moderator's request to a route outside ``_roles``'s table,
@@ -16,6 +16,7 @@ Signed-out requests and the API token pass untouched: each route's own
 import logging
 
 from fastapi import Depends, Request
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,8 @@ from ._roles import SIGN_IN_ROUTES, AdminForbidden, may_open
 
 _log = logging.getLogger(__name__)
 
+# What FastAPI validates an ``int`` path parameter with.
+_ROUTE_INT = TypeAdapter(int)
 # Path parameters naming a row that belongs to an account, and its table.
 _OWNED = {"comment_id": Comment, "review_id": Review, "decision_id": ModerationDecision}
 
@@ -39,12 +42,12 @@ def _route_path(request: Request) -> str:
 
 def _path_id(request: Request, name: str) -> int | None:
     """The id in the path parameter ``name``, None when it isn't a number.
-    The same int() the route's own parameter goes through (fullwidth digits
-    included), so the id checked is the id acted on; "²" is refused by
-    int(), not a 500."""
+    Read by the validator that reads the route's own ``int`` parameter, so the id
+    checked is the id acted on whatever its spelling ("5.0", " 5", "+5"); what
+    it refuses here, the route refuses with its 422."""
     try:
-        return int(request.path_params[name])
-    except ValueError:
+        return _ROUTE_INT.validate_python(request.path_params[name])
+    except ValidationError:
         return None
 
 

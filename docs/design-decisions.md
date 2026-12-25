@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 20:16:43.996956
++ Revised: 	2026/12/25 22:03:58.455739
 -->
 
 # Design decisions
@@ -1968,9 +1968,12 @@ precisely because there's nothing in front to set `X-Forwarded-For`
 correctly (see `security.py`).
 
 Body size is the app's job too: `users/request_limits.py` refuses a body
-over 20 MB with 413, by its declared length or, chunked, as it arrives. Only
-`/import` with a valid token and admin paths with a valid session or API
-token may send up to 210 MB.
+over 1 MB with 413, by its declared length or, chunked, as it arrives. The
+largest ordinary body (an entry with 10,000 characters of notes, a list of
+2,000 items reordered) stays well under 200 KB. With a valid token, the routes
+that carry base64 pictures (`PATCH /auth/profile`, a custom poster, backdrop
+or still) take up to 20 MB and `/import` up to 210 MB; so do admin paths with
+a valid session or API token.
 
 **Why before authentication:** FastAPI reads the whole body (JSON into
 memory, uploads onto the disk) before any dependency checks who is sending.
@@ -1990,7 +1993,8 @@ obtained out-of-band with `certbot` + `certbot-dns-cloudflare`, output
 directed at `certs/` (gitignored — nothing under it ships in the repo, only
 exists on a deployment that's actually run `certbot certonly`). `run()`
 checks whether `certs/certbot-config/live/api.renar.app/{fullchain,privkey}.pem`
-exist and falls back to plain HTTP when they don't, rather than crashing —
+exist and falls back to plain HTTP when neither does, rather than crashing (one
+without the other, or one it can't read, stops the start-up instead) —
 this is the one `run()` used both for the public deployment and same-machine
 local dev, and dev shouldn't be blocked on a cert existing.
 
@@ -2118,8 +2122,10 @@ call uses is decided from `request.url.hostname` against
 `turnstile_secret_key_for` in `config.py`, called with that list) — not a
 client-sent flag, not a dev/prod toggle, and no state persisted per-request
 anywhere. A request to a listed hostname (e.g. `api.dev.renar.app`) always
-gets the dev pair; a request to any other hostname always gets the prod
-pair, regardless of what any other client is doing concurrently.
+gets the dev pair, if it comes from this machine too (a loopback socket peer,
+through the hosts-file entry above); any other request always gets the prod
+pair, regardless of what any other client is doing concurrently. So a phone
+testing sign-up against a dev server needs Turnstile switched off there.
 
 The hostname list itself *is* admin-panel-editable (Registration section, a
 tag-input like Exempt IPs) — `TURNSTILE_DEV_HOSTNAMES` in `.env` is only the
@@ -2471,6 +2477,11 @@ are `max-age=3600`: the picture behind an id changes after a catalog refresh
 or a title merge. A download is read in pieces and stopped past 6 MB
 (`http_body.IMAGE_MAX_BYTES`), so an oversized upstream picture is never held
 whole in memory; it is answered as missing and remembered for an hour.
+
+What is kept has a ceiling (2026-12-25), because nothing ever deletes a stored
+catalog picture: 150 MB an hour for one IP, 5 GB in all, and nothing once less
+than 3 GB is free on the disk (`media/store_room.py`). Past any of them the
+picture is still answered, just not stored.
 
 ### Frontend disk cache keys: SHA-256 of the URL, not the server's blake3 hash (superseded)
 
@@ -2926,6 +2937,11 @@ admin needs and isn't tied to user accounts at all.
 bearer token whose issuance time predates this value, so a leaked/stolen token
 stops working the instant the password it was minted under is replaced, rather
 than surviving for the rest of its configured expiry window.
+
+A sign-in still going on when the password changes is ended too (2026-12-25):
+`sign_in.finish` locks the account's row, answers 401 if its password hash is no
+longer the one that was checked, and makes the token before it lets go of the
+row; a password change locks the same row before it takes its own date.
 
 **Why a custom `iat_ts` claim, not the standard `iat`:** JWT's `iat` is a
 registered claim that PyJWT floors to whole-second Unix time. A password change
@@ -4237,6 +4253,18 @@ restart. Any *unrelated* `DBAPIError` re-raises unchanged from the handler,
 falling through to the normal unhandled-exception path — this handler must
 never swallow a real database error.
 
+### Address changes and their codes take turns on the account's row (2026-12-25)
+
+Every request of an account that sets its address, or mails or checks a
+confirmation code, first locks the account's row and reads it again
+(`credentials.lock_unchanged`). A code therefore always confirms the address
+it was mailed to, though the codes table doesn't store that address: a change
+of address voids the older codes in the same transaction.
+
+**Why a lock and not a column with the address:** the lock is needed anyway
+(two requests could otherwise both act on what they read before the other's
+commit), and with it the column would never disagree.
+
 ### Email-confirmation toggle-flip race: accepted, not engineered around
 
 `TODO.md`'s email-confirmation design pass flagged a possible race
@@ -4661,6 +4689,9 @@ table of every admin route, so a new route without a rule fails.
 a new page can never be open to moderators by accident, which a per-route
 dependency would allow the moment one was forgotten. Hiding what answers 403
 keeps the moderator's panel honest about what it can do.
+
+The check reads an id in the path with the validator FastAPI uses for the
+route's own `int` parameter, not `int()`: the two accept different spellings.
 
 ### Admin recovery codes are random, so a fast hash is enough
 

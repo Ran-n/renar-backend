@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.645106
-Revised: 2026/12/01 10:28:30.133279
+Revised: 2026/12/25 19:50:20.839070
 
 Caps the size of every request body. Nothing in front of uvicorn does it
 (see docs/design-decisions.md, "No reverse proxy in front of uvicorn"), and
@@ -11,6 +11,7 @@ before any dependency checks who is sending it.
 """
 
 import logging
+import re
 
 from fastapi import HTTPException, status
 from starlette.requests import Request
@@ -23,25 +24,42 @@ from .security import is_admin_path
 
 _log = logging.getLogger(__name__)
 
-# The biggest ordinary body is PATCH /auth/profile with two base64 images
-# of 8 MB each.
-MAX_BODY_BYTES = 20 * 1024 * 1024
+# The biggest ordinary body is a library entry with its 10,000 characters of
+# notes, or a list of 2,000 items put in another order: well under 100 KB.
+MAX_BODY_BYTES = 1024 * 1024
+# PATCH /auth/profile carries two base64 images of 8 MB each, a custom poster,
+# backdrop or still one; only from someone signed in.
+MAX_PICTURE_BODY_BYTES = 20 * 1024 * 1024
 # Import archives and APK uploads (200 MB each, checked by their own routes)
 # plus multipart overhead, and only from someone signed in.
 MAX_UPLOAD_BODY_BYTES = 210 * 1024 * 1024
 _TOO_LARGE = "Request body too large"
+_PICTURE_ROUTES = re.compile(
+    r"PATCH /auth/profile|PUT /media/[^/]+/(?:poster|backdrop)|PUT /media/[^/]+/episodes/[^/]+/[^/]+/still"
+)
 
 
-def _may_upload(request: Request) -> bool:
+def _signed_in(authorization: str) -> bool:
+    # signature only, as for the admin session below: the route itself checks the account
+    scheme, _, token = authorization.partition(" ")
+    return scheme.lower() == "bearer" and user_id_from_token(token) is not None
+
+
+def _limit(request: Request) -> int:
+    """The most bytes this request's body may have."""
+    path = request.url.path
     authorization = request.headers.get("authorization", "")
-    if request.url.path == "/import":
-        scheme, _, token = authorization.partition(" ")
-        return scheme.lower() == "bearer" and user_id_from_token(token) is not None
-    if not is_admin_path(request.url.path):
-        return False
-    cookie = request.cookies.get(admin_session.COOKIE_NAME)
-    # signature only: the route itself checks the session against the database
-    return admin_session.api_token_ok(authorization) or admin_session.signed_session(cookie)
+    if is_admin_path(path):
+        cookie = request.cookies.get(admin_session.COOKIE_NAME)
+        trusted = admin_session.api_token_ok(authorization) or admin_session.signed_session(cookie)
+        return MAX_UPLOAD_BODY_BYTES if trusted else MAX_BODY_BYTES
+    if path == "/import":
+        larger = MAX_UPLOAD_BODY_BYTES
+    elif _PICTURE_ROUTES.fullmatch(f"{request.method} {path}"):
+        larger = MAX_PICTURE_BODY_BYTES
+    else:
+        return MAX_BODY_BYTES
+    return larger if _signed_in(authorization) else MAX_BODY_BYTES
 
 
 def _declared_length(request: Request) -> int:
@@ -59,7 +77,7 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         request = Request(scope)
-        limit = MAX_UPLOAD_BODY_BYTES if _may_upload(request) else MAX_BODY_BYTES
+        limit = _limit(request)
         if _declared_length(request) > limit:
             _log.warning("%s %s refused: body over %d bytes", request.method, request.url.path, limit)
             response = JSONResponse({"detail": _TOO_LARGE}, status_code=status.HTTP_413_CONTENT_TOO_LARGE)

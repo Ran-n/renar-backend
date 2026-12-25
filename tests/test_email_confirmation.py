@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/15 01:11:57.262968
+Revised: 2026/12/25 20:51:45.132927
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -132,6 +132,16 @@ def test_confirm_email_with_correct_code_confirms(client, fixed_code):
     assert r.json()["status"] == "confirmed"
     assert _get_user(user["id"]).email_confirmed is True
     assert _get_user(user["id"]).email_confirmation_bypassed is False  # real OTP round trip, not a bypass
+
+
+def test_a_code_mailed_before_an_admin_changed_the_address_confirms_nothing(client, admin_enabled, fixed_code):
+    user = _raw_register(client)
+    data = {"email": "other@example.com"}
+    r = client.post(f"/admin/users/{user['id']}/edit", data=data, headers=admin_enabled, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post("/auth/confirm-email", json={"username": "alice", "password": PASSWORD, "code": fixed_code})
+    assert r.status_code == 400
+    assert (_get_user(user["id"]).email, _get_user(user["id"]).email_confirmed) == ("other@example.com", False)
 
 
 def test_confirm_email_wrong_code_increments_attempts_and_fails(client, fixed_code):

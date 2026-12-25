@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 21:52:51.767334
++ Revised: 	2026/12/25 22:03:58.419291
 -->
 
 # Changelog
@@ -39,10 +39,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else
-- Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval
-- The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
-- `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release
-- `ruff` is locked at 0.12.3, so every machine lints with the same version
 - The Rust server has the statistics and the ranking (`GET /stats`, `/stats/ranking`), with the numbers the Python server gives for the same rows
 - The Rust server has the badges (`/badges`, `GET /users/{user_id}/badges`): a saved watch earns them at once, with the same awards, notifications and streak as the Python server
 - The Rust server has every route of `/premium` and `/svc`, so the website's bans and its own are one list
@@ -71,14 +67,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The Rust server's badge shelf asks the same lookup as the social pages whether an account may be seen
-- The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
-- The development guide says to give the full checks a throwaway database server, because the usual one slows to a crawl under them
-- The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
-- Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: open event streams, sends, imports and sign-in attempts in progress, the TVDB sign-in), so the order the tests run in no longer matters to them
-- The tests wait up to two minutes for a database connection, a thread or a child process, so a busy computer no longer fails them; the server still gives up on a connection after 5 seconds
-- The tests of the leftover sweep take turns, so one test worker no longer clears what another has just made
-- The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
-- The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
 - The Rust server's routes can count an offence against an address and ban it, as its guard does
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 - The Rust server doesn't keep a season's episodes in memory once they are in the database
@@ -94,9 +82,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The first page of the Rust server's panel has no "Server Update" tile, which led to a 404: how a compiled server is updated isn't decided yet
 - A command of the Rust server asks for a confirmation on standard error, as the Python one does, so its result can go to a file
 
-### Removed
-- Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
-
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
 - The Rust server reads JSON and lists the problems of a request without copying the body several times
@@ -111,6 +96,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server uses the development pair of Turnstile keys only for requests from its own computer
 - The Rust server doesn't start when one of the two certificate files is missing or can't be found
 - The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes
+
+## [0.32.1] - 2026-12-25
+
+### Added
+- Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval
+- The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
+- `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release
+- `ruff` is locked at 0.12.3, so every machine lints with the same version
+
+### Changed
+- The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
+- The development guide says to give the full checks a throwaway database server, because the usual one slows to a crawl under them
+- The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
+- Every test starts without the marks an earlier one left in memory (`tests/_process_state.py`: open event streams, sends, imports and sign-in attempts in progress, the TVDB sign-in), so the order the tests run in no longer matters to them
+- The tests wait up to two minutes for a database connection, a thread or a child process, so a busy computer no longer fails them; the server still gives up on a connection after 5 seconds
+- The tests of the leftover sweep take turns, so one test worker no longer clears what another has just made
+- The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
+- The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
+- Limited ordinary request bodies to 1 MB; the profile and custom picture requests of a signed-in user keep 20 MB, imports and app releases their own limit
+- Catalogue pictures are stored up to 150 MB an hour for one address and 5 GB in all, and never in the last 3 GB of the disk; past that they are still shown, only not stored
+- The server works on one uploaded picture at a time, without holding a database connection meanwhile, and removes unused images one at a time
+- `be` refuses to start when only one of the two certificate files is there, or when one can't be read; without either it still serves plain HTTP
+- The dev pair of Turnstile keys answers only requests that come from the server's own machine to a listed dev host name
+
+### Removed
+- Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there
+
+### Fixed
+- The sign-in attempt counters keep a hash of the name that was typed, and a name over 1000 characters is answered like an unknown one
+- The panel's role check reads an account, comment, review or decision id the way the page itself does
+- Requests that change an account at the same moment take turns: a confirmation code confirms only the address it was mailed to, also when an admin changes the address, and a sign-in going on while the password changes has to start again
 
 ## [0.32.0] - 2026-12-23
 

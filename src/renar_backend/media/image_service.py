@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:25:42.200759
-Revised: 2026/12/14 03:00:17.929605
+Revised: 2026/12/25 19:50:20.429126
 
 DB-side helpers for the content-addressed image store.
 
@@ -16,6 +16,7 @@ cached external image.
 """
 
 import logging
+import threading
 
 from sqlalchemy import event, func, or_, select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -29,6 +30,9 @@ _log = logging.getLogger(__name__)
 
 # Session.info key: ids of images that lost a reference in this session.
 _CANDIDATES = "images_to_collect"
+# A collection holds one pooled connection and takes a second: several at once
+# could each hold their first and wait for a second that never comes free.
+_collecting = threading.Lock()
 
 
 def _lock_key(hash_: str) -> int:
@@ -115,7 +119,7 @@ def _collect(image_id: int) -> None:
     key = _lock_key(hash_)
     # SET LOCAL: the 5 s limit ends with this transaction, however it ends, so a
     # timed-out lock can't leave the pooled connection with it.
-    with engine.begin() as locked:
+    with _collecting, engine.begin() as locked:
         locked.execute(text("SET LOCAL lock_timeout = '5s'"))
         locked.execute(select(func.pg_advisory_lock(key)))
         try:

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/24 19:16:43.488829
-Revised: 2026/12/24 22:16:50.236660
+Revised: 2026/12/25 19:50:20.954783
 
 What the server keeps in memory from one request to the next, forgotten between tests (conftest.py, _fresh_db).
 
@@ -12,7 +12,7 @@ the functions, because renar_backend may load only after conftest.py has set the
 
 
 def _reset_outside_caches() -> None:
-    """The image proxy's per-IP fetch budget and its remembered TMDB 404s; Open
+    """The image proxy's per-IP budgets, its count of the store and its remembered TMDB 404s; Open
     Library's cached answers and edition lists, and the cover proxy's budget
     and misses (items 73, 76); Wikidata's cached answers (item 75)."""
     from renar_backend.openlibrary import openlibrary_api, openlibrary_http
@@ -26,6 +26,8 @@ def _reset_outside_caches() -> None:
 
     catalog_images._fetches.clear()
     catalog_images._missing.clear()
+    catalog_images._stored.clear()
+    catalog_images._room.clear()
     openlibrary_http._cache.clear()
     openlibrary_api._editions_cache.clear()
     watch_providers._cached = None

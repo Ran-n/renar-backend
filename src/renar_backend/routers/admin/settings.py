@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/14 03:43:41.211992
+Revised: 2026/12/25 19:50:20.542637
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
@@ -365,7 +365,7 @@ def _turnstile_hostnames(ss: SiteSettings) -> str:
           </div>
         </div>
         <p class="settings-hint">
-          A request whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
+          A request from this machine whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
           DEV_TURNSTILE_SECRET_KEY instead of the PROD_TURNSTILE_* pair &mdash; e.g. <code>api.dev.renar.app</code>.
           Empty means every request gets the prod pair.
         </p>"""

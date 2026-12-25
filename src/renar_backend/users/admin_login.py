@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 22:12:15.764624
-Revised: 2026/12/10 03:52:25.331938
+Revised: 2026/12/25 19:50:20.765842
 
 Checking what someone types on the admin sign-in pages.
 
@@ -28,6 +28,7 @@ from . import authenticator
 from .admin_session import STAGE_CODE, STAGE_ENROL, STAGE_FULL
 from .auth import verify_password
 from .credentials import decoy_hash
+from .security import TYPED_NAME_MAX
 from .username_key import username_key
 
 _log = logging.getLogger(__name__)
@@ -46,6 +47,8 @@ class SignIn:
 
 
 def account_with_role(db: Session, username: str) -> tuple[User, AdminAccount] | None:
+    if len(username) > TYPED_NAME_MAX:
+        return None  # no username is that long
     row = db.execute(
         select(User, AdminAccount)
         .join(AdminAccount, AdminAccount.user_id == User.id)

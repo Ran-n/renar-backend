@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 13:56:22.015612
-+ Revised: 	2026/12/25 13:56:22.015612
++ Revised: 	2026/12/25 22:04:15.292267
 -->
 
 # Coverage of the contract
@@ -192,7 +192,7 @@ Routes with cases that still leave an answer out.
 | `POST /lists/{list_id}/items` | Not the 409 past 2000 titles in one list. |
 | `POST /auth/register` | Not the human check (400 and 503): it is switched off on the contract server. |
 | `POST /auth/login/code` | Not the 401 of a challenge older than ten minutes: the server's clock can't be moved. |
-| `every route` | Not the 503s and the 422 the server gives for database trouble (a time limit, a lost connection, a value Postgres refuses beyond the id case in library/save-and-list), nor the 413 for a body over 20 MB. |
+| `every route` | Not the 503s and the 422 the server gives for database trouble (a time limit, a lost connection, a value Postgres refuses beyond the id case in library/save-and-list), nor the 413 for a body over 1 MB. |
 
 ## Calls outside the description
 

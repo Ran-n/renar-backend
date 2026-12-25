@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/23 18:34:39.628762
+Revised: 2026/12/25 19:50:20.689093
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -931,6 +931,13 @@ def _resolve_raw_image(data: CustomPosterSet, size: str) -> bytes:
     return decode_b64_image(data.image_b64) if data.image_b64 else download_artwork(data.artwork_id, size)
 
 
+def _normalized_picture(data: CustomPosterSet, size: str, db: Session) -> bytes:
+    """The picture as it is kept. The connection goes back to the pool first (nothing
+    was written yet): a download or a decode can take long, or wait its turn."""
+    db.commit()
+    return normalize_jpeg(_resolve_raw_image(data, size), POSTER_MAX if size == "w500" else BACKDROP_MAX)
+
+
 def _artwork_source(data: CustomPosterSet, size: str) -> str | None:
     """The catalog URL a picked artwork came from, kept with the image so the picker can show it."""
     return artwork_source_url(data.artwork_id, size) if data.artwork_id else None
@@ -955,8 +962,8 @@ def set_custom_poster(
     the catalog (downloaded server-side). Only touches the user's own entry —
     the shared Title poster is never modified."""
     item = _get_owned_item(item_id, user, db)
-    raw = _resolve_raw_image(data, "w500")
-    new_id = image_row_for(normalize_jpeg(raw, POSTER_MAX), db, source_url=_artwork_source(data, "w500")).id
+    raw = _normalized_picture(data, "w500", db)
+    new_id = image_row_for(raw, db, source_url=_artwork_source(data, "w500")).id
     _swap_image(item, "custom_poster_image_id", new_id, db=db)
     db.commit()
     refresh_or_404(db, item)
@@ -991,8 +998,8 @@ def set_custom_backdrop(
     the catalog (downloaded server-side). Only touches the user's own entry —
     the shared Title backdrop is never modified."""
     item = _get_owned_item(item_id, user, db)
-    raw = _resolve_raw_image(data, "w780")
-    new_id = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=_artwork_source(data, "w780")).id
+    raw = _normalized_picture(data, "w780", db)
+    new_id = image_row_for(raw, db, source_url=_artwork_source(data, "w780")).id
     _swap_image(item, "custom_backdrop_image_id", new_id, db=db)
     db.commit()
     refresh_or_404(db, item)
@@ -1054,10 +1061,10 @@ def set_custom_episode_still(
     already means "watched" elsewhere in this file."""
     item = _get_owned_item(path.item_id, user, db)
     _require_show(item)
-    raw = _resolve_raw_image(data, "original")
+    raw = _normalized_picture(data, "original", db)
     _lock_entry(item, db)
     still = _get_custom_still(item, path.season, path.episode, db=db)
-    img = image_row_for(normalize_jpeg(raw, BACKDROP_MAX), db, source_url=_artwork_source(data, "original"))
+    img = image_row_for(raw, db, source_url=_artwork_source(data, "original"))
     old_image_id = still.still_image_id if still else None
     if still is None:
         still = EpisodeCustomStill(

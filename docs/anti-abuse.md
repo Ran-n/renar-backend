@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/24 22:02:54.894621
++ Revised: 	2026/12/25 19:50:20.149757
 -->
 
 # Anti-abuse system
@@ -113,7 +113,9 @@ endpoint knows which *account* was targeted and whether the attempt
 succeeded. Login, the credential-based confirmation endpoints and the web
 account-deletion form share one budget, counted both against what was typed
 and against the account's id, so its username and its e-mail address are not
-two budgets and a rename doesn't start a new one. From one address, a typed
+two budgets and a rename doesn't start a new one. What was typed is kept as a
+BLAKE3 hash, and a name over 1000 characters, which no account has, is answered
+like an unknown one. From one address, a typed
 identifier out of budget answers `429`, whether or not an account has it. The
 account's own id out of budget from that address answers like a wrong
 password (`401`, password untested), since a `429` would tell which address
@@ -226,7 +228,10 @@ holds a copy of active bans in memory.
   at most 2000 images it doesn't have yet per hour (`IMAGE_FETCHES_PER_HOUR`
   in `routers/catalog_images.py`; cached images are free, exempt IPs unlimited), and a
   name TMDB answers 404 for is not asked again for an hour. Over budget the
-  proxy answers 429 with `Retry-After: 600`.
+  proxy answers 429 with `Retry-After: 600`. Each IP may also have at most
+  150 MB of them stored per hour (`STORED_BYTES_PER_HOUR`), and the catalog's
+  pictures take at most 5 GB in all and never the disk's last 3 GB
+  (`media/store_room.py`); past those a picture is shown but not stored.
 - **`OriginCheckMiddleware`** — rejects cross-site browser requests (mismatched
   `Origin` header) on unsafe methods (`POST`/`PUT`/`PATCH`/`DELETE`). Auth here
   is a bearer token rather than a cookie, so classic CSRF doesn't apply

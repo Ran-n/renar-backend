@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.560889
-Revised: 2026/12/23 13:31:52.028976
+Revised: 2026/12/25 19:50:20.578970
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -49,7 +49,14 @@ from ..social.reviewers import is_whitelisted_reviewer
 from ..users import accounts, admin_devices, authenticator, registration, sign_in, testers
 from ..users.admin_accounts import AdminAccountError
 from ..users.auth import create_access_token, get_current_user, hash_password
-from ..users.credentials import authenticate, normalize_email, require_current_password, username_on_cooldown
+from ..users.credentials import (
+    MISTYPED_CURRENT_DETAIL,
+    authenticate,
+    lock_unchanged,
+    normalize_email,
+    require_current_password,
+    username_on_cooldown,
+)
 from ..users.email_confirmation import cancel_email_change, claim_code, claim_send_slot, create_and_send_code
 from ..users.premium import PREMIUM_PROFILE_CHOICES, premium_active
 from ..users.proxy_networks import is_loopback
@@ -119,7 +126,7 @@ def registration_status(request: Request, response: Response, db: Session = Depe
     ever serve it stale, never for free."""
     response.headers["Cache-Control"] = "no-store"
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     return RegistrationStatus(
         registration_open=ss.registration_open,
         invite_only=ss.invite_only,
@@ -137,7 +144,7 @@ def turnstile_session(request: Request, response: Response, db: Session = Depend
     — a client that saw a null site key there has no reason to call this."""
     response.headers["Cache-Control"] = "no-store"
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not ss.turnstile_enabled or not site_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turnstile is not configured")
     return TurnstileSession(session_id=new_widget_session(db), site_key=site_key)
@@ -163,7 +170,7 @@ def turnstile_widget(
     if not widget_session_exists(db, session_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session expired — reload the register page")
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not ss.turnstile_enabled or not site_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turnstile is not configured")
     render = standalone_widget_html if query.standalone else widget_html
@@ -221,13 +228,20 @@ def _is_local_request(request: Request) -> bool:
     return request.url.hostname in _LOOPBACK_NAMES and is_loopback(peer)
 
 
+def _turnstile_dev_hostnames(request: Request, ss: SiteSettings) -> list[str]:
+    """The host names that get the dev key pair: none unless the caller is this
+    machine too, since the Host header is the caller's to write."""
+    peer = request.client.host if request.client else ""
+    return ss.turnstile_dev_hostnames if is_loopback(peer) else []
+
+
 def _turnstile_secret(request: Request, ss: SiteSettings) -> str | None:
     """The secret to check the token with; None skips the check. An empty
     string makes verify_turnstile refuse (503), except on a local dev setup,
     which has no Turnstile keys and skips the check with a warning."""
     if not ss.turnstile_enabled:
         return None
-    secret = settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    secret = settings.turnstile_secret_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not secret and _is_local_request(request):
         _log.warning("Turnstile has no secret key; skipping the check for a local request")
         return None
@@ -346,6 +360,10 @@ def _complete_email_change(user: User, db: Session) -> ConfirmEmailResult:
 
 
 def _confirm_email_code(user: User, code: str, db: Session, *, background_tasks: BackgroundTasks) -> ConfirmEmailResult:
+    # Every request of the account's own that sets its address or mails a code takes this lock first (as in
+    # _change_unconfirmed_email, _resend_confirmation and update_profile), so a code only ever confirms the
+    # address it was mailed to.
+    lock_unchanged(user, db)
     purpose = claim_code(db, user, code).purpose
     if purpose == "register":
         return _confirm_registration(user, db)
@@ -402,6 +420,7 @@ def _require_email_free(email: str, db: Session) -> None:
 def _change_unconfirmed_email(
     user: User, email: str, db: Session, *, background_tasks: BackgroundTasks
 ) -> ChangeUnconfirmedEmailResult:
+    lock_unchanged(user, db)  # it may have been confirmed since it was read
     if user.email_confirmed or user.pending_email:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -471,6 +490,7 @@ def change_unconfirmed_email_session(
 
 
 def _resend_confirmation(user: User, db: Session, background_tasks: BackgroundTasks) -> None:
+    lock_unchanged(user, db)  # the address may have changed since it was read
     # A bypassed account (registered while confirmation wasn't required) is
     # already `email_confirmed`, but never proved ownership for real — let it
     # through so the profile's optional "verify your email" action has
@@ -611,15 +631,23 @@ def _replace_image(user: User, column: str, image_id: int | None, *, db: Session
     gc_image(old_id, db)
 
 
-def _apply_images(user: User, data: ProfileUpdate, db: Session) -> None:
-    """An empty string clears the image."""
-    for column, encoded, size, crop in (
-        ("avatar_id", data.avatar_b64, AVATAR_MAX, data.avatar_crop),
-        ("background_id", data.background_b64, BACKGROUND_MAX, data.background_crop),
-    ):
-        if encoded is None:
-            continue
-        raw = normalize_jpeg(decode_b64_image(encoded), size, crop) if encoded else None
+def _normalized_images(data: ProfileUpdate, db: Session) -> dict[str, bytes | None]:
+    """The images to store, by column; None clears one (sent as an empty string).
+    The connection goes back to the pool first: decoding can wait its turn."""
+    sent = {
+        "avatar_id": (data.avatar_b64, AVATAR_MAX, data.avatar_crop),
+        "background_id": (data.background_b64, BACKGROUND_MAX, data.background_crop),
+    }
+    db.commit()  # nothing was written yet
+    return {
+        column: normalize_jpeg(decode_b64_image(encoded), size, crop) if encoded else None
+        for column, (encoded, size, crop) in sent.items()
+        if encoded is not None
+    }
+
+
+def _apply_images(user: User, images: dict[str, bytes | None], db: Session) -> None:
+    for column, raw in images.items():
         _replace_image(user, column, image_row_for(raw, db).id if raw else None, db=db)
 
 
@@ -640,9 +668,12 @@ def update_profile(
     """All or nothing: every refusal comes before the single commit, which
     the code e-mail's own commit doubles as."""
     _require_premium_choices(data, user)
+    images = _normalized_images(data, db)
+    if data.email:
+        lock_unchanged(user, db)  # before anything is changed on `user`: _set_pending_email reads both addresses
     _rename(user, data.username, db)
     send_code = _set_pending_email(user, data, db)
-    _apply_images(user, data, db)
+    _apply_images(user, images, db)
     _apply_preferences(user, data)
     if send_code:
         create_and_send_code(db, user, "change_authorize", background_tasks=background_tasks)
@@ -665,14 +696,17 @@ def change_password(
     require_current_password(user, data.current_password, ip)
     if authenticator.is_enabled(db, user.id):
         sign_in.require_code(db, user, sign_in.CodeAttempt(data.code or "", ip))
-    user.password_hash = hash_password(data.new_password)
+    new_hash = hash_password(data.new_password)
+    lock_unchanged(user, db, MISTYPED_CURRENT_DETAIL)
+    user.password_hash = new_hash
     user.password_changed_at = utcnow()
     admin_devices.forget_all(db, user.id)  # an admin's paired phones go with the old password
-    db.commit()
     # Changing the password invalidates every token issued before this
     # moment (see get_current_user) — including the one this request was
     # authenticated with, so hand back a fresh one for the caller's own session.
-    return Token(access_token=create_access_token(user.id))
+    token = create_access_token(user.id)
+    db.commit()
+    return Token(access_token=token)
 
 
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)

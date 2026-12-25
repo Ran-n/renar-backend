@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.076048
-Revised: 2026/12/07 15:39:15.834816
+Revised: 2026/12/25 19:50:21.023904
 
 Process entrypoints, with the server itself stubbed: `be` picking up the TLS
 certificate and the uvicorn options it passes, the admin console-script
@@ -46,6 +46,43 @@ def test_run_serves_https_when_the_certificate_exists(tmp_path, monkeypatch):
 
     assert served == [{"ssl_certfile": str(cert), "ssl_keyfile": str(key)}]
     assert pids == [(be._PORT, "https"), "removed"]
+
+
+@pytest.fixture
+def certificate(tmp_path, monkeypatch):
+    cert, key = tmp_path / "fullchain.pem", tmp_path / "privkey.pem"
+    monkeypatch.setattr(be, "_SSL_CERTFILE", cert)
+    monkeypatch.setattr(be, "_SSL_KEYFILE", key)
+    monkeypatch.setattr(be, "ensure_port_free", lambda host, port: None)
+    monkeypatch.setattr(be, "_serve", lambda ssl_kwargs: pytest.fail("served"))
+    return cert, key
+
+
+def test_without_a_certificate_the_server_speaks_http(certificate):
+    assert be._ssl_kwargs() == {}
+
+
+@pytest.mark.parametrize("present", [0, 1])
+def test_run_refuses_half_a_certificate(certificate, present):
+    certificate[present].write_text("pem", encoding="utf-8")
+
+    with pytest.raises(RuntimeError, match=certificate[1 - present].name):
+        be.run()
+
+
+def test_run_refuses_a_certificate_it_cannot_read(certificate):
+    certificate[0].write_text("pem", encoding="utf-8")
+    certificate[1].mkdir()  # opening a folder fails whatever the system's permissions
+
+    with pytest.raises(RuntimeError, match="can't be read"):
+        be.run()
+
+
+def test_run_refuses_certificate_links_that_lead_nowhere(certificate, monkeypatch):
+    monkeypatch.setattr(be.Path, "is_symlink", lambda path: path in certificate)  # Windows needs a right to make one
+
+    with pytest.raises(RuntimeError, match="can't be read"):
+        be.run()
 
 
 def test_serve_runs_the_reloading_app_with_a_capped_shutdown(monkeypatch):

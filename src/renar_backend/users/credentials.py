@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:06.484646
-Revised: 2026/12/23 16:34:57.467669
+Revised: 2026/12/25 21:01:46.889990
 
 Who a username-or-email belongs to, and whether the password fits: the one
 credential check behind /auth/login, the credential-based confirmation
@@ -23,6 +23,7 @@ from ..models import ReleasedUsername, User, utcnow
 from ..site_settings import get_site_settings
 from .auth import hash_password, verify_password
 from .security import (
+    TYPED_NAME_MAX,
     Subject,
     admin_password_subject,
     authenticator_code_subject,
@@ -38,6 +39,7 @@ from .username_key import username_key
 _log = logging.getLogger(__name__)
 
 MISTYPED_CURRENT_DETAIL = "Current password is incorrect"
+WRONG_CREDENTIALS_DETAIL = "Incorrect username or password"
 
 
 def normalize_email(email: str) -> str:
@@ -54,8 +56,8 @@ def find_account(identifier: str, db: Session) -> User | None:
     """The account an e-mail address or username belongs to. The address wins:
     an older account may carry someone else's address as its username (new
     ones can't contain "@"), and must not catch that person's sign-ins."""
-    if "\x00" in identifier:
-        return None  # no stored value holds a NUL, and Postgres refuses to compare with one
+    if "\x00" in identifier or len(identifier) > TYPED_NAME_MAX:
+        return None  # no stored value holds a NUL (Postgres refuses to compare with one) or is that long
     by_email = db.query(User).filter(User.email == normalize_email(identifier)).first()
     if by_email is not None:
         return by_email
@@ -111,12 +113,27 @@ def authenticate(identifier: str, password: str, ip: str, *, db: Session) -> Use
             user = None
     if not _password_fits(user, password):
         note_login_failure(subject, db)
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=WRONG_CREDENTIALS_DETAIL)
     note_login_success(identifier, ip)
     note_login_success(_login_subject(user), ip)
     if user.banned:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This account has been banned")
     return user
+
+
+def lock_unchanged(user: User, db: Session, refused_detail: str = WRONG_CREDENTIALS_DETAIL) -> None:
+    """Read ``user`` again and hold its row until the transaction ends: what the
+    caller checks and writes from here on can't cross another request's change to
+    the account. 401 ``refused_detail`` when the account is gone or its password is
+    no longer the one this request was let in with. Call it before changing
+    anything on ``user``: a change not written yet would be lost. ``key_share``
+    lets it past the rows an import of theirs is still writing: each refers to the
+    account, and the import may wait for TMDB before it commits them."""
+    let_in_with = user.password_hash
+    current = db.query(User).filter(User.id == user.id).populate_existing().with_for_update(key_share=True).first()
+    if current is None or current.password_hash != let_in_with:
+        _log.warning("user id=%s: the password changed during the request; refused", user.id)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=refused_detail)
 
 
 def require_current_password(
