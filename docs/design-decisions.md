@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/23 21:54:52.412750
++ Revised: 	2026/12/25 19:50:20.201368
 -->
 
 # Design decisions
@@ -4661,6 +4661,9 @@ table of every admin route, so a new route without a rule fails.
 a new page can never be open to moderators by accident, which a per-route
 dependency would allow the moment one was forgotten. Hiding what answers 403
 keeps the moderator's panel honest about what it can do.
+
+The check reads an id in the path with the validator FastAPI uses for the
+route's own `int` parameter, not `int()`: the two accept different spellings.
 
 ### Admin recovery codes are random, so a fast hash is enough
 

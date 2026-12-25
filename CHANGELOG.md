@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:42:53.485059
++ Revised: 	2026/12/25 20:43:10.196811
 -->
 
 # Changelog
@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - The sign-in attempt counters keep a hash of the name that was typed, and a name over 1000 characters is answered like an unknown one
+- The panel's role check reads an account, comment, review or decision id the way the page itself does
 
 ## [0.32.0] - 2026-12-23
 
