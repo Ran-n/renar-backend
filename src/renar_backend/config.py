@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/12/23 23:15:20.073487
+Revised: 2026/12/25 19:50:20.339403
 """
 
 from pathlib import Path
@@ -59,10 +59,11 @@ class Settings(BaseSettings):
     prod_turnstile_secret_key: str = Field(default="", repr=False)
     # Second widget pair, scoped to `localhost` in Cloudflare, for requests
     # arriving at a dev hostname (SiteSettings.turnstile_dev_hostnames, admin
-    # panel, seeded below) instead of the prod domain. Which pair applies is
-    # decided purely from the request's own Host header (see
-    # turnstile_site_key_for/turnstile_secret_key_for) — no client-sent
-    # flag, nothing to remember to flip. A request to any other hostname
+    # panel, seeded below) from this machine, instead of the prod domain. Which
+    # pair applies is decided purely from the request's own Host header and
+    # socket peer (see turnstile_site_key_for/turnstile_secret_key_for and
+    # routers/auth.py's _turnstile_dev_hostnames) — no client-sent
+    # flag, nothing to remember to flip. Any other request
     # always gets the prod pair regardless of what any other client happens
     # to be doing.
     dev_turnstile_site_key: str = ""

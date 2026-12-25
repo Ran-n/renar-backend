@@ -126,7 +126,7 @@ def registration_status(request: Request, response: Response, db: Session = Depe
     ever serve it stale, never for free."""
     response.headers["Cache-Control"] = "no-store"
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     return RegistrationStatus(
         registration_open=ss.registration_open,
         invite_only=ss.invite_only,
@@ -144,7 +144,7 @@ def turnstile_session(request: Request, response: Response, db: Session = Depend
     — a client that saw a null site key there has no reason to call this."""
     response.headers["Cache-Control"] = "no-store"
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not ss.turnstile_enabled or not site_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turnstile is not configured")
     return TurnstileSession(session_id=new_widget_session(db), site_key=site_key)
@@ -170,7 +170,7 @@ def turnstile_widget(
     if not widget_session_exists(db, session_id):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session expired — reload the register page")
     ss = get_site_settings(db)
-    site_key = settings.turnstile_site_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    site_key = settings.turnstile_site_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not ss.turnstile_enabled or not site_key:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Turnstile is not configured")
     render = standalone_widget_html if query.standalone else widget_html
@@ -228,13 +228,20 @@ def _is_local_request(request: Request) -> bool:
     return request.url.hostname in _LOOPBACK_NAMES and is_loopback(peer)
 
 
+def _turnstile_dev_hostnames(request: Request, ss: SiteSettings) -> list[str]:
+    """The host names that get the dev key pair: none unless the caller is this
+    machine too, since the Host header is the caller's to write."""
+    peer = request.client.host if request.client else ""
+    return ss.turnstile_dev_hostnames if is_loopback(peer) else []
+
+
 def _turnstile_secret(request: Request, ss: SiteSettings) -> str | None:
     """The secret to check the token with; None skips the check. An empty
     string makes verify_turnstile refuse (503), except on a local dev setup,
     which has no Turnstile keys and skips the check with a warning."""
     if not ss.turnstile_enabled:
         return None
-    secret = settings.turnstile_secret_key_for(request.url.hostname, ss.turnstile_dev_hostnames)
+    secret = settings.turnstile_secret_key_for(request.url.hostname, _turnstile_dev_hostnames(request, ss))
     if not secret and _is_local_request(request):
         _log.warning("Turnstile has no secret key; skipping the check for a local request")
         return None

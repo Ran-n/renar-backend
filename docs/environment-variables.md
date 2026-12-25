@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/23 23:15:19.987527
++ Revised: 	2026/12/25 19:50:20.248876
 -->
 
 # Environment variables
@@ -52,7 +52,7 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 | Variable | Default | What it does |
 |---|---|---|
 | `PROD_TURNSTILE_SITE_KEY` / `PROD_TURNSTILE_SECRET_KEY` | empty | [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile) keys, checked on `/auth/register`. Leaving both empty with the switch below on refuses registrations with 503 (the check is never skipped silently), except a request to this machine from this machine (`Host` localhost, 127.0.0.1 or ::1 and a loopback socket peer), which skips the check with a warning so a local dev setup registers without keys; switch Turnstile off to run without keys anywhere else. The on/off switch itself is `SiteSettings.turnstile_enabled` (admin panel, seeded from `TURNSTILE_ENABLED`, default `true`) — disabling it falls back to IP rate-limiting only, no keys needed. **Stays in `.env`** (real secrets). |
-| `DEV_TURNSTILE_SITE_KEY` / `DEV_TURNSTILE_SECRET_KEY` | empty | Second Turnstile widget, used instead of the `PROD_TURNSTILE_*` pair for any request whose `Host` header matches the admin panel's "Turnstile dev hostnames" field (`SiteSettings.turnstile_dev_hostnames`, Registration section — **seeded** from `TURNSTILE_DEV_HOSTNAMES` here, live value owned by the admin panel from first read onward, same as `exempt_ips`). Decided purely from the incoming request (`Settings.turnstile_site_key_for`/`turnstile_secret_key_for` in `config.py`) — no client-sent flag, nothing to remember to flip; a request to any other hostname always gets the prod pair. **Stays in `.env`**. |
+| `DEV_TURNSTILE_SITE_KEY` / `DEV_TURNSTILE_SECRET_KEY` | empty | Second Turnstile widget, used instead of the `PROD_TURNSTILE_*` pair for any request whose `Host` header matches the admin panel's "Turnstile dev hostnames" field (`SiteSettings.turnstile_dev_hostnames`, Registration section — **seeded** from `TURNSTILE_DEV_HOSTNAMES` here, live value owned by the admin panel from first read onward, same as `exempt_ips`) and which comes from this machine (a loopback socket peer). Decided purely from the incoming request (`Settings.turnstile_site_key_for`/`turnstile_secret_key_for` in `config.py`) — no client-sent flag, nothing to remember to flip; any other request always gets the prod pair. **Stays in `.env`**. |
 | `TURNSTILE_DEV_HOSTNAMES` | `[]` | **Seed default only.** Live value in `site_settings.turnstile_dev_hostnames`, editable from `{ADMIN_PATH}/settings` (a tag-input, like Exempt IPs) — JSON list here, comma-separated there. Hostnames must exactly match the request's `Host` header, no scheme/port — e.g. `["api.dev.renar.app"]`; the admin panel refuses anything that isn't a bare host name (422). |
 
 ## Email

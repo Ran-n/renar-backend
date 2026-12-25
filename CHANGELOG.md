@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:44:01.987961
++ Revised: 	2026/12/25 20:44:06.361581
 -->
 
 # Changelog
@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Catalogue pictures are stored up to 150 MB an hour for one address and 5 GB in all, and never in the last 3 GB of the disk; past that they are still shown, only not stored
 - The server works on at most two uploaded pictures at once, without holding a database connection meanwhile, and removes unused images one at a time
 - `be` refuses to start when only one of the two certificate files is there, or when one can't be read; without either it still serves plain HTTP
+- The dev pair of Turnstile keys answers only requests that come from the server's own machine to a listed dev host name
 
 ### Removed
 - Renar is on GitHub and GitLab only: the links and badges to Codeberg are gone, and new versions no longer go there

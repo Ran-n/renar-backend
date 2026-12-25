@@ -2122,8 +2122,10 @@ call uses is decided from `request.url.hostname` against
 `turnstile_secret_key_for` in `config.py`, called with that list) — not a
 client-sent flag, not a dev/prod toggle, and no state persisted per-request
 anywhere. A request to a listed hostname (e.g. `api.dev.renar.app`) always
-gets the dev pair; a request to any other hostname always gets the prod
-pair, regardless of what any other client is doing concurrently.
+gets the dev pair, if it comes from this machine too (a loopback socket peer,
+through the hosts-file entry above); any other request always gets the prod
+pair, regardless of what any other client is doing concurrently. So a phone
+testing sign-up against a dev server needs Turnstile switched off there.
 
 The hostname list itself *is* admin-panel-editable (Registration section, a
 tag-input like Exempt IPs) — `TURNSTILE_DEV_HOSTNAMES` in `.env` is only the
