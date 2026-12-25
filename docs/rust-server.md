@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 17:55:29.966303
++ Revised: 	2026/12/25 18:07:28.258475
 -->
 
 # The Rust server
@@ -23,6 +23,7 @@ gets banned.
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
+| Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -187,6 +188,14 @@ On purpose, and only where no client can depend on it:
   to the second request.
 - A name missing in the reader's language is fetched with the request for a title's full details, so its credits
   in that language are stored too. The Python server asks for the plain details.
+- Where `/stats` breaks a tie (shows watched as much, genres, weekdays), the
+  older entry or watch counts first. The Python server takes whatever order the
+  database gives.
+- An app release's `ETag` is the file's BLAKE3 hash. Several ranges that don't
+  join are answered with the whole file; one range, which is how the app resumes
+  a download, is answered as by the Python server.
+- Two changes of one colour map at the same moment both stay. The Python server
+  can lose one.
 
 ## What is left
 
@@ -279,14 +288,14 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 
 ### Statistics
 
-- **Routes:** `/stats`, `/badges` and `/users/{user_id}/badges`, `/premium`, `/app-releases`, `/svc`.
-- **Python:** `routers/stats.py`, `badges.py`, `premium.py`, `app_releases.py`, `svc.py`; `badges/`;
-  `catalog/book_stats.py`, `watch_corrections.py`; `app_releases.py`; `users/premium.py`; `schemas/stats.py`,
-  `badges.py`, `premium.py`.
-- **Cases:** `stats.json` (68, of them 28 Library's), `premium.json` (33, of them one Library's and two of a profile),
-  `server.json` (47: 10 of `/app-releases` and 13 of `/svc` are this area's, 10 of `/admin/app-releases` Panel's, the
-  rest pass), and `wrong-service-secret` of the guarded profile.
-- **Uses:** entries and watches, `Work::notify`, the guard's bans. `badges/hooks.py` becomes a function in `WATCHERS`.
+Ported. What other areas call:
+
+- **Panel:** publishing, listing and deleting app releases are `store_upload`, `all_by_platform` and `delete` of
+  `renar_api_statistics::releases`.
+- **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
+  `Telling::Nothing`, one account at a time.
+- **Not ported:** `flair` and `switch_feature` of `users/premium.py` have no caller in this area. Social, which shows
+  the badge and colours beside a name, and Panel, which switches the perks, bring them.
 
 ### Transfers
 

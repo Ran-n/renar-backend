@@ -32,6 +32,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
 - `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release
 - `ruff` is locked at 0.12.3, so every machine lints with the same version
+- The Rust server has the statistics and the ranking (`GET /stats`, `/stats/ranking`), with the numbers the Python server gives for the same rows
+- The Rust server has the badges (`/badges`, `GET /users/{user_id}/badges`): a saved watch earns them at once, with the same awards, notifications and streak as the Python server
+- The Rust server has every route of `/premium` and `/svc`, so the website's bans and its own are one list
+- The Rust server serves the newest app release and its download, which resumes where it broke off (`/app-releases`)
+- `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
+- Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
@@ -42,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The tests of the leftover sweep take turns, so one test worker no longer clears what another has just made
 - The tests hash passwords at bcrypt's lowest cost, which halves the time a test takes to set up its users; the server's own cost is unchanged
 - The plan for the wipe before 1.0 covers badges and streaks, and the plan for the terms notice covers the legal texts of 2026-12-23
+- The Rust server's routes can count an offence against an address and ban it, as its guard does
+- The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
