@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.123045
-+ Revised: 	2026/12/25 20:17:14.170117
++ Revised: 	2026/12/25 22:13:11.707887
 */
 
 //! Who has a role in the panel, and what ends with it.
@@ -81,7 +81,7 @@ async fn of_two_admins_taken_away_at_once_one_stays() {
 }
 
 #[tokio::test]
-async fn a_banned_admin_counts_when_a_role_is_taken_but_not_for_a_ban() {
+async fn a_banned_admin_is_none_that_is_left() {
     let first = "INSERT INTO admin_accounts (user_id, role, granted_at)
         VALUES (1, 'admin', now()), (2, 'admin', now())";
     let bench = Bench::new(nobody(), first).await;
@@ -90,9 +90,16 @@ async fn a_banned_admin_counts_when_a_role_is_taken_but_not_for_a_ban() {
     let last = "ana: it is the last admin account; grant another admin first";
     let ban = run(&bench, "user-ban ana --reason spam").await;
     assert_eq!(ban, refused(last));
-    let revoked = run(&bench, "admin-revoke ana").await;
-    assert_eq!(revoked, done!("ana: revoked admin"));
-    bench.has(ROLES, &["bea admin"]).await;
+    for line in [
+        "admin-revoke ana",
+        "admin-grant ana moderator",
+        "user-delete ana --yes",
+    ] {
+        assert_eq!(run(&bench, line).await, refused(last), "{line}");
+    }
+    let revoked = run(&bench, "admin-revoke bea").await;
+    assert_eq!(revoked, done!("bea: revoked admin"));
+    bench.has(ROLES, &["ana admin"]).await;
     bench.end().await;
 }
 

@@ -50,7 +50,7 @@
         {% if !has_turnstile_keys %}<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY are not set in this server's .env &mdash; turning this on has no effect until both are configured and the server is restarted.</p>{% endif %}
         {% call tags("turnstile_dev_hostnames", "Turnstile dev hostnames", "Add a hostname, press Enter") %}{% endcall %}
         <p class="settings-hint">
-          A request whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
+          A request from this machine whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/
           DEV_TURNSTILE_SECRET_KEY instead of the PROD_TURNSTILE_* pair &mdash; e.g. <code>api.dev.renar.app</code>.
           Empty means every request gets the prod pair.
         </p>

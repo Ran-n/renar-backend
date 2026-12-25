@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 22:07:21.085118
++ Revised: 	2026/12/25 22:13:11.629262
 -->
 
 # The Rust server
@@ -418,8 +418,8 @@ What to know when changing it, and what other areas call:
   `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
   `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
   reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
-  `reset_authenticator` and `create_account` are only the operator's: no page has them. Taking an admin's role or
-  account counts a banned admin as one that is left, as the Python server does; a ban doesn't.
+  `reset_authenticator` and `create_account` are only the operator's: no page has them. A banned admin never counts
+  as one that is left when another is banned, deleted or loses the role.
 - `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
   [isn't decided](#what-is-left). Until it is, the first page has no "Server Update" tile, which the Python server shows
   between "App Releases" and "Security". Whoever writes the page puts it back in `TILES` (`dashboard.rs`), with its

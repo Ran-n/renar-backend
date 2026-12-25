@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:53.972502
-+ Revised: 	2026/12/25 18:34:04.730863
++ Revised: 	2026/12/25 22:13:11.750051
 */
 
 //! Accounts with a role in the panel.
@@ -131,24 +131,5 @@ impl Work {
         };
         let find = sqlx::query_scalar(find).bind(id);
         Ok(find.fetch_one(&mut *self.0).await?)
-    }
-
-    /// Whether banning this account would leave no admin who can sign in. The admins' rows stay
-    /// locked until the transaction ends, as for [`Work::is_last_admin`].
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn is_last_unbanned_admin(&mut self, id: i32) -> Result<bool> {
-        let lock = "SELECT user_id FROM admin_accounts WHERE role = 'admin'
-            ORDER BY user_id FOR UPDATE";
-        let admins: Vec<i32> = sqlx::query_scalar(lock).fetch_all(&mut *self.0).await?;
-        if !admins.contains(&id) {
-            return Ok(false);
-        }
-        let others = "SELECT NOT EXISTS
-            (SELECT FROM users WHERE id = ANY($1) AND id <> $2 AND NOT banned)";
-        let others = sqlx::query_scalar(others).bind(&admins).bind(id);
-        Ok(others.fetch_one(&mut *self.0).await?)
     }
 }

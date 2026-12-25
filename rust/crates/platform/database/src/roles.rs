@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.462058
-+ Revised: 	2026/12/25 20:06:21.728745
++ Revised: 	2026/12/25 22:13:11.788604
 */
 
 //! Roles in the admin panel.
@@ -12,8 +12,9 @@ use crate::panel::PanelRole;
 use crate::{Result, Work};
 
 impl Work {
-    /// Whether this account is the only admin. The admins' rows stay locked until the transaction
-    /// ends, always all of them in one order, so two changes at once can't leave none.
+    /// Whether this account is the only admin who can sign in: a banned one can't, so it doesn't
+    /// count. The admins' rows stay locked until the transaction ends, always all of them in one
+    /// order, so two changes at once can't leave none.
     ///
     /// # Errors
     ///
@@ -22,7 +23,13 @@ impl Work {
         let lock = "SELECT user_id FROM admin_accounts WHERE role = 'admin'
             ORDER BY user_id FOR UPDATE";
         let admins: Vec<i32> = sqlx::query_scalar(lock).fetch_all(&mut *self.0).await?;
-        Ok(admins == [id])
+        if !admins.contains(&id) {
+            return Ok(false);
+        }
+        let others = "SELECT NOT EXISTS
+            (SELECT FROM users WHERE id = ANY($1) AND id <> $2 AND NOT banned)";
+        let others = sqlx::query_scalar(others).bind(&admins).bind(id);
+        Ok(others.fetch_one(&mut *self.0).await?)
     }
 
     /// Gives an account a role: `admin` or `moderator`. Who may have one is the caller's to check.

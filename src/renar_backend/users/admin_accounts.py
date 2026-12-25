@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:46:44.195690
-Revised: 2026/12/13 21:52:05.510766
+Revised: 2026/12/25 22:13:11.861411
 
 Admin roles on renar accounts: grant, revoke, list, and the rule that the
 panel always keeps at least one ``admin``.
@@ -65,25 +65,20 @@ def _lock_admins(db: Session) -> list[int]:
 
 
 def is_last_admin(db: Session, user_id: int) -> bool:
-    """True when ``user_id`` is the only ``admin``; locks the admin rows
-    until the caller's transaction ends."""
-    return _lock_admins(db) == [user_id]
+    """True when ``user_id`` is an ``admin`` and no other can sign in: a banned
+    admin can't, so it doesn't count. Locks the admin rows until the caller's
+    transaction ends."""
+    admins = _lock_admins(db)
+    if user_id not in admins:
+        return False
+    others = [admin for admin in admins if admin != user_id]
+    return not db.scalar(select(User.id).where(User.id.in_(others), User.banned.is_(False)).limit(1))
 
 
 def refuse_if_last_admin(db: Session, user: User) -> None:
-    """Raise AdminAccountError when removing ``user`` would leave no admin."""
+    """Raise AdminAccountError when removing or banning ``user`` would leave no
+    admin who can sign in."""
     if is_last_admin(db, user.id):
-        raise AdminAccountError(f"{user.username}: {LAST_ADMIN_MESSAGE}")
-
-
-def refuse_if_last_unbanned_admin(db: Session, user: User) -> None:
-    """Raise AdminAccountError when banning ``user`` would leave no admin who
-    can sign in (a banned admin can't, so it doesn't count)."""
-    admins = _lock_admins(db)
-    if user.id not in admins:
-        return
-    others = [user_id for user_id in admins if user_id != user.id]
-    if not db.scalar(select(User.id).where(User.id.in_(others), User.banned.is_(False)).limit(1)):
         raise AdminAccountError(f"{user.username}: {LAST_ADMIN_MESSAGE}")
 
 
@@ -94,7 +89,7 @@ def grant(db: Session, username: str, role: AdminRole) -> str:
         raise AdminAccountError(f"{username} is banned")
     if user.deletion_requested_at is not None:
         raise AdminAccountError(f"{username} is pending deletion")
-    admins = _lock_admins(db)
+    is_last = is_last_admin(db, user.id)
     account = db.get(AdminAccount, user.id, with_for_update=True)
     if account is not None and account.role == role:
         db.rollback()
@@ -103,7 +98,7 @@ def grant(db: Session, username: str, role: AdminRole) -> str:
         db.add(AdminAccount(user_id=user.id, role=role))
         change = f"granted {role}"
     else:
-        if admins == [user.id]:
+        if is_last:
             raise AdminAccountError(f"{username}: {LAST_ADMIN_MESSAGE}")
         change = f"changed {account.role} to {role}"
         account.role = role
@@ -115,11 +110,11 @@ def grant(db: Session, username: str, role: AdminRole) -> str:
 def revoke(db: Session, username: str) -> str:
     """Take ``username``'s role away; returns what happened. Commits."""
     user = _user_by_name(db, username)
-    admins = _lock_admins(db)
+    is_last = is_last_admin(db, user.id)
     account = db.get(AdminAccount, user.id, with_for_update=True)
     if account is None:
         raise AdminAccountError(f"{username} has no admin role")
-    if admins == [user.id]:
+    if is_last:
         raise AdminAccountError(f"{username}: {LAST_ADMIN_MESSAGE}")
     role = account.role
     db.delete(account)

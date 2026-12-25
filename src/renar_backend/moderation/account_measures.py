@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:23.629500
-Revised: 2026/12/14 18:46:26.113967
+Revised: 2026/12/25 22:13:11.824517
 
 Measures on a whole account: ban and unban, withdraw and restore the right
 to post reviews, and delete the account. The admin panel
@@ -29,7 +29,7 @@ from ..database import is_unique_violation
 from ..models import ModerationAction, ReviewWhitelist, User, UserReport
 from ..refusal import ActionRefused
 from ..users import accounts, admin_devices
-from ..users.admin_accounts import AdminAccountError, refuse_if_last_admin, refuse_if_last_unbanned_admin
+from ..users.admin_accounts import AdminAccountError, refuse_if_last_admin
 from .decisions import Measure, end_measure, lock_row, moderation_transaction, profile_reporters
 from .reasons import Ruling, optional_reason, parse_reason
 
@@ -74,7 +74,7 @@ def ban(db: Session, user: User, ruling: Ruling, *, background_tasks) -> None:
     is already banned (a double submit). Only the reports of the reporters the
     decision told are cleared; one filed since stays open. The admin rows are
     locked before the account row, the order every admin change uses."""
-    _admin_check(db, refuse_if_last_unbanned_admin, user)
+    _admin_check(db, refuse_if_last_admin, user)
     account = _locked_account(db, user)
     if account.banned:
         raise ActionRefused(409, "This account is already banned")

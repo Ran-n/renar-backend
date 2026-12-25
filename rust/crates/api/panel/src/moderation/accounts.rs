@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/25 20:16:44.118746
++ Revised: 	2026/12/25 22:13:11.667962
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -86,7 +86,7 @@ impl Acting<'_> {
         let mut work = self.app.database.begin().await?;
         let user = person(&mut work, id).await?;
         // The admins' rows are held before the account's, as everywhere.
-        if work.is_last_unbanned_admin(user.id).await? {
+        if work.is_last_admin(user.id).await? {
             return Err(last_admin(&user.username));
         }
         let user = held(&mut work, &user).await?;
