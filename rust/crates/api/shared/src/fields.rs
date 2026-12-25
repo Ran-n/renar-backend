@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 18:19:00.856599
++ Revised: 	2026/12/25 19:06:53.324332
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -124,6 +124,13 @@ impl Fields {
         fields.is_refused = problem.is_some();
         fields.problems.extend(problem);
         fields
+    }
+
+    /// The same fields, read as one Python model: a missing one's problem quotes them all.
+    #[must_use]
+    pub fn quoting_all(mut self) -> Self {
+        self.quoted = Quoted::Whole;
+        self
     }
 
     /// The names asked for so far that were there.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.146662
-+ Revised: 	2026/12/25 17:24:58.558148
++ Revised: 	2026/12/25 19:06:53.648449
 */
 
 //! Statistics, badges, premium's options, app versions and what the service routes keep.
@@ -14,6 +14,8 @@ mod stats;
 mod streak;
 mod style;
 mod svc;
+
+pub use svc::canonical_address;
 
 use axum::http::Method;
 use renar_api_shared::{Route, WatchListener};

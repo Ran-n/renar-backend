@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.880985
-+ Revised: 	2026/12/25 16:38:25.723674
++ Revised: 	2026/12/25 19:06:53.076658
 */
 
 //! A request, as the layers and the routes see it.
@@ -18,7 +18,7 @@ use renar_model_guard::Origin;
 
 use crate::{ApiError, App, Fields};
 
-const TOO_LARGE: &str = "Request body too large";
+pub(crate) const TOO_LARGE: &str = "Request body too large";
 
 /// A request without its body.
 #[derive(Debug, Clone)]

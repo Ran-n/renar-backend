@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.820347
-+ Revised: 	2026/12/25 17:24:59.787808
++ Revised: 	2026/12/25 19:06:53.884386
 */
 
 //! `/svc`: the website's server shares this server's bans, so an address banned at either is
@@ -10,6 +10,8 @@
 
 mod address;
 mod failures;
+
+pub use address::canonical as canonical_address;
 
 use std::collections::BTreeMap;
 
