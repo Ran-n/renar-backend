@@ -21,6 +21,7 @@ use std::collections::HashSet;
 use axum::http::StatusCode;
 use chrono::{NaiveDate, TimeDelta, Utc};
 use renar_api_shared::{Answer, ApiError, Asked, Call, List, Whole, json};
+use renar_platform_database::social::Standing;
 use renar_platform_database::{Account, Work};
 use serde::Serialize;
 
@@ -177,15 +178,14 @@ pub(crate) async fn set_showcase(mut call: Call) -> Answer {
 /// two (both the same 404, so a block can't be found out by trying). A suspended one is told so.
 async fn visible(work: &mut Work, (user, reader): (i32, i32)) -> Result<Account, ApiError> {
     let not_found = || ApiError::Refused(StatusCode::NOT_FOUND, "User not found");
-    let account = work.account(user).await?.ok_or_else(not_found)?;
-    if account.banned {
-        let reason = "This account is suspended";
-        return Err(ApiError::Refused(StatusCode::GONE, reason));
+    match work.standing(reader, user).await? {
+        Standing::Shown => work.account(user).await?.ok_or_else(not_found),
+        Standing::Missing => Err(not_found()),
+        Standing::Suspended => {
+            let reason = "This account is suspended";
+            Err(ApiError::Refused(StatusCode::GONE, reason))
+        }
     }
-    if work.is_blocked_between(reader, user).await? {
-        return Err(not_found());
-    }
-    Ok(account)
 }
 
 /// The shelf of anyone whose profile the caller may see.

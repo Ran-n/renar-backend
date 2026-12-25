@@ -91,16 +91,4 @@ impl Work {
         place.execute(&mut *self.0).await?;
         Ok(())
     }
-
-    /// Whether either of two accounts blocked the other.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn is_blocked_between(&mut self, one: i32, other: i32) -> Result<bool> {
-        let find = "SELECT EXISTS (SELECT FROM user_blocks WHERE (blocker_id, blocked_id)
-            IN (($1, $2), ($2, $1)))";
-        let find = sqlx::query_scalar(find).bind(one).bind(other);
-        Ok(find.fetch_one(&mut *self.0).await?)
-    }
 }

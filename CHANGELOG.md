@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 17:52:06.817219
++ Revised: 	2026/12/25 18:17:54.376131
 -->
 
 # Changelog
@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 
 ### Changed
+- The Rust server's badge shelf asks the same lookup as the social pages whether an account may be seen
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
 - The development guide says to give the full checks a throwaway database server, because the usual one slows to a crawl under them
 - The tests no longer fail for being slow on a busy computer: Hypothesis's speed checks are off for all of them
