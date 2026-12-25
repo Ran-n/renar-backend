@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.123980
-+ Revised: 	2026/12/25 15:41:03.660746
++ Revised: 	2026/12/25 18:28:59.588271
 */
 
 //! Telling the open sessions of an account that something about it changed, through `/events`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::mpsc::{Receiver, Sender, channel};
@@ -17,12 +18,16 @@ const WAITING: usize = 8;
 /// The sessions that listen, by account. It is in memory: a restart closes every one, and the
 /// apps connect again.
 #[derive(Default)]
-pub struct Events(Mutex<HashMap<i32, Vec<Sender<&'static str>>>>);
+pub struct Events {
+    open: Mutex<HashMap<i32, Vec<Sender<&'static str>>>>,
+    /// The server is stopping: nothing more will be told.
+    is_over: AtomicBool,
+}
 
 impl Events {
     /// The sessions, without those that hung up.
     fn listeners(&self) -> MutexGuard<'_, HashMap<i32, Vec<Sender<&'static str>>>> {
-        let mut listeners = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut listeners = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         listeners.retain(|_, open| {
             open.retain(|session| !session.is_closed());
             !open.is_empty()
@@ -38,8 +43,18 @@ impl Events {
             return None;
         }
         let (tell, told) = channel(WAITING);
-        open.push(tell);
+        if !self.is_over.load(Ordering::Relaxed) {
+            open.push(tell);
+        }
         Some(told)
+    }
+
+    /// Ends every session, also those opened from now on: the server is stopping, and would wait
+    /// for readers that never go. The apps connect again.
+    pub fn close(&self) {
+        let mut listeners = self.listeners();
+        self.is_over.store(true, Ordering::Relaxed);
+        listeners.clear();
     }
 
     /// Tells every session of an account. One that is too far behind misses it: a request never

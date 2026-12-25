@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:33:11.853001
++ Revised: 	2026/12/25 18:50:52.269628
 -->
 
 # Changelog
@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `docs/rust-server.md` says what other areas call of the statistics area, and what it left for them to bring
 - Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 - The Rust server finds a film or series at TMDB by a name another app wrote (a year at its end, spaces inside a Japanese name, a slip of the keyboard), as the Python server's importers do
+- The Rust server can end every open session of `/events` at once, so a stop doesn't wait for readers that never go
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
