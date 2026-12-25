@@ -2,14 +2,16 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.107520
-Revised: 2026/12/14 04:44:36.724147
+Revised: 2026/12/25 19:50:20.653475
 
 The ``/images/`` routes (item 85): a title's poster, backdrop and episode
 still, a person's photo, an edition's cover and an alternate artwork picked
 from the catalog. Public, like the image proxy before them: an image widget
 can't send an Authorization header, so the guards are the size list, a per-IP
 budget for pictures not stored yet, remembered misses and a limiter of their
-own. A picture is fetched once and then served from the image store.
+own. A picture is fetched once and then served from the image store, unless
+its caller has had many stored in the last hour or the store has no room left
+(media/store_room.py): then it is only passed on.
 """
 
 import logging
@@ -25,6 +27,7 @@ from ..database import RequestSessionLocal
 from ..image_urls import BACKDROP_SIZE, PERSON_SIZE, POSTER_SIZE, STILL_SIZE
 from ..media.fetch_budget import FetchBudget, MissCache
 from ..media.image_cache import store_external_image, stored_external_image
+from ..media.store_room import StoreRoom
 from ..schemas import PG_INT32_MAX, SEASON_MIN
 from ..users.security import client_ip
 from ._picture_sources import (
@@ -54,6 +57,10 @@ _CTYPES = {".png": "image/png", ".webp": "image/webp"}
 # picture is asked once an hour.
 IMAGE_FETCHES_PER_HOUR = 2000
 _fetches = FetchBudget(IMAGE_FETCHES_PER_HOUR, window=3600)
+# Bytes one IP may have stored in an hour: 2000 posters take about 120 MB.
+STORED_BYTES_PER_HOUR = 150_000_000
+_stored = FetchBudget(STORED_BYTES_PER_HOUR, window=3600)
+_room = StoreRoom()
 _missing = MissCache(ttl=3600, size=4096)
 # Image work runs on its own thread budget, so a picture storm can only delay
 # other pictures, never the rest of the API.
@@ -66,8 +73,13 @@ def _cached(picture: Picture) -> Path | None:
         return stored_external_image(db, picture.store, picture.key)
 
 
-def _fetch_and_store(picture: Picture) -> bytes:
-    """Blocking: fetch from the catalog and keep the bytes in the image store."""
+def _within_byte_budget(ip: str, size: int) -> bool:
+    return ip in site_settings.snapshot().exempt_ips or _stored.take(ip, cost=size)
+
+
+def _fetch_and_store(picture: Picture, ip: str) -> bytes:
+    """Blocking: fetch from the catalog and keep the bytes in the image store,
+    if ``ip`` and the store still have room for them."""
     try:
         data = picture.fetch()
     except PictureMissing:
@@ -77,8 +89,10 @@ def _fetch_and_store(picture: Picture) -> bytes:
     except PictureUnavailable:  # a server error is not a missing picture: not remembered
         _log.warning("picture %s: the catalog failed to answer; asked again next time", picture.key)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
-    with RequestSessionLocal() as db:
-        store_external_image(db, picture.store, picture.key, data=data)
+    if _within_byte_budget(ip, len(data)):
+        with RequestSessionLocal() as db:
+            if _room.take(db, len(data)):
+                store_external_image(db, picture.store, picture.key, data=data)
     return data
 
 
@@ -103,7 +117,7 @@ async def _serve(request: Request, resolve, *, headers: dict[str, str]) -> Respo
     if picture.key in _missing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
     _spend_a_fetch(request)
-    content = await anyio.to_thread.run_sync(_fetch_and_store, picture, limiter=_limiter)
+    content = await anyio.to_thread.run_sync(_fetch_and_store, picture, client_ip(request), limiter=_limiter)
     return Response(content, media_type=ctype, headers=headers)
 
 

@@ -228,7 +228,10 @@ holds a copy of active bans in memory.
   at most 2000 images it doesn't have yet per hour (`IMAGE_FETCHES_PER_HOUR`
   in `routers/catalog_images.py`; cached images are free, exempt IPs unlimited), and a
   name TMDB answers 404 for is not asked again for an hour. Over budget the
-  proxy answers 429 with `Retry-After: 600`.
+  proxy answers 429 with `Retry-After: 600`. Each IP may also have at most
+  150 MB of them stored per hour (`STORED_BYTES_PER_HOUR`), and the catalog's
+  pictures take at most 5 GB in all and never the disk's last 3 GB
+  (`media/store_room.py`); past those a picture is shown but not stored.
 - **`OriginCheckMiddleware`** — rejects cross-site browser requests (mismatched
   `Origin` header) on unsafe methods (`POST`/`PUT`/`PATCH`/`DELETE`). Auth here
   is a bearer token rather than a cookie, so classic CSRF doesn't apply

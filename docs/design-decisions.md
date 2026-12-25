@@ -2475,6 +2475,11 @@ or a title merge. A download is read in pieces and stopped past 6 MB
 (`http_body.IMAGE_MAX_BYTES`), so an oversized upstream picture is never held
 whole in memory; it is answered as missing and remembered for an hour.
 
+What is kept has a ceiling (2026-12-25), because nothing ever deletes a stored
+catalog picture: 150 MB an hour for one IP, 5 GB in all, and nothing once less
+than 3 GB is free on the disk (`media/store_room.py`). Past any of them the
+picture is still answered, just not stored.
+
 ### Frontend disk cache keys: SHA-256 of the URL, not the server's blake3 hash (superseded)
 
 *Superseded by item 85 (2026-12-10): `/tmdb/image/...` and `routers/tmdb.py`

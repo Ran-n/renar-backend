@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:19:03.674267
-Revised: 2026/12/14 04:44:47.439363
+Revised: 2026/12/25 19:50:20.991837
 
 The catalog picture routes (catalog slice): an id-keyed picture is cached for
 an hour, not forever, while a content-addressed one stays immutable; an episode
@@ -153,6 +153,6 @@ def test_a_picture_the_catalog_lacks_is_logged_and_remembered(monkeypatch, caplo
 
     picture = _picture_sources.Picture("tmdb", "w300/gone.jpg", missing)
     with caplog.at_level(logging.INFO, logger="renar_backend.routers.catalog_images"), pytest.raises(HTTPException):
-        catalog_images._fetch_and_store(picture)
+        catalog_images._fetch_and_store(picture, "192.0.2.1")
     assert "remembered as missing" in caplog.text
     assert picture.key in catalog_images._missing
