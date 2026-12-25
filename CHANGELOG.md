@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:52:39.710854
++ Revised: 	2026/12/25 19:52:55.887508
 -->
 
 # Changelog
@@ -40,6 +40,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests show that what `/svc` bans is refused at once by the Rust server, and that its newest release has the fields the Python server gives
 - The Rust server can take a form with a large file straight to the disk, holding no more than a piece of it in memory, and let a banned account through where a route says so
 - The Rust server's account and statistics areas read an account's settings back from an export, by the rules a request is held to
+- The Rust server imports Renar's own exports and TV Time's and makes exports (`/import`, `/export`), with the same answer to the 30 recorded cases. Either server reads the other's exports
+- The Rust server reads an uploaded archive with limits on its size, on what it unpacks to and on how many files and values it holds, within a minute, one archive at a time and in little memory; `docs/design-decisions.md` says why that needs no process of its own
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it

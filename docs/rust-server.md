@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 18:07:28.258475
++ Revised: 	2026/12/25 19:45:10.894001
 -->
 
 # The Rust server
@@ -23,6 +23,7 @@ gets banned.
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
+| Imports and exports | all of `/import` (Renar's own exports and TV Time's) and `/export` |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
 
 A session is a token the client keeps. There is no route to renew one or to
@@ -64,7 +65,8 @@ rust/
     │   ├── catalogue/       the routes of `/catalog`
     │   ├── library/         the routes of `/media`
     │   ├── social/          the routes between accounts: profiles, reviews, comments, notifications, events
-    │   └── statistics/ transfers/ panel/    empty: see "What is left"
+    │   ├── transfers/       the routes of `/import` and `/export`: archives, both importers, the exporter
+    │   └── statistics/ panel/    empty: see "What is left"
     ├── app/
     │   ├── server/          the program
     │   └── upkeep/          empty: see "What is left"
@@ -196,6 +198,23 @@ On purpose, and only where no client can depend on it:
   a download, is answered as by the Python server.
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
+- An upload is refused for its sender (401, 403) before it is read, so a form that is also malformed isn't answered
+  with 400. Its second upload is refused (409) as soon as it begins, and all uploads coming in at once may take
+  800 MB on the disk (429 past that).
+- A body sent to `/import` that isn't a form in parts, so has no file, may take 20 MB (413), and the start of a part
+  1 MB (400). The Python server reads up to 210 MB of either.
+- A 7z archive packed with anything but LZMA, LZMA2, the x86 filter or nothing is damaged (422). Those are what
+  exports are packed with; the Python server unpacks a dozen more.
+- One entry, comment or other row of a Renar export may take 8 MB of JSON, and one row of a TV Time table 8 MB. The
+  Python server has only its limits for a whole file.
+- A picture in an export may take 10 MB; those of an export take less than one.
+- A TV Time table that is there twice is refused only if it is one the importer reads.
+- `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
+  unusable, wherever it is. The Python server takes some of it.
+- A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
+- An import that fails names at most 20 titles nobody knew, as one that ends well does.
+- An export's pictures aren't packed again, because a JPEG gets no smaller, and each file is a block of its own, so
+  that an import unpacks only what it wants. Either server reads the other's exports.
 
 ## What is left
 
@@ -207,8 +226,7 @@ workspace, in the route list (`app/server/src/run.rs`) and in the database crate
 Whoever merges puts together what everyone does touch: `CHANGELOG.md`, the table at the top of this page, `Cargo.lock`,
 and `rust/Cargo.toml` when an area needs a library nobody used yet or makes a crate of its own. Two places outside the
 areas have one owner: `api/shared/src/server.rs`, where Cloudflare Access becomes a layer, is Panel's, and
-`app/server/` is Upkeep's. Transfers asks Upkeep for a line in `run.rs` if reading an archive has to be stopped with
-the server.
+`app/server/` is Upkeep's.
 
 A case file is named after what it is about, so some of its cases call another area's routes. They pass once that area
 is in too; the numbers below say which.
@@ -299,13 +317,17 @@ Ported. What other areas call:
 
 ### Transfers
 
-- **Routes:** `/import`, `/export`.
-- **Python:** `routers/imports.py`, `export.py`; `users/renar_import*.py`, `tvtime_import.py`, `tvtime_export.py`,
-  `import_*.py`, `export*.py`, `archive_reader.py`, `archive_worker.py`.
-- **Cases:** `transfers.json` (30, of them six that look at the result through other areas' routes). They reach little of the importers: the Python tests of the importers are the
-  better list of what must hold.
-- **Uses:** titles, entries, watches (`Origin::Imported` and `Assumed`), pictures. Export and the readers can start at
-  once; the importers' last step waits for Library's watch order and dates.
+Ported. What other areas call, and what they should know:
+
+- **Upkeep:** the daily clean-up calls `renar_api_transfers::purge_expired_exports`; whoever deletes an account calls
+  `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
+  the folders that imports and exports of a killed server left in `<media>/transfers/`.
+- **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
+  they are asked for, so nothing is called after one.
+- **Exports** hold JSON and pictures, no table a spreadsheet would open, so no cell can be run as a formula.
+- How archives are read, and why in the server itself, is in
+  [Design decisions](design-decisions.md#archives-are-read-in-the-server-itself-decided-2026-12-25).
+- `rust/scripts/python_export.py` writes the export, packed as the Python server packs one, that a test imports.
 
 ### Panel
 

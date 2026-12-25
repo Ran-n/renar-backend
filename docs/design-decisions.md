@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 16:45:12.815862
++ Revised: 	2026/12/25 19:45:10.864677
 -->
 
 # Design decisions
@@ -5251,3 +5251,37 @@ own `Cargo.toml` and the database crate's `lib.rs`. So each area has its crate a
 four, with no routes in it. What several areas need is in `renar-api-titles` and `renar-api-shared`, written before the
 split. A route the order of the areas would hide is caught by a test (`every_route_can_be_reached`), not by whoever
 merges.
+
+### Archives are read in the server itself (decided 2026-12-25)
+
+The Python server reads an uploaded archive in a process of its own, because py7zr can't be bounded any other way: the
+process is killed at its memory or time limit. In Rust the reader is a thread of the server, and each limit is kept
+where the resource is used:
+
+- **Memory.** The live server has about 150 MB to spare, so nothing is read whole. The upload and what is unpacked are
+  files, JSON is read one row at a time and a table one line at a time, both with a limit on the row. A 7z's packing
+  is checked before a decoder is made: LZMA or LZMA2 with at most the x86 filter, a dictionary of 32 MB at most, and a
+  list of files of 16 MB at most. sevenz-rust2's own limit isn't enough: it allows several dictionaries in a chain.
+  The form itself is taken in one piece at a time (`paced.rs`), because multer keeps whatever has arrived. Measured on
+  2026-12-25: with a library of 60 MB, 620,000 comments, 330,000 episodes and an upload of 200 MB one after the other,
+  the server never took more than 41 MB, 20 MB of which it takes when idle.
+- **Unpacked size.** What an archive says it holds is added up first (512 MB, 50,000 files, no name twice), and what
+  comes out is counted again (64 MB at once), because the first number is the uploader's.
+- **Time.** Reading has a minute. The clock is looked at with every read of the archive and every piece unpacked, so
+  neither an archive that sends its reader back and forth nor one that unpacks without end goes on.
+- **One person can't block the others.** One archive is read at a time, on a thread that answers no request, and each
+  account has one import at a time, counted from the moment its upload begins. Uploads in progress and those kept for
+  running imports have a room of their own on the disk each.
+- **Stopping.** When the server stops, or whoever asked is gone, the reader is told so and ends at its next look at
+  the clock. What it leaves on the disk is deleted when the server starts.
+- **Crashes.** A panic in a crate that unpacks means a damaged file and nothing else. The tests change each byte of a
+  small archive in turn.
+
+A process would add a second program to install, a protocol between the two and some 10 MB for each reader, and would
+bound only what the list above already does. What it would still protect against is a fault that ends the whole
+process. Safe Rust leaves that to running out of memory or stack, which the limits and the depth-limited JSON reader are
+there for. The one part that isn't safe Rust and sees a stranger's bytes is a loop of the LZMA decoder in assembly
+(`decode_direct_bits` in lzma-rust2, which sevenz-rust2 always turns on). It reads inside a buffer of fixed length and
+holds its place to the buffer's end; it was read for this decision and is worth another look when the crate is updated.
+
+A name in an archive is only ever compared with the names an export has. No path is made from one.
