@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.932113
-+ Revised: 	2026/12/25 15:41:06.613819
++ Revised: 	2026/12/25 16:38:28.145011
 */
 
 //! The server under test, which can be put back to how a new one is.
@@ -20,13 +20,12 @@ use renar_server::{StartError, prepare_with, routes};
 use sqlx::{AssertSqlSafe, PgPool};
 use tokio::sync::{Notify, RwLock};
 
+use crate::catalogues::{NOWHERE, StandIns};
 use crate::hooks;
 use crate::mailbox::Mailbox;
 use crate::place::Place;
 use crate::profile::Profile;
 
-/// Where a request to a service this server has no stand-in for goes: a port nothing listens on.
-const NOWHERE: &str = "http://127.0.0.1:9/";
 /// What an empty database has all the same (`platform/database/migrations/baseline.sql`).
 const FIRST_ROWS: &str = "INSERT INTO app_counters (id, total_users) VALUES (1, 0);
     INSERT INTO streaming_providers (id, name) VALUES
@@ -45,22 +44,27 @@ pub struct Bench {
     pub pool: PgPool,
     /// The letters that were "sent".
     pub mailbox: Mailbox,
+    stand_ins: StandIns,
     /// Requests share it; a reset has it alone.
     live: RwLock<Live>,
     stop: Notify,
 }
 
-fn outside(mailbox: &Mailbox) -> Outside {
+/// What the server reaches outside itself.
+type Around<'a> = (&'a Mailbox, &'a StandIns);
+
+fn outside(settings: &Settings, (mailbox, stand_ins): Around<'_>) -> Outside {
     Outside {
         mailer: Arc::new(mailbox.clone()),
         turnstile: Turnstile::at(NOWHERE),
         hash_cost: HashCost::LEAST,
+        catalogues: stand_ins.catalogues(settings),
     }
 }
 
 /// A server that has seen no request.
-async fn live(settings: &Settings, mailbox: &Mailbox) -> Result<Live, StartError> {
-    let app = prepare_with(settings.clone(), outside(mailbox)).await?;
+async fn live(settings: &Settings, around: Around<'_>) -> Result<Live, StartError> {
+    let app = prepare_with(settings.clone(), outside(settings, around)).await?;
     let server = Server::new(app.clone(), routes());
     Ok(Live { app, server })
 }
@@ -75,11 +79,13 @@ impl Bench {
         let settings = profile.settings(&place.address(), place.folder())?;
         let pool = PgPool::connect(place.address().expose()).await?;
         let mailbox = Mailbox::default();
-        let live = RwLock::new(live(&settings, &mailbox).await?);
+        let stand_ins = StandIns::start().await?;
+        let live = RwLock::new(live(&settings, (&mailbox, &stand_ins)).await?);
         Ok(Self {
             settings,
             pool,
             mailbox,
+            stand_ins,
             live,
             stop: Notify::new(),
         })
@@ -119,7 +125,7 @@ impl Bench {
             .await?;
         self.mailbox.empty();
         now.app.database.close().await;
-        *now = live(&self.settings, &self.mailbox).await?;
+        *now = live(&self.settings, (&self.mailbox, &self.stand_ins)).await?;
         Ok(())
     }
 

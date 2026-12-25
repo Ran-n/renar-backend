@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.880985
-+ Revised: 	2026/12/25 15:41:00.221267
++ Revised: 	2026/12/25 16:38:25.723674
 */
 
 //! A request, as the layers and the routes see it.
@@ -137,6 +137,13 @@ impl Call {
             "query",
             pairs(self.asked.query.as_deref().unwrap_or_default()),
         )
+    }
+
+    /// The same, where these names may come more than once: each holds the list of its values.
+    #[must_use]
+    pub fn query_with_lists(&self, names: &[&str]) -> Fields {
+        let query = self.asked.query.as_deref().unwrap_or_default();
+        Fields::of_lists("query", (pairs(query), names))
     }
 
     /// The parts of the path that the route's template leaves open, by their names there.

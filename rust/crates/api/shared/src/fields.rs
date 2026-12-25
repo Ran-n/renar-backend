@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 15:41:00.346979
++ Revised: 	2026/12/25 16:38:25.813909
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
@@ -84,6 +84,25 @@ impl Fields {
             .into_iter()
             .map(|(name, text)| (name, Value::String(text)))
             .collect();
+        Self::new(Some(part), members, Quoted::Nothing)
+    }
+
+    /// The same, where each of `names` holds the list of all its values, if it is there.
+    pub(crate) fn of_lists(
+        part: &'static str,
+        (texts, names): (impl IntoIterator<Item = (String, String)>, &[&str]),
+    ) -> Self {
+        let mut members = Map::new();
+        for (name, text) in texts {
+            let text = Value::String(text);
+            if !names.contains(&name.as_str()) {
+                members.insert(name, text);
+            } else if let Some(Value::Array(list)) = members.get_mut(&name) {
+                list.push(text);
+            } else {
+                members.insert(name, Value::Array(vec![text]));
+            }
+        }
         Self::new(Some(part), members, Quoted::Nothing)
     }
 

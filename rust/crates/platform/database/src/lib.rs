@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/25 15:41:02.173570
++ Revised: 	2026/12/25 16:38:27.604171
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -17,13 +17,21 @@ mod confirmation;
 mod connect;
 mod failure;
 mod invites;
+pub mod library;
+mod notices;
+pub mod panel;
 mod pictures;
 mod profiles;
 mod registration;
 mod roles;
 mod schema;
 mod site;
+pub mod social;
+pub mod statistics;
 mod tasks;
+mod titles;
+pub mod transfers;
+pub mod upkeep;
 mod usage;
 mod widgets;
 
@@ -35,12 +43,18 @@ pub use confirmation::{MailedCode, NewCode};
 pub use connect::{ConnectError, Database, Work};
 pub use failure::{Failure, Kind};
 pub use invites::{Invite, NewInvite};
+pub use library::{Entry, EntrySheet, Moment, NewEntry, Origin, Scope, WatchPlace};
+pub use notices::Notice;
 pub use pictures::Unhung;
 pub use profiles::{OwnPicture, Preferences};
 pub use registration::{EMAIL_INDEXES, IDENTITY_INDEXES, NAME_INDEXES, NewAccount};
 pub use schema::{BASELINE, Prepared, SchemaError};
 pub use site::{Perks, SiteSettings};
 pub use tasks::{Outcome, TaskState};
+pub use titles::{
+    CacheSlot, Fill, Identity, Link, Linked, NO_SEASON, NewEpisode, Role, SeasonState, Seen,
+    Stored, StoredEdition, StreamingService, Title, TitleSpec,
+};
 pub use usage::{Calls, Usage};
 
 /// What a statement gives, or why it failed.

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 15:41:00.836846
+#+ Revised: 	2026/12/25 16:38:26.276719
 # ------------------------------------------------------------------------------
 
 [package]
@@ -16,6 +16,12 @@ publish.workspace = true
 [dependencies]
 axum.workspace = true
 renar-api-account.workspace = true
+renar-api-catalogue.workspace = true
+renar-api-library.workspace = true
+renar-api-panel.workspace = true
+renar-api-social.workspace = true
+renar-api-statistics.workspace = true
+renar-api-transfers.workspace = true
 renar-api-service.workspace = true
 renar-api-shared.workspace = true
 renar-platform-database.workspace = true
@@ -28,9 +34,14 @@ tracing.workspace = true
 [dev-dependencies]
 blake3.workspace = true
 chrono.workspace = true
+renar-fake-service.workspace = true
 renar-model-auth.workspace = true
 renar-outside-mail.workspace = true
+renar-outside-open-library.workspace = true
+renar-outside-tmdb.workspace = true
 renar-outside-turnstile.workspace = true
+renar-outside-tvdb.workspace = true
+renar-outside-wikidata.workspace = true
 renar-test-database.workspace = true
 serde_json.workspace = true
 

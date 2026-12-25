@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.442386
-+ Revised: 	2026/12/25 15:41:02.115129
++ Revised: 	2026/12/25 16:38:27.469078
 */
 
 //! Errors of the database, told apart by what a client is answered and safe to log.
@@ -37,6 +37,8 @@ pub struct Failure {
     summary: String,
     /// The unique index a value was already in.
     duplicate_of: Option<String>,
+    /// Whether a rule between rows refused it.
+    is_conflict: bool,
 }
 
 impl Failure {
@@ -46,6 +48,23 @@ impl Failure {
         self.duplicate_of
             .as_deref()
             .is_some_and(|index| indexes.contains(&index))
+    }
+
+    /// Whether it failed because rows would contradict each other: two that must differ, or one
+    /// that points at nothing.
+    #[must_use]
+    pub const fn is_conflict(&self) -> bool {
+        self.is_conflict
+    }
+
+    /// Something was taken by other requests each time it was looked for.
+    pub(crate) fn lost_race() -> Self {
+        Self {
+            kind: Kind::LostLock,
+            summary: "other requests made and removed the same row meanwhile".to_owned(),
+            duplicate_of: None,
+            is_conflict: false,
+        }
     }
 
     /// What went wrong.
@@ -120,6 +139,7 @@ impl From<sqlx::Error> for Failure {
         let first: String = first.chars().take(SHOWN_CHARS).collect();
         Self {
             kind,
+            is_conflict: code.starts_with("23"),
             summary: format!("sqlstate {code}: {first}"),
             duplicate_of: duplicate_of(&error),
         }

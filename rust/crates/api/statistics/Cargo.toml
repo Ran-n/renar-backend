@@ -1,0 +1,28 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 16:28:00.026826
+#+ Revised: 	2026/12/25 16:38:32.334760
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-api-statistics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum.workspace = true
+chrono.workspace = true
+renar-api-shared.workspace = true
+renar-api-titles.workspace = true
+renar-model-library.workspace = true
+renar-model-titles.workspace = true
+renar-outside-open-library.workspace = true
+renar-platform-database.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

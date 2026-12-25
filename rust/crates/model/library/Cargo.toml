@@ -1,0 +1,17 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 16:28:01.749378
+#+ Revised: 	2026/12/25 16:38:35.215264
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-model-library"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

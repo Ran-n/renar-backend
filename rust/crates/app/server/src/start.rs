@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.722503
-+ Revised: 	2026/12/25 15:41:01.027619
++ Revised: 	2026/12/25 16:38:26.565016
 */
 
 //! What must be right before the server answers anyone.
@@ -39,7 +39,7 @@ pub enum StartError {
 ///
 /// [`StartError`], whose text is for whoever starts the server.
 pub async fn prepare(settings: Settings) -> Result<App, StartError> {
-    let outside = Outside::real(&settings);
+    let outside = Outside::real(&settings, version());
     prepare_with(settings, outside).await
 }
 
@@ -65,6 +65,9 @@ pub async fn prepare_with(settings: Settings, outside: Outside) -> Result<App, S
         version: version(),
         outside,
     });
+    for listener in renar_api_statistics::WATCHERS {
+        app.on_watch(*listener);
+    }
     load_site_settings(&app).await?;
     Ok(app)
 }

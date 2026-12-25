@@ -1,0 +1,19 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 16:28:05.677736
+#+ Revised: 	2026/12/25 16:38:45.682979
+# ------------------------------------------------------------------------------
+
+SELECT DISTINCT ?screen ?movie ?tv ?match WHERE {
+  ?book wdt:P648 "{WORK}" .
+  { BIND("direct" AS ?match) ?screen wdt:P144 ?book . }
+  UNION { BIND("part" AS ?match)
+    { ?piece wdt:P361 ?book . } UNION { ?book wdt:P527 ?piece . }
+    ?screen wdt:P144 ?piece . }
+  UNION { BIND("whole" AS ?match)
+    { ?book wdt:P361 ?piece . } UNION { ?piece wdt:P527 ?book . }
+    ?screen wdt:P144 ?piece . }
+  OPTIONAL { ?screen wdt:P4947 ?movie . }
+  OPTIONAL { ?screen wdt:P4983 ?tv . }
+  FILTER(BOUND(?movie) || BOUND(?tv))
+} ORDER BY ?screen ?movie ?tv ?match LIMIT 200

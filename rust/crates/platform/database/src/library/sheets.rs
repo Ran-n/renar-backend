@@ -1,0 +1,124 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 16:28:06.041492
++ Revised: 	2026/12/25 16:38:48.619719
+*/
+
+//! What an answer about entries needs beside them, asked for all of them at once.
+
+use std::collections::HashMap;
+
+use renar_model_library::Episode;
+
+use super::Entry;
+use crate::titles::StoredEdition;
+use crate::{Result, Work};
+
+/// An entry and what belongs to its title.
+#[derive(Debug, Clone)]
+pub struct EntrySheet {
+    /// It.
+    pub entry: Entry,
+    /// The genres, by name.
+    pub genres: Vec<String>,
+    /// The authors of a book, in their order: their number and name.
+    pub authors: Vec<(i32, String)>,
+    /// The episodes of a series, in their order.
+    pub episodes: Vec<Episode>,
+    /// Its owner's edition of a book.
+    pub edition: Option<StoredEdition>,
+}
+
+/// Rows by the title they belong to, in the order they came.
+fn by_title<T>(rows: impl IntoIterator<Item = (i32, T)>) -> HashMap<i32, Vec<T>> {
+    let mut lists: HashMap<i32, Vec<T>> = HashMap::new();
+    for (title, row) in rows {
+        lists.entry(title).or_default().push(row);
+    }
+    lists
+}
+
+impl Work {
+    async fn genres_of(&mut self, titles: &[i32]) -> Result<HashMap<i32, Vec<String>>> {
+        let list = "SELECT title_id, name FROM genres JOIN title_genres ON genre_id = id
+            WHERE title_id = ANY($1) ORDER BY name";
+        let list = sqlx::query_as(list).bind(titles);
+        let rows: Vec<(i32, String)> = list.fetch_all(&mut *self.0).await?;
+        Ok(by_title(rows))
+    }
+
+    async fn authors_of(&mut self, titles: &[i32]) -> Result<HashMap<i32, Vec<(i32, String)>>> {
+        let list = "SELECT title_id, id, name FROM authors JOIN title_authors ON author_id = id
+            WHERE title_id = ANY($1) ORDER BY position";
+        let list = sqlx::query_as(list).bind(titles);
+        let rows: Vec<(i32, i32, String)> = list.fetch_all(&mut *self.0).await?;
+        let rows = rows
+            .into_iter()
+            .map(|(title, id, name)| (title, (id, name)));
+        Ok(by_title(rows))
+    }
+
+    /// The episodes of these titles, by season and number.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails; so do all of this file.
+    pub async fn episodes_of(&mut self, titles: &[i32]) -> Result<HashMap<i32, Vec<Episode>>> {
+        let list = "SELECT title_id, season, episode_number, name FROM episodes
+            WHERE title_id = ANY($1) ORDER BY season, episode_number";
+        let list = sqlx::query_as(list).bind(titles);
+        let rows: Vec<(i32, i32, i32, Option<String>)> = list.fetch_all(&mut *self.0).await?;
+        let episode = |(title, season, number, name)| {
+            let episode = Episode {
+                season,
+                number,
+                name,
+            };
+            (title, episode)
+        };
+        Ok(by_title(rows.into_iter().map(episode)))
+    }
+
+    /// The same entries, each with what an answer says of it, in the same order.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn sheets(&mut self, entries: Vec<Entry>) -> Result<Vec<EntrySheet>> {
+        let titles: Vec<i32> = entries.iter().map(|entry| entry.title.id).collect();
+        let editions: Vec<i32> = entries.iter().filter_map(|one| one.edition_id).collect();
+        let genres = self.genres_of(&titles).await?;
+        let authors = self.authors_of(&titles).await?;
+        let episodes = self.episodes_of(&titles).await?;
+        let editions = self.editions(&editions).await?;
+        // Several of these entries may be of one title, when they are of several people.
+        let sheet = |entry: Entry| {
+            let title = entry.title.id;
+            EntrySheet {
+                genres: genres.get(&title).cloned().unwrap_or_default(),
+                authors: authors.get(&title).cloned().unwrap_or_default(),
+                episodes: episodes.get(&title).cloned().unwrap_or_default(),
+                edition: editions
+                    .iter()
+                    .find(|edition| Some(edition.id) == entry.edition_id)
+                    .cloned(),
+                entry,
+            }
+        };
+        Ok(entries.into_iter().map(sheet).collect())
+    }
+
+    /// The episodes of a series that were shown, the specials too: season and number.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn shown_list(&mut self, title: i32) -> Result<Vec<(i32, i32)>> {
+        let list = "SELECT season, episode_number FROM episodes
+            WHERE title_id = $1 AND air_date <= $2 ORDER BY season, episode_number";
+        let list = sqlx::query_as(list)
+            .bind(title)
+            .bind(chrono::Utc::now().date_naive());
+        Ok(list.fetch_all(&mut *self.0).await?)
+    }
+}

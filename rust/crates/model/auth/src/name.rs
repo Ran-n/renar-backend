@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.465467
-+ Revised: 	2026/12/25 15:41:01.406718
++ Revised: 	2026/12/25 16:38:27.028913
 */
 
 //! What makes two usernames the same name, which names are refused, and the stored form of an
@@ -80,9 +80,16 @@ fn mapped(text: &str, table: &HashMap<char, String>) -> String {
         })
 }
 
+/// A text without the difference between capital and small letters, by the Unicode of the Python
+/// server: `Straße` and `STRASSE` are one.
+#[must_use]
+pub fn casefold(text: &str) -> String {
+    mapped(text, &TABLES.folds)
+}
+
 fn fold(text: &str) -> String {
     let seen: String = text.nfkc().filter(|char| is_seen(*char)).collect();
-    mapped(strip(&seen), &TABLES.folds)
+    casefold(strip(&seen))
 }
 
 /// The "skeleton" of UTS #39: every look-alike letter replaced by its prototype.

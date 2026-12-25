@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 14:35:57.178035
-Revised: 2026/12/25 15:41:02.484666
+Revised: 2026/12/25 16:38:28.375965
 
 Writes contract/vectors: values made by the Python server's code, which the Rust crates' tests must accept and
 make again. ``uv run python rust/scripts/vectors.py``.
@@ -21,6 +21,7 @@ import blake3
 import field_vectors
 import jwt
 import settings_vectors
+import title_vectors
 from throwaway import RUST, SIGNING_VALUE, python_env
 
 VECTORS = RUST / "contract/vectors"
@@ -205,6 +206,7 @@ def main() -> None:
         _write("secrets", _secrets())
         _write("settings", settings_vectors.cases())
         _write("fields", field_vectors.cases())
+        _write("titles", title_vectors.cases())
 
 
 if __name__ == "__main__":

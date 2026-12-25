@@ -1,0 +1,104 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 16:28:06.731182
++ Revised: 	2026/12/25 16:38:49.306513
+*/
+
+//! The film catalogue's answers about titles, kept whole.
+
+use chrono::{DateTime, Utc};
+use serde_json::{Map, Value};
+use sqlx::FromRow;
+use sqlx::types::Json;
+
+use crate::{Result, Work};
+
+/// The season of what is about a whole title.
+pub const NO_SEASON: i32 = -1;
+
+/// Which answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CacheSlot<'a> {
+    /// `details`, `credits` or `season`.
+    pub kind: &'a str,
+    /// The season, or [`NO_SEASON`].
+    pub season: i32,
+    /// The language it was asked in.
+    pub language: &'a str,
+}
+
+/// An answer that was kept.
+#[derive(Debug, Clone, PartialEq, FromRow)]
+pub struct Stored {
+    /// It.
+    #[sqlx(json)]
+    pub payload: Map<String, Value>,
+    /// When it was given.
+    pub fetched_at: DateTime<Utc>,
+}
+
+impl Work {
+    /// The answer kept in a slot.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails; so do all of this file.
+    pub async fn stored_answer(
+        &mut self,
+        title: i32,
+        slot: CacheSlot<'_>,
+    ) -> Result<Option<Stored>> {
+        let find = "SELECT payload, fetched_at FROM tmdb_cache
+            WHERE title_id = $1 AND kind = $2 AND season = $3 AND language = $4";
+        let find = sqlx::query_as(find)
+            .bind(title)
+            .bind(slot.kind)
+            .bind(slot.season)
+            .bind(slot.language);
+        Ok(find.fetch_optional(&mut *self.0).await?)
+    }
+
+    /// Keeps an answer in a slot, in place of the one before.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn store_answer(
+        &mut self,
+        title: i32,
+        slot: CacheSlot<'_>,
+        payload: &Map<String, Value>,
+    ) -> Result<()> {
+        let store = "INSERT INTO tmdb_cache (title_id, kind, season, language, payload, fetched_at)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT ON CONSTRAINT uq_tmdb_cache_key
+            DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at";
+        let store = sqlx::query(store)
+            .bind(title)
+            .bind(slot.kind)
+            .bind(slot.season)
+            .bind(slot.language)
+            .bind(Json(payload))
+            .bind(Utc::now());
+        store.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// The names titles have in a language, of those whose details were ever asked for in it.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn translated_titles(
+        &mut self,
+        titles: &[i32],
+        language: &str,
+    ) -> Result<Vec<(i32, String)>> {
+        let list = "SELECT title_id, name FROM tmdb_cache, LATERAL (SELECT
+                coalesce(nullif(payload ->> 'title', ''), nullif(payload ->> 'name', '')) AS name)
+                AS named
+            WHERE title_id = ANY($1) AND kind = 'details' AND language = $2 AND name IS NOT NULL";
+        let list = sqlx::query_as(list).bind(titles).bind(language);
+        Ok(list.fetch_all(&mut *self.0).await?)
+    }
+}

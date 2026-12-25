@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/25 15:41:04.473324
++ Revised: 	2026/12/25 16:38:26.653400
 */
 
 //! What signing up leaves in the database, where no answer shows it.
@@ -9,11 +9,10 @@
 use std::sync::{Arc, Mutex};
 
 use renar_api_shared::Outside;
-use renar_model_auth::HashCost;
 use renar_outside_mail::{Letter, MailStatus, Mailer, Sending};
-use renar_outside_turnstile::Turnstile;
 use serde_json::{Value, json};
 
+use crate::around::nobody;
 use crate::running::{Answer, Running};
 
 const INVITED: &str = "INSERT INTO invite_codes (code, max_uses, uses, revoked, created_at)
@@ -50,8 +49,7 @@ impl Letters {
 async fn invite_only(letters: &Letters) -> Running {
     let outside = Outside {
         mailer: Arc::new(letters.clone()),
-        turnstile: Turnstile::at("http://127.0.0.1:9/"),
-        hash_cost: HashCost::LEAST,
+        ..nobody()
     };
     Running::beside(outside, INVITED).await
 }

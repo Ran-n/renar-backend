@@ -1,0 +1,211 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 16:28:08.496582
++ Revised: 	2026/12/25 16:38:50.878712
+*/
+
+//! Titles: found, made, seen and joined.
+
+use renar_model_titles::{Author, Closeness, Kind};
+use renar_platform_database::{Identity, NewEpisode, Seen, Title, TitleSpec, Work};
+
+use crate::{done, made};
+
+/// Two people, the first with an entry of title 1 and both with one of title 2.
+const LIBRARY: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
+    VALUES (1, 'ana', 'ana', 'ana@example.com', 'x', now()),
+        (2, 'bea', 'bea', 'bea@example.com', 'x', now());
+    INSERT INTO images (id, hash, size_bytes, created_at) VALUES (7, 'a-poster', 1, now());
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+        updated_at, custom_poster_image_id)
+    VALUES (11, 1, 1, 'watching', 2, false, now(), now(), 7),
+        (12, 1, 2, 'watching', 1, false, now(), now(), NULL),
+        (22, 2, 1, 'completed', 2, false, now(), now(), NULL);
+    INSERT INTO episode_watches (media_item_id, season, episode, watched_at)
+    VALUES (11, 1, 1, now()), (11, 1, 2, now()), (12, 1, 1, now()), (22, 1, 1, now()), (22, 1, 2, now());";
+
+fn series(name: &str) -> TitleSpec {
+    TitleSpec {
+        kind: Kind::Series,
+        title: name.to_owned(),
+        ..TitleSpec::default()
+    }
+}
+
+async fn make(work: &mut Work, spec: &TitleSpec) -> Title {
+    work.find_or_create_title(spec).await.expect("a title")
+}
+
+fn episode(number: i32, runtime: Option<i32>) -> NewEpisode {
+    NewEpisode {
+        season: 1,
+        number,
+        name: Some(format!("Part {number}")),
+        air_date: chrono::NaiveDate::from_ymd_opt(2020, 1, 1),
+        runtime,
+    }
+}
+
+#[tokio::test]
+async fn a_name_is_one_title_and_a_second_look_fills_what_it_lacks() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let first = make(&mut work, &series("Larkhollow")).await;
+    let more = TitleSpec {
+        year: Some(2019),
+        runtime_minutes: Some(44),
+        genres: vec!["Mystery".to_owned(), " Mystery ".to_owned()],
+        ..series("  LARKHOLLOW ")
+    };
+    let second = make(&mut work, &more).await;
+    assert_eq!((second.id, second.title.as_str()), (first.id, "Larkhollow"));
+    assert_eq!(
+        (second.year, second.runtime_minutes),
+        (Some(2019), Some(44))
+    );
+    assert_eq!(work.genres(first.id).await.expect("genres"), ["Mystery"]);
+    let film = TitleSpec {
+        kind: Kind::Film,
+        ..series("Larkhollow")
+    };
+    assert_ne!(make(&mut work, &film).await.id, first.id);
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn a_title_with_the_other_number_takes_the_one_it_turns_out_to_have() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let imported = TitleSpec {
+        tvdb_id: Some(70),
+        ..series("Larkhollow, as imported")
+    };
+    let imported = make(&mut work, &imported).await;
+    let known = TitleSpec {
+        tmdb_id: Some(5),
+        tvdb_id: Some(70),
+        ..series("Larkhollow")
+    };
+    let known = make(&mut work, &known).await;
+    assert_eq!(known.id, imported.id);
+    assert_eq!(
+        (known.tmdb_id, known.title.as_str()),
+        (Some(5), "Larkhollow")
+    );
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn what_an_answer_names_gets_a_number_once() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let seen = |key, title: &str, year| Seen {
+        key,
+        title: title.to_owned(),
+        year,
+        poster_url: None,
+    };
+    let named = [seen(5, "Larkhollow", None), seen(4, " ", None)];
+    let first = work.see_screens(Kind::Series, &named).await;
+    let first = first.expect("numbers");
+    assert_eq!(first.keys().copied().collect::<Vec<_>>(), [5]);
+    let again = [seen(5, "Another name", Some(2019))];
+    let again = work.see_screens(Kind::Series, &again).await;
+    assert_eq!(again.expect("numbers"), first);
+    let title = work.title(first[&5]).await.expect("a look").expect("it");
+    assert_eq!(
+        (title.title.as_str(), title.year),
+        ("Larkhollow", Some(2019))
+    );
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn joined_titles_keep_one_entry_a_person_and_the_old_number_leads_on() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let gone = make(&mut work, &series("Larkhollow")).await;
+    let kept = TitleSpec {
+        tmdb_id: Some(5),
+        ..series("Larkhollow")
+    };
+    let kept = make(&mut work, &kept).await;
+    assert_eq!((gone.id, kept.id), (1, 2));
+    let both = [episode(1, Some(44)), episode(2, None)];
+    let stored = work.store_episodes(gone.id, &both).await;
+    assert_eq!(stored.expect("episodes"), 2);
+    let stored = work.store_episodes(kept.id, &[episode(1, None)]).await;
+    assert_eq!(stored.expect("episodes"), 1);
+    work.commit().await.expect("a commit");
+    schema.run(LIBRARY).await;
+
+    let mut work = database.begin().await.expect("a transaction");
+    let pictures = work.merge_titles(gone.id, kept.id).await;
+    assert_eq!(pictures.expect("they are joined"), [7]);
+    let found = work.resolve_title(gone.id).await.expect("a look");
+    assert_eq!(found.map(|title| title.id), Some(kept.id));
+    work.commit().await.expect("a commit");
+    let entries = "SELECT id || ' ' || user_id || ' ' || title_id FROM media_items ORDER BY id";
+    assert_eq!(schema.lines(entries).await, ["12 1 2", "22 2 2"]);
+    let episodes = "SELECT title_id || ' ' || episode_number || ' ' || coalesce(runtime_minutes, 0)
+        FROM episodes ORDER BY episode_number";
+    assert_eq!(schema.lines(episodes).await, ["2 1 44", "2 2 0"]);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn a_known_runtime_outlives_an_answer_without_it() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let title = make(&mut work, &series("Larkhollow")).await.id;
+    for (runtime, new) in [(Some(44), 1), (None, 0)] {
+        let stored = work.store_episodes(title, &[episode(1, runtime)]).await;
+        assert_eq!(stored.expect("episodes"), new);
+    }
+    let state = work.season_state(title, 1).await.expect("a look");
+    let state = state.expect("a season");
+    assert_eq!((state.last, state.has_runtimes), (1, true));
+    assert_eq!(work.season_state(title, 2).await.expect("a look"), None);
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn links_that_arent_named_any_more_go_only_when_the_answer_was_whole() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let book = TitleSpec {
+        kind: Kind::Book,
+        work_id: Some("OL1W".to_owned()),
+        title: "The Amber Tide".to_owned(),
+        authors: vec![Author {
+            name: "Ana  Tide".to_owned(),
+            open_library_id: Some("OL1A".to_owned()),
+        }],
+        ..TitleSpec::default()
+    };
+    let book = make(&mut work, &book).await;
+    assert_eq!(work.authors(book.id).await.expect("authors"), ["Ana Tide"]);
+    let one = make(&mut work, &series("One")).await.id;
+    let other = make(&mut work, &series("Other")).await.id;
+    let mut counts = Vec::new();
+    for (links, is_whole) in [
+        (vec![(one, Closeness::Part)], true),
+        (vec![(other, Closeness::Direct)], false),
+        (vec![(other, Closeness::Direct)], true),
+    ] {
+        let stored = work.store_links(&book, (&links, is_whole)).await;
+        assert_eq!(stored.expect("links"), Some(true));
+        counts.push(work.linked_titles(&book, 1).await.expect("links").len());
+    }
+    assert_eq!(counts, [1, 2, 1]);
+    let gone = work.store_links(&book, (&[(999, Closeness::Direct)], false));
+    assert_eq!(gone.await.expect("links"), Some(false));
+    let found = work.find_title(Kind::Book, Identity::Work("OL1W")).await;
+    assert_eq!(found.expect("a look").map(|title| title.id), Some(book.id));
+    drop(work);
+    done((schema, database)).await;
+}

@@ -1,0 +1,15 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 16:28:05.461387
+#+ Revised: 	2026/12/25 16:38:41.803486
+# ------------------------------------------------------------------------------
+
+SELECT DISTINCT ?work ?match WHERE {
+  { BIND("direct" AS ?match) wd:{ITEM} wdt:P144 ?book . }
+  UNION { BIND("part" AS ?match) wd:{ITEM} wdt:P144 ?piece .
+    { ?piece wdt:P361 ?book . } UNION { ?book wdt:P527 ?piece . } }
+  UNION { BIND("whole" AS ?match) wd:{ITEM} wdt:P144 ?piece .
+    { ?book wdt:P361 ?piece . } UNION { ?piece wdt:P527 ?book . } }
+  ?book wdt:P648 ?work .
+  FILTER(REGEX(?work, "^OL[0-9]+W$"))
+} ORDER BY ?work ?match LIMIT 200

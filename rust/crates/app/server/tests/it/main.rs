@@ -1,14 +1,22 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.866179
-+ Revised: 	2026/12/25 15:41:01.091113
++ Revised: 	2026/12/25 16:38:26.747553
 */
 
 //! The whole server over real connections: the answers recorded from the Python server
 //! (`rust/contract`), and what only this server decides.
 
 mod accounts;
+mod around;
+mod catalogue;
 mod closed;
 mod contract;
+mod library;
+mod panel;
 mod running;
+mod social;
 mod start;
+mod statistics;
+mod transfers;
+mod upkeep;

@@ -1,0 +1,37 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 16:28:00.648450
++ Revised: 	2026/12/25 16:38:33.470878
+*/
+
+//! What several areas do with titles and the catalogues that know them: an answer of the film
+//! catalogue kept in the database, a title's details and episodes brought up to date, the book a
+//! work is, the pictures of both, and the services people watch at. No routes: those that show the
+//! catalogue are in `api/catalogue`.
+//!
+//! A catalogue takes its time to answer. So nothing here asks one while it holds a connection of
+//! the database: it reads, lets go, asks, and writes in a transaction of its own.
+
+mod books;
+mod details;
+mod edition_out;
+mod entry_out;
+mod links;
+mod named;
+mod pictures;
+mod seasons;
+mod services;
+mod stored;
+mod trouble;
+
+pub use books::{book_title, read_book, spec_of_book};
+pub use details::{current_details, store_details};
+pub use edition_out::EditionOut;
+pub use entry_out::{EntryOut, pages_total};
+pub use links::{NEW_AT_ONCE, are_stale, refresh_links};
+pub use named::{NamedTitle, hold_title};
+pub use pictures::{Picture, SIZES, download_artwork};
+pub use seasons::{ensure_seasons, sync_announced_seasons, sync_seasons};
+pub use services::{Service, services, store_service};
+pub use stored::{Fetch, Wanted, answer, is_kept, locale};
+pub use trouble::Trouble;

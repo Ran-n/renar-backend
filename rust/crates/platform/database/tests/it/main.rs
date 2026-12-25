@@ -1,15 +1,22 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/25 14:35:55.048426
++ Revised: 	2026/12/25 16:38:27.826184
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
 
 mod bans;
 mod failures;
+mod library;
+mod panel;
 mod schema;
 mod site;
+mod social;
+mod statistics;
+mod titles;
+mod transfers;
+mod upkeep;
 mod usage;
 
 use renar_platform_database::Database;

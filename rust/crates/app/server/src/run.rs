@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 15:41:00.962724
++ Revised: 	2026/12/25 16:38:26.401252
 */
 
 //! Listening, and the chores beside it.
@@ -39,7 +39,15 @@ pub async fn listen(address: SocketAddr) -> io::Result<TcpListener> {
 pub fn routes() -> Routes {
     let areas = [
         renar_api_account::routes(),
+        // Before the library, whose `/media/{item_id}` would take `/media/reviews`.
+        renar_api_social::routes(),
+        renar_api_catalogue::routes(),
+        renar_api_library::routes(),
+        renar_api_statistics::routes(),
+        renar_api_catalogue::streaming(),
         renar_api_service::images(),
+        renar_api_transfers::routes(),
+        renar_api_panel::routes(),
         renar_api_service::routes(),
     ];
     Routes::new(areas.into_iter().flatten().collect())

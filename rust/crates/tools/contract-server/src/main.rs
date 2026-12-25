@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:24.344833
-+ Revised: 	2026/12/25 15:41:07.049303
++ Revised: 	2026/12/25 16:38:28.269712
 */
 
 //! The Rust server as the contract's checker needs it (`tests/contract/check.py`): on an emptied
@@ -16,6 +16,7 @@
 //! ```
 
 mod bench;
+mod catalogues;
 mod hooks;
 mod mailbox;
 mod place;

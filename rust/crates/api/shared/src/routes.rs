@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.126631
-+ Revised: 	2026/12/25 14:35:51.126631
++ Revised: 	2026/12/25 16:38:26.159599
 */
 
 //! Which route answers a request.
@@ -78,6 +78,18 @@ impl Routes {
     #[must_use]
     pub const fn new(routes: Vec<Route>) -> Self {
         Self(routes)
+    }
+
+    /// The routes nobody can reach, because one before them has the same method and fits their
+    /// path: there should be none.
+    #[must_use]
+    pub fn hidden(&self) -> Vec<&'static str> {
+        let is_hidden = |(place, route): &(usize, &Route)| {
+            let mut before = self.0[..*place].iter();
+            before.any(|other| other.method == route.method && other.fits(route.template))
+        };
+        let hidden = self.0.iter().enumerate().filter(is_hidden);
+        hidden.map(|(_, route)| route.template).collect()
     }
 
     /// Whether any route has this path, whatever its method.
@@ -181,6 +193,17 @@ mod tests {
             [get("/lists"), get("//"), get("/lists//items/")],
             ["nothing", "nothing", "nothing"]
         );
+    }
+
+    #[test]
+    fn a_route_behind_a_wider_one_is_hidden() {
+        let route = |template| {
+            Route::new(Method::GET, template, async |_| {
+                Err(crate::ApiError::Crash(String::new()))
+            })
+        };
+        let routes = ["/lists/{id}", "/lists/mine", "/lists/{id}/items"].map(route);
+        assert_eq!(Routes::new(routes.into()).hidden(), ["/lists/mine"]);
     }
 
     #[test]

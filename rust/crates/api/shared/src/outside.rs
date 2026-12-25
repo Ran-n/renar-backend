@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.188745
-+ Revised: 	2026/12/25 15:41:03.725111
++ Revised: 	2026/12/25 16:38:26.025744
 */
 
 //! What the server reaches outside itself, and how much work a password hash is.
@@ -13,8 +13,24 @@ use std::sync::Arc;
 
 use renar_model_auth::HashCost;
 use renar_outside_mail::{Brevo, Mailer};
+use renar_outside_open_library::OpenLibrary;
+use renar_outside_tmdb::Tmdb;
 use renar_outside_turnstile::Turnstile;
+use renar_outside_tvdb::Tvdb;
+use renar_outside_wikidata::Wikidata;
 use renar_platform_settings::Settings;
+
+/// Who knows what films, series and books there are.
+pub struct Catalogues {
+    /// Films and series.
+    pub tmdb: Tmdb,
+    /// Series that an import names by their number there.
+    pub tvdb: Tvdb,
+    /// Books.
+    pub open_library: OpenLibrary,
+    /// Which films and series are based on which books.
+    pub wikidata: Wikidata,
+}
 
 /// See the module.
 pub struct Outside {
@@ -24,16 +40,26 @@ pub struct Outside {
     pub turnstile: Turnstile,
     /// The work of a new password hash.
     pub hash_cost: HashCost,
+    /// The catalogues.
+    pub catalogues: Catalogues,
 }
 
 impl Outside {
-    /// The real services, with the keys of the settings.
+    /// The real services, with the keys of the settings. `version` is the server's: two of them ask
+    /// their clients to say who they are.
     #[must_use]
-    pub fn real(settings: &Settings) -> Self {
+    pub fn real(settings: &Settings, version: &str) -> Self {
+        let agent = format!("Renar/{version} (+https://renar.breren.com)");
         Self {
             mailer: Arc::new(Brevo::new(settings.brevo_api_key.clone())),
             turnstile: Turnstile::default(),
             hash_cost: HashCost::REAL,
+            catalogues: Catalogues {
+                tmdb: Tmdb::new(settings.tmdb_api_key.clone()),
+                tvdb: Tvdb::new(settings.tvdb_api_key.clone()),
+                open_library: OpenLibrary::new(agent.clone()),
+                wikidata: Wikidata::new(agent),
+            },
         }
     }
 }

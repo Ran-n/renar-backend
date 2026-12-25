@@ -1515,6 +1515,56 @@ dependencies = [
 ]
 
 [[package]]
+name = "renar-api-catalogue"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-auth",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-outside-open-library",
+ "renar-outside-tmdb",
+ "renar-platform-database",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-library"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-panel"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
+ "tracing",
+]
+
+[[package]]
 name = "renar-api-service"
 version = "0.1.0"
 dependencies = [
@@ -1539,7 +1589,11 @@ dependencies = [
  "renar-model-auth",
  "renar-model-guard",
  "renar-outside-mail",
+ "renar-outside-open-library",
+ "renar-outside-tmdb",
  "renar-outside-turnstile",
+ "renar-outside-tvdb",
+ "renar-outside-wikidata",
  "renar-platform-database",
  "renar-platform-pictures",
  "renar-platform-settings",
@@ -1548,6 +1602,71 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-social"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-statistics"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-titles"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-outside-open-library",
+ "renar-outside-tmdb",
+ "renar-outside-wikidata",
+ "renar-platform-database",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-api-transfers"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
  "tracing",
 ]
 
@@ -1561,13 +1680,19 @@ dependencies = [
  "http-body-util",
  "rand",
  "renar-api-shared",
+ "renar-fake-service",
  "renar-model-auth",
  "renar-outside-mail",
+ "renar-outside-open-library",
+ "renar-outside-tmdb",
  "renar-outside-turnstile",
+ "renar-outside-tvdb",
+ "renar-outside-wikidata",
  "renar-platform-database",
  "renar-platform-logging",
  "renar-platform-settings",
  "renar-server",
+ "serde",
  "serde_json",
  "sqlx",
  "thiserror",
@@ -1618,15 +1743,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "renar-model-library"
+version = "0.1.0"
+
+[[package]]
+name = "renar-model-titles"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "data-encoding",
+ "renar-model-auth",
+ "serde_json",
+ "tracing",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "renar-outside-http"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "renar-fake-service",
  "reqwest",
  "rustls",
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 
@@ -1638,6 +1781,34 @@ dependencies = [
  "renar-outside-http",
  "renar-platform-settings",
  "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-outside-open-library"
+version = "0.1.0"
+dependencies = [
+ "renar-fake-service",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-platform-settings",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-outside-tmdb"
+version = "0.1.0"
+dependencies = [
+ "renar-fake-service",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-platform-settings",
+ "serde_json",
+ "thiserror",
  "tokio",
  "tracing",
 ]
@@ -1655,11 +1826,42 @@ dependencies = [
 ]
 
 [[package]]
+name = "renar-outside-tvdb"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "renar-fake-service",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-platform-settings",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-outside-wikidata"
+version = "0.1.0"
+dependencies = [
+ "renar-fake-service",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-platform-settings",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "renar-platform-database"
 version = "0.1.0"
 dependencies = [
  "chrono",
  "renar-model-guard",
+ "renar-model-library",
+ "renar-model-titles",
  "renar-platform-settings",
  "renar-test-database",
  "serde",
@@ -1708,11 +1910,22 @@ dependencies = [
  "blake3",
  "chrono",
  "renar-api-account",
+ "renar-api-catalogue",
+ "renar-api-library",
+ "renar-api-panel",
  "renar-api-service",
  "renar-api-shared",
+ "renar-api-social",
+ "renar-api-statistics",
+ "renar-api-transfers",
+ "renar-fake-service",
  "renar-model-auth",
  "renar-outside-mail",
+ "renar-outside-open-library",
+ "renar-outside-tmdb",
  "renar-outside-turnstile",
+ "renar-outside-tvdb",
+ "renar-outside-wikidata",
  "renar-platform-database",
  "renar-platform-logging",
  "renar-platform-settings",
@@ -1729,6 +1942,21 @@ version = "0.1.0"
 dependencies = [
  "renar-platform-settings",
  "sqlx",
+]
+
+[[package]]
+name = "renar-upkeep"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "renar-api-shared",
+ "renar-api-titles",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-open-library",
+ "renar-platform-database",
+ "tracing",
 ]
 
 [[package]]

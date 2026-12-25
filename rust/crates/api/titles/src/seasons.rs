@@ -1,0 +1,221 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 16:28:00.959533
++ Revised: 	2026/12/25 16:38:33.809452
+*/
+
+//! Keeping the episodes of series up to date.
+//!
+//! A season whose last stored episode was shown, and of which the series' details speak of no
+//! later one, is finished: nobody is asked about it. The day alone isn't enough, because the
+//! catalogue often adds a season's episodes a few at a time.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use renar_api_shared::{ApiError, App};
+use renar_model_titles::fields::{count, day, minutes, object, objects, text_cut};
+use renar_outside_tmdb::Payload;
+use renar_platform_database::{NewEpisode, SeasonState, Title};
+
+use crate::stored::{Fetch, Wanted, answer};
+
+/// How long a season that was shown and has no runtimes waits before it is asked for again: the
+/// catalogue may have none for it.
+const RUNTIMES_AGAIN: TimeDelta = TimeDelta::days(30);
+/// How long a request waits for episodes. What isn't reached is left for the next one.
+const PATIENCE: Duration = Duration::from_secs(3);
+const LONGEST_NAME: usize = 300;
+
+/// The last episodes that a series' stored details speak of, by season, and since when.
+struct Announced {
+    last: BTreeMap<i32, i32>,
+    since: Option<DateTime<Utc>>,
+}
+
+impl Announced {
+    fn of(&self, season: i32) -> i32 {
+        self.last.get(&season).copied().unwrap_or(0)
+    }
+}
+
+async fn announced(app: &App, title: i32) -> Result<Announced, ApiError> {
+    let slot = Fetch::english(Wanted::Details).slot();
+    let mut work = app.database.begin().await?;
+    let stored = work.stored_answer(title, slot).await?;
+    let mut last = BTreeMap::new();
+    let Some(details) = stored else {
+        return Ok(Announced { last, since: None });
+    };
+    for name in ["last_episode_to_air", "next_episode_to_air"] {
+        let episode = object(details.payload.get(name));
+        let read = |field| count(episode.get(field)).filter(|number| *number > 0);
+        if let (Some(season), Some(number)) = (read("season_number"), read("episode_number")) {
+            let known = last.entry(season).or_insert(number);
+            *known = number.max(*known);
+        }
+    }
+    Ok(Announced {
+        last,
+        since: Some(details.fetched_at),
+    })
+}
+
+fn episodes(season: i32, told: &Payload) -> Vec<NewEpisode> {
+    let read = |one: &serde_json::Map<_, _>| {
+        Some(NewEpisode {
+            season,
+            number: count(one.get("episode_number"))?,
+            name: text_cut(one.get("name"), LONGEST_NAME),
+            air_date: day(one.get("air_date").filter(|day| !day.is_null())),
+            runtime: minutes(one.get("runtime")),
+        })
+    };
+    objects(told.get("episodes")).filter_map(read).collect()
+}
+
+/// A series and its number at the catalogue.
+#[derive(Clone, Copy)]
+struct Series<'a> {
+    title: &'a Title,
+    number: i32,
+}
+
+impl Series<'_> {
+    /// Asks for a season and keeps its episodes. One that can't be had is left for another time, so
+    /// it never stops the others.
+    async fn fetch(self, app: &App, (season, newer_than): Wish) -> Result<(), ApiError> {
+        let fetch = Fetch {
+            newer_than,
+            ..Fetch::english(Wanted::Season(season))
+        };
+        let told = match answer(app, (self.title.kind, self.number), &fetch).await {
+            Ok(told) => told,
+            Err(trouble) => {
+                let what = format!("season {season} of title {}", self.title.id);
+                return trouble.pass_over(&what);
+            }
+        };
+        let mut work = app.database.begin().await?;
+        work.store_episodes(self.title.id, &episodes(season, &told))
+            .await?;
+        Ok(work.commit().await?)
+    }
+
+    /// Whether a finished season should be asked for only because nobody knows how long its
+    /// episodes run.
+    async fn lacks_runtimes(self, app: &App, season: i32) -> Result<bool, ApiError> {
+        let slot = Fetch::english(Wanted::Season(season)).slot();
+        let mut work = app.database.begin().await?;
+        let copy = work.stored_answer(self.title.id, slot).await?;
+        Ok(copy.is_none_or(|copy| copy.fetched_at < Utc::now() - RUNTIMES_AGAIN))
+    }
+
+    /// What to ask about a season; none when it is known well enough.
+    async fn wish(
+        self,
+        app: &App,
+        (season, announced): (i32, &Announced),
+    ) -> Result<Option<Wish>, ApiError> {
+        let mut work = app.database.begin().await?;
+        let state = work.season_state(self.title.id, season).await?;
+        drop(work);
+        let Some(state) = state else {
+            return Ok(Some((season, None)));
+        };
+        if state.last < announced.of(season) {
+            return Ok(Some((season, announced.since)));
+        }
+        if !was_shown(&state) {
+            return Ok(Some((season, None)));
+        }
+        let is_wanted = !state.has_runtimes && self.lacks_runtimes(app, season).await?;
+        Ok(is_wanted.then_some((season, None)))
+    }
+}
+
+/// A season to ask for, and the moment before which a copy won't do.
+type Wish = (i32, Option<DateTime<Utc>>);
+
+fn was_shown(state: &SeasonState) -> bool {
+    let today = Utc::now().date_naive();
+    state.shown_on.is_some_and(|day| day < today)
+}
+
+/// Brings the episodes of a series up to date, season by season. `until` is when a caller who
+/// makes someone wait has waited enough: the seasons left are for the next time.
+///
+/// # Errors
+///
+/// When the database fails; a catalogue that does is passed over.
+pub async fn sync_seasons(
+    app: &App,
+    title: &Title,
+    until: Option<Instant>,
+) -> Result<(), ApiError> {
+    let (Some(number), Some(seasons)) = (title.tmdb_id, title.total_seasons) else {
+        return Ok(());
+    };
+    let series = Series { title, number };
+    let announced = announced(app, title.id).await?;
+    for season in 1..=seasons {
+        if until.is_some_and(|until| Instant::now() > until) {
+            break;
+        }
+        if let Some(wish) = series.wish(app, (season, &announced)).await? {
+            series.fetch(app, wish).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Asks only for the seasons whose stored details speak of an episode that isn't stored: for
+/// whoever has just stored fresh details.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn sync_announced_seasons(app: &App, title: &Title) -> Result<(), ApiError> {
+    let Some(number) = title.tmdb_id else {
+        return Ok(());
+    };
+    let announced = announced(app, title.id).await?;
+    for (season, last) in &announced.last {
+        let mut work = app.database.begin().await?;
+        let state = work.season_state(title.id, *season).await?;
+        drop(work);
+        if state.is_none_or(|state| state.last < *last) {
+            let series = Series { title, number };
+            series.fetch(app, (*season, announced.since)).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Makes sure that the episodes of these seasons are stored, as far as the catalogue has them and
+/// answers soon. A title added moments ago has none yet. Specials don't count: the catalogue isn't
+/// asked for them here, so they would be missing for ever.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn ensure_seasons(app: &App, title: &Title, seasons: &[i32]) -> Result<(), ApiError> {
+    let (Some(_), Some(total)) = (title.tmdb_id, title.total_seasons) else {
+        return Ok(());
+    };
+    let mut wanted: Vec<i32> = seasons.to_vec();
+    wanted.retain(|season| (1..=total).contains(season));
+    wanted.sort_unstable();
+    wanted.dedup();
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let mut work = app.database.begin().await?;
+    let known = work.known_seasons(title.id, &wanted).await?;
+    drop(work);
+    if known.len() < wanted.len() {
+        sync_seasons(app, title, Some(Instant::now() + PATIENCE)).await?;
+    }
+    Ok(())
+}

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.025505
-+ Revised: 	2026/12/25 14:35:52.025505
++ Revised: 	2026/12/25 16:38:26.843546
 */
 
 use std::path::Path;
@@ -138,4 +138,13 @@ async fn without_the_guard_nobody_is_turned_away() {
         Vec::<String>::new()
     );
     schema.remove().await;
+}
+
+#[test]
+fn every_route_can_be_reached() {
+    let hidden = renar_server::routes().hidden();
+    assert!(
+        hidden.is_empty(),
+        "an earlier route takes these: {hidden:?}"
+    );
 }

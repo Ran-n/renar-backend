@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/25 15:40:59.472180
+#+ Revised: 	2026/12/25 16:38:25.364765
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -20,9 +20,15 @@ publish = false
 [workspace.dependencies]
 renar-model-auth = { path = "crates/model/auth" }
 renar-model-guard = { path = "crates/model/guard" }
+renar-model-library = { path = "crates/model/library" }
+renar-model-titles = { path = "crates/model/titles" }
 renar-outside-http = { path = "crates/outside/http" }
 renar-outside-mail = { path = "crates/outside/mail" }
+renar-outside-open-library = { path = "crates/outside/open-library" }
+renar-outside-tmdb = { path = "crates/outside/tmdb" }
 renar-outside-turnstile = { path = "crates/outside/turnstile" }
+renar-outside-tvdb = { path = "crates/outside/tvdb" }
+renar-outside-wikidata = { path = "crates/outside/wikidata" }
 renar-platform-database = { path = "crates/platform/database" }
 renar-platform-logging = { path = "crates/platform/logging" }
 renar-platform-pictures = { path = "crates/platform/pictures" }
@@ -30,6 +36,14 @@ renar-platform-settings = { path = "crates/platform/settings" }
 renar-api-shared = { path = "crates/api/shared" }
 renar-api-service = { path = "crates/api/service" }
 renar-api-account = { path = "crates/api/account" }
+renar-api-library = { path = "crates/api/library" }
+renar-api-panel = { path = "crates/api/panel" }
+renar-api-social = { path = "crates/api/social" }
+renar-api-statistics = { path = "crates/api/statistics" }
+renar-api-transfers = { path = "crates/api/transfers" }
+renar-api-titles = { path = "crates/api/titles" }
+renar-upkeep = { path = "crates/app/upkeep" }
+renar-api-catalogue = { path = "crates/api/catalogue" }
 renar-test-database = { path = "crates/tools/test-database" }
 renar-fake-service = { path = "crates/tools/fake-service" }
 aes-gcm = "0.11"

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 15:36:22.566545
-#+ Revised: 	2026/12/25 15:41:05.093709
+#+ Revised: 	2026/12/25 16:38:27.126567
 # ------------------------------------------------------------------------------
 
 [package]
@@ -20,7 +20,11 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+renar-fake-service.workspace = true
 
 [lints]
 workspace = true

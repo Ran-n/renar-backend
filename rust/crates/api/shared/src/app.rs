@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 15:41:00.155036
++ Revised: 	2026/12/25 16:38:25.620359
 */
 
 //! The server's parts, shared by every request.
@@ -9,6 +9,7 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use renar_model_auth::{Hasher, Spent};
@@ -23,7 +24,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::counter::Counter;
 use crate::events::Events;
-use crate::outside::Outside;
+use crate::outside::{Catalogues, Outside};
 use crate::site::Site;
 
 /// How many wrong passwords may be answered late at once: past that, waiting would only pile up
@@ -41,6 +42,9 @@ pub struct Options {
     /// What it reaches outside itself.
     pub outside: Outside,
 }
+
+/// What is called when someone's watches changed: with the server's parts and their number.
+pub type WatchListener = fn(App, i32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// The server's parts. Cloning it is cheap.
 #[derive(Clone)]
@@ -66,11 +70,14 @@ pub struct Parts {
     pub mailer: Arc<dyn Mailer>,
     /// Checks that whoever signs up is a person.
     pub turnstile: Turnstile,
+    /// Who knows what films, series and books there are.
+    pub catalogues: Catalogues,
     /// The folder of pictures.
     pub pictures: Pictures,
     /// Tells open sessions of changes.
     pub events: Events,
     memories: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    listeners: Mutex<Vec<WatchListener>>,
     after: TaskTracker,
     pub(crate) door: Door,
     pub(crate) bans_loaded: OnceCell<()>,
@@ -104,9 +111,11 @@ impl App {
             hasher: Hasher::new(options.outside.hash_cost),
             mailer: options.outside.mailer,
             turnstile: options.outside.turnstile,
+            catalogues: options.outside.catalogues,
             pictures: Pictures::new(&options.settings.media_dir),
             events: Events::default(),
             memories: Mutex::default(),
+            listeners: Mutex::default(),
             after,
             door: Door::default(),
             bans_loaded: OnceCell::new(),
@@ -126,6 +135,29 @@ impl App {
             .entry(TypeId::of::<T>())
             .or_insert_with(|| Arc::new(T::default()));
         Arc::clone(memory).downcast().unwrap_or_default()
+    }
+
+    /// Has a function called each time someone's watches changed ([`App::watched`]).
+    pub fn on_watch(&self, listener: WatchListener) {
+        let mut listeners = self
+            .listeners
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        listeners.push(listener);
+    }
+
+    /// Tells those who asked for it that someone's watches changed. Call it once the change is
+    /// committed, before the answer: what they do with it, such as giving a badge, is there by the
+    /// time the app looks. What fails there never undoes the watch.
+    pub async fn watched(&self, user_id: i32) {
+        // The lock is let go before any of them runs.
+        let listeners = {
+            let held = self.listeners.lock();
+            held.unwrap_or_else(PoisonError::into_inner).clone()
+        };
+        for listener in listeners {
+            listener(self.clone(), user_id).await;
+        }
     }
 
     /// Leaves work for after the answer, such as sending an e-mail.

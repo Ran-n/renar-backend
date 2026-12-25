@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.624826
-+ Revised: 	2026/12/25 15:41:05.153928
++ Revised: 	2026/12/25 16:38:27.207689
 */
 
 //! Asking other servers: one client a service, whose failures can be logged. An address is never
@@ -9,29 +9,56 @@
 //!
 //! The environment's proxy settings (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) are kept to.
 
+mod cache;
+mod patience;
+mod picture;
+
 use std::sync::Once;
 use std::time::Duration;
 
 pub use bytes::Bytes;
+use bytes::BytesMut;
 use reqwest::redirect::Policy;
-use reqwest::{Method, RequestBuilder};
+use reqwest::{Method, RequestBuilder, Response};
 use serde::Serialize;
 use serde_json::Value;
 
+pub use cache::Cache;
+pub use picture::{NoPicture, picture_of};
+
 /// How many redirects are followed, where they are at all.
 const REDIRECTS: usize = 20;
+/// The largest answer in JSON. The longest one asked for, a thousand editions of a book, takes a
+/// few megabytes.
+pub const LARGEST_JSON: usize = 8_000_000;
+/// The largest picture of a catalogue.
+pub const LARGEST_PICTURE: usize = 6_000_000;
 static CRYPTOGRAPHY: Once = Once::new();
 
-/// Nothing answered: no connection, no answer in time, or half of one.
+/// Why there is no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct Unreachable(pub String);
+pub enum Unanswered {
+    /// There is no connection: the request never reached the service.
+    #[error("{0}")]
+    NotReached(String),
+    /// No answer came in time, or half of one.
+    #[error("{0}")]
+    CutOff(String),
+    /// It is larger than what was asked for can be. The rest of it wasn't read.
+    #[error("its answer is over {0} bytes")]
+    TooLarge(usize),
+}
 
-impl From<reqwest::Error> for Unreachable {
+impl From<reqwest::Error> for Unanswered {
     fn from(error: reqwest::Error) -> Self {
         let error = error.without_url();
         let cause = std::error::Error::source(&error).map(|cause| format!(": {cause}"));
-        Self(format!("{error}{}", cause.unwrap_or_default()))
+        let text = format!("{error}{}", cause.unwrap_or_default());
+        if error.is_connect() {
+            Self::NotReached(text)
+        } else {
+            Self::CutOff(text)
+        }
     }
 }
 
@@ -49,8 +76,6 @@ pub enum Redirects {
 pub struct Reply {
     /// Its status.
     pub status: u16,
-    /// Its `Content-Type`, if any.
-    pub content_type: Option<String>,
     /// Its `Retry-After`, if any.
     pub retry_after: Option<String>,
     /// Its body.
@@ -82,7 +107,11 @@ pub struct Extras<'a> {
 
 /// A client whose connections are used again.
 #[derive(Debug, Clone)]
-pub struct Client(reqwest::Client);
+pub struct Client {
+    inner: reqwest::Client,
+    /// The largest body it takes.
+    most: usize,
+}
 
 /// Another part of the program may have chosen one, which is as good.
 #[expect(
@@ -111,7 +140,17 @@ impl Client {
             .timeout(wait)
             .redirect(policy)
             .build();
-        Self(built.expect("the system can make TLS connections"))
+        Self {
+            inner: built.expect("the system can make TLS connections"),
+            most: LARGEST_JSON,
+        }
+    }
+
+    /// The same for answers of at most so many bytes.
+    #[must_use]
+    pub const fn at_most(mut self, most: usize) -> Self {
+        self.most = most;
+        self
     }
 
     /// `GET`.
@@ -119,8 +158,9 @@ impl Client {
     /// # Errors
     ///
     /// When nothing answers; a refusal is an answer.
-    pub async fn get(&self, address: &str, extras: Extras<'_>) -> Result<Reply, Unreachable> {
-        answered(self.asking(Method::GET, address, extras)).await
+    pub async fn get(&self, address: &str, extras: Extras<'_>) -> Result<Reply, Unanswered> {
+        self.answered(self.asking(Method::GET, address, extras))
+            .await
     }
 
     /// `POST` with a JSON body.
@@ -133,9 +173,9 @@ impl Client {
         address: &str,
         body: &impl Serialize,
         extras: Extras<'_>,
-    ) -> Result<Reply, Unreachable> {
+    ) -> Result<Reply, Unanswered> {
         let request = self.asking(Method::POST, address, extras).json(body);
-        answered(request).await
+        self.answered(request).await
     }
 
     /// `POST` with a form.
@@ -147,13 +187,13 @@ impl Client {
         &self,
         address: &str,
         form: &[(&str, &str)],
-    ) -> Result<Reply, Unreachable> {
+    ) -> Result<Reply, Unanswered> {
         let request = self.asking(Method::POST, address, Extras::default());
-        answered(request.form(form)).await
+        self.answered(request.form(form)).await
     }
 
     fn asking(&self, method: Method, address: &str, extras: Extras<'_>) -> RequestBuilder {
-        let mut request = self.0.request(method, address);
+        let mut request = self.inner.request(method, address);
         if !extras.query.is_empty() {
             request = request.query(extras.query);
         }
@@ -162,19 +202,27 @@ impl Client {
         }
         request
     }
-}
 
-async fn answered(request: RequestBuilder) -> Result<Reply, Unreachable> {
-    let answer = request.send().await?;
-    let header = |name: &str| {
-        let value = answer.headers().get(name)?;
-        value.to_str().ok().map(str::to_owned)
-    };
-    let (content_type, retry_after) = (header("content-type"), header("retry-after"));
-    Ok(Reply {
-        status: answer.status().as_u16(),
-        content_type,
-        retry_after,
-        body: answer.bytes().await?,
-    })
+    async fn answered(&self, request: RequestBuilder) -> Result<Reply, Unanswered> {
+        let answer = request.send().await?;
+        let retry_after = answer.headers().get("retry-after");
+        let retry_after = retry_after.and_then(|value| value.to_str().ok().map(str::to_owned));
+        Ok(Reply {
+            status: answer.status().as_u16(),
+            retry_after,
+            body: self.body(answer).await?,
+        })
+    }
+
+    /// Reads no more than the most it may be: a body that keeps coming can't fill the memory.
+    async fn body(&self, mut answer: Response) -> Result<Bytes, Unanswered> {
+        let mut body = BytesMut::new();
+        while let Some(piece) = answer.chunk().await? {
+            body.extend_from_slice(&piece);
+            if body.len() > self.most {
+                return Err(Unanswered::TooLarge(self.most));
+            }
+        }
+        Ok(body.freeze())
+    }
 }
