@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:23.429713
-Revised: 2026/12/14 04:33:16.877296
+Revised: 2026/12/25 20:51:44.987961
 
 An operator's edit of an account's username or e-mail address, from the
 admin panel (routers/admin/users.py) or the ``user-edit`` command
@@ -29,7 +29,7 @@ from ..models import ModerationAction, User
 from ..moderation.decisions import Measure, moderation_transaction
 from ..moderation.reasons import Ruling, optional_reason
 from ..refusal import ActionRefused
-from . import credentials
+from . import credentials, email_confirmation
 from .registration import IDENTITY_INDEXES, name_taken
 from .username_key import username_key, username_problem
 
@@ -101,7 +101,8 @@ def username_measure(user: User, new_username: str, ruling: Ruling) -> Measure |
 
 def apply_edit(db: Session, user: User, new_username: str | None, *, new_email: str | None) -> None:
     """Write the edit without committing; refused (409) when another account
-    took the name or the address since the check."""
+    took the name or the address since the check. A new address voids the codes
+    mailed before it: they prove the old one."""
     user.username = new_username or user.username
     user.email = new_email or user.email
     try:
@@ -114,6 +115,10 @@ def apply_edit(db: Session, user: User, new_username: str | None, *, new_email: 
             )
             raise
         raise ActionRefused(409, "Username or email already taken") from exc
+    # After the flush: the account's row is locked, so no code is claimed meanwhile.
+    if new_email:
+        email_confirmation.cancel_email_change(db, user)
+        email_confirmation.consume_codes(db, user, "register")
 
 
 def edit(db: Session, user: User, change: AccountEdit, *, background_tasks) -> None:
