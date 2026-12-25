@@ -1,0 +1,63 @@
+{
+  "case": "catalogue/streaming-services/too-many-countries",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /streaming/providers",
+    "query": {
+      "country": [
+        "ES",
+        "PT",
+        "FR",
+        "DE",
+        "IT",
+        "GB",
+        "US",
+        "BR",
+        "MX",
+        "AR",
+        "CL"
+      ]
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "actual_length": 11,
+            "field_type": "List",
+            "max_length": 10
+          },
+          "input": [
+            "ES",
+            "PT",
+            "FR",
+            "DE",
+            "IT",
+            "GB",
+            "US",
+            "BR",
+            "MX",
+            "AR",
+            "CL"
+          ],
+          "loc": [
+            "query",
+            "country"
+          ],
+          "msg": "List should have at most 10 items after validation, not 11",
+          "type": "too_long"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

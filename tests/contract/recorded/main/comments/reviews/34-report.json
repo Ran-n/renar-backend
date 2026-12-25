@@ -1,0 +1,21 @@
+{
+  "case": "comments/reviews/report",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/reviews/{{review}}/report",
+    "json": {
+      "reason": "An invented reason."
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 204
+  }
+}

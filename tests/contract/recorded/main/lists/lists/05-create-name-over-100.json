@@ -1,0 +1,37 @@
+{
+  "case": "lists/lists/create-name-over-100",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /lists",
+    "json": {
+      "name": "{{name_101}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "max_length": 100
+          },
+          "input": "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn",
+          "loc": [
+            "body",
+            "name"
+          ],
+          "msg": "String should have at most 100 characters",
+          "type": "string_too_long"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

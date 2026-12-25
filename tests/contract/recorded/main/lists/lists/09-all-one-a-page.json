@@ -1,0 +1,32 @@
+{
+  "case": "lists/lists/all-one-a-page",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /lists",
+    "query": {
+      "limit": 1,
+      "offset": 1
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "1"
+    },
+    "json": [
+      {
+        "created_at": "<NOW Z,6>",
+        "id": 1,
+        "item_count": 0,
+        "name": "For the long winter",
+        "updated_at": "<NOW Z,6>"
+      }
+    ],
+    "status": 200
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "case": "comments/comments/thread-unknown-sort",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /comments",
+    "query": {
+      "sort": "best",
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "expected": "'asc' or 'desc'"
+          },
+          "input": "best",
+          "loc": [
+            "query",
+            "sort"
+          ],
+          "msg": "Input should be 'asc' or 'desc'",
+          "type": "literal_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

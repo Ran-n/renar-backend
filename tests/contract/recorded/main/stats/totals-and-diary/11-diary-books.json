@@ -1,0 +1,40 @@
+{
+  "case": "stats/totals-and-diary/diary-books",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /diary",
+    "query": {
+      "type": "book"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "date_origin": "edited",
+        "episode": null,
+        "episode_name": null,
+        "item_id": 3,
+        "media_type": "book",
+        "poster_url": "/images/titles/3/poster?size=w342",
+        "provider_id": null,
+        "rating": null,
+        "screen": null,
+        "season": null,
+        "title": "Paper Harbour",
+        "title_id": 3,
+        "type": "book",
+        "utc_offset_minutes": null,
+        "watched_at": "2019-04-02T08:00:00Z"
+      }
+    ],
+    "status": 200
+  }
+}

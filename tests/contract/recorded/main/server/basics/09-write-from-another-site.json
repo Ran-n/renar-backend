@@ -1,0 +1,24 @@
+{
+  "case": "server/basics/write-from-another-site",
+  "request": {
+    "call": "POST /auth/login",
+    "form": {
+      "password": "x",
+      "username": "nobody-here"
+    },
+    "headers": {
+      "Origin": "https://elsewhere.example"
+    }
+  },
+  "response": {
+    "headers": {
+      "access-control-allow-credentials": "true",
+      "access-control-expose-headers": "X-Page-Size, X-Catalog-Partial",
+      "content-type": "application/json"
+    },
+    "json": {
+      "detail": "Origin not allowed"
+    },
+    "status": 403
+  }
+}

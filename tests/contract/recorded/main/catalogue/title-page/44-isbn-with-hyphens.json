@@ -1,0 +1,63 @@
+{
+  "case": "catalogue/title-page/isbn-with-hyphens",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/isbn/978-1-000000-01-6",
+    "query": {
+      "language": "gl"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "edition": {
+        "edition_id": 1,
+        "isbn_10": null,
+        "isbn_13": "9781000000016",
+        "language": "eng",
+        "page_count": 336,
+        "poster_url": "/images/editions/1?size=w342",
+        "publish_year": 1999,
+        "publisher": "Fixture Press"
+      },
+      "title": {
+        "authors": [
+          {
+            "name": "Fixture Author One"
+          }
+        ],
+        "backdrop_url": null,
+        "genres": [
+          "Fiction",
+          "Sea stories"
+        ],
+        "id": 4,
+        "last_air_year": null,
+        "original_title": null,
+        "overview": "An invented novel: a harbour town counts its tides in amber for one summer.",
+        "page_count": 320,
+        "poster_url": "/images/titles/4/poster?size=w342",
+        "release_date": null,
+        "runtime_minutes": null,
+        "seasons": null,
+        "show_status": null,
+        "tagline": null,
+        "title": "The Amber Tide",
+        "total_episodes": null,
+        "total_seasons": null,
+        "type": "book",
+        "vote_average": null,
+        "vote_count": 0,
+        "year": 1978
+      }
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "case": "moderation/reported-content/decisions-page",
+  "request": {
+    "as": "hollowowl",
+    "call": "GET /admin/decisions",
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/admin/decisions/1/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/decisions/2/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/decisions/3/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/decisions/4/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/decisions/5/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/decisions/6/resend",
+          "fields": [],
+          "method": "post"
+        },
+        {
+          "action": "/admin/logout",
+          "fields": [],
+          "method": "post"
+        }
+      ],
+      "title": "Moderation Decisions · renar"
+    },
+    "status": 200
+  }
+}

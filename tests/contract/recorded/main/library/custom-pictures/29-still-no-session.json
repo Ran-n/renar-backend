@@ -1,0 +1,24 @@
+{
+  "case": "library/custom-pictures/still-no-session",
+  "request": {
+    "call": "PUT /media/{{show_entry}}/episodes/1/1/still",
+    "json": {
+      "image_b64": "{{png_b64}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "www-authenticate": "Bearer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Not authenticated"
+    },
+    "status": 401
+  }
+}

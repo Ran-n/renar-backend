@@ -1,0 +1,42 @@
+{
+  "case": "server/app-releases/upload-same-again",
+  "request": {
+    "bearer": "{{admin_api_token}}",
+    "call": "POST /admin/app-releases",
+    "files": {
+      "file": {
+        "fixture": "app_package",
+        "name": "renar.apk",
+        "type": "application/vnd.android.package-archive"
+      }
+    },
+    "form": {
+      "platform": "android-arm64-v8a",
+      "version": "1.2.3"
+    }
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "blake3": "75cd3e9595484cd638bca49480e7b44045be3b5e5a9410dd825b2bac53424dc5",
+      "download_url": "/app-releases/1/download",
+      "id": 1,
+      "notes": "An invented release.",
+      "platform": "android-arm64-v8a",
+      "sha256": "a7b8187fa4c625fc323624e6ea7ca6d901ab8b808167706de5456d507f5a7e42",
+      "signature": "invented-signature",
+      "size_bytes": 2624,
+      "uploaded_at": "<NOW Z,6>",
+      "version": "1.2.3"
+    },
+    "status": 200
+  }
+}

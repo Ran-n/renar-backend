@@ -1,0 +1,19 @@
+{
+  "case": "catalogue/title-page/film-based-on-nothing",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/{{plain_film}}/adaptations"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [],
+    "status": 200
+  }
+}

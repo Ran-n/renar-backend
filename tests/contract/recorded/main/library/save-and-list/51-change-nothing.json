@@ -1,0 +1,69 @@
+{
+  "case": "library/save-and-list/change-nothing",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{film_entry}}",
+    "json": {}
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authors": [],
+      "backdrop_url": null,
+      "created_at": "<NOW Z,6>",
+      "current_episode": null,
+      "current_episode_name": null,
+      "current_season": null,
+      "current_season_total_episodes": null,
+      "custom_backdrop_artwork_id": null,
+      "custom_backdrop_url": null,
+      "custom_poster_artwork_id": null,
+      "custom_poster_url": null,
+      "display_title": "Winter Meridian",
+      "edition": null,
+      "edition_pages": null,
+      "edition_source": null,
+      "episodes_watched": 0,
+      "genres": [
+        "Adventure"
+      ],
+      "id": 1,
+      "is_favorite": false,
+      "last_watched_at": "<NOW Z,6>",
+      "media_type": "film",
+      "next_episode": null,
+      "next_episode_name": null,
+      "next_season": null,
+      "next_season_total_episodes": null,
+      "notes": "",
+      "original_title": "Winter Meridian",
+      "overview": "An invented film about a lighthouse keeper who maps the stars of one long night.",
+      "page_count": null,
+      "pages_read": 0,
+      "pages_total": null,
+      "poster_url": "/images/titles/1/poster?size=w342",
+      "progress_percent": null,
+      "rating": null,
+      "release_date": "2011-11-18",
+      "runtime_minutes": 96,
+      "show_status": null,
+      "status": "dropped",
+      "tagline": null,
+      "title": "Winter Meridian",
+      "title_id": 1,
+      "total_episodes": null,
+      "total_seasons": null,
+      "updated_at": "<NOW Z,6>",
+      "url": null,
+      "year": 2011
+    },
+    "status": 200
+  }
+}

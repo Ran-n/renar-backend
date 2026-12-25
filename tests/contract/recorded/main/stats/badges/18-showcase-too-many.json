@@ -1,0 +1,55 @@
+{
+  "case": "stats/badges/showcase-too-many",
+  "request": {
+    "as": "copperjay",
+    "call": "PUT /badges/showcase",
+    "json": {
+      "badge_ids": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "actual_length": 7,
+            "field_type": "List",
+            "max_length": 6
+          },
+          "input": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ],
+          "loc": [
+            "body",
+            "badge_ids"
+          ],
+          "msg": "List should have at most 6 items after validation, not 7",
+          "type": "too_long"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

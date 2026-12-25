@@ -1,0 +1,34 @@
+{
+  "case": "library/episodes/watch-date-without-zone",
+  "request": {
+    "as": "amberfox",
+    "call": "PUT /media/{{entry}}/episodes/1/3",
+    "json": {
+      "watched_at": "2019-03-02T21:15:00"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": "2019-03-02T21:15:00",
+          "loc": [
+            "body",
+            "watched_at"
+          ],
+          "msg": "Input should have timezone info",
+          "type": "timezone_aware"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

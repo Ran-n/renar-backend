@@ -1,0 +1,146 @@
+{
+  "case": "catalogue/streaming-services/two-countries",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /streaming/providers",
+    "query": {
+      "country": [
+        "ES",
+        "PT"
+      ]
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "id": 9001,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-stream-logo.png",
+        "name": "Fixture Stream",
+        "own": null
+      },
+      {
+        "id": 9002,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-cinema-logo.png",
+        "name": "Fixture Cinema Pass",
+        "own": null
+      },
+      {
+        "id": 9003,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-hub-logo.png",
+        "name": "Fixture Video Hub",
+        "own": null
+      },
+      {
+        "id": 9004,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-stream-logo.png",
+        "name": "Fixture Stream",
+        "own": null
+      },
+      {
+        "id": 9005,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-hub-logo.png",
+        "name": "Fixture Channel 1",
+        "own": null
+      },
+      {
+        "id": 9006,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-cinema-logo.png",
+        "name": "Fixture Channel 2",
+        "own": null
+      },
+      {
+        "id": 9007,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-hub-logo.png",
+        "name": "Fixture Channel 3",
+        "own": null
+      },
+      {
+        "id": 9008,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-cinema-logo.png",
+        "name": "Fixture Channel 4",
+        "own": null
+      },
+      {
+        "id": 9009,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-hub-logo.png",
+        "name": "Fixture Channel 5",
+        "own": null
+      },
+      {
+        "id": 9010,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-cinema-logo.png",
+        "name": "Fixture Channel 6",
+        "own": null
+      },
+      {
+        "id": 9011,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-hub-logo.png",
+        "name": "Fixture Channel 7",
+        "own": null
+      },
+      {
+        "id": 9012,
+        "logo_url": "https://image.tmdb.org/t/p/w92/fixture-cinema-logo.png",
+        "name": "Fixture Channel 8",
+        "own": null
+      },
+      {
+        "id": 1000001,
+        "logo_url": null,
+        "name": "TV channel",
+        "own": "broadcast"
+      },
+      {
+        "id": 1000002,
+        "logo_url": null,
+        "name": "Disc",
+        "own": "disc"
+      },
+      {
+        "id": 1000003,
+        "logo_url": null,
+        "name": "File",
+        "own": "file"
+      },
+      {
+        "id": 1000004,
+        "logo_url": null,
+        "name": "Pirated",
+        "own": "pirated"
+      },
+      {
+        "id": 1000005,
+        "logo_url": null,
+        "name": "Jellyfin",
+        "own": "jellyfin"
+      },
+      {
+        "id": 1000006,
+        "logo_url": null,
+        "name": "Emby",
+        "own": "emby"
+      },
+      {
+        "id": 1000007,
+        "logo_url": null,
+        "name": "Kodi",
+        "own": "kodi"
+      },
+      {
+        "id": 1000008,
+        "logo_url": null,
+        "name": "Other",
+        "own": "other"
+      }
+    ],
+    "status": 200
+  }
+}

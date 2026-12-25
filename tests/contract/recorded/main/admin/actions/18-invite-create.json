@@ -1,0 +1,24 @@
+{
+  "case": "admin/actions/invite-create",
+  "request": {
+    "as": "hollowowl",
+    "call": "POST /admin/invites/create",
+    "form": {
+      "expires_at": "2099-01-01",
+      "max_uses": "2"
+    },
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "location": "/admin/invites?shown=<SHOWN_ONCE>",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 303
+  }
+}

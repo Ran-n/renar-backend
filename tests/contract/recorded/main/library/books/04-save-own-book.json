@@ -1,0 +1,82 @@
+{
+  "case": "library/books/save-own-book",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media",
+    "json": {
+      "authors": [
+        {
+          "name": "Fixture Author Four"
+        }
+      ],
+      "media_type": "book",
+      "page_count": 120,
+      "title": "Hollow Almanac",
+      "year": 1950
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authors": [
+        {
+          "id": 3,
+          "name": "Fixture Author Four"
+        }
+      ],
+      "backdrop_url": null,
+      "created_at": "<NOW Z,6>",
+      "current_episode": null,
+      "current_episode_name": null,
+      "current_season": null,
+      "current_season_total_episodes": null,
+      "custom_backdrop_artwork_id": null,
+      "custom_backdrop_url": null,
+      "custom_poster_artwork_id": null,
+      "custom_poster_url": null,
+      "display_title": "Hollow Almanac",
+      "edition": null,
+      "edition_pages": null,
+      "edition_source": null,
+      "episodes_watched": 0,
+      "genres": [],
+      "id": 3,
+      "is_favorite": false,
+      "last_watched_at": null,
+      "media_type": "book",
+      "next_episode": null,
+      "next_episode_name": null,
+      "next_season": null,
+      "next_season_total_episodes": null,
+      "notes": null,
+      "original_title": null,
+      "overview": null,
+      "page_count": 120,
+      "pages_read": 0,
+      "pages_total": 120,
+      "poster_url": null,
+      "progress_percent": 0,
+      "rating": null,
+      "release_date": null,
+      "runtime_minutes": null,
+      "show_status": null,
+      "status": "want_to_watch",
+      "tagline": null,
+      "title": "Hollow Almanac",
+      "title_id": 3,
+      "total_episodes": null,
+      "total_seasons": null,
+      "updated_at": "<NOW Z,6>",
+      "url": null,
+      "year": 1950
+    },
+    "status": 201
+  }
+}

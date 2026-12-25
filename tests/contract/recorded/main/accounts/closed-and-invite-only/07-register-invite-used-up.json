@@ -1,0 +1,27 @@
+{
+  "case": "accounts/closed-and-invite-only/register-invite-used-up",
+  "request": {
+    "call": "POST /auth/register",
+    "json": {
+      "accepts_terms": true,
+      "email": "saltwren@example.org",
+      "invite_code": "{{invite}}",
+      "password": "{{pw}}",
+      "username": "saltwren"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Invite code has been fully used"
+    },
+    "status": 400
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "case": "catalogue/search-and-feeds/trending-no-session",
+  "request": {
+    "call": "GET /catalog/trending",
+    "query": {
+      "type": "film"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "www-authenticate": "Bearer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Not authenticated"
+    },
+    "status": 401
+  }
+}

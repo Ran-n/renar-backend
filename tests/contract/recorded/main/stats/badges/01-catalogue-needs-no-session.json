@@ -1,0 +1,64 @@
+{
+  "case": "stats/badges/catalogue-needs-no-session",
+  "request": {
+    "call": "GET /badges/catalog"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "code": "on_air",
+        "subject": "title",
+        "thresholds": [
+          5,
+          10,
+          20
+        ]
+      },
+      {
+        "code": "binge",
+        "subject": "title",
+        "thresholds": [
+          5,
+          10,
+          20
+        ]
+      },
+      {
+        "code": "premiere_night",
+        "subject": "none",
+        "thresholds": [
+          1,
+          5,
+          10
+        ]
+      },
+      {
+        "code": "finale",
+        "subject": "none",
+        "thresholds": [
+          1,
+          5,
+          10
+        ]
+      },
+      {
+        "code": "daily_streak",
+        "subject": "none",
+        "thresholds": [
+          7,
+          30,
+          100
+        ]
+      }
+    ],
+    "status": 200
+  }
+}

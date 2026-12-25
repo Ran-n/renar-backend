@@ -1,0 +1,24 @@
+{
+  "case": "library/rewatches-dates-places/date-a-watch-before-the-first",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}/rewatch-events/{{event}}/date",
+    "json": {
+      "watched_at": "2001-01-01T00:00:00Z"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "a rewatch can't be before its first watch"
+    },
+    "status": 422
+  }
+}

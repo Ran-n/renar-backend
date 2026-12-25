@@ -1,0 +1,23 @@
+{
+  "case": "transfers/export-while-suspended/download",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /export/data/download"
+  },
+  "response": {
+    "binary": {
+      "empty": false,
+      "starts": "377abcaf271c0004"
+    },
+    "headers": {
+      "content-disposition": "attachment; filename=\"renar-export-<NOW>.7z\"",
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/x-7z-compressed",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "status": 200
+  }
+}

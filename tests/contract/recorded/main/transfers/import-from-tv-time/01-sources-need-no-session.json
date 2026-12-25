@@ -1,0 +1,27 @@
+{
+  "case": "transfers/import-from-tv-time/sources-need-no-session",
+  "request": {
+    "call": "GET /import/sources"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "kind": "renar",
+        "label": "Renar"
+      },
+      {
+        "kind": "tvtime",
+        "label": "TV Time"
+      }
+    ],
+    "status": 200
+  }
+}

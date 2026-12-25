@@ -1,0 +1,71 @@
+{
+  "case": "library/episodes/finish-the-series",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}",
+    "json": {
+      "status": "completed"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authors": [],
+      "backdrop_url": "/images/titles/1/backdrop?size=w780",
+      "created_at": "<NOW Z,6>",
+      "current_episode": 8,
+      "current_episode_name": "Morning Ledger",
+      "current_season": 2,
+      "current_season_total_episodes": 8,
+      "custom_backdrop_artwork_id": null,
+      "custom_backdrop_url": null,
+      "custom_poster_artwork_id": null,
+      "custom_poster_url": null,
+      "display_title": "Larkhollow (fixture series)",
+      "edition": null,
+      "edition_pages": null,
+      "edition_source": null,
+      "episodes_watched": 18,
+      "genres": [
+        "Mystery"
+      ],
+      "id": 1,
+      "is_favorite": false,
+      "last_watched_at": "<NOW Z,6>",
+      "media_type": "tv_show",
+      "next_episode": null,
+      "next_episode_name": null,
+      "next_season": null,
+      "next_season_total_episodes": null,
+      "notes": null,
+      "original_title": "Larkhollow (fixture series)",
+      "overview": "A fictional fixture series about a village that keeps its own clocks.",
+      "page_count": null,
+      "pages_read": 0,
+      "pages_total": null,
+      "poster_url": "/images/titles/1/poster?size=w342",
+      "progress_percent": null,
+      "rating": null,
+      "release_date": null,
+      "runtime_minutes": 44,
+      "show_status": "Ended",
+      "status": "completed",
+      "tagline": null,
+      "title": "Larkhollow (fixture series)",
+      "title_id": 1,
+      "total_episodes": 18,
+      "total_seasons": 2,
+      "updated_at": "<NOW Z,6>",
+      "url": null,
+      "year": 2001
+    },
+    "status": 200
+  }
+}

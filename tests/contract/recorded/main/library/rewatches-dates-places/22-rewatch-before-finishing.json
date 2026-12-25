@@ -1,0 +1,22 @@
+{
+  "case": "library/rewatches-dates-places/rewatch-before-finishing",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/{{unseen}}/rewatch",
+    "json": {}
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Mark this title as finished before rewatching it"
+    },
+    "status": 422
+  }
+}

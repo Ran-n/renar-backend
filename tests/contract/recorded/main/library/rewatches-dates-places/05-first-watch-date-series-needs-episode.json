@@ -1,0 +1,24 @@
+{
+  "case": "library/rewatches-dates-places/first-watch-date-series-needs-episode",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{show_entry}}/watch-date",
+    "json": {
+      "watched_at": "2018-06-01T19:30:00Z"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "A show needs a season and an episode"
+    },
+    "status": 422
+  }
+}

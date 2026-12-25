@@ -1,0 +1,55 @@
+{
+  "case": "accounts/delete-account/me-after-web-page",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /auth/me"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authenticator_enabled": false,
+      "avatar": null,
+      "background": null,
+      "badge": null,
+      "can_review": false,
+      "countdown_colors": null,
+      "created_at": "<NOW Z,6>",
+      "deletion_grace_days_remaining": 30,
+      "deletion_requested_at": "<NOW Z,6>",
+      "email": "amberfox@example.org",
+      "email_confirmation_bypassed": false,
+      "email_confirmed": true,
+      "episode_label_style": "cross",
+      "grace_days_remaining": null,
+      "has_seen_welcome": false,
+      "home_hero_enabled": true,
+      "home_on_launch": true,
+      "home_progress_style": "rings",
+      "home_season_color": null,
+      "home_series_color": null,
+      "id": 1,
+      "is_premium": false,
+      "is_reviewer": false,
+      "is_tester": false,
+      "language": "en",
+      "name_color": null,
+      "pending_email": null,
+      "premium_until": null,
+      "ring_color": null,
+      "show_original_titles": false,
+      "status_colors": null,
+      "theme": "gruvbox",
+      "username": "amberfox",
+      "verification_requested": false,
+      "verified": false
+    },
+    "status": 200
+  }
+}

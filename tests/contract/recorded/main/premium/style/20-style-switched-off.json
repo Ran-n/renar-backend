@@ -1,0 +1,24 @@
+{
+  "case": "premium/style/style-switched-off",
+  "request": {
+    "as": "copperjay",
+    "call": "PATCH /premium/style",
+    "json": {
+      "ring_color": "#d79921"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Profile style is currently disabled"
+    },
+    "status": 403
+  }
+}

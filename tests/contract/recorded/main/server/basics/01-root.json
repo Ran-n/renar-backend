@@ -1,0 +1,22 @@
+{
+  "case": "server/basics/root",
+  "request": {
+    "call": "GET /"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; img-src 'self'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "message": "Connection to Renar OK",
+      "status": "ok",
+      "version": "<VERSION>"
+    },
+    "status": 200
+  }
+}

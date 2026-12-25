@@ -1,0 +1,22 @@
+{
+  "case": "limits/too-many-code-mails/fourth-resend",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /auth/resend-confirmation-session"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "retry-after": "<SECONDS>",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Too many resend requests. Please wait before trying again."
+    },
+    "status": 429
+  }
+}

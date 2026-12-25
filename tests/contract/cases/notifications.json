@@ -1,0 +1,43 @@
+{
+  "area": "notifications",
+  "about": "The notifications of new episodes: listing, counting the unread, marking read and deleting.",
+  "scenarios": [
+    {
+      "name": "notifications",
+      "about": "Three notifications of one account, and a second account that must not reach them.",
+      "users": ["amberfox", "saltwren"],
+      "steps": [
+        {"id": "none", "call": "GET /notifications", "as": "amberfox", "expect": 200},
+        {"id": "none-unread", "call": "GET /notifications/unread_count", "as": "amberfox", "expect": 200},
+        {"call": "POST /_itest/seed_notification/amberfox", "query": {"title": "Larkhollow", "body": "S01E01 is now available."}, "expect": 200, "save": {"first": "id"}},
+        {"call": "POST /_itest/seed_notification/amberfox", "query": {"title": "Larkhollow", "body": "S01E02 is now available."}, "expect": 200, "save": {"second": "id"}},
+        {"call": "POST /_itest/seed_notification/amberfox", "query": {"title": "Larkhollow", "body": "S01E03 is now available."}, "expect": 200, "save": {"third": "id"}},
+        {"id": "all", "call": "GET /notifications", "as": "amberfox", "expect": 200},
+        {"id": "one-a-page", "call": "GET /notifications", "as": "amberfox", "query": {"limit": 1, "offset": 1}, "expect": 200},
+        {"id": "limit-over-500", "call": "GET /notifications", "as": "amberfox", "query": {"limit": 501}, "expect": 422},
+        {"id": "no-session", "call": "GET /notifications", "expect": 401},
+        {"id": "unread-count", "call": "GET /notifications/unread_count", "as": "amberfox", "expect": 200},
+        {"id": "unread-count-no-session", "call": "GET /notifications/unread_count", "expect": 401},
+        {"id": "read-one", "call": "POST /notifications/{{first}}/read", "as": "amberfox", "expect": 204},
+        {"id": "read-one-twice", "call": "POST /notifications/{{first}}/read", "as": "amberfox", "expect": 204},
+        {"id": "read-someone-elses", "call": "POST /notifications/{{second}}/read", "as": "saltwren", "expect": 404},
+        {"id": "read-missing", "call": "POST /notifications/999999/read", "as": "amberfox", "expect": 404},
+        {"id": "read-no-session", "call": "POST /notifications/{{second}}/read", "expect": 401},
+        {"id": "only-unread", "call": "GET /notifications", "as": "amberfox", "query": {"unread_only": "true"}, "expect": 200},
+        {"id": "unread-count-after-one", "call": "GET /notifications/unread_count", "as": "amberfox", "expect": 200},
+        {"id": "delete-one", "call": "DELETE /notifications/{{second}}", "as": "amberfox", "expect": 204},
+        {"id": "delete-one-again", "call": "DELETE /notifications/{{second}}", "as": "amberfox", "expect": 404},
+        {"id": "delete-someone-elses", "call": "DELETE /notifications/{{third}}", "as": "saltwren", "expect": 404},
+        {"id": "delete-no-session", "call": "DELETE /notifications/{{third}}", "expect": 401},
+        {"id": "read-all", "call": "POST /notifications/read_all", "as": "amberfox", "expect": 204},
+        {"id": "read-all-no-session", "call": "POST /notifications/read_all", "expect": 401},
+        {"id": "unread-count-after-all", "call": "GET /notifications/unread_count", "as": "amberfox", "expect": 200},
+        {"id": "delete-all-no-session", "call": "DELETE /notifications", "expect": 401},
+        {"id": "delete-all", "call": "DELETE /notifications", "as": "amberfox", "expect": 204},
+        {"id": "none-left", "call": "GET /notifications", "as": "amberfox", "expect": 200},
+        {"id": "events-no-session", "note": "The live stream itself is not recorded: it never ends.", "call": "GET /events", "expect": 401},
+        {"id": "events-bad-token", "call": "GET /events", "bearer": "not-a-token", "expect": 401}
+      ]
+    }
+  ]
+}

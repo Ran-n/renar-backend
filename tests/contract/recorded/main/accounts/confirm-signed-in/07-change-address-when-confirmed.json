@@ -1,0 +1,24 @@
+{
+  "case": "accounts/confirm-signed-in/change-address-when-confirmed",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /auth/change-unconfirmed-email-session",
+    "json": {
+      "email": "wren@example.org"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Email already confirmed — use the profile email-change flow instead"
+    },
+    "status": 400
+  }
+}

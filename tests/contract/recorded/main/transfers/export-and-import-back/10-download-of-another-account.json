@@ -1,0 +1,21 @@
+{
+  "case": "transfers/export-and-import-back/download-of-another-account",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /export/data/download"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "No export ready for this account"
+    },
+    "status": 404
+  }
+}

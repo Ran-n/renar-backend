@@ -1,0 +1,35 @@
+{
+  "case": "library/rewatches-dates-places/first-watch-place-unknown-field",
+  "request": {
+    "as": "amberfox",
+    "call": "PUT /media/{{entry}}/watch-place",
+    "json": {
+      "room": "kitchen",
+      "screen": "tv"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": "kitchen",
+          "loc": [
+            "body",
+            "room"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "type": "extra_forbidden"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

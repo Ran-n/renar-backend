@@ -1,0 +1,71 @@
+{
+  "case": "catalogue/search-and-feeds/popular-books",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/popular",
+    "query": {
+      "type": "book"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "authors": [
+          {
+            "name": "Fixture Author One"
+          }
+        ],
+        "id": 8,
+        "overview": null,
+        "page_count": 320,
+        "poster_url": "/images/titles/8/poster?size=w342",
+        "title": "The Amber Tide",
+        "type": "book",
+        "vote_average": null,
+        "vote_count": 0,
+        "year": 1978
+      },
+      {
+        "authors": [
+          {
+            "name": "Fixture Author Two"
+          }
+        ],
+        "id": 3,
+        "overview": null,
+        "page_count": 212,
+        "poster_url": "/images/titles/3/poster?size=w342",
+        "title": "Paper Harbour",
+        "type": "book",
+        "vote_average": null,
+        "vote_count": 0,
+        "year": 1994
+      },
+      {
+        "authors": [
+          {
+            "name": "Fixture Author Three"
+          }
+        ],
+        "id": 10,
+        "overview": null,
+        "page_count": 455,
+        "poster_url": "/images/titles/10/poster?size=w342",
+        "title": "Hollow Signal",
+        "type": "book",
+        "vote_average": null,
+        "vote_count": 0,
+        "year": 2008
+      }
+    ],
+    "status": 200
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "case": "accounts/confirm-signed-in/confirm",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /auth/confirm-email-session",
+    "json": {
+      "code": "{{code}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "status": "confirmed"
+    },
+    "status": 200
+  }
+}

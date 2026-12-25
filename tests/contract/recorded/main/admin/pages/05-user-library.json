@@ -1,0 +1,30 @@
+{
+  "case": "admin/pages/user-library",
+  "request": {
+    "as": "hollowowl",
+    "call": "GET /admin/users/{{amberfox_id}}/library",
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "text/html; charset=utf-8",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "html": {
+      "forms": [
+        {
+          "action": "/admin/logout",
+          "fields": [],
+          "method": "post"
+        }
+      ],
+      "title": "amberfox · library · renar"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "case": "comments/comments/post-season-on-a-film",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /comments",
+    "json": {
+      "episode": 1,
+      "media_type": "film",
+      "season": 1,
+      "text": "x",
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {
+            "episode": 1,
+            "media_type": "film",
+            "season": 1,
+            "text": "x",
+            "title_id": 1
+          },
+          "loc": [
+            "body"
+          ],
+          "msg": "Value error, a film or book thread has no season or episode",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

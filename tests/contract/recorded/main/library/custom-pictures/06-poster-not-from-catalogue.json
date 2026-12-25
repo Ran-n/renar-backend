@@ -1,0 +1,38 @@
+{
+  "case": "library/custom-pictures/poster-not-from-catalogue",
+  "request": {
+    "as": "copperjay",
+    "call": "PUT /media/{{entry}}/poster",
+    "json": {
+      "artwork_id": "https://example.org/poster.jpg"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {
+            "artwork_id": "https://example.org/poster.jpg"
+          },
+          "loc": [
+            "body"
+          ],
+          "msg": "Value error, artwork_id must name a picture from the catalog",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

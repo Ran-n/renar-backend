@@ -1,0 +1,62 @@
+{
+  "case": "premium/style/clear-one",
+  "request": {
+    "as": "copperjay",
+    "call": "PATCH /premium/style",
+    "json": {
+      "ring_color": null,
+      "status_colors": null
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authenticator_enabled": false,
+      "avatar": null,
+      "background": null,
+      "badge": "premium",
+      "can_review": false,
+      "countdown_colors": {
+        "later": "#458588",
+        "soon": "#d79921"
+      },
+      "created_at": "<NOW Z,6>",
+      "deletion_grace_days_remaining": null,
+      "deletion_requested_at": null,
+      "email": "copperjay@example.org",
+      "email_confirmation_bypassed": false,
+      "email_confirmed": true,
+      "episode_label_style": "cross",
+      "grace_days_remaining": null,
+      "has_seen_welcome": false,
+      "home_hero_enabled": true,
+      "home_on_launch": true,
+      "home_progress_style": "rings",
+      "home_season_color": "#458588",
+      "home_series_color": "#98971a",
+      "id": 1,
+      "is_premium": true,
+      "is_reviewer": false,
+      "is_tester": false,
+      "language": "en",
+      "name_color": "#B16286",
+      "pending_email": null,
+      "premium_until": "<NOW+30d Z,6>",
+      "ring_color": null,
+      "show_original_titles": false,
+      "status_colors": null,
+      "theme": "gruvbox",
+      "username": "copperjay",
+      "verification_requested": false,
+      "verified": false
+    },
+    "status": 200
+  }
+}

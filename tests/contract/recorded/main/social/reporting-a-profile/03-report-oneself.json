@@ -1,0 +1,21 @@
+{
+  "case": "social/reporting-a-profile/report-oneself",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /users/{{amberfox_id}}/report"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "You can't report yourself"
+    },
+    "status": 400
+  }
+}

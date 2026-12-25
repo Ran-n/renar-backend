@@ -1,0 +1,36 @@
+{
+  "case": "comments/reviews/edit-only-the-text",
+  "request": {
+    "as": "copperjay",
+    "call": "PATCH /media/reviews/{{review}}",
+    "json": {
+      "text": "Text alone."
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "input": {
+            "text": "Text alone."
+          },
+          "loc": [
+            "body",
+            "rating"
+          ],
+          "msg": "Field required",
+          "type": "missing"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "case": "catalogue/streaming-services/not-a-country-code",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /streaming/providers",
+    "query": {
+      "country": "Spain"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "pattern": "^[A-Z]{2}$"
+          },
+          "input": "Spain",
+          "loc": [
+            "query",
+            "country",
+            0
+          ],
+          "msg": "String should match pattern '^[A-Z]{2}$'",
+          "type": "string_pattern_mismatch"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

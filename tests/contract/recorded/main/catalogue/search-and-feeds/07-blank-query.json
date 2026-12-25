@@ -1,0 +1,38 @@
+{
+  "case": "catalogue/search-and-feeds/blank-query",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /catalog/search",
+    "query": {
+      "q": "   ",
+      "type": "film"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "pattern": "^\\s*\\S[\\s\\S]*$"
+          },
+          "input": "   ",
+          "loc": [
+            "query",
+            "q"
+          ],
+          "msg": "String should match pattern '^\\s*\\S[\\s\\S]*$'",
+          "type": "string_pattern_mismatch"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "case": "library/save-and-list/save-unknown-type",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /media",
+    "json": {
+      "media_type": "podcast",
+      "title": "Hollow Garden"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "expected": "'film', 'tv_show' or 'book'"
+          },
+          "input": "podcast",
+          "loc": [
+            "body",
+            "media_type"
+          ],
+          "msg": "Input should be 'film', 'tv_show' or 'book'",
+          "type": "enum"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

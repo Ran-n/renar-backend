@@ -1,0 +1,22 @@
+{
+  "case": "accounts/role-needs-authenticator/begin-with-challenge",
+  "request": {
+    "bearer": "{{challenge}}",
+    "call": "POST /auth/authenticator/begin"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "otpauth_uri": "<OTPAUTH>",
+      "secret": "<B32>"
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "case": "transfers/import-from-tv-time/no-session",
+  "request": {
+    "call": "POST /import",
+    "files": {
+      "file": {
+        "fixture": "tvtime_zip",
+        "name": "export.zip",
+        "type": "application/zip"
+      }
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "www-authenticate": "Bearer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Not authenticated"
+    },
+    "status": 401
+  }
+}

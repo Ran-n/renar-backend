@@ -1,0 +1,43 @@
+{
+  "case": "transfers/import-from-tv-time/finished",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /import/status"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "done": 0,
+      "error": null,
+      "finished": true,
+      "kind": "tvtime",
+      "stage": "Done",
+      "summary": {
+        "comments": 0,
+        "comments_skipped": 0,
+        "episodes": 2,
+        "errors": 0,
+        "list_items": 0,
+        "list_items_skipped": 0,
+        "lists": 0,
+        "lists_updated": 0,
+        "movies": 1,
+        "rewatches": 0,
+        "rewatches_skipped": 0,
+        "shows": 1,
+        "skipped": 0,
+        "unmatched": [],
+        "updated": 0
+      },
+      "total": 0
+    },
+    "status": 200
+  }
+}

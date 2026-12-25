@@ -1,0 +1,21 @@
+{
+  "case": "stats/ranking/metrics-needs-premium",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /stats/ranking/metrics"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Premium subscription required"
+    },
+    "status": 403
+  }
+}

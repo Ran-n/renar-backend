@@ -1,0 +1,28 @@
+{
+  "case": "limits/wrong-current-password/second-wrong",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /auth/change_password",
+    "headers": {
+      "X-Forwarded-For": "198.51.100.23"
+    },
+    "json": {
+      "current_password": "wrong",
+      "new_password": "{{pw2}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Current password is incorrect"
+    },
+    "status": 401
+  }
+}

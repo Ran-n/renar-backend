@@ -1,0 +1,50 @@
+{
+  "case": "stats/badges/progress",
+  "request": {
+    "as": "copperjay",
+    "call": "GET /badges/progress"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": [
+      {
+        "code": "on_air",
+        "count": 0,
+        "next_threshold": 5,
+        "title": null
+      },
+      {
+        "code": "binge",
+        "count": 0,
+        "next_threshold": 5,
+        "title": null
+      },
+      {
+        "code": "premiere_night",
+        "count": 0,
+        "next_threshold": 1,
+        "title": null
+      },
+      {
+        "code": "finale",
+        "count": 0,
+        "next_threshold": 1,
+        "title": null
+      },
+      {
+        "code": "daily_streak",
+        "count": 1,
+        "next_threshold": 7,
+        "title": null
+      }
+    ],
+    "status": 200
+  }
+}

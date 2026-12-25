@@ -1,0 +1,73 @@
+{
+  "area": "server",
+  "about": "What the server answers outside any account: its root, health, icons, unknown paths, the cross-site check, app releases for the in-app updater, and the routes its own web front uses.",
+  "scenarios": [
+    {
+      "name": "basics",
+      "about": "The routes a browser or a monitor opens, and what an unknown path or method gets.",
+      "steps": [
+        {"id": "root", "call": "GET /", "volatile": {"version": "VERSION"}, "expect": 200},
+        {"id": "health", "call": "GET /health", "expect": 200},
+        {"id": "favicon", "call": "GET /favicon.ico", "expect": 200},
+        {"id": "publisher-logo", "call": "GET /breren-logo.svg", "expect": 200},
+        {"id": "unknown-path", "call": "GET /no/such/path", "expect": 404},
+        {"id": "wrong-method", "call": "DELETE /health", "expect": 405},
+        {"id": "api-description-is-off", "call": "GET /openapi.json", "expect": 404},
+        {"id": "docs-are-off", "call": "GET /docs", "expect": 404},
+        {"id": "write-from-another-site", "call": "POST /auth/login", "form": {"username": "nobody-here", "password": "x"}, "headers": {"Origin": "https://elsewhere.example"}, "expect": 403},
+        {"id": "write-from-the-web-app", "call": "POST /auth/login", "form": {"username": "nobody-here", "password": "x"}, "headers": {"Origin": "http://localhost:8550"}, "expect": 401},
+        {"id": "write-from-the-server-itself", "call": "POST /auth/login", "form": {"username": "nobody-here", "password": "x"}, "headers": {"Origin": "{{base}}"}, "expect": 401},
+        {"id": "preflight-from-the-web-app", "call": "OPTIONS /media", "headers": {"Origin": "http://localhost:8550", "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}, "expect": 200},
+        {"id": "preflight-from-another-site", "call": "OPTIONS /media", "headers": {"Origin": "https://elsewhere.example", "Access-Control-Request-Method": "GET"}, "expect": 400},
+        {"id": "read-from-the-web-app", "call": "GET /health", "headers": {"Origin": "http://localhost:8550"}, "expect": 200}
+      ]
+    },
+    {
+      "name": "app-releases",
+      "about": "A script uploads an app package with the admin token; the app asks for the newest and downloads it.",
+      "users": ["hollowowl"],
+      "steps": [
+        {"id": "none-yet", "call": "GET /app-releases/latest", "query": {"platform": "android-arm64-v8a"}, "expect": 404},
+        {"id": "upload", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "1.2.3", "notes": "An invented release.", "signature": "invented-signature"}, "expect": 201, "save": {"release": "id"}},
+        {"id": "upload-same-again", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "1.2.3"}, "expect": 200},
+        {"id": "upload-unsigned-for-another-phone", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "files": {"file": {"name": "renar.apk", "fixture": "other_app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-x86_64", "version": "1.2.4"}, "expect": 201},
+        {"id": "upload-bad-version", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "v1"}, "expect": 422},
+        {"id": "upload-unknown-platform", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "ios", "version": "1.2.3"}, "expect": 422},
+        {"id": "upload-no-file", "call": "POST /admin/app-releases", "bearer": "{{admin_api_token}}", "form": {"platform": "android-arm64-v8a", "version": "1.2.5"}, "expect": 422},
+        {"id": "upload-wrong-token", "call": "POST /admin/app-releases", "bearer": "not-the-token", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "1.2.5"}, "expect": 401},
+        {"id": "upload-no-token-and-no-admin", "call": "POST /admin/app-releases", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "1.2.5"}, "expect": 503, "note": "No account holds a panel role yet, so there is nobody who could sign in."},
+        {"call": "POST /_itest/grant_role/hollowowl", "query": {"role": "admin"}, "expect": 200},
+        {"id": "upload-no-token", "call": "POST /admin/app-releases", "files": {"file": {"name": "renar.apk", "fixture": "app_package", "type": "application/vnd.android.package-archive"}}, "form": {"platform": "android-arm64-v8a", "version": "1.2.5"}, "expect": 401},
+        {"id": "latest", "call": "GET /app-releases/latest", "query": {"platform": "android-arm64-v8a"}, "expect": 200},
+        {"id": "latest-unsigned", "call": "GET /app-releases/latest", "query": {"platform": "android-x86_64"}, "expect": 200},
+        {"id": "latest-platform-without-release", "call": "GET /app-releases/latest", "query": {"platform": "android-armeabi-v7a"}, "expect": 404},
+        {"id": "latest-unknown-platform", "call": "GET /app-releases/latest", "query": {"platform": "ios"}, "expect": 422},
+        {"id": "latest-no-platform", "call": "GET /app-releases/latest", "expect": 422},
+        {"id": "download", "call": "GET /app-releases/{{release}}/download", "expect": 200},
+        {"id": "download-missing", "call": "GET /app-releases/999999/download", "expect": 404},
+        {"id": "download-not-a-number", "call": "GET /app-releases/abc/download", "expect": 422},
+        {"id": "delete-with-the-token", "call": "POST /admin/app-releases/{{release}}/delete", "bearer": "{{admin_api_token}}", "expect": 303},
+        {"id": "latest-after-delete", "call": "GET /app-releases/latest", "query": {"platform": "android-arm64-v8a"}, "expect": 404}
+      ]
+    },
+    {
+      "name": "service-routes",
+      "about": "The routes the web front's own guard shares bans through: a shared secret, and a 404 for anyone without it.",
+      "steps": [
+        {"id": "no-secret", "call": "GET /svc/bans", "expect": 404},
+        {"id": "wrong-secret", "call": "GET /svc/bans", "headers": {"X-Internal-Secret": "wrong"}, "expect": 404},
+        {"id": "none", "call": "GET /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "expect": 200},
+        {"id": "ban", "call": "POST /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": " 203.0.113.9 ", "reason": "An invented reason."}, "expect": 200},
+        {"id": "ban-twice", "call": "POST /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "203.0.113.9", "reason": "Again."}, "expect": 200},
+        {"id": "ban-ipv6-canonical", "call": "POST /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "2001:DB8:0:0:0:0:0:9", "reason": "An invented reason."}, "expect": 200},
+        {"id": "ban-not-an-address", "call": "POST /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "example.org", "reason": "x"}, "expect": 422},
+        {"id": "ban-no-reason", "call": "POST /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "203.0.113.10"}, "expect": 422},
+        {"id": "ban-no-secret", "call": "POST /svc/bans", "json": {"ip": "203.0.113.10", "reason": "x"}, "expect": 404},
+        {"id": "strike", "call": "POST /svc/strikes", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "203.0.113.20", "reason": "An invented flood."}, "volatile": {"banned_until": "EPOCH_LATER"}, "expect": 200},
+        {"id": "strike-not-an-address", "call": "POST /svc/strikes", "headers": {"X-Internal-Secret": "{{svc}}"}, "json": {"ip": "nowhere", "reason": "x"}, "expect": 422},
+        {"id": "strike-no-secret", "call": "POST /svc/strikes", "json": {"ip": "203.0.113.20", "reason": "x"}, "expect": 404},
+        {"id": "all", "call": "GET /svc/bans", "headers": {"X-Internal-Secret": "{{svc}}"}, "volatile": {"temp_bans.*": "EPOCH_LATER"}, "expect": 200}
+      ]
+    }
+  ]
+}

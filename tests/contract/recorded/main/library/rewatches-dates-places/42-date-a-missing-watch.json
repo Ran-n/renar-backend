@@ -1,0 +1,24 @@
+{
+  "case": "library/rewatches-dates-places/date-a-missing-watch",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}/rewatch-events/999999/date",
+    "json": {
+      "watched_at": "2020-06-06T18:00:00Z"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Rewatch event not found"
+    },
+    "status": 404
+  }
+}

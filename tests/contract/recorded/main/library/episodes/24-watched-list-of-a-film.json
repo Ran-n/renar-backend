@@ -1,0 +1,34 @@
+{
+  "case": "library/episodes/watched-list-of-a-film",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /media/{{film_entry}}/episodes"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "combined_score": null,
+      "completed_seasons": [],
+      "custom_stills": [],
+      "episode_avg": null,
+      "item_current_episode": null,
+      "item_current_season": null,
+      "item_episodes_watched": 0,
+      "item_status": "want_to_watch",
+      "overall_rating": null,
+      "rated_episodes": 0,
+      "rewatch_count": 0,
+      "season_completed": false,
+      "season_ratings": [],
+      "watched": []
+    },
+    "status": 200
+  }
+}

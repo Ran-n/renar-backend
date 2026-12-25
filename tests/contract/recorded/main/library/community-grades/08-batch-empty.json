@@ -1,0 +1,39 @@
+{
+  "case": "library/community-grades/batch-empty",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/ratings/batch",
+    "json": {
+      "title_ids": []
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "actual_length": 0,
+            "field_type": "List",
+            "min_length": 1
+          },
+          "input": [],
+          "loc": [
+            "body",
+            "title_ids"
+          ],
+          "msg": "List should have at least 1 item after validation, not 0",
+          "type": "too_short"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

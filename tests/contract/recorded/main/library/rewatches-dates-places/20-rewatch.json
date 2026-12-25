@@ -1,0 +1,34 @@
+{
+  "case": "library/rewatches-dates-places/rewatch",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /media/{{entry}}/rewatch",
+    "json": {
+      "utc_offset_minutes": 0,
+      "watched_at": "2020-05-05T20:00:00Z"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "combined_score": null,
+      "episode_avg": null,
+      "item_current_episode": null,
+      "item_current_season": null,
+      "item_episodes_watched": 0,
+      "item_status": "completed",
+      "overall_rating": 80,
+      "rated_episodes": 0,
+      "rewatch_count": 1,
+      "season_completed": false
+    },
+    "status": 200
+  }
+}

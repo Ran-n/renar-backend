@@ -1,0 +1,86 @@
+{
+  "case": "library/books/pick-edition-by-isbn",
+  "request": {
+    "as": "amberfox",
+    "call": "PATCH /media/{{entry}}",
+    "json": {
+      "isbn": "9781000000016"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "authors": [
+        {
+          "id": 1,
+          "name": "Fixture Author One"
+        }
+      ],
+      "backdrop_url": null,
+      "created_at": "<NOW Z,6>",
+      "current_episode": null,
+      "current_episode_name": null,
+      "current_season": null,
+      "current_season_total_episodes": null,
+      "custom_backdrop_artwork_id": null,
+      "custom_backdrop_url": null,
+      "custom_poster_artwork_id": null,
+      "custom_poster_url": null,
+      "display_title": "The Amber Tide",
+      "edition": {
+        "edition_id": 1,
+        "isbn_10": null,
+        "isbn_13": "9781000000016",
+        "language": "eng",
+        "page_count": 336,
+        "poster_url": "/images/editions/1?size=w342",
+        "publish_year": 1999,
+        "publisher": "Fixture Press"
+      },
+      "edition_pages": null,
+      "edition_source": "isbn",
+      "episodes_watched": 0,
+      "genres": [
+        "Fiction",
+        "Sea stories"
+      ],
+      "id": 1,
+      "is_favorite": false,
+      "last_watched_at": "<NOW Z,6>",
+      "media_type": "book",
+      "next_episode": null,
+      "next_episode_name": null,
+      "next_season": null,
+      "next_season_total_episodes": null,
+      "notes": null,
+      "original_title": null,
+      "overview": "An invented novel: a harbour town counts its tides in amber for one summer.",
+      "page_count": 320,
+      "pages_read": 120,
+      "pages_total": 336,
+      "poster_url": "/images/titles/1/poster?size=w342",
+      "progress_percent": 35,
+      "rating": null,
+      "release_date": null,
+      "runtime_minutes": null,
+      "show_status": null,
+      "status": "watching",
+      "tagline": null,
+      "title": "The Amber Tide",
+      "title_id": 1,
+      "total_episodes": null,
+      "total_seasons": null,
+      "updated_at": "<NOW Z,6>",
+      "url": null,
+      "year": 1978
+    },
+    "status": 200
+  }
+}

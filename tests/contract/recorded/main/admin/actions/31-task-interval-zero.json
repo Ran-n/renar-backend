@@ -1,0 +1,40 @@
+{
+  "case": "admin/actions/task-interval-zero",
+  "request": {
+    "as": "hollowowl",
+    "call": "POST /admin/periodic-tasks/interval",
+    "form": {
+      "minutes": "0",
+      "task_key": "strike_cleanup"
+    },
+    "via": "cookie"
+  },
+  "response": {
+    "headers": {
+      "cache-control": "no-transform",
+      "content-security-policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "same-origin",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "ge": 1
+          },
+          "input": "0",
+          "loc": [
+            "body",
+            "minutes"
+          ],
+          "msg": "Input should be greater than or equal to 1",
+          "type": "greater_than_equal"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

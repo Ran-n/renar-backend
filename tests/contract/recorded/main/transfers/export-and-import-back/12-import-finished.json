@@ -1,0 +1,45 @@
+{
+  "case": "transfers/export-and-import-back/import-finished",
+  "request": {
+    "as": "saltwren",
+    "call": "GET /import/status"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "done": 0,
+      "error": null,
+      "finished": true,
+      "kind": "renar",
+      "stage": "Done",
+      "summary": {
+        "blocks": 0,
+        "comments": 1,
+        "comments_skipped": 0,
+        "episodes": 3,
+        "follows": 0,
+        "follows_skipped": 0,
+        "library_entries": 2,
+        "library_skipped": 0,
+        "library_updated": 0,
+        "list_items": 1,
+        "list_items_skipped": 0,
+        "lists": 1,
+        "lists_skipped": 0,
+        "pictures": 0,
+        "pictures_skipped": 0,
+        "reviews": 0,
+        "reviews_skipped": 0
+      },
+      "total": 0
+    },
+    "status": 200
+  }
+}

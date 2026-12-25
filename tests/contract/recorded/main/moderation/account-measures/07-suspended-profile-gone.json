@@ -1,0 +1,21 @@
+{
+  "case": "moderation/account-measures/suspended-profile-gone",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /users/{{saltwren_id}}"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "This account is suspended"
+    },
+    "status": 410
+  }
+}

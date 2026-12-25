@@ -1,0 +1,39 @@
+{
+  "case": "library/save-and-list/save-rating-over-100",
+  "request": {
+    "as": "saltwren",
+    "call": "POST /media",
+    "json": {
+      "media_type": "film",
+      "rating": 101,
+      "title_id": "{{film}}"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "le": 100
+          },
+          "input": 101,
+          "loc": [
+            "body",
+            "rating"
+          ],
+          "msg": "Input should be less than or equal to 100",
+          "type": "less_than_equal"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

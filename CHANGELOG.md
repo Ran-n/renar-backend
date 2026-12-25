@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 14:48:09.704734
++ Revised: 	2026/12/25 14:52:04.175751
 -->
 
 # Changelog
@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - The start of the Rust server that will replace this one (`rust/`, `docs/rust-server.md`): settings, logging, the database and its schema, the guard, and the routes for health and version, signing in (password and authenticator code) and the current account. Tokens, challenges and password hashes work on either server, and its tests repeat 291 requests recorded from the Python server and compare every answer. Nothing uses it yet
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
+- `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else
 - Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval
 - The integration tests' server can give a show its episodes (`POST /_itest/set_episodes/{item_id}`), so a test has its next episode and season progress without TMDB
 - `scripts/ci.sh` holds the checks that run before every push to `master`, the quickest first and up to the first failure, and `scripts/ci.sh full` the ones before a release

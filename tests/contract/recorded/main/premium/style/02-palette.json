@@ -1,0 +1,37 @@
+{
+  "case": "premium/style/palette",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /premium/palette"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "colors": [
+        "#E5484D",
+        "#E93D82",
+        "#D6409F",
+        "#AB4ABA",
+        "#6E56CF",
+        "#3E63DD",
+        "#0090FF",
+        "#00A2C7",
+        "#12A594",
+        "#46A758",
+        "#F76B15",
+        "#FFB224",
+        "#000000",
+        "#FFFFFF",
+        "#8B8D98"
+      ]
+    },
+    "status": 200
+  }
+}

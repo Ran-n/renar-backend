@@ -1,0 +1,41 @@
+{
+  "case": "premium/style/unknown-status",
+  "request": {
+    "as": "copperjay",
+    "call": "PATCH /premium/style",
+    "json": {
+      "status_colors": {
+        "seen": "#cc241d"
+      }
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {
+            "seen": "#cc241d"
+          },
+          "loc": [
+            "body",
+            "status_colors"
+          ],
+          "msg": "Value error, Unknown status: seen",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

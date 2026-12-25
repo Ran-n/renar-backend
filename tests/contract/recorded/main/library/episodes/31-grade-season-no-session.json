@@ -1,0 +1,24 @@
+{
+  "case": "library/episodes/grade-season-no-session",
+  "request": {
+    "call": "PUT /media/{{entry}}/seasons/1/rating",
+    "json": {
+      "rating": 85
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "www-authenticate": "Bearer",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Not authenticated"
+    },
+    "status": 401
+  }
+}

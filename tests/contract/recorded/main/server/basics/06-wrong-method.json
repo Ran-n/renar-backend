@@ -1,0 +1,20 @@
+{
+  "case": "server/basics/wrong-method",
+  "request": {
+    "call": "DELETE /health"
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Method Not Allowed"
+    },
+    "status": 405
+  }
+}

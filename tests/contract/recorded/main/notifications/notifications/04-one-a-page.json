@@ -1,0 +1,36 @@
+{
+  "case": "notifications/notifications/one-a-page",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /notifications",
+    "query": {
+      "limit": 1,
+      "offset": 1
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY",
+      "x-page-size": "1"
+    },
+    "json": [
+      {
+        "body": "S01E02 is now available.",
+        "created_at": "<NOW Z,6>",
+        "episode": 1,
+        "id": 2,
+        "kind": "new_episode",
+        "media_item_id": null,
+        "read": false,
+        "season": 1,
+        "title": "Larkhollow"
+      }
+    ],
+    "status": 200
+  }
+}

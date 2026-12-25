@@ -1,0 +1,25 @@
+{
+  "case": "accounts/fix-address-before-confirming/address-taken",
+  "request": {
+    "call": "POST /auth/change-unconfirmed-email",
+    "json": {
+      "email": "amberfox@example.org",
+      "password": "{{pw}}",
+      "username": "saltwren"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": "Email already taken"
+    },
+    "status": 409
+  }
+}

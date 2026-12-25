@@ -1,0 +1,38 @@
+{
+  "case": "accounts/password/new-too-short",
+  "request": {
+    "as": "amberfox",
+    "call": "POST /auth/change_password",
+    "json": {
+      "current_password": "{{pw}}",
+      "new_password": "short"
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "min_length": 8
+          },
+          "input": "short",
+          "loc": [
+            "body",
+            "new_password"
+          ],
+          "msg": "String should have at least 8 characters",
+          "type": "string_too_short"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

@@ -1,0 +1,41 @@
+{
+  "case": "premium/style/unknown-countdown-tier",
+  "request": {
+    "as": "copperjay",
+    "call": "PATCH /premium/style",
+    "json": {
+      "countdown_colors": {
+        "tomorrow": "#cc241d"
+      }
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "detail": [
+        {
+          "ctx": {
+            "error": {}
+          },
+          "input": {
+            "tomorrow": "#cc241d"
+          },
+          "loc": [
+            "body",
+            "countdown_colors"
+          ],
+          "msg": "Value error, Unknown countdown tier: tomorrow",
+          "type": "value_error"
+        }
+      ]
+    },
+    "status": 422
+  }
+}

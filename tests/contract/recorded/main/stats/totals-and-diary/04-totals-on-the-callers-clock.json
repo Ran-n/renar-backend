@@ -1,0 +1,78 @@
+{
+  "case": "stats/totals-and-diary/totals-on-the-callers-clock",
+  "request": {
+    "as": "amberfox",
+    "call": "GET /stats",
+    "query": {
+      "utc_offset": 120
+    }
+  },
+  "response": {
+    "headers": {
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
+    },
+    "json": {
+      "activity_by_weekday": {
+        "Sunday": 10
+      },
+      "avg_rating": 80,
+      "books_read": 1,
+      "books_reading": 0,
+      "by_status": {
+        "completed": 2,
+        "watching": 1
+      },
+      "by_type": {
+        "book": 1,
+        "film": 1,
+        "tv_show": 1
+      },
+      "current_streak_days": 0,
+      "episodes_last_30_days": 0,
+      "episodes_last_7_days": 0,
+      "episodes_watched": 10,
+      "favorites": 1,
+      "film_minutes": 96,
+      "films_watched": 1,
+      "longest_streak_days": 1,
+      "most_active_day": "Sunday",
+      "most_watched_shows": [
+        {
+          "episodes": 10,
+          "minutes": 440,
+          "poster_url": "/images/titles/2/poster?size=w342",
+          "title": "Larkhollow (fixture series)"
+        }
+      ],
+      "pages_read": 212,
+      "rating_distribution": {
+        "71-80": 1
+      },
+      "shows_completed": 0,
+      "shows_watching": 1,
+      "top_genres": [
+        {
+          "count": 1,
+          "genre": "Adventure"
+        },
+        {
+          "count": 1,
+          "genre": "Mystery"
+        },
+        {
+          "count": 1,
+          "genre": "Fiction"
+        }
+      ],
+      "total_items": 3,
+      "total_watch_minutes": 536,
+      "tv_minutes": 440
+    },
+    "status": 200
+  }
+}
