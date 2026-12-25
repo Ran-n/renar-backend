@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:48:26.847459
++ Revised: 	2026/12/25 20:48:34.809074
 -->
 
 # The Rust server
@@ -267,6 +267,8 @@ On purpose, and only where no client can depend on it:
 - A new catalogue picture is only kept while all of them take under 5 GB, the disk has 2 GB free, and its caller's
   address caused under 500 MB in the last hour. Otherwise it is given all the same and fetched again next time; with 20
   such pictures on their way at once, the next gets the 502 of a catalogue that is away. Nothing kept is deleted.
+- The Turnstile keys for development are for a listed host name asked for from the same computer. The Python server looks
+  at the host name only.
 
 ## What is left
 

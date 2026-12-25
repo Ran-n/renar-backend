@@ -20,5 +20,6 @@ mod running;
 mod social;
 mod start;
 mod statistics;
+mod test_keys;
 mod transfers;
 mod upkeep;

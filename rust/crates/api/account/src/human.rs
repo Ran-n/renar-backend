@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.550033
-+ Revised: 	2026/12/25 15:41:03.100080
++ Revised: 	2026/12/25 20:36:49.494847
 */
 
 //! Whether whoever signs up is a person: Cloudflare's Turnstile check.
@@ -34,23 +34,27 @@ struct Reported {
     token: Option<String>,
 }
 
-/// The keys for the host name the request was sent to.
+/// The keys for the host name the request was sent to. Those for development count only for a
+/// request from this PC, since anyone can write the host name.
 pub fn keys(call: &Call, site: &SiteSettings) -> TurnstileKeys {
     let host = call.asked.host_name();
     let settings = &call.app.settings;
-    if site.turnstile_dev_hostnames.contains(&host) {
+    if is_from_here(call) && site.turnstile_dev_hostnames.contains(&host) {
         settings.dev_turnstile.clone()
     } else {
         settings.turnstile.clone()
     }
 }
 
+fn is_from_here(call: &Call) -> bool {
+    let peer: Option<std::net::IpAddr> = call.asked.peer.parse().ok();
+    peer.is_some_and(|peer| peer.is_loopback())
+}
+
 /// A request to this PC, from this PC. Both sides count: anyone can write the host name.
 fn is_local(call: &Call) -> bool {
     let host = call.asked.host_name();
-    let peer: Option<std::net::IpAddr> = call.asked.peer.parse().ok();
-    ["localhost", "127.0.0.1", "::1"].contains(&host.as_str())
-        && peer.is_some_and(|peer| peer.is_loopback())
+    ["localhost", "127.0.0.1", "::1"].contains(&host.as_str()) && is_from_here(call)
 }
 
 /// Whether the token shows a person. Always, while the check is off.
