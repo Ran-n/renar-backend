@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:51:24.589607
++ Revised: 	2026/12/25 18:51:35.333680
 -->
 
 # Changelog
@@ -54,6 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's routes can count an offence against an address and ban it, as its guard does
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 - The Rust server doesn't keep a season's episodes in memory once they are in the database
+- What the Rust server lists of an app release can be read by its other parts, not only sent
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served
