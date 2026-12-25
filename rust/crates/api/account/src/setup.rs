@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.856774
-+ Revised: 	2026/12/25 15:41:03.405203
++ Revised: 	2026/12/25 18:17:05.751293
 */
 
 //! Setting an authenticator up and managing it.
@@ -12,19 +12,16 @@
 //! the beginning can be confirmed.
 
 use axum::http::StatusCode;
-use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, App, Call, Fields, Text, bare, json};
-use renar_model_auth::{
-    Claimed, Sealed, Stage, matching_step, new_recovery_codes, new_secret, open_sealed,
-    recovery_code_hash, seal, secret_link,
-};
+use renar_model_auth::{Claimed, Stage, secret_link};
 use renar_model_guard::Subject;
-use renar_platform_database::{Account, Setup, Work};
+use renar_platform_database::Account;
 use serde::Serialize;
 
 use crate::code_step::open;
-use crate::codes::{Attempt, Kinds, LONGEST_CODE, WRONG, check_code, reserve_guess, sealing_key};
-use crate::credentials::{prove_password, slow_down};
+use crate::codes::{Attempt, Kinds, LONGEST_CODE, WRONG, check_code, reserve_guess};
+use crate::credentials::prove_password;
+use crate::enrolment::{Enrolled, begin_enrolment, finish_enrolment, replace_recovery_codes};
 use crate::login::{Token, finish, may_sign_in};
 
 /// The longest password that is looked at.
@@ -120,14 +117,7 @@ pub async fn begin(mut call: Call) -> Answer {
         let ip = app.client_ip(&call.asked);
         prove_password(app, &account, (password, &ip), StatusCode::BAD_REQUEST).await?;
     }
-    let secret = new_secret();
-    let mut work = app.database.begin().await?;
-    let key = sealing_key(app, &mut work).await?;
-    let sealed = seal(&key, account.id, &secret)
-        .ok_or_else(|| ApiError::Crash("an authenticator secret can't be sealed".to_owned()))?;
-    work.begin_setup(account.id, &sealed).await?;
-    work.commit().await?;
-    tracing::info!("account {} began to set an authenticator up", account.id);
+    let secret = begin_enrolment(app, account.id).await?;
     let otpauth_uri = secret_link(&secret, &account.username);
     json(
         StatusCode::OK,
@@ -160,56 +150,15 @@ pub async fn confirm(mut call: Call) -> Answer {
 /// A wrong code counts like a wrong code anywhere else; when there is nothing to confirm, none
 /// was checked and none counts.
 async fn turn_on(app: &App, id: i32, (code, ip): (&str, &str)) -> Result<Vec<String>, ApiError> {
-    let subject = Subject::AuthenticatorCode(id);
-    let guess = reserve_guess(app, &subject, ip)?;
-    let mut work = app.database.begin().await?;
-    let Some(secret) = pending_secret(app, &mut work, id).await? else {
-        if let Some(guess) = guess {
-            app.budgets.refund(&guess);
+    let guess = reserve_guess(app, &Subject::AuthenticatorCode(id), ip)?;
+    match finish_enrolment(app, (id, code), guess).await? {
+        Enrolled::Done(codes) => Ok(codes),
+        Enrolled::Restart => Err(START_AGAIN),
+        Enrolled::Wrong => {
+            tracing::warn!("a set-up code of account {id} from {ip} is refused");
+            Err(ApiError::Refused(StatusCode::BAD_REQUEST, WRONG))
         }
-        return Err(START_AGAIN);
-    };
-    let Some(step) = matching_step(&secret, code, Utc::now()) else {
-        drop(work);
-        slow_down(app, &subject).await;
-        tracing::warn!("a set-up code of account {id} from {ip} is refused");
-        return Err(ApiError::Refused(StatusCode::BAD_REQUEST, WRONG));
-    };
-    work.finish_setup(id, step).await?;
-    let codes = replace_codes(&mut work, id).await?;
-    work.commit().await?;
-    app.budgets.clear(&subject, ip);
-    tracing::warn!("account {id} turned its authenticator on");
-    Ok(codes)
-}
-
-/// The secret being set up, if there is one, it opens, and none is on already.
-async fn pending_secret(app: &App, work: &mut Work, id: i32) -> Result<Option<String>, ApiError> {
-    let setup = work.lock_setup(id).await?;
-    let Some(Setup {
-        secret_enc: None,
-        pending_secret_enc: Some(sealed),
-    }) = setup
-    else {
-        return Ok(None);
-    };
-    let key = sealing_key(app, work).await?;
-    let sealed = Sealed {
-        user_id: id,
-        bytes: &sealed,
-    };
-    let secret = open_sealed(&key, sealed);
-    if secret.is_none() {
-        tracing::warn!("the set-up of account {id} is refused: its new secret doesn't open");
     }
-    Ok(secret)
-}
-
-async fn replace_codes(work: &mut Work, id: i32) -> Result<Vec<String>, ApiError> {
-    let codes = new_recovery_codes();
-    let hashes: Vec<String> = codes.iter().map(|code| recovery_code_hash(code)).collect();
-    work.replace_recovery_codes(id, &hashes).await?;
-    Ok(codes)
 }
 
 /// `GET /auth/authenticator`: whether one is on, must be, and how many recovery codes are left.
@@ -251,7 +200,7 @@ pub async fn new_codes(mut call: Call) -> Answer {
     let (account, code) = managed(&mut call).await?;
     check(&call, account.id, &code).await?;
     let mut work = call.app.database.begin().await?;
-    let recovery_codes = replace_codes(&mut work, account.id).await?;
+    let recovery_codes = replace_recovery_codes(&mut work, account.id).await?;
     work.commit().await?;
     tracing::warn!("account {} got new recovery codes", account.id);
     json(StatusCode::OK, &Codes { recovery_codes })

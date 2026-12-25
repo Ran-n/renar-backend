@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.123122
-+ Revised: 	2026/12/25 15:41:02.665869
++ Revised: 	2026/12/25 18:17:05.560067
 */
 
 //! Codes of an account's authenticator, wherever they are asked for.
@@ -48,9 +48,12 @@ pub struct Attempt<'a> {
 
 /// What a code turned out to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Checked {
-    /// Right.
-    Accepted,
+pub enum Checked {
+    /// Right. A recovery code is used up: so many are left.
+    Accepted {
+        /// None when it was the authenticator's.
+        recovery_left: Option<i64>,
+    },
     /// Not one of the account's.
     Wrong,
     /// Right, but used before.
@@ -65,8 +68,8 @@ enum Checked {
 pub async fn check_code(app: &App, id: i32, attempt: Attempt<'_>) -> Result<(), ApiError> {
     let subject = Subject::AuthenticatorCode(id);
     let guess = reserve_guess(app, &subject, attempt.ip)?;
-    let checked = look_at(app, id, attempt).await?;
-    if checked == Checked::Accepted {
+    let checked = try_code(app, id, (attempt.code, attempt.kinds)).await?;
+    if matches!(checked, Checked::Accepted { .. }) {
         app.budgets.clear(&subject, attempt.ip);
         return Ok(());
     }
@@ -97,13 +100,22 @@ pub fn reserve_guess(app: &App, subject: &Subject, ip: &str) -> Result<Option<Gu
         .map_err(|wait| ApiError::Throttled(TOO_MANY, wait))
 }
 
-async fn look_at(app: &App, id: i32, attempt: Attempt<'_>) -> Result<Checked, ApiError> {
+/// Uses a code up, if it is good. Counting the guess is the caller's.
+///
+/// # Errors
+///
+/// When the sealing key or the database fails, or the account's secret doesn't open.
+pub async fn try_code(
+    app: &App,
+    id: i32,
+    (code, kinds): (&str, Kinds),
+) -> Result<Checked, ApiError> {
     let mut work = app.database.begin().await?;
     let Some(authenticator) = work.lock_authenticator(id).await? else {
         return Ok(Checked::Wrong);
     };
-    if attempt.kinds == Kinds::WithRecovery && looks_like_recovery_code(attempt.code) {
-        return spend_recovery_code(work, id, attempt.code).await;
+    if kinds == Kinds::WithRecovery && looks_like_recovery_code(code) {
+        return spend_recovery_code(work, id, code).await;
     }
     let key = sealing_key(app, &mut work).await?;
     let sealed = Sealed {
@@ -115,7 +127,7 @@ async fn look_at(app: &App, id: i32, attempt: Attempt<'_>) -> Result<Checked, Ap
             "the authenticator secret of account {id} doesn't open"
         ))
     })?;
-    let Some(step) = matching_step(&secret, attempt.code, Utc::now()) else {
+    let Some(step) = matching_step(&secret, code, Utc::now()) else {
         return Ok(Checked::Wrong);
     };
     if authenticator.last_step.is_some_and(|last| step <= last) {
@@ -123,7 +135,9 @@ async fn look_at(app: &App, id: i32, attempt: Attempt<'_>) -> Result<Checked, Ap
     }
     work.use_step(id, step).await?;
     work.commit().await?;
-    Ok(Checked::Accepted)
+    Ok(Checked::Accepted {
+        recovery_left: None,
+    })
 }
 
 async fn spend_recovery_code(mut work: Work, id: i32, code: &str) -> Result<Checked, ApiError> {
@@ -133,7 +147,9 @@ async fn spend_recovery_code(mut work: Work, id: i32, code: &str) -> Result<Chec
     };
     work.commit().await?;
     tracing::warn!("account {id} signed in with a recovery code; {left} left");
-    Ok(Checked::Accepted)
+    Ok(Checked::Accepted {
+        recovery_left: Some(left),
+    })
 }
 
 /// The key that seals authenticator secrets. Its file is made the first time, but only while no

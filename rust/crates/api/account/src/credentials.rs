@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 15:40:59.656069
++ Revised: 	2026/12/25 18:17:05.614396
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -62,11 +62,16 @@ async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
 
 /// Checks a password away from the threads that answer requests. Without an account a hash is
 /// checked all the same, so the time it takes doesn't tell which accounts exist.
-async fn fits(app: &App, account: Option<&Account>, password: String) -> Result<bool, ApiError> {
-    let (app, hash) = (
-        app.clone(),
-        account.map(|account| account.password_hash.clone()),
-    );
+///
+/// # Errors
+///
+/// When the check ends early, which is a bug.
+pub async fn password_opens(
+    app: &App,
+    hash: Option<String>,
+    password: String,
+) -> Result<bool, ApiError> {
+    let app = app.clone();
     let check = move || {
         hash.map_or_else(
             || {
@@ -132,7 +137,10 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
         tracing::warn!("a sign-in from {ip} is refused, too many failed: {login:?}");
         account = None;
     }
-    let is_right = fits(app, account.as_ref(), password).await?;
+    let hash = account
+        .as_ref()
+        .map(|account| account.password_hash.clone());
+    let is_right = password_opens(app, hash, password).await?;
     let Some(account) = account.filter(|_| is_right) else {
         slow_down(app, &login.unwrap_or(typed)).await;
         return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, WRONG));
@@ -160,7 +168,8 @@ pub async fn prove_password(
 ) -> Result<(), ApiError> {
     let subject = Subject::PasswordAgain(account.id);
     reserve(app, &subject, ip).map_err(|wait| ApiError::Throttled(TOO_MANY, wait))?;
-    if !fits(app, Some(account), password).await? {
+    let hash = Some(account.password_hash.clone());
+    if !password_opens(app, hash, password).await? {
         return Err(ApiError::Refused(refused, "Current password is incorrect"));
     }
     app.budgets.clear(&subject, ip);

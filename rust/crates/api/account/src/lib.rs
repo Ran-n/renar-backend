@@ -1,13 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 15:44:34.606133
++ Revised: 	2026/12/25 18:17:05.700360
 */
 
 //! Making an account, signing in, and the account that is signed in.
 //!
 //! A session is a token the client keeps: it is checked by asking for the account, and signing
 //! out is forgetting it. The server has no route for either, and none to renew a token.
+//!
+//! The panel signs in with the same passwords and codes, through what this crate shares.
 
 mod address;
 mod code_step;
@@ -15,6 +17,7 @@ mod codes;
 mod confirming;
 mod credentials;
 mod deletion;
+mod enrolment;
 mod human;
 mod login;
 mod me;
@@ -23,6 +26,12 @@ mod password;
 mod profile;
 mod setup;
 mod sign_up;
+
+pub use codes::{Checked, Kinds, reserve_guess, try_code};
+pub use credentials::{hashed, password_opens, slow_down};
+pub use enrolment::{
+    Enrolled, begin_enrolment, finish_enrolment, pending_secret, replace_recovery_codes,
+};
 
 use axum::http::Method;
 use renar_api_shared::Route;
