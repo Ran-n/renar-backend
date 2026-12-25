@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 19:53:21.693467
++ Revised: 	2026/12/25 20:02:57.820304
 -->
 
 # Changelog
@@ -44,6 +44,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server reads an uploaded archive with limits on its size, on what it unpacks to and on how many files and values it holds, within a minute, one archive at a time and in little memory; `docs/design-decisions.md` says why that needs no process of its own
 - What interrupted imports and exports left on the disk is deleted when the Rust server starts
 - Tests of the Rust server send it archives made to do harm: ones that unpack to far more than they are, name a file twice or lead out of the archive, and a good one with each of its bytes changed
+- A test shows that the Rust server's clean-up keeps an export its owner asked for again meanwhile
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it

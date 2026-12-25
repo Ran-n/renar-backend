@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 19:45:10.894001
++ Revised: 	2026/12/25 19:57:52.347383
 -->
 
 # The Rust server
@@ -209,6 +209,9 @@ On purpose, and only where no client can depend on it:
   Python server has only its limits for a whole file.
 - A picture in an export may take 10 MB; those of an export take less than one.
 - A TV Time table that is there twice is refused only if it is one the importer reads.
+- A TV Time archive has the same minute to be read as a 7z, and what was imported of its episodes and rewatches is kept
+  entry by entry, so an import that fails halfway keeps all it did until then.
+- A series' number in a TV Time table is a number: `0100` is the series `100`.
 - `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
   unusable, wherever it is. The Python server takes some of it.
 - A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.

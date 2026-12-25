@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.274032
-+ Revised: 	2026/12/25 19:45:13.715163
++ Revised: 	2026/12/25 19:57:52.390274
 */
 
 //! When an export can be asked for and fetched, and how long it stays.
@@ -147,4 +147,26 @@ async fn an_export_of_an_account_that_went_leaves_no_file() {
     let row = schema.lines("SELECT user_id::text FROM export_jobs").await;
     assert_eq!(row, ["1"]);
     schema.remove().await;
+}
+
+/// Its owner asks for another one while the daily clean-up looks at the old one: it is kept.
+#[tokio::test]
+async fn an_export_asked_for_again_during_the_clean_up_is_kept() {
+    let old = "INSERT INTO export_jobs (user_id, queued_at, finished, completed_at)
+        VALUES (1, now() - interval '9 days', true, now() - interval '9 days');";
+    let server = server(old).await;
+    put(&server, PLAIN);
+    let settings = settings(&server.schema, &folder(&server.schema), &[]);
+    let app = prepare_with(settings, nobody()).await.expect("it starts");
+    let again = "BEGIN; UPDATE export_jobs SET queued_at = now(), finished = false,
+        completed_at = NULL; SELECT pg_sleep(2); COMMIT;";
+    let clean_up = async {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        purge_expired_exports(&app).await.expect("purged")
+    };
+    let (purged, ()) = tokio::join!(clean_up, server.schema.run(again));
+    assert_eq!(purged, 0);
+    assert!(file(&server, PLAIN).exists());
+    app.database.close().await;
+    server.stop().await.remove().await;
 }

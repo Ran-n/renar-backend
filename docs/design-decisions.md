@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 19:45:10.864677
++ Revised: 	2026/12/25 19:57:52.306105
 -->
 
 # Design decisions
@@ -5263,8 +5263,9 @@ where the resource is used:
   is checked before a decoder is made: LZMA or LZMA2 with at most the x86 filter, a dictionary of 32 MB at most, and a
   list of files of 16 MB at most. sevenz-rust2's own limit isn't enough: it allows several dictionaries in a chain.
   The form itself is taken in one piece at a time (`paced.rs`), because multer keeps whatever has arrived. Measured on
-  2026-12-25: with a library of 60 MB, 620,000 comments, 330,000 episodes and an upload of 200 MB one after the other,
-  the server never took more than 41 MB, 20 MB of which it takes when idle.
+  2026-12-25 with a debug build on Windows: with a library of 60 MB, 620,000 comments, 330,000 episodes and an upload of
+  200 MB one after the other, the server never took more than 41 MB, 20 MB of which it takes when idle. A picture takes
+  more: it is decoded by the rules of any uploaded picture, which allow 50 million pixels.
 - **Unpacked size.** What an archive says it holds is added up first (512 MB, 50,000 files, no name twice), and what
   comes out is counted again (64 MB at once), because the first number is the uploader's.
 - **Time.** Reading has a minute. The clock is looked at with every read of the archive and every piece unpacked, so
@@ -5279,9 +5280,11 @@ where the resource is used:
 
 A process would add a second program to install, a protocol between the two and some 10 MB for each reader, and would
 bound only what the list above already does. What it would still protect against is a fault that ends the whole
-process. Safe Rust leaves that to running out of memory or stack, which the limits and the depth-limited JSON reader are
-there for. The one part that isn't safe Rust and sees a stranger's bytes is a loop of the LZMA decoder in assembly
-(`decode_direct_bits` in lzma-rust2, which sevenz-rust2 always turns on). It reads inside a buffer of fixed length and
-holds its place to the buffer's end; it was read for this decision and is worth another look when the crate is updated.
+process. Safe Rust leaves that to running out of memory or stack, which the limits and the depth-limited JSON reader
+are there for. In the crates that open archives (sevenz-rust2, lzma-rust2 and zip), two places that see a stranger's
+bytes aren't safe Rust, and both were read for this decision: a loop of the LZMA decoder in assembly
+(`decode_direct_bits` in lzma-rust2, which sevenz-rust2 always turns on), which holds its place to the end of a buffer
+of fixed length, and zip's headers (`format/blocks.rs`), which are read as plain numbers of fixed length. They are
+worth another look when either crate is updated. csv, flate2 and the checksum crate have some too, which wasn't read.
 
 A name in an archive is only ever compared with the names an export has. No path is made from one.
