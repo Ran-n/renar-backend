@@ -1,0 +1,37 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/25 15:36:23.859868
+#+ Revised: 	2026/12/25 15:41:06.555681
+# ------------------------------------------------------------------------------
+
+[package]
+name = "renar-contract-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["query"] }
+chrono.workspace = true
+data-encoding.workspace = true
+http-body-util.workspace = true
+rand.workspace = true
+renar-api-shared.workspace = true
+renar-model-auth.workspace = true
+renar-outside-mail.workspace = true
+renar-outside-turnstile.workspace = true
+renar-platform-database.workspace = true
+renar-platform-logging.workspace = true
+renar-platform-settings.workspace = true
+renar-server = { path = "../../app/server" }
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[lints]
+workspace = true

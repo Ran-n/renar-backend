@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - The start of the Rust server that will replace this one (`rust/`, `docs/rust-server.md`): settings, logging, the database and its schema, the guard, and the routes for health and version, signing in (password and authenticator code) and the current account. Tokens, challenges and password hashes work on either server, and its tests repeat 291 requests recorded from the Python server and compare every answer. Nothing uses it yet
 - The Rust server has every route of `/auth` (signing up, confirming an address, the authenticator, the profile, the password, deleting an account) and serves uploaded pictures; the 158 recorded cases of accounts get the same answers
+- `renar-contract-server` runs the Rust server for `tests/contract/check.py`, on a scratch database and with its test-only routes, which the ordinary server can't have
 - `scripts/ci.sh` checks the Rust server too: format, lint and tests, and in `full` that its schema is the one the migrations make
 - `tests/contract/` holds the server's answers to 1,066 requests, a recorder that writes them again and a checker that compares any other server with them, so the Rust server can be shown to answer the same. Its test-only routes exist on the recorder's own server and nowhere else
 - Tests of their own for two paths only leftovers of other tests used to reach: a statement already being sent isn't queued again, and the strike clean-up waits out its interval

@@ -1552,6 +1552,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "renar-contract-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "chrono",
+ "data-encoding",
+ "http-body-util",
+ "rand",
+ "renar-api-shared",
+ "renar-model-auth",
+ "renar-outside-mail",
+ "renar-outside-turnstile",
+ "renar-platform-database",
+ "renar-platform-logging",
+ "renar-platform-settings",
+ "renar-server",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "renar-fake-service"
 version = "0.1.0"
 dependencies = [

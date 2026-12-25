@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 13:56:21.968407
-+ Revised: 	2026/12/25 14:03:20.253894
++ Revised: 	2026/12/25 15:41:11.769681
 -->
 
 # The contract: what the server answers, written down
@@ -181,8 +181,15 @@ switched on in production, the same test-only routes as today's test server. The
 
 In today's server these routes can't reach production: `hooks.py` lives here, outside the package that is installed;
 nothing under `src/` names it; and it refuses to add them unless the database is on this PC and in a schema made for
-one test run. `tests/test_contract_routes.py` checks that an ordinary server answers 404 for each. The Rust server
-needs a guard as strict.
+one test run. `tests/test_contract_routes.py` checks that an ordinary server answers 404 for each. The Rust server has
+them in a program of its own, `renar-contract-server`, which nothing else is built with:
+
+```powershell
+cd rust; cargo run -p renar-contract-server -- --port 8011    # add --profile guarded for check.py --profile guarded
+```
+
+It logs `answering on http://…` when it is ready, and `POST /_contract/stop` ends it and drops its schema
+([docs/rust-server.md](../../docs/rust-server.md), "Keeping it the same").
 
 The test-only answers themselves are not compared; only their status and the values cases save from them.
 

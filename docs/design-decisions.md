@@ -5224,3 +5224,14 @@ with: it already knows the 28 capitals of Unicode 17. So lower-casing reads the 
 (`data/folding.txt`, its `lower;` lines), made by the Python that wrote the stored addresses, with the one rule that
 depends on a letter's place: a capital sigma at the end of a word. A test lower-cases every character there is and
 compares with Python. As with usernames, a newer Unicode needs a migration.
+
+### The contract server is a program of its own (decided 2026-12-25)
+
+The contract's checker needs routes that empty the database and give anyone a role. `renar-server` can't have them:
+they are in `renar-contract-server`, a crate nothing else in the workspace names (`tests/apart.rs` fails if one does),
+and it puts them in front of the ordinary server instead of adding them to it. No environment variable, cargo feature
+or file turns anything on, because a feature that one crate asks for is on for the whole build. What differs from the
+real server enters as arguments: `renar_server::prepare_with` takes the services outside it (`Outside`), and
+`renar-server`'s own `main` has only `prepare`, which takes the real ones. The contract server also refuses a database that
+isn't on this PC or isn't named as a scratch one, and works in a schema it makes itself. A test asks the ordinary
+server for each of the routes and gets 404.

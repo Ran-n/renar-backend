@@ -51,6 +51,7 @@ rust/
     │   └── account/         the routes of `/auth`
     ├── app/server/          the program
     └── tools/
+        ├── contract-server/ the same server for `tests/contract/check.py`, with its test-only routes
         ├── fake-service/    a stand-in for an outside service, for a test
         └── test-database/   a throwaway schema for a test
 ```
@@ -97,6 +98,21 @@ cd rust && cargo build && cd .. && uv run python rust/scripts/cross_check.py
 
 `cross_check.py` runs both servers on one database that alembic made, and uses
 each one's tokens and challenges on the other.
+
+`tests/contract/check.py` asks about a thousand requests more, of every area,
+against any server ([its README](../tests/contract/README.md)). It needs routes
+that empty the database, which only the contract server has:
+
+```bash
+cd rust && cargo run -p renar-contract-server -- --port 8011        # add --profile guarded for its cases
+uv run python tests/contract/check.py http://127.0.0.1:8011 --area accounts
+curl -X POST http://127.0.0.1:8011/_contract/stop                   # ends it and drops its schema
+```
+
+It logs `answering on http://…` when it is ready. It uses the tests' scratch
+database (`RENAR_TEST_DATABASE_URL`, else `reska` on this PC) in a schema of its
+own, and refuses any other. [Why it is a program of its
+own](design-decisions.md#the-contract-server-is-a-program-of-its-own-decided-2026-12-25).
 
 To port an area: add its requests to `rust/scripts/contract_cases.py`, record
 them, add the group to `rust/crates/app/server/tests/it/contract.rs`, and write
