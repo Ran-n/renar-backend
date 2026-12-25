@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 16:51:03.669362
++ Revised: 	2026/12/25 17:07:48.929922
 -->
 
 # The Rust server
@@ -22,6 +22,7 @@ gets banned.
 | Pictures people uploaded | `GET /images/{hash}` |
 | The catalogue | all of `/catalog`: searching, trending, a title's page, its credits, seasons, streaming services, editions, adaptations and pictures; `GET /streaming/providers` |
 | The library | `POST /media` and `GET /media/{item_id}`; the rest of `/media` is [still to port](#what-is-left) |
+| Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -61,7 +62,8 @@ rust/
     │   ├── account/         the routes of `/auth`
     │   ├── catalogue/       the routes of `/catalog`
     │   ├── library/         the routes of `/media`
-    │   └── social/ statistics/ transfers/ panel/    empty: see "What is left"
+    │   ├── social/          the routes between accounts: profiles, reviews, comments, notifications, events
+    │   └── statistics/ transfers/ panel/    empty: see "What is left"
     ├── app/
     │   ├── server/          the program
     │   └── upkeep/          empty: see "What is left"
@@ -171,6 +173,11 @@ On purpose, and only where no client can depend on it:
 - `titles.updated_at` is set on every write to a title, also when nothing in it changed.
 - Whether someone is a person is only believed when Turnstile's `success` is
   `true` itself.
+- Deleting a comment holds every reply beneath it first, so one written at the
+  same moment waits and is refused (404). The Python server can answer 500.
+- Following, blocking, reviewing and reporting look before they insert and also
+  say `ON CONFLICT DO NOTHING`, so a request that loses a race with its own twin
+  has nothing to recover from.
 
 ## What is left
 

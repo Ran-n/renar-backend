@@ -1611,12 +1611,15 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "futures-util",
+ "http-body-util",
  "renar-api-shared",
  "renar-api-titles",
- "renar-model-library",
  "renar-model-titles",
- "renar-outside-open-library",
  "renar-platform-database",
+ "serde",
+ "serde_json",
+ "tokio",
  "tracing",
 ]
 
