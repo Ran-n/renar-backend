@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.351296
-+ Revised: 	2026/12/25 18:39:09.351296
++ Revised: 	2026/12/25 19:30:17.632368
 */
 
 //! What an admin sets for the whole site.
@@ -34,7 +34,7 @@ const NUMBERS: [&str; 18] = [
 const SENDER: &str = "email_sender_name=Renar&email_sender_address=noreply%40example.com";
 const SAVED: &str = "/admin/settings?saved=1";
 
-fn form(more: &str) -> String {
+pub fn form(more: &str) -> String {
     format!("{}&{SENDER}{more}", NUMBERS.join("&"))
 }
 

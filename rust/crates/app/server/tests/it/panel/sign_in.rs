@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.333515
-+ Revised: 	2026/12/25 18:14:36.149866
++ Revised: 	2026/12/25 19:30:17.588327
 */
 
 //! Signing in to the panel, and what ends a session.
@@ -179,9 +179,53 @@ async fn an_apps_token_is_no_session_and_another_site_cant_send_a_form() {
     *browser.cookie.borrow_mut() = token;
     assert_eq!(browser.get("/admin").await.status, 303);
     let browser = Browser::admin(&server).await;
-    let elsewhere = "Origin: https://evil.example.com\r\nSec-Fetch-Site: cross-site\r\n";
     let form = "POST /admin/security/recovery-codes";
-    assert_eq!(browser.send(form, elsewhere, "").await.status, 403);
+    // The panel's own page, whose code is wrong, and pages of a site beside it, another port,
+    // another scheme and nowhere.
+    for (origin, status) in [
+        ("http://renar.test:8443", 401),
+        ("https://renar.test:8443", 403),
+        ("http://renar.test", 403),
+        ("http://www.renar.test:8443", 403),
+        ("https://evil.example.com", 403),
+        ("null", 403),
+    ] {
+        let origin = format!("Origin: {origin}\r\n");
+        assert_eq!(
+            browser.send(form, &origin, "").await.status,
+            status,
+            "{origin}"
+        );
+    }
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn behind_https_the_session_stays_there() {
+    let trusted = [
+        ("ABUSE_GUARD_ENABLED", "false"),
+        ("TRUST_PROXY_HEADERS", "true"),
+    ];
+    let server = Running::with((nobody(), ""), &trusted).await;
+    let browser = Browser::new(&server);
+    let form = "username=seed_role&password=correct+horse+1";
+    let kind = "Content-Type: application/x-www-form-urlencoded\r\n";
+    let sign_in = "POST /admin/login";
+    for (proxy, flags) in [
+        ("X-Forwarded-Proto: https\r\n", "; SameSite=strict; Secure"),
+        (
+            "X-Forwarded-Proto: http\r\n",
+            "; Path=/admin; SameSite=strict",
+        ),
+    ] {
+        let more = format!("{kind}{proxy}");
+        let answer = browser.send(sign_in, &more, form).await;
+        let cookie = header(&answer, "set-cookie");
+        assert!(
+            cookie.contains("; HttpOnly; ") && cookie.ends_with(flags),
+            "{cookie}"
+        );
+    }
     server.stop().await.remove().await;
 }
 

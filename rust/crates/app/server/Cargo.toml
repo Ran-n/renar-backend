@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 19:20:53.958347
+#+ Revised: 	2026/12/25 19:30:17.441602
 # ------------------------------------------------------------------------------
 
 [package]
@@ -54,6 +54,7 @@ rqrr.workspace = true
 rsa.workspace = true
 serde_json.workspace = true
 sha2 = { workspace = true, features = ["oid"] }
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

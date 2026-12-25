@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:34.627077
-+ Revised: 	2026/12/25 18:54:10.362771
++ Revised: 	2026/12/25 19:30:17.496763
 */
 
 //! The admin panel as a browser sees it: who gets in, what each role may open, and what is left
@@ -10,6 +10,7 @@
 mod accounts;
 mod browser;
 mod gate;
+mod heard;
 mod invites;
 mod legal;
 mod moderation;

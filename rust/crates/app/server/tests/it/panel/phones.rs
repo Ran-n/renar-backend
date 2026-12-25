@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.248752
-+ Revised: 	2026/12/25 18:14:36.121280
++ Revised: 	2026/12/25 19:30:17.548282
 */
 
 //! Paired phones, from the QR code to a session.
@@ -55,7 +55,7 @@ fn scanned(page: &str) -> Value {
     serde_json::from_str(&said).expect("JSON")
 }
 
-struct Phone {
+pub struct Phone {
     key: SigningKey,
     id: i64,
 }
@@ -73,12 +73,12 @@ async fn say(server: &Running, step: &str, body: &Value) -> Answer {
 }
 
 impl Phone {
-    fn new(seed: u8) -> Self {
+    pub fn new(seed: u8) -> Self {
         let key = SigningKey::from_slice(&[seed; 32]).expect("a made-up key");
         Self { key, id: 0 }
     }
 
-    async fn pair(&mut self, server: &Running, code: &str) -> u16 {
+    pub async fn pair(&mut self, server: &Running, code: &str) -> u16 {
         let key = self.key.verifying_key().to_public_key_der();
         let key = BASE64URL_NOPAD.encode(key.expect("its form").as_bytes());
         let body = json!({ "code": code, "name": "  <b>Pixel</b> ", "public_key": key });
@@ -87,7 +87,7 @@ impl Phone {
         answer.status
     }
 
-    async fn challenge(&self, server: &Running) -> String {
+    pub async fn challenge(&self, server: &Running) -> String {
         let answer = say(server, "challenge", &json!({ "device_id": self.id })).await;
         assert_eq!(answer.status, 200);
         read(&answer)["challenge"]
@@ -96,7 +96,7 @@ impl Phone {
             .to_owned()
     }
 
-    async fn answer(&self, server: &Running, (challenge, host): (&str, &str)) -> Answer {
+    pub async fn answer(&self, server: &Running, (challenge, host): (&str, &str)) -> Answer {
         let text = format!("renar-admin-phone\0{host}\0{}\0{challenge}", self.id);
         let signature: Signature = self.key.sign(text.as_bytes());
         let signature = BASE64URL_NOPAD.encode(signature.to_der().as_bytes());
@@ -105,7 +105,7 @@ impl Phone {
     }
 }
 
-async fn pairing_code(browser: &Browser<'_>) -> String {
+pub async fn pairing_code(browser: &Browser<'_>) -> String {
     let code = format!("code={}", fresh_code(browser.server).await);
     let page = browser.post("/admin/devices/pair-code", &code).await;
     assert_eq!(
