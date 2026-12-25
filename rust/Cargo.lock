@@ -1782,7 +1782,6 @@ dependencies = [
  "blake3",
  "chrono",
  "data-encoding",
- "futures-util",
  "renar-api-account",
  "renar-api-shared",
  "renar-model-titles",

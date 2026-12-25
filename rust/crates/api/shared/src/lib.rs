@@ -24,6 +24,7 @@ mod door;
 mod events;
 mod failure;
 mod fields;
+mod files;
 mod form;
 mod headers;
 mod json;
@@ -47,6 +48,7 @@ pub use chores::{keep_counts, keep_site_settings, keep_tidy, load_site_settings,
 pub use events::Events;
 pub use failure::{ApiError, BUSY, Problem};
 pub use fields::{Fields, Given, Nested};
+pub use files::{file_answer, file_body};
 pub use json::Sent;
 pub use moment::{moment, some_moment};
 pub use outside::{Catalogues, Outside};

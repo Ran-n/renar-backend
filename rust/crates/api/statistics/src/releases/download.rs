@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.326030
-+ Revised: 	2026/12/25 17:24:59.249457
++ Revised: 	2026/12/25 20:36:56.317276
 */
 
 //! `GET /app-releases/{release_id}/download`: the file, or the part of it still missing.
@@ -18,17 +18,15 @@ use axum::http::header::{
 };
 use axum::response::Response;
 use chrono::{DateTime, Utc};
-use futures_util::stream;
-use renar_api_shared::{Answer, ApiError, Asked, Call, plain};
+use renar_api_shared::{Answer, ApiError, Asked, Call, file_body, plain};
 use renar_platform_database::statistics::Release;
 use tokio::fs::File;
-use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::io::AsyncSeekExt;
 
 use super::asked_release;
 use super::range::{Unusable, Wanted, wanted};
 use super::store::file_of;
 
-const CHUNK: usize = 64 * 1024;
 const KIND: &str = "application/vnd.android.package-archive";
 const MISSING: &str = "Release file is missing on the server";
 
@@ -80,13 +78,7 @@ fn refusal(unusable: Unusable, size: u64) -> Answer {
 async fn body(path: &Path, (start, length): (u64, u64)) -> io::Result<Body> {
     let mut file = File::open(path).await?;
     file.seek(SeekFrom::Start(start)).await?;
-    let chunks = stream::try_unfold(file.take(length), |mut file| async move {
-        let mut chunk = vec![0; CHUNK];
-        let read = file.read(&mut chunk).await?;
-        chunk.truncate(read);
-        Ok::<_, io::Error>((read > 0).then_some((chunk, file)))
-    });
-    Ok(Body::from_stream(chunks))
+    Ok(file_body(file, length))
 }
 
 /// The answer with the file, or with one part of it.

@@ -13,12 +13,15 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::extract::Request;
 use axum::response::Response;
+use http_body_util::BodyExt;
 use renar_api_shared::{Outside, Server, load_site_settings};
 use renar_server::routes;
 use tokio::time::timeout;
 
 use crate::around::nobody;
 use crate::upkeep::bench::Bench;
+
+const MB: usize = 1024 * 1024;
 
 struct Inside {
     bench: Bench,
@@ -57,6 +60,11 @@ fn get(path: &str) -> Request {
     Request::get(path).body(Body::empty()).expect("a request")
 }
 
+async fn whole(answer: Response) -> Vec<u8> {
+    let read = answer.into_body().collect().await;
+    read.expect("a whole answer").to_bytes().to_vec()
+}
+
 #[tokio::test]
 async fn an_offence_is_stored_though_the_caller_hangs_up() {
     let strict = "UPDATE site_settings SET flood_ban_per_minute = 2";
@@ -74,5 +82,28 @@ async fn an_offence_is_stored_though_the_caller_hangs_up() {
         .has("SELECT ip FROM banned_ips", &["203.0.113.10"])
         .await;
     assert_eq!(inside.get("203.0.113.9", "/").await.status(), 429);
+    inside.bench.end().await;
+}
+
+#[tokio::test]
+async fn a_picture_is_read_piece_by_piece_as_it_is_sent() {
+    let inside = Inside::new(nobody(), "").await;
+    let mut picture = vec![7; 3 * MB];
+    picture[..3].copy_from_slice(b"\xff\xd8\xff");
+    let hash = inside
+        .bench
+        .app
+        .pictures
+        .store(&picture)
+        .expect("it is kept");
+    let mut answer = inside.get("203.0.113.9", &format!("/images/{hash}")).await;
+    let headers = answer.headers();
+    assert_eq!(headers["content-type"], "image/jpeg");
+    assert_eq!(headers["content-length"], (3 * MB).to_string());
+    let first = answer.body_mut().frame().await.expect("a piece");
+    let mut read = first.expect("a piece").into_data().expect("bytes").to_vec();
+    assert!(read.len() <= 64 * 1024, "{} at once", read.len());
+    read.extend(whole(answer).await);
+    assert!(read == picture, "it is another picture");
     inside.bench.end().await;
 }

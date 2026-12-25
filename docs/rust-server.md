@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 20:47:39.350583
++ Revised: 	2026/12/25 20:47:45.412720
 -->
 
 # The Rust server
@@ -321,6 +321,7 @@ they are written from the Python code, so whoever calls one first checks it.
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
 | Work for after the answer | `App::later` |
+| A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
 | A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person (an import: 210 MB); the panel brings its own for its session or API token |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |

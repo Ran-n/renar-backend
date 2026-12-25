@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 20:47:39.316919
++ Revised: 	2026/12/25 20:47:45.383890
 -->
 
 # Changelog
@@ -78,6 +78,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server reads JSON and lists the problems of a request without copying the body several times
 - The Rust server counts sign-in attempts by a hash of the typed name, and answers a name of over 1,024 bytes as one nobody has
 - The Rust server finishes storing an offence or a ban also when the caller hangs up
+- The Rust server reads stored pictures piece by piece while it sends them
 
 ## [0.32.0] - 2026-12-23
 
