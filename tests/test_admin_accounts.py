@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:49:38.276483
-Revised: 2026/12/24 20:21:41.377045
+Revised: 2026/12/26 00:42:09.510853
 
 Admin roles on renar accounts (users/admin_accounts.py and the admin-grant,
 admin-revoke and admin-list commands): each change and each refusal, the
@@ -112,6 +112,20 @@ def test_the_last_admin_cannot_be_revoked_or_demoted(alice, bob):
     with pytest.raises(AdminAccountError, match="last admin"):
         _grant("alice", AdminRole.moderator)
     assert _role("alice") == "admin"
+
+
+def test_a_banned_admin_does_not_count_as_one_that_is_left(alice, bob):
+    _grant("alice", AdminRole.admin)
+    _grant("bob", AdminRole.admin)
+    with SessionLocal() as db:
+        db.get(User, bob[0]["id"]).banned = True
+        db.commit()
+
+    for change in (lambda: _revoke("alice"), lambda: _grant("alice", AdminRole.moderator)):
+        with pytest.raises(AdminAccountError, match="last admin"):
+            change()
+    _revoke("bob")
+    assert (_role("alice"), _role("bob")) == ("admin", None)
 
 
 def test_one_of_two_admins_can_be_revoked(alice, bob):
