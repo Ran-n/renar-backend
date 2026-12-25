@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 18:42:36.746321
++ Revised: 	2026/12/25 18:54:46.998967
 */
 
 //! Listening, and the chores beside it.
@@ -29,7 +29,7 @@ use crate::https::Guarded;
 
 /// How long requests may take to finish once the server is told to stop.
 const LAST_REQUESTS: Duration = Duration::from_secs(5);
-/// How long the database may take to say goodbye.
+/// How long the database may take for the last counts, and then to say goodbye.
 const LAST_QUERIES: Duration = Duration::from_secs(5);
 
 /// Who is at the other end of a connection.
@@ -141,7 +141,8 @@ async fn write_the_last(app: &App) {
     {
         tracing::error!("work left for after an answer didn't end in time, such as an e-mail");
     }
-    if !write_counts(app).await && !write_counts(app).await {
+    let counted = async { write_counts(app).await || write_counts(app).await };
+    if !matches!(tokio::time::timeout(LAST_QUERIES, counted).await, Ok(true)) {
         tracing::error!("the last calls couldn't be counted: they are lost");
     }
     if tokio::time::timeout(LAST_QUERIES, app.database.close())

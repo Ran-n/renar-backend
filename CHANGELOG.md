@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:53:03.080888
++ Revised: 	2026/12/25 18:54:56.362168
 -->
 
 # Changelog
@@ -46,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server has the commands `admin-unban`, `app-release-list`, `app-release-delete`, `badge-backfill`, `site-task`, `site-task-interval` and `tester-list`, with the arguments and words of the Python ones
 - `renar-server` does the periodic tasks, speaks HTTPS when `certs` has a certificate (and doesn't start with one it can't use), and does a command when its name comes first (`renar-server site-task title_gc off`)
 - The Rust server can ask GitHub and GitLab for the newest release and compares what they say; nothing uses it until it is decided how a compiled server is updated
+- `scripts/ci.sh` checks the Rust server against the recorded contract, every area at once in about a minute; `tests/contract/unported.json` lists what may still be missing, and a listed case that is right again fails the check
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
@@ -60,6 +61,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 - The Rust server doesn't keep a season's episodes in memory once they are in the database
 - What the Rust server lists of an app release can be read by its other parts, not only sent
+- `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
 
 ### Fixed
 - The recorded answer for the publisher's logo held a copy with Windows line endings; it now has the file as it is served

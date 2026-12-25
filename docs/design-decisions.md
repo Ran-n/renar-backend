@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/25 16:45:12.815862
++ Revised: 	2026/12/25 18:54:35.107933
 -->
 
 # Design decisions
@@ -5251,3 +5251,20 @@ own `Cargo.toml` and the database crate's `lib.rs`. So each area has its crate a
 four, with no routes in it. What several areas need is in `renar-api-titles` and `renar-api-shared`, written before the
 split. A route the order of the areas would hide is caught by a test (`every_route_can_be_reached`), not by whoever
 merges.
+
+### Each periodic task of the Rust server has a loop of its own (decided 2026-12-25)
+
+The Python server does the same with asyncio tasks. A shared queue would let a scan of every title, which takes hours
+when TMDB is slow, hold up the deletion of accounts, which the privacy policy promises. A run reads only numbers first
+and takes one title, account or export at a time in a transaction of its own, because production has about 150 MB free
+and other requests want the same rows. A failure or a panic ends the run, is written in `periodic_task_runs`, and the
+task tries again after its interval. At a stop the loops are dropped where they are, except for what changes the
+database and the disk together (an account with its pictures, an export with its file): that runs apart
+(`to_its_end`) and the server waits for it, up to 5 seconds.
+
+### The Rust server's commands are part of the server (decided 2026-12-25)
+
+`renar-server site-task …` instead of forty small programs: production then gets one file, and a command can't be of
+another version than the server beside it. A command never makes or changes tables, because an empty database there
+means a wrong address, and never writes in the daily log files, because two programs would both start a new one at
+midnight. It doesn't read `.env`; whoever starts it loads the server's environment.

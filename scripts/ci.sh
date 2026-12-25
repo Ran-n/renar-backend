@@ -2,12 +2,13 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/25 14:35:57.437272
+#+ Revised: 	2026/12/25 18:48:25.752341
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
 #
-#   scripts/ci.sh        lint, the Rust server's tests and the default test run, without the tests of single migrations
+#   scripts/ci.sh        lint, the Rust server's tests and the contract it must keep, and the default test run,
+#                        without the tests of single migrations
 #   scripts/ci.sh full   before a release: lint, every test under the 100% coverage gate, the timing tests alone,
 #                        then the security scan (needs the network)
 #
@@ -29,6 +30,12 @@ check() { # check <name> <command...>
     echo "== $name: $*"
     "$@" || { outcome=FAILED; failed=1; }
     results+=("$name: $outcome ($((SECONDS - started)) s)")
+}
+
+stop_if_failed() {
+    ((failed)) || return 0
+    printf '%s\n' "== results" "${results[@]}"
+    exit 1
 }
 
 uv sync --locked || exit 1
@@ -58,16 +65,15 @@ check format uv run --no-sync ruff format --check
 check lint uv run --no-sync ruff check
 check "size limits" uv run --no-sync pytest -q tests/test_code_limits.py
 check "Rust format" cargo fmt --manifest-path rust/Cargo.toml --all --check
-if ((failed)); then # seconds so far: the long run would only repeat the refusal
-    printf '%s\n' "== results" "${results[@]}"
-    exit 1
-fi
+stop_if_failed # seconds so far: the long run would only repeat the refusal
 check "Rust lint" cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
 check "Rust tests" cargo test --manifest-path rust/Cargo.toml --workspace --locked
-if ((failed)); then
-    printf '%s\n' "== results" "${results[@]}"
-    exit 1
-fi
+# The recorded contract, but for what tests/contract/unported.json lists.
+check "Rust contract server" cargo build --manifest-path rust/Cargo.toml -p renar-contract-server --locked
+stop_if_failed
+check "Rust contract" uv run --no-sync python rust/scripts/contract_check.py \
+    "${CARGO_TARGET_DIR:-rust/target}/debug/renar-contract-server"
+stop_if_failed
 if [[ "$mode" == quick ]]; then
     # -x: a broken push is refused at its first failure, with the test's name, not at the end of a long run.
     # --maxschedchunk: each worker otherwise takes hundreds of tests at once and finishes them before it stops.

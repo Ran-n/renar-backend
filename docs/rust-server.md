@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 18:07:28.258475
++ Revised: 	2026/12/25 18:54:55.800112
 -->
 
 # The Rust server
@@ -24,6 +24,7 @@ gets banned.
 | Social | `/users` (search, profiles, following, blocking, reports, their libraries), `/feed`, all of `/media/reviews`, `/comments`, `/notifications` and `/events`; badges are Statistics' |
 | The library | all of `/media` (entries, episodes, seasons, rewatches, watch dates and places, own pictures, ratings), `/lists`, `/upcoming` and `/diary`; `/media/reviews` is Social's |
 | Statistics | `GET /stats` and the ranking; all of `/badges`, `GET /users/{user_id}/badges`; all of `/premium`; the newest app release and its download; all of `/svc` |
+| Upkeep | no route: the periodic tasks, HTTPS, a clean stop, and [seven commands](#commands) |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -54,6 +55,7 @@ rust/
     │   ├── wikidata/        which film a book became
     │   ├── tvdb/            episodes TMDB doesn't have
     │   ├── mail/            e-mail, through Brevo
+    │   ├── forges/          the newest release of this server; nothing uses it yet
     │   └── turnstile/       the check that a person signs up
     ├── api/
     │   ├── shared/          a request's way in and out; reading and refusing it
@@ -67,7 +69,7 @@ rust/
     │   └── statistics/ transfers/ panel/    empty: see "What is left"
     ├── app/
     │   ├── server/          the program
-    │   └── upkeep/          empty: see "What is left"
+    │   └── upkeep/          the periodic tasks, and what the commands do
     └── tools/
         ├── contract-server/ the same server for `tests/contract/check.py`, with its test-only routes
         ├── fake-service/    a stand-in for an outside service, for a test
@@ -89,7 +91,40 @@ cargo run --bin renar-server -- --host 127.0.0.1 --port 8001
 Without options it listens on every interface, port 8000. It reads the
 [settings](environment-variables.md) from the environment only: a `.env` file
 is for whatever starts it to load. The log files, and relative paths in the
-settings, are in the folder it is started from. It speaks plain HTTP.
+settings, are in the folder it is started from.
+
+**HTTPS:** when that folder has `certs/certbot-config/live/api.renar.app/fullchain.pem` and `privkey.pem`, it speaks
+HTTPS only, TLS 1.2 or newer, on the same port; without them, plain HTTP. With files that don't make a certificate it
+doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+
+**Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
+table `periodic_task_runs` says how the last run of each went.
+
+**Stopping:** Ctrl+C or SIGTERM. Open `/events` streams end at once and the apps connect again; requests get 5 seconds;
+a task stops where it is, but an account or an export that is being deleted is deleted whole; then the last counts are
+written. Each of the four has 5 seconds, so it takes 20 at most.
+
+### Commands
+
+With the name of a command first, it does that instead of serving. It needs the server's environment and folder, and
+can run beside it:
+
+```bash
+renar-server site-task                      # every task: whether it is on, and how often
+renar-server site-task title_gc off
+renar-server site-task-interval title_gc 720
+renar-server admin-unban 203.0.113.9        # then restart the server, which remembers its bans
+renar-server badge-backfill [--user 7]
+renar-server app-release-list
+renar-server app-release-delete 12 [--yes]
+renar-server tester-list
+```
+
+They take and say what the Python ones do ([user guide](user-guide.md)). What was done goes to standard output, the
+rest to standard error; the exit code is 1 when it was refused and 2 when it was called wrongly. A command logs to the
+console only, because the daily files are the running server's.
+
+### At the start
 
 When it starts it looks at the database:
 
@@ -127,7 +162,17 @@ uv run python tests/contract/check.py http://127.0.0.1:8011 --area accounts
 curl -X POST http://127.0.0.1:8011/_contract/stop                   # ends it and drops its schema
 ```
 
-It logs `answering on http://…` when it is ready. It uses the tests' scratch
+All of it at once, each area on a server of its own (about a minute; `scripts/ci.sh` does it before every push):
+
+```bash
+cd rust && cargo build -p renar-contract-server && cd ..
+uv run python rust/scripts/contract_check.py rust/target/debug/renar-contract-server
+```
+
+What isn't ported yet is left out there by `tests/contract/unported.json`, and nowhere else. A case listed in it that
+answers as recorded is an error too, so whoever ports it takes it out.
+
+The contract server logs `answering on http://…` when it is ready. It uses the tests' scratch
 database (`RENAR_TEST_DATABASE_URL`, else `reska` on this PC) in a schema of its
 own, and refuses any other. [Why it is a program of its
 own](design-decisions.md#the-contract-server-is-a-program-of-its-own-decided-2026-12-25).
@@ -197,9 +242,20 @@ On purpose, and only where no client can depend on it:
 - Two changes of one colour map at the same moment both stay. The Python server
   can lose one.
 
+- The titles of a periodic task are read when their turn comes, not all at the start, and what TMDB says of them isn't
+  kept in memory. So a run needs little memory, however many titles there are.
+- A task that guesses a book's edition leaves an entry alone whose reader chose one meanwhile. The Python server
+  overwrites it.
+- Two runs that find the same new episode at the same moment tell of it once.
+- When whether a task is on can't be read, each task keeps its own last answer. The Python server keeps one for all.
+- An account that asked to be deleted, or never confirmed its address, is looked at again right before it goes: one
+  whose owner came back in that moment stays.
+- A caller that never finishes the handshake of HTTPS is dropped after a minute, and holds nobody up meanwhile.
+- `site-task` and the others don't read a `.env` file, as the server doesn't.
+
 ## What is left
 
-Six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
+Transfers, Panel, and the commands under [Upkeep](#upkeep). There were six areas, which six people can port at the same time: no file with code belongs to two of them. An area is a crate
 with its routes, one module of `rust/crates/platform/database/src/` for its SQL, and a file of its name in each of
 `app/server/tests/it/` and `platform/database/tests/it/`. All of that exists already, empty, and is named in the
 workspace, in the route list (`app/server/src/run.rs`) and in the database crate, so nobody has to edit those.
@@ -320,15 +376,32 @@ Ported. What other areas call:
 
 ### Upkeep
 
-- **What:** the periodic tasks, HTTPS, the commands (`uv run admin-grant` and the like), the key file, updates and
-  releases.
-- **Python:** `social/notifier.py`, `task_runs.py`, `books_periodic.py`, `catalog/title_gc.py`, `*_cli.py`,
-  `cli_support.py`, `update_check.py`, `self_update.py`, `release_*.py`, `backup_*.py`, `deploy_*.py`, `secret_key.py`,
-  `__main__.py`.
-- **Cases:** none, because the recorder runs no periodic task. The Python tests say what must hold.
-- **Uses:** `renar_api_titles` for refreshing titles, `Work::notify`, `Database::task_state` and `record_run`. It owns
-  `app/server` too, where the tasks start (`run.rs`). The commands that change accounts or decide on reports come after
-  Panel's modules for the same.
+Ported, but for what waits for Panel and for a decision. What others call or need to know:
 
-Not there yet: HTTPS, the admin panel with Cloudflare Access and the other
-periodic tasks.
+- **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
+  (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`. `remove_account` was taken from Panel as it is.
+- **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `app/upkeep/src/exports.rs`.
+  When exports keep something in memory about a job, that has to be forgotten there too.
+- **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
+- **A new command** needs an entry in `COMMANDS` (`app/upkeep/src/commands.rs`).
+
+Commands that wait for Panel's modules, because they change accounts or decide on reports:
+
+| Commands | Need |
+|---|---|
+| `admin-grant`, `admin-revoke`, `admin-list`, `admin-reset-totp` | roles and authenticators (`users/admin_accounts.py`) |
+| `user-create`, `user-password`, `user-edit`, `user-delete`, `user-cancel-deletion`, `user-reset-onboarding`, `user-list` | the panel's changes to accounts (`users/account_*.py`) |
+| `user-verify`, `user-unverify`, `user-verify-deny`, `user-premium`, `tester-add`, `tester-remove` | the same, with their notifications |
+| `user-ban`, `user-unban`, `user-review-whitelist`, `user-review-unwhitelist` | `moderation/account_moderation.py` |
+| `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss`, `decision-resend` | reports, decisions and their letters (`moderation/`) |
+| `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`, `invite-reset-uses`, `invite-delete` | `invite_codes.py` |
+| `site-setting`, `site-premium`, `legal-notices-send` | `site_settings_edit.py`, `switch_feature` of `users/premium.py`, `legal_notices.py` |
+
+These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
+(`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`). Deploying has to learn to send a built server
+instead of running `uv sync` and alembic there.
+
+How a compiled server is updated isn't decided. `self_update.py` fetches the source and restarts, which only works
+without a compiler in between. Until then the Rust server doesn't look for releases; `renar-outside-forges` can ask.
+
+Not there yet: the admin panel with Cloudflare Access, imports and exports.
