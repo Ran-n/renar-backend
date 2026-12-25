@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/25 18:51:57.481391
++ Revised: 	2026/12/25 18:52:19.802348
 -->
 
 # Changelog
@@ -42,6 +42,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server can end every open session of `/events` at once, so a stop doesn't wait for readers that never go
 - The Rust server's logging can leave out the daily files, for a command that runs beside the server
 - The Rust server's database layer deletes an account with everything of its, and leaves a placeholder where others answered a comment
+- The Rust server has the eleven periodic tasks, with the same intervals, order and run records as the Python server: new episodes, episode history, film dates, details, unmatched titles, editions, adaptations, and the clean-up of titles, exports and accounts
 
 ### Changed
 - The sign-up check's page (`/auth/turnstile-widget/{id}`) can be shown inside another page, which the Rust app needs; every other page still refuses it
