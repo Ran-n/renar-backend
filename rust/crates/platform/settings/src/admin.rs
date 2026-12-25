@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.799454
-+ Revised: 	2026/12/25 14:35:55.799454
++ Revised: 	2026/12/25 15:41:02.357529
 */
 
 //! The admin panel's settings.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -53,13 +54,21 @@ pub enum SealingKeyError {
     Length(PathBuf, usize),
 }
 
+impl SealingKeyError {
+    /// Whether there is no file at all, as before the first secret is sealed.
+    #[must_use]
+    pub fn is_missing(&self) -> bool {
+        matches!(self, Self::File(_, error) if error.kind() == io::ErrorKind::NotFound)
+    }
+}
+
 impl Admin {
     /// Reads the key that seals authenticator secrets.
     ///
     /// # Errors
     ///
-    /// When its file is missing or isn't one. A new key would open none of the secrets, so none
-    /// is made here.
+    /// When its file is missing or isn't one. A new key would open none of the secrets, so whether
+    /// one may be made is the caller's to decide.
     pub fn sealing_key(&self) -> Result<Vec<u8>, SealingKeyError> {
         let file = || self.key_file.clone();
         let key = fs::read(&self.key_file).map_err(|error| SealingKeyError::File(file(), error))?;
@@ -67,6 +76,28 @@ impl Admin {
             Ok(key)
         } else {
             Err(SealingKeyError::Length(file(), key.len()))
+        }
+    }
+
+    /// Makes the key and its file, which only the server's user may read. When another process
+    /// made one meanwhile, that one is given.
+    ///
+    /// # Errors
+    ///
+    /// When the file can't be written.
+    pub fn make_sealing_key(&self) -> Result<Vec<u8>, SealingKeyError> {
+        let key: [u8; SEALING_KEY_BYTES] = rand::random();
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let written = options
+            .open(&self.key_file)
+            .and_then(|mut file| file.write_all(&key));
+        match written {
+            Ok(()) => Ok(key.to_vec()),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => self.sealing_key(),
+            Err(error) => Err(SealingKeyError::File(self.key_file.clone(), error)),
         }
     }
 

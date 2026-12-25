@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.202183
-+ Revised: 	2026/12/25 14:35:51.202183
++ Revised: 	2026/12/25 15:41:00.602146
 */
 
 //! A request's way through the server, from the outside in:
@@ -17,7 +17,7 @@
 
 use std::net::SocketAddr;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -32,6 +32,7 @@ use crate::failure::Crashed;
 use crate::headers::protect;
 use crate::origin::foreign_origin;
 use crate::routes::{Found, Route, quoted};
+use crate::unread::read_to_the_end;
 use crate::{ApiError, App, Asked, Call, Routes, access, cors};
 
 /// The server: its parts and its routes.
@@ -54,7 +55,7 @@ impl Server {
             (parts.method, &parts.uri, parts.headers),
             socket,
         ));
-        let answered = self.shared(&asked, body).await;
+        let answered = self.shared(&asked, read_to_the_end(body)).await;
         let response = answered.unwrap_or_else(|Crashed| {
             let status = StatusCode::INTERNAL_SERVER_ERROR;
             plain(status, "text/plain; charset=utf-8", "Internal Server Error")
@@ -120,7 +121,8 @@ impl Server {
                     Call {
                         app: self.app.clone(),
                         asked,
-                        body,
+                        template: route.template,
+                        body: Mutex::new(body),
                         limit,
                     },
                 )

@@ -1,71 +1,224 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
-+ Created: 	2026/12/25 14:35:50.390644
-+ Revised: 	2026/12/25 14:35:50.390644
++ Created: 	2026/12/25 15:36:17.789531
++ Revised: 	2026/12/25 15:41:00.346979
 */
 
-//! The fields of a JSON body, checked one by one, with every problem told at once.
+//! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
+//! words are pydantic's, because the Python server's answers have them.
 
 use serde_json::{Map, Value};
 
-use crate::{ApiError, Problem};
+use crate::{ApiError, Problem, Rule};
 
-/// The members of a body being read.
+/// What a missing field's problem quotes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Quoted {
+    /// Everything given beside it.
+    Whole,
+    /// Nothing.
+    Nothing,
+}
+
+/// A field that says more by being null than by being left out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Given<T> {
+    /// It isn't there.
+    Absent,
+    /// It is null.
+    Null,
+    /// It has a value.
+    Value(T),
+}
+
+impl<T> Given<T> {
+    /// The value, if there is one.
+    pub fn value(self) -> Option<T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Absent | Self::Null => None,
+        }
+    }
+}
+
+/// The fields of one part of a request.
 pub struct Fields {
     members: Map<String, Value>,
+    /// `body`, `query`, `path`; none for something nested.
+    part: Option<&'static str>,
+    quoted: Quoted,
+    /// The whole was refused, so its fields say nothing.
+    is_refused: bool,
     problems: Vec<Problem>,
+    /// The names asked for that were there.
+    present: Vec<&'static str>,
+}
+
+fn not_an_object(input: &Value) -> Problem {
+    let msg = "Input should be a valid dictionary or object to extract fields from";
+    Problem::new("model_attributes_type", msg, input.clone())
+}
+
+fn missing(input: Value) -> Problem {
+    Problem::new("missing", "Field required", input)
 }
 
 impl Fields {
-    /// The members of a body.
-    ///
-    /// # Errors
-    ///
-    /// When it isn't an object.
-    pub fn of(body: Value) -> Result<Self, ApiError> {
-        match body {
-            Value::Object(members) => Ok(Self {
-                members,
-                problems: Vec::new(),
-            }),
-            other => {
-                let msg = "Input should be a valid dictionary or object to extract fields from";
-                Err(Problem::new("model_attributes_type", msg, other).into())
-            }
+    fn new(part: Option<&'static str>, members: Map<String, Value>, quoted: Quoted) -> Self {
+        Self {
+            members,
+            part,
+            quoted,
+            is_refused: false,
+            problems: Vec::new(),
+            present: Vec::new(),
         }
     }
 
-    /// A text of at most `longest` characters that must be there. An empty one stands in for one
-    /// with a problem, until [`Fields::finish`].
-    pub fn text(&mut self, name: &'static str, longest: usize) -> String {
-        let problem = match self.members.get(name) {
-            None => {
-                let whole = Value::Object(self.members.clone());
-                Problem::new("missing", "Field required", whole)
-            }
-            Some(Value::String(text)) if text.chars().count() <= longest => return text.clone(),
-            Some(long @ Value::String(_)) => {
-                let msg = format!("String should have at most {longest} characters");
-                Problem::new("string_too_long", msg, long.clone()).with("max_length", longest)
-            }
-            Some(other) => Problem::new(
-                "string_type",
-                "Input should be a valid string",
-                other.clone(),
-            ),
+    /// Fields that came as texts, in the query, the path or a form.
+    pub(crate) fn of_texts(
+        part: &'static str,
+        texts: impl IntoIterator<Item = (String, String)>,
+    ) -> Self {
+        let members = texts
+            .into_iter()
+            .map(|(name, text)| (name, Value::String(text)))
+            .collect();
+        Self::new(Some(part), members, Quoted::Nothing)
+    }
+
+    /// The fields of a JSON body, `None` when there was no body. A body that isn't an object is a
+    /// problem already.
+    pub(crate) fn of_body(body: Option<Value>) -> Self {
+        let (members, problem) = match body {
+            Some(Value::Object(members)) => (members, None),
+            Some(other) => (Map::new(), Some(not_an_object(&other))),
+            None => (Map::new(), Some(missing(Value::Null))),
         };
-        self.problems.push(problem.at(name));
-        String::new()
+        let mut fields = Self::new(Some("body"), members, Quoted::Whole);
+        fields.is_refused = problem.is_some();
+        fields.problems.extend(problem);
+        fields
+    }
+
+    /// The names asked for so far that were there.
+    #[must_use]
+    pub fn present(&self) -> &[&'static str] {
+        &self.present
+    }
+
+    fn note(&mut self, name: &'static str, problems: Vec<Problem>) {
+        let placed = problems.into_iter().map(|problem| problem.under(name));
+        self.problems.extend(placed);
+    }
+
+    fn read<R: Rule>(&mut self, name: &'static str, rule: &R) -> Option<R::Out> {
+        let read = rule.read(self.members.get(name)?);
+        self.present.push(name);
+        Some(read.unwrap_or_else(|problems| {
+            self.note(name, problems);
+            R::Out::default()
+        }))
+    }
+
+    /// A field that must be there. When it isn't, or can't be used, an empty value stands in for
+    /// it until [`Fields::finish`].
+    pub fn required<R: Rule>(&mut self, name: &'static str, rule: &R) -> R::Out {
+        if let Some(value) = self.read(name, rule) {
+            return value;
+        }
+        if !self.is_refused {
+            let input = match self.quoted {
+                Quoted::Whole => Value::Object(self.members.clone()),
+                Quoted::Nothing => Value::Null,
+            };
+            self.note(name, vec![missing(input)]);
+        }
+        R::Out::default()
+    }
+
+    /// A field that may be left out, but not null.
+    pub fn or<R: Rule>(&mut self, name: &'static str, rule: &R, otherwise: R::Out) -> R::Out {
+        self.read(name, rule).unwrap_or(otherwise)
+    }
+
+    /// A field that may be left out or null, which mean different things.
+    pub fn given<R: Rule>(&mut self, name: &'static str, rule: &R) -> Given<R::Out> {
+        match self.members.get(name) {
+            None => Given::Absent,
+            Some(Value::Null) => {
+                self.present.push(name);
+                Given::Null
+            }
+            Some(_) => self.read(name, rule).map_or(Given::Absent, Given::Value),
+        }
+    }
+
+    /// A field that may be left out or null, which mean the same.
+    pub fn optional<R: Rule>(&mut self, name: &'static str, rule: &R) -> Option<R::Out> {
+        self.given(name, rule).value()
+    }
+
+    /// Notes a problem of the fields together.
+    pub fn refuse(&mut self, reason: &str) {
+        let whole = Value::Object(self.members.clone());
+        self.problems.push(Problem::refused(reason, whole));
+    }
+
+    /// Whether every field read so far can be used. A rule about several together is only asked
+    /// then.
+    #[must_use]
+    pub const fn is_sound(&self) -> bool {
+        self.problems.is_empty()
+    }
+
+    fn placed(self) -> Vec<Problem> {
+        let part = self.part;
+        let place = |problem: Problem| match part {
+            Some(part) => problem.under(part),
+            None => problem,
+        };
+        self.problems.into_iter().map(place).collect()
     }
 
     /// # Errors
     ///
     /// Every problem found on the way.
     pub fn finish(self) -> Result<(), ApiError> {
-        if self.problems.is_empty() {
+        Self::finish_all([self])
+    }
+
+    /// Ends the reading of several parts of a request: path, query and body, in this order.
+    ///
+    /// # Errors
+    ///
+    /// Every problem found on the way.
+    pub fn finish_all<const PARTS: usize>(parts: [Self; PARTS]) -> Result<(), ApiError> {
+        let problems: Vec<Problem> = parts.into_iter().flat_map(Self::placed).collect();
+        if problems.is_empty() {
             Ok(())
         } else {
-            Err(ApiError::Invalid(self.problems))
+            Err(ApiError::Invalid(problems))
+        }
+    }
+}
+
+/// An object inside another, read by a function.
+pub struct Nested<T>(pub fn(&mut Fields) -> T);
+
+impl<T: Default> Rule for Nested<T> {
+    type Out = T;
+
+    fn read(&self, given: &Value) -> Result<T, Vec<Problem>> {
+        let Value::Object(members) = given else {
+            return Err(vec![not_an_object(given)]);
+        };
+        let mut fields = Fields::new(None, members.clone(), Quoted::Whole);
+        let value = (self.0)(&mut fields);
+        if fields.is_sound() {
+            Ok(value)
+        } else {
+            Err(fields.placed())
         }
     }
 }

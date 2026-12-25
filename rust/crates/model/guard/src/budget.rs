@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.195090
-+ Revised: 	2026/12/25 14:35:53.195090
++ Revised: 	2026/12/25 15:41:01.802629
 */
 
 //! How many wrong passwords and codes a name gets.
@@ -29,6 +29,8 @@ pub enum Subject {
     Login(i32),
     /// An account's authenticator codes, wherever they are asked for.
     AuthenticatorCode(i32),
+    /// An account's password, asked again of whoever is signed in to it.
+    PasswordAgain(i32),
 }
 
 impl Subject {
@@ -89,7 +91,11 @@ impl Budgets {
         } = &mut *failures;
         let here = from_address.within((subject.clone(), ip.to_owned()), window, now);
         let anywhere = from_anywhere.within(subject.clone(), window, now);
-        let everywhere = matches!(subject, Subject::AuthenticatorCode(_))
+        let is_signed_in = matches!(
+            subject,
+            Subject::AuthenticatorCode(_) | Subject::PasswordAgain(_)
+        );
+        let everywhere = is_signed_in
             .then(|| spent(anywhere, limits.login_backoff_account_threshold))
             .flatten();
         if let Some(first) = spent(here, limits.login_backoff_threshold).or(everywhere) {

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 14:35:57.178035
-Revised: 2026/12/25 14:42:39.758927
+Revised: 2026/12/25 15:41:02.484666
 
 Writes contract/vectors: values made by the Python server's code, which the Rust crates' tests must accept and
 make again. ``uv run python rust/scripts/vectors.py``.
@@ -15,8 +15,10 @@ import sys
 import tempfile
 from pathlib import Path
 
+import address_vectors
 import bcrypt
 import blake3
+import field_vectors
 import jwt
 import settings_vectors
 from throwaway import RUST, SIGNING_VALUE, python_env
@@ -152,11 +154,14 @@ def _names() -> dict:
         "한글", "日本", "e\u0301", "é", "", "\u200b", "l1I|", "ǆ", "\x1fname\x1c", "ⅷ",
     ]  # fmt: skip
     emails = [" A@Example.COM\t", "ΣΑΣ@example.com", "\x1cİ@example.com\x85", "a b@example.com"]
+    emails += ["ΑΣ.Σ@example.com", "ΑΣ", "Σ", "ΑΣ\u0301 Β", "Α\u0301Σ-Σ", "ΑΣΑ", "\u2003a\u3000", "\u200bA"]
     return {
         "keys": {name: username_key(name) for name in names},
         "key_digests": _digests(username_key),
         "key_digests_between_letters": _digests(lambda char: username_key(f"a{char}b")),
         "emails": {email: normalize_email(email) for email in emails},
+        "addresses": address_vectors.addresses(),
+        "problems": address_vectors.names(),
         "email_digests": _digests(lambda char: normalize_email(f"A{char}")),
         "block": _BLOCK,
     }
@@ -199,6 +204,7 @@ def main() -> None:
         _write("names", _names())
         _write("secrets", _secrets())
         _write("settings", settings_vectors.cases())
+        _write("fields", field_vectors.cases())
 
 
 if __name__ == "__main__":

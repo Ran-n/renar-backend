@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 14:35:49.131353
++ Revised: 	2026/12/25 15:40:59.656069
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -10,14 +10,18 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use renar_api_shared::{ApiError, App};
-use renar_model_auth::{check_decoy, normalize_email, password_fits, username_key};
+use renar_api_shared::{ApiError, App, Text, aside};
+use renar_model_auth::{BCRYPT_MAX_BYTES, normalize_email, password_fits, username_key};
 use renar_model_guard::Subject;
 use renar_platform_database::{Account, Failure, Work};
 
 pub const TOO_MANY: &str = "Too many failed sign-in attempts. Please try again later.";
 pub const BANNED: &str = "This account has been banned";
 const WRONG: &str = "Incorrect username or password";
+/// The fewest characters of a new password.
+const SHORTEST: usize = 8;
+/// The most characters of a new password.
+const LONGEST: usize = 128;
 /// How long a wrong answer waits once a name had too many of them, from wherever.
 const PENALTY: Duration = Duration::from_secs(1);
 
@@ -29,6 +33,18 @@ pub struct Typed {
     pub password: String,
     /// The caller's address.
     pub ip: String,
+}
+
+fn fits_the_hash(password: &str) -> Result<(), String> {
+    if password.len() > BCRYPT_MAX_BYTES {
+        return Err(format!("Password must be at most {BCRYPT_MAX_BYTES} bytes"));
+    }
+    Ok(())
+}
+
+/// What a new password may be.
+pub fn new_password() -> Text {
+    Text::any().long(SHORTEST, LONGEST).then(fits_the_hash)
 }
 
 /// The address wins: an old account may have someone else's address as its name, and must not
@@ -46,19 +62,32 @@ async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
 
 /// Checks a password away from the threads that answer requests. Without an account a hash is
 /// checked all the same, so the time it takes doesn't tell which accounts exist.
-async fn fits(account: Option<&Account>, password: String) -> Result<bool, ApiError> {
-    let hash = account.map(|account| account.password_hash.clone());
+async fn fits(app: &App, account: Option<&Account>, password: String) -> Result<bool, ApiError> {
+    let (app, hash) = (
+        app.clone(),
+        account.map(|account| account.password_hash.clone()),
+    );
     let check = move || {
         hash.map_or_else(
             || {
-                check_decoy(&password);
+                app.hasher.check_decoy(&password);
                 false
             },
             |hash| password_fits(&password, &hash),
         )
     };
-    let checked = tokio::task::spawn_blocking(check).await;
-    checked.map_err(|error| ApiError::Crash(format!("the password check ended early: {error}")))
+    aside(check).await
+}
+
+/// The hash of a new password, made away from the threads that answer requests.
+///
+/// # Errors
+///
+/// When it is longer than any that was let through, which is a bug.
+pub async fn hashed(app: &App, password: String) -> Result<String, ApiError> {
+    let app = app.clone();
+    let hash = aside(move || app.hasher.hash(&password)).await?;
+    hash.map_err(|error| ApiError::Crash(error.to_string()))
 }
 
 /// Makes a wrong answer wait once its subject had too many. The wait depends only on what was
@@ -103,7 +132,7 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
         tracing::warn!("a sign-in from {ip} is refused, too many failed: {login:?}");
         account = None;
     }
-    let is_right = fits(account.as_ref(), password).await?;
+    let is_right = fits(app, account.as_ref(), password).await?;
     let Some(account) = account.filter(|_| is_right) else {
         slow_down(app, &login.unwrap_or(typed)).await;
         return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, WRONG));
@@ -114,6 +143,28 @@ pub async fn authenticate(app: &App, typed: Typed) -> Result<Account, ApiError> 
         return Err(ApiError::Refused(StatusCode::FORBIDDEN, BANNED));
     }
     Ok(account)
+}
+
+/// Asks someone who is signed in for the password again: a stolen token must not give endless
+/// guesses at it. Its budget isn't the sign-in's, which anybody can use up to keep the owner from
+/// changing the password. `refused` is what a wrong one is answered with.
+///
+/// # Errors
+///
+/// When it is wrong, or the budget is spent.
+pub async fn prove_password(
+    app: &App,
+    account: &Account,
+    (password, ip): (String, &str),
+    refused: StatusCode,
+) -> Result<(), ApiError> {
+    let subject = Subject::PasswordAgain(account.id);
+    reserve(app, &subject, ip).map_err(|wait| ApiError::Throttled(TOO_MANY, wait))?;
+    if !fits(app, Some(account), password).await? {
+        return Err(ApiError::Refused(refused, "Current password is incorrect"));
+    }
+    app.budgets.clear(&subject, ip);
+    Ok(())
 }
 
 /// Counts a try, or gives the seconds to wait. With the guard off nothing is counted.

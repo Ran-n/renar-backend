@@ -1,26 +1,25 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.833041
-+ Revised: 	2026/12/25 14:35:52.833041
++ Revised: 	2026/12/25 15:41:01.614712
 */
 
 use std::collections::BTreeMap;
 
-use renar_model_auth::{normalize_email, username_key};
+use renar_model_auth::{NameProblem, normalize_email, read_address, username_key};
 use serde::Deserialize;
 
 use crate::vectors;
 
 const NAMES: &str = include_str!("../../../../../contract/vectors/names.json");
 
-/// Capitals of Unicode 17, which this Rust has a small letter for and the recording Python
-/// doesn't know at all. No address holds one: signing up refuses unassigned characters.
-const NEW_CAPITALS: [std::ops::RangeInclusive<char>; 4] = [
-    '\u{A7CE}'..='\u{A7CE}',
-    '\u{A7D2}'..='\u{A7D2}',
-    '\u{A7D4}'..='\u{A7D4}',
-    '\u{16EA0}'..='\u{16EB8}',
-];
+/// What Python made of one text typed as an address.
+#[derive(Deserialize)]
+struct Address {
+    typed: String,
+    stored: Option<String>,
+    reason: Option<String>,
+}
 
 #[derive(Deserialize)]
 struct Recorded {
@@ -28,6 +27,8 @@ struct Recorded {
     key_digests: Vec<String>,
     key_digests_between_letters: Vec<String>,
     emails: BTreeMap<String, String>,
+    addresses: Vec<Address>,
+    problems: BTreeMap<String, Option<String>>,
     email_digests: Vec<String>,
     block: usize,
 }
@@ -75,15 +76,47 @@ fn every_character_of_unicode_is_folded_the_same() {
         first_difference(&recorded.key_digests_between_letters, block, between),
         None
     );
-    let email = |char| {
-        let address = format!("A{char}");
-        if NEW_CAPITALS.iter().any(|range| range.contains(&char)) {
-            return address.replace('A', "a");
-        }
-        normalize_email(&address)
-    };
+    let email = |char| normalize_email(&format!("A{char}"));
     assert_eq!(
         first_difference(&recorded.email_digests, block, email),
         None
     );
+}
+
+/// A refusal of an encoded name that can't be decoded, without which letter was wrong: only
+/// Python's library tells.
+fn without_letter(reason: &str) -> String {
+    let start = reason
+        .split_once("not valid IDNA (")
+        .map(|(start, _)| start);
+    start.unwrap_or(reason).to_owned()
+}
+
+#[test]
+fn the_same_texts_are_addresses_and_the_others_are_refused_in_the_same_words() {
+    let recorded: Recorded = vectors(NAMES);
+    let differences: Vec<String> = recorded
+        .addresses
+        .into_iter()
+        .filter_map(|address| {
+            let Address {
+                typed,
+                stored,
+                reason,
+            } = address;
+            let python = stored.ok_or_else(|| without_letter(&reason.unwrap_or_default()));
+            let rust = read_address(&typed).map_err(|problem| without_letter(&problem.0));
+            (python != rust).then(|| format!("{typed:?}: {python:?}, here {rust:?}"))
+        })
+        .collect();
+    assert!(differences.is_empty(), "{differences:#?}");
+}
+
+#[test]
+fn the_same_new_names_are_refused() {
+    let recorded: Recorded = vectors(NAMES);
+    for (name, problem) in recorded.problems {
+        let here = NameProblem::of(&name).map(|problem| problem.to_string());
+        assert_eq!(here, problem, "{name:?}");
+    }
 }

@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.478897
-+ Revised: 	2026/12/25 14:35:53.478897
++ Revised: 	2026/12/25 15:41:01.859630
 */
 
 //! The guard's numbers, which an admin can change while the server runs.
 
 use chrono::TimeDelta;
+use serde::Deserialize;
 
 /// Every ceiling the guard keeps. The names are those of the `site_settings` columns.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Limits {
     /// Requests a minute from one address before it is told to wait.
     pub rate_limit_per_minute: i32,

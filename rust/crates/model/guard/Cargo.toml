@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:53.053191
-#+ Revised: 	2026/12/25 14:35:53.053191
+#+ Revised: 	2026/12/25 15:41:01.731890
 # ------------------------------------------------------------------------------
 
 [package]
@@ -16,6 +16,7 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 renar-model-auth.workspace = true
+serde.workspace = true
 
 [lints]
 workspace = true

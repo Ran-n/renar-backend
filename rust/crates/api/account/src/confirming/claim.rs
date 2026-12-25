@@ -1,0 +1,122 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 15:36:20.314536
++ Revised: 	2026/12/25 15:41:02.849255
+*/
+
+//! What a right code does.
+
+use axum::http::StatusCode;
+use chrono::Utc;
+use renar_api_shared::{ApiError, App, aside};
+use renar_model_auth::password_fits;
+use renar_platform_database::{Account, EMAIL_INDEXES, Work};
+
+use super::{Purpose, mail_code};
+
+/// Guesses at one code. After them it is spent, however long it was good for.
+const MOST_GUESSES: i32 = 8;
+
+const fn refused(reason: &'static str) -> ApiError {
+    ApiError::Refused(StatusCode::BAD_REQUEST, reason)
+}
+
+/// Uses up the account's newest code, if `code` is it, and gives its purpose. The code's row stays
+/// locked while the guess is checked, so guesses sent at once each count.
+async fn claim(
+    work: &mut Work,
+    id: i32,
+    code: String,
+) -> Result<Result<String, ApiError>, ApiError> {
+    let Some(mailed) = work.lock_newest_code(id).await? else {
+        return Ok(Err(refused("No confirmation is pending")));
+    };
+    if mailed.expires_at < Utc::now() {
+        return Ok(Err(refused("Code has expired — request a new one")));
+    }
+    if mailed.attempts >= MOST_GUESSES {
+        work.use_code(mailed.id).await?;
+        return Ok(Err(refused("Too many attempts — request a new code")));
+    }
+    let hash = mailed.code_hash;
+    if !aside(move || password_fits(&code, &hash)).await? {
+        work.count_wrong_code(mailed.id).await?;
+        return Ok(Err(refused("Incorrect code")));
+    }
+    work.use_code(mailed.id).await?;
+    Ok(Ok(mailed.purpose))
+}
+
+/// Takes a code and does what it was mailed for. Gives how far the confirmation is.
+///
+/// # Errors
+///
+/// When the code isn't good, or the new address was taken meanwhile.
+pub async fn confirm_code(
+    app: &App,
+    account: &Account,
+    code: String,
+) -> Result<&'static str, ApiError> {
+    let id = account.id;
+    let mut work = app.database.begin().await?;
+    let purpose = match claim(&mut work, id, code).await? {
+        Ok(purpose) => purpose,
+        Err(refusal) => {
+            // The guess stays counted.
+            work.commit().await?;
+            return Err(refusal);
+        }
+    };
+    match Purpose::named(&purpose) {
+        Some(Purpose::Register) => {
+            work.confirm_email(id).await?;
+            finish(work, id).await
+        }
+        Some(Purpose::ChangeAuthorize) => {
+            // The present address agreed. The new one must still prove itself.
+            let to = account.pending_email.clone().unwrap_or_default();
+            mail_code(app, work, (id, to), Purpose::ChangeConfirm).await?;
+            Ok("change_pending_new_email")
+        }
+        Some(Purpose::ChangeConfirm) => move_address(app, work, id).await,
+        None => {
+            tracing::error!("a code of account {id} has the unknown purpose {purpose:?}");
+            Err(refused("Unknown confirmation purpose"))
+        }
+    }
+}
+
+async fn finish(mut work: Work, id: i32) -> Result<&'static str, ApiError> {
+    if work.claim_tester_perks(id).await? {
+        tracing::info!("account {id} got the tester's perks");
+    }
+    work.commit().await?;
+    Ok("confirmed")
+}
+
+/// Swaps the new address in. If another account took it meanwhile, the change can never end, so it
+/// is called off rather than left to fail with every code.
+async fn move_address(app: &App, mut work: Work, id: i32) -> Result<&'static str, ApiError> {
+    match work.finish_email_change(id).await {
+        Ok(()) => finish(work, id).await,
+        Err(failure) if failure.is_duplicate_of(EMAIL_INDEXES) => {
+            drop(work);
+            let mut work = app.database.begin().await?;
+            cancel_change(&mut work, id).await?;
+            work.commit().await?;
+            let taken = "Email already taken";
+            Err(ApiError::Refused(StatusCode::CONFLICT, taken))
+        }
+        Err(failure) => Err(failure.into()),
+    }
+}
+
+/// Forgets the address an account was moving to, and the codes that could have ended the move.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn cancel_change(work: &mut Work, id: i32) -> Result<(), ApiError> {
+    work.set_pending_email(id, None).await?;
+    Ok(work.void_codes(id, &Purpose::CHANGE).await?)
+}

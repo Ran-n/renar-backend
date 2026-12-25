@@ -1,16 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.253445
-+ Revised: 	2026/12/25 14:35:49.253445
++ Revised: 	2026/12/25 15:40:59.782997
 */
 
 //! `POST /auth/login`: the password step.
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use renar_api_shared::{Answer, ApiError, App, Call, Problem, json};
+use renar_api_shared::{Answer, ApiError, App, Call, Text, json};
 use renar_model_auth::{Challenge, Stage, access_token, fingerprint, issue_challenge};
-use renar_platform_database::{Account, Work};
+use renar_platform_database::Account;
 use serde::Serialize;
 
 use crate::credentials::{BANNED, Typed, authenticate};
@@ -18,10 +18,23 @@ use crate::credentials::{BANNED, Typed, authenticate};
 /// What the client must send as `grant_type` when it sends one.
 const GRANT: &str = "password";
 
-#[derive(Serialize)]
-struct Token {
+/// The token of a session, as every route that begins one gives it.
+#[derive(Debug, Serialize)]
+pub struct Token {
     access_token: String,
     token_type: &'static str,
+}
+
+impl Token {
+    /// One for this account, good from now on.
+    pub fn new(app: &App, id: i32) -> Self {
+        let minutes = app.settings.access_token_expire_minutes;
+        let key = app.settings.secret_key.expose();
+        Self {
+            access_token: access_token(id, key, (Utc::now(), minutes)),
+            token_type: "bearer",
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -34,12 +47,12 @@ struct StepMissing {
 /// that must have one, gets a challenge for the step that is missing.
 pub async fn login(mut call: Call) -> Answer {
     let mut form = call.form().await?;
-    if let Some(grant) = form.optional("grant_type").filter(|grant| *grant != GRANT) {
-        let msg = "String should match pattern '^password$'";
-        let problem = Problem::new("string_pattern_mismatch", msg, grant.into());
-        form.refuse(problem.at("grant_type").with("pattern", "^password$"));
-    }
-    let (name, password) = (form.required("username"), form.required("password"));
+    form.optional(
+        "grant_type",
+        &Text::any().like("^password$", |grant| grant == GRANT),
+    );
+    let name = form.required("username", &Text::any());
+    let password = form.required("password", &Text::any());
     form.finish()?;
     let ip = call.app.client_ip(&call.asked);
     let account = authenticate(&call.app, Typed { name, password, ip }).await?;
@@ -53,7 +66,7 @@ pub async fn login(mut call: Call) -> Answer {
         tracing::warn!("account {id} has a role and must set up an authenticator to sign in");
         return missing(&call.app, &account, Stage::Enrol);
     }
-    finish(&call.app, call.app.database.begin().await?, id).await
+    json(StatusCode::OK, &finish(&call.app, id).await?)
 }
 
 fn missing(app: &App, account: &Account, stage: Stage) -> Answer {
@@ -101,19 +114,9 @@ pub fn may_sign_in(app: &App, account: &Account) -> Result<(), ApiError> {
 /// # Errors
 ///
 /// When the database fails.
-pub async fn finish(app: &App, mut work: Work, id: i32) -> Answer {
+pub async fn finish(app: &App, id: i32) -> Result<Token, ApiError> {
+    let mut work = app.database.begin().await?;
     work.record_login(id, Utc::now()).await?;
     work.commit().await?;
-    let (key, minutes) = (
-        &app.settings.secret_key,
-        app.settings.access_token_expire_minutes,
-    );
-    let access_token = access_token(id, key.expose(), (Utc::now(), minutes));
-    json(
-        StatusCode::OK,
-        &Token {
-            access_token,
-            token_type: "bearer",
-        },
-    )
+    Ok(Token::new(app, id))
 }

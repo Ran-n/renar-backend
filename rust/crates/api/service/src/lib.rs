@@ -1,10 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.503583
-+ Revised: 	2026/12/25 14:35:49.503583
++ Revised: 	2026/12/25 15:40:59.965542
 */
 
 //! The routes that say the server is there: its root, its health and its pictures.
+
+mod images;
+
+pub use images::images;
 
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 use axum::http::{Method, StatusCode};

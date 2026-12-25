@@ -5,9 +5,9 @@
   },
   "response": {
     "binary": {
-      "blake3": "7882be44f81687cb4dfce64cece1971b57a20abfccbf2dfd525addc1f3440559",
+      "blake3": "b3f8fe54797789c8e5057ea1e8b459537d0143c5e5118ed09fae1890fd013341",
       "empty": false,
-      "length": 2672,
+      "length": 2620,
       "starts": "3c73766720786d6c"
     },
     "headers": {

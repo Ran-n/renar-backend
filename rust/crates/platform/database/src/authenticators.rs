@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.208798
-+ Revised: 	2026/12/25 14:35:54.208798
++ Revised: 	2026/12/25 15:41:02.057175
 */
 
 //! The authenticators of accounts and their recovery codes.
@@ -65,13 +65,6 @@ impl Work {
         if spend.execute(&mut *self.0).await?.rows_affected() != 1 {
             return Ok(None);
         }
-        let left = "SELECT count(*) FROM authenticator_recovery_codes
-            WHERE user_id = $1 AND used_at IS NULL";
-        Ok(Some(
-            sqlx::query_scalar(left)
-                .bind(user_id)
-                .fetch_one(&mut *self.0)
-                .await?,
-        ))
+        self.recovery_codes_left(user_id).await.map(Some)
     }
 }

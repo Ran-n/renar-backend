@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/25 14:35:51.944556
++ Revised: 	2026/12/25 15:41:01.153522
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use renar_api_shared::{App, Outside};
 use renar_platform_settings::{Env, Settings};
-use renar_server::{listen, prepare, serve};
+use renar_server::{listen, prepare, prepare_with, serve};
 use renar_test_database::TestSchema;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -73,9 +74,14 @@ impl Answer {
     }
 }
 
-impl Running {
-    /// A server on a database with the recorded accounts, after `first` was run there.
-    pub async fn new(first: &str, more: &[(&str, &str)]) -> Self {
+/// A database with the recorded accounts, and a folder with the key, before a server has them.
+struct Ground {
+    schema: TestSchema,
+    folder: PathBuf,
+}
+
+impl Ground {
+    async fn new(first: &str) -> Self {
         let schema = TestSchema::new().await;
         let folder = std::env::temp_dir().join(schema.name());
         std::fs::create_dir_all(&folder).expect("a folder");
@@ -93,9 +99,26 @@ impl Running {
             ))
             .await;
         schema.run(first).await;
-        let app = prepare(settings(&schema, &folder, more))
-            .await
-            .expect("it starts");
+        Self { schema, folder }
+    }
+}
+
+impl Running {
+    /// A server on a database with the recorded accounts, after `first` was run there.
+    pub async fn new(first: &str, more: &[(&str, &str)]) -> Self {
+        let ground = Ground::new(first).await;
+        let app = prepare(settings(&ground.schema, &ground.folder, more)).await;
+        Self::on(ground, app.expect("it starts")).await
+    }
+
+    /// The same with other services outside it.
+    pub async fn beside(outside: Outside, first: &str) -> Self {
+        let ground = Ground::new(first).await;
+        let app = prepare_with(settings(&ground.schema, &ground.folder, &[]), outside).await;
+        Self::on(ground, app.expect("it starts")).await
+    }
+
+    async fn on(ground: Ground, app: App) -> Self {
         let port = listen((Ipv4Addr::LOCALHOST, 0).into())
             .await
             .expect("a free port");
@@ -103,11 +126,11 @@ impl Running {
         let (stop, stopped) = oneshot::channel();
         let serving = tokio::spawn(serve(app, port, async { drop(stopped.await) }));
         Self {
-            schema,
+            schema: ground.schema,
             address,
             stop,
             serving,
-            folder,
+            folder: ground.folder,
         }
     }
 
@@ -124,6 +147,21 @@ impl Running {
             .await
             .expect("an answer in time");
         Answer::read(&answer.expect("an answer"))
+    }
+
+    /// Asks in the usual way: a method and a path, a token or none, a JSON body or none.
+    pub async fn ask(&self, call: &str, token: &str, body: &str) -> Answer {
+        let length = body.len();
+        let token = if token.is_empty() {
+            String::new()
+        } else {
+            format!("Authorization: Bearer {token}\r\n")
+        };
+        let request = format!(
+            "{call} HTTP/1.1\r\nHost: renar.test\r\nConnection: close\r\n{token}\
+             Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+        );
+        self.send(request.as_bytes()).await
     }
 
     /// Stops it and gives back the schema, with everything it wrote.

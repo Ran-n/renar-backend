@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.442386
-+ Revised: 	2026/12/25 14:35:54.442386
++ Revised: 	2026/12/25 15:41:02.115129
 */
 
 //! Errors of the database, told apart by what a client is answered and safe to log.
@@ -35,9 +35,19 @@ pub enum Kind {
 pub struct Failure {
     kind: Kind,
     summary: String,
+    /// The unique index a value was already in.
+    duplicate_of: Option<String>,
 }
 
 impl Failure {
+    /// Whether it failed because one of these unique indexes has the value already.
+    #[must_use]
+    pub fn is_duplicate_of(&self, indexes: &[&str]) -> bool {
+        self.duplicate_of
+            .as_deref()
+            .is_some_and(|index| indexes.contains(&index))
+    }
+
     /// What went wrong.
     #[must_use]
     pub const fn kind(&self) -> Kind {
@@ -71,47 +81,47 @@ fn kind_of(code: &str, message: &str) -> Kind {
     }
 }
 
+/// The unique index that refused a value, if one did.
+fn duplicate_of(error: &sqlx::Error) -> Option<String> {
+    let refused = error.as_database_error()?;
+    let index = refused
+        .constraint()
+        .filter(|_| refused.is_unique_violation());
+    index.map(str::to_owned)
+}
+
+/// The kind of a failure, its SQLSTATE and what may be told of it.
+fn read(error: &sqlx::Error) -> (Kind, String, String) {
+    let told = |kind, text: String| (kind, "none".to_owned(), text);
+    match error {
+        sqlx::Error::Database(refused) => {
+            let (code, message) = (refused.code().unwrap_or_default(), refused.message());
+            (
+                kind_of(&code, message),
+                code.into_owned(),
+                message.to_owned(),
+            )
+        }
+        sqlx::Error::Io(lost) => told(Kind::Disconnected, lost.to_string()),
+        // The value itself may be in the text of these.
+        sqlx::Error::ColumnDecode { index, .. } => {
+            told(Kind::Other, format!("column {index} can't be read"))
+        }
+        sqlx::Error::Encode(_) => told(Kind::Unstorable, "a value can't be sent".to_owned()),
+        sqlx::Error::Decode(_) => told(Kind::Other, "a value can't be read".to_owned()),
+        other => told(Kind::Other, other.to_string()),
+    }
+}
+
 impl From<sqlx::Error> for Failure {
     fn from(error: sqlx::Error) -> Self {
-        let (kind, code, message) = match &error {
-            sqlx::Error::Database(refused) => {
-                let code = refused.code().unwrap_or_default().into_owned();
-                (
-                    kind_of(&code, refused.message()),
-                    code,
-                    refused.message().to_owned(),
-                )
-            }
-            sqlx::Error::Io(lost) => (Kind::Disconnected, String::new(), lost.to_string()),
-            // The value itself may be in the text of these.
-            sqlx::Error::ColumnDecode { index, .. } => (
-                Kind::Other,
-                String::new(),
-                format!("column {index} can't be read"),
-            ),
-            sqlx::Error::Encode(_) => (
-                Kind::Unstorable,
-                String::new(),
-                "a value can't be sent".to_owned(),
-            ),
-            sqlx::Error::Decode(_) => (
-                Kind::Other,
-                String::new(),
-                "a value can't be read".to_owned(),
-            ),
-            other => (Kind::Other, String::new(), other.to_string()),
-        };
-        let first: String = message
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .take(SHOWN_CHARS)
-            .collect();
-        let code = if code.is_empty() { "none" } else { &code };
+        let (kind, code, message) = read(&error);
+        let first = message.lines().next().unwrap_or_default();
+        let first: String = first.chars().take(SHOWN_CHARS).collect();
         Self {
             kind,
             summary: format!("sqlstate {code}: {first}"),
+            duplicate_of: duplicate_of(&error),
         }
     }
 }

@@ -1,0 +1,15 @@
+
+    <h1>Delete your Renar account</h1>
+    <p>This starts the same account-deletion process as the in-app option.
+    Your account enters a grace period — logging back in during that window
+    cancels the deletion. After the grace period, your account and its data
+    are permanently removed.</p>
+    <form method="post" action="/auth/account-deletion">
+      <label for="username">Username or email</label>
+      <input id="username" name="username" type="text" autocomplete="username" required>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <label for="code">Authenticator code (if your account has one)</label>
+      <input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="32">
+      <button type="submit">Request account deletion</button>
+    </form>

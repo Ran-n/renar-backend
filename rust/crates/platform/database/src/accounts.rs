@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.133759
-+ Revised: 	2026/12/25 14:35:54.133759
++ Revised: 	2026/12/25 15:41:01.988304
 */
 
 //! Accounts, as signing in and the current account need them.
@@ -23,6 +23,8 @@ pub struct Account {
     pub id: i32,
     /// Its name.
     pub username: String,
+    /// The form of its name that no two accounts share.
+    pub username_key: String,
     /// Its address, or an unconfirmed one.
     pub email: String,
     /// The app's language.
@@ -79,6 +81,10 @@ pub struct Account {
     pub episode_label_style: String,
     /// Whether the welcome was shown.
     pub has_seen_welcome: bool,
+    /// The row of its picture.
+    pub avatar_id: Option<i32>,
+    /// The row of its banner.
+    pub background_id: Option<i32>,
     /// The hash of its picture.
     pub avatar_hash: Option<String>,
     /// The hash of its banner.
@@ -91,6 +97,14 @@ pub struct Account {
     pub has_role: bool,
     /// Whether it may write reviews.
     pub can_review: bool,
+}
+
+impl Account {
+    /// Whether it is premium at this moment.
+    #[must_use]
+    pub fn is_premium(&self, now: DateTime<Utc>) -> bool {
+        self.premium_until.is_some_and(|until| until > now)
+    }
 }
 
 /// The statement that reads one account, by what `$filter` compares with `$1`.

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:52.099953
-#+ Revised: 	2026/12/25 14:35:52.099953
+#+ Revised: 	2026/12/25 15:41:01.216866
 # ------------------------------------------------------------------------------
 
 [package]
@@ -20,6 +20,8 @@ bcrypt.workspace = true
 blake3.workspace = true
 chrono.workspace = true
 hmac.workspace = true
+idna.workspace = true
+percent-encoding.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 14:35:51.659075
++ Revised: 	2026/12/25 15:41:00.962724
 */
 
 //! Listening, and the chores beside it.
@@ -35,8 +35,13 @@ pub async fn listen(address: SocketAddr) -> io::Result<TcpListener> {
 }
 
 /// Every route, in the order they are tried.
-fn routes() -> Routes {
-    let areas = [renar_api_account::routes(), renar_api_service::routes()];
+#[must_use]
+pub fn routes() -> Routes {
+    let areas = [
+        renar_api_account::routes(),
+        renar_api_service::images(),
+        renar_api_service::routes(),
+    ];
     Routes::new(areas.into_iter().flatten().collect())
 }
 
@@ -78,6 +83,12 @@ pub async fn serve(app: App, port: TcpListener, stop: impl Future<Output = ()>) 
     );
     let ended = finish_after(serving, (stop, stopping)).await;
     chores.shutdown().await;
+    if tokio::time::timeout(LAST_REQUESTS, app.settled())
+        .await
+        .is_err()
+    {
+        tracing::error!("work left for after an answer didn't end in time, such as an e-mail");
+    }
     if !write_counts(&app).await && !write_counts(&app).await {
         tracing::error!("the last calls couldn't be counted: they are lost");
     }

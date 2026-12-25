@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.401508
-+ Revised: 	2026/12/25 14:35:52.401508
++ Revised: 	2026/12/25 15:41:01.342499
 */
 
 //! The rules of signing in: names, passwords, tokens, the challenge of a second step and its codes.
@@ -13,20 +13,26 @@
 mod access;
 mod authenticator;
 mod challenge;
+mod email;
 mod name;
 mod password;
 mod recovery;
 mod token;
+mod unicode;
 
 pub use access::{Access, access_token, read_access};
-pub use authenticator::{Sealed, current_code, matching_step, open_sealed};
+pub use authenticator::{
+    Sealed, current_code, matching_step, new_secret, open_sealed, seal, secret_link,
+};
 pub use challenge::{
     Challenge, Claimed, Spent, Stage, fingerprint, issue_challenge, read_challenge,
 };
-pub use name::{normalize_email, username_key};
-pub use password::{BCRYPT_MAX_BYTES, HashError, check_decoy, hash_password, password_fits};
-pub use recovery::{looks_like_recovery_code, recovery_code_hash};
+pub use email::{AddressProblem, read_address};
+pub use name::{NameProblem, normalize_email, username_key};
+pub use password::{BCRYPT_MAX_BYTES, HashCost, HashError, Hasher, password_fits};
+pub use recovery::{looks_like_recovery_code, new_recovery_codes, recovery_code_hash};
 pub use token::TokenError;
+pub use unicode::{is_space, lower, strip};
 
 use subtle::ConstantTimeEq;
 

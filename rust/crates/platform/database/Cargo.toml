@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:53.986186
-#+ Revised: 	2026/12/25 14:35:53.986186
+#+ Revised: 	2026/12/25 15:41:01.930877
 # ------------------------------------------------------------------------------
 
 [package]
@@ -17,6 +17,7 @@ publish.workspace = true
 chrono.workspace = true
 renar-model-guard.workspace = true
 renar-platform-settings.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

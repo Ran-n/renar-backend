@@ -1,59 +1,98 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.665808
-+ Revised: 	2026/12/25 14:35:54.665808
++ Revised: 	2026/12/25 15:41:02.234947
 */
 
 //! The settings an admin changes while the server runs: the one row of `site_settings`.
 
 use renar_model_guard::Limits;
 use renar_platform_settings::Seeds;
+use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::postgres::PgRow;
 use sqlx::types::Json;
-use sqlx::{FromRow, Row};
 
 use crate::{Database, Result};
 
-/// The settings the ported routes and the guard read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The settings, under the names of their columns.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they are the table's own columns"
+)]
 pub struct SiteSettings {
     /// The guard's numbers.
+    #[serde(flatten)]
     pub limits: Limits,
+    /// What a premium account gets.
+    #[serde(flatten)]
+    pub perks: Perks,
+    /// Whether anyone may sign up.
+    pub registration_open: bool,
+    /// Whether signing up needs an invite.
+    pub invite_only: bool,
+    /// Whether signing up needs the Turnstile check.
+    pub turnstile_enabled: bool,
+    /// Host names that get the development Turnstile keys.
+    pub turnstile_dev_hostnames: Vec<String>,
     /// Whether a proxy's word about the client's address is taken.
     pub trust_proxy_headers: bool,
     /// Addresses the guard leaves alone.
     pub exempt_ips: Vec<String>,
+    /// Whether a new account must confirm its address.
+    pub email_confirmation_enabled: bool,
+    /// The address the server's e-mail comes from.
+    pub email_sender_address: String,
+    /// The name beside it.
+    pub email_sender_name: String,
+    /// Minutes an e-mailed code is good for.
+    pub confirmation_code_ttl_minutes: i32,
     /// Days a new account may sign in without confirming its address.
     pub email_confirmation_grace_days: i32,
+    /// Days until an account that never confirmed is deleted.
+    pub unconfirmed_account_cleanup_days: i32,
+    /// Days the name of a deleted account is held back.
+    pub username_cooldown_days: i32,
     /// Days between asking for an account's deletion and the deletion.
     pub deletion_grace_days: i32,
+    /// Hours a stored answer of TMDB is good for.
+    pub tmdb_db_cache_hours: i32,
 }
 
-impl FromRow<'_, PgRow> for SiteSettings {
-    fn from_row(row: &PgRow) -> sqlx::Result<Self> {
-        let limits = Limits {
-            rate_limit_per_minute: row.try_get("rate_limit_per_minute")?,
-            flood_ban_per_minute: row.try_get("flood_ban_per_minute")?,
-            auth_rate_limit_per_minute: row.try_get("auth_rate_limit_per_minute")?,
-            register_per_hour_per_ip: row.try_get("register_per_hour_per_ip")?,
-            username_check_per_minute: row.try_get("username_check_per_minute")?,
-            login_backoff_threshold: row.try_get("login_backoff_threshold")?,
-            login_backoff_account_threshold: row.try_get("login_backoff_account_threshold")?,
-            login_backoff_minutes: row.try_get("login_backoff_minutes")?,
-            probe_ban_threshold: row.try_get("probe_ban_threshold")?,
-            probe_window_minutes: row.try_get("probe_window_minutes")?,
-            ban_minutes: row.try_get("ban_minutes")?,
-            strike_ban_threshold: row.try_get("strike_ban_threshold")?,
-        };
-        Ok(Self {
-            limits,
-            trust_proxy_headers: row.try_get("trust_proxy_headers")?,
-            exempt_ips: row.try_get::<Json<_>, _>("exempt_ips")?.0,
-            email_confirmation_grace_days: row.try_get("email_confirmation_grace_days")?,
-            deletion_grace_days: row.try_get("deletion_grace_days")?,
-        })
-    }
+/// What a premium account gets, each with a switch for the whole site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "they are the table's own columns"
+)]
+pub struct Perks {
+    /// Colours of the name and of the ring round the picture.
+    #[serde(rename = "premium_style_enabled")]
+    pub style: bool,
+    /// The verified mark.
+    #[serde(rename = "premium_verification_enabled")]
+    pub verification: bool,
+    /// A banner.
+    #[serde(rename = "premium_background_enabled")]
+    pub background: bool,
+    /// More themes.
+    #[serde(rename = "premium_themes_enabled")]
+    pub themes: bool,
+    /// More ways to show progress.
+    #[serde(rename = "premium_progress_style_enabled")]
+    pub progress_style: bool,
+    /// More ways to number an episode.
+    #[serde(rename = "premium_episode_label_enabled")]
+    pub episode_label: bool,
+    /// The full ranking.
+    #[serde(rename = "premium_ranking_enabled")]
+    pub ranking: bool,
+    /// How far each badge is.
+    #[serde(rename = "premium_badge_progress_enabled")]
+    pub badge_progress: bool,
+    /// Badges on the profile.
+    #[serde(rename = "premium_badge_showcase_enabled")]
+    pub badge_showcase: bool,
 }
 
 /// Switches that start on, whatever the environment says.
@@ -94,6 +133,15 @@ fn first_row(seeds: &Seeds) -> Value {
     row
 }
 
+impl SiteSettings {
+    /// What the settings are before the database's row is read or made; `None` when a number of
+    /// the environment is too large for its column.
+    #[must_use]
+    pub fn seeded(seeds: &Seeds) -> Option<Self> {
+        serde_json::from_value(first_row(seeds)).ok()
+    }
+}
+
 impl Database {
     /// The site's settings; the first time, made from `seeds`.
     ///
@@ -101,8 +149,9 @@ impl Database {
     ///
     /// When the database fails.
     pub async fn site_settings(&self, seeds: &Seeds) -> Result<SiteSettings> {
-        const READ: &str = "SELECT * FROM site_settings WHERE id = 1";
-        if let Some(settings) = sqlx::query_as(READ).fetch_optional(&self.pool).await? {
+        const READ: &str = "SELECT to_jsonb(site_settings) FROM site_settings WHERE id = 1";
+        let row = sqlx::query_scalar(READ).fetch_optional(&self.pool).await?;
+        if let Some(Json(settings)) = row {
             return Ok(settings);
         }
         let make = "INSERT INTO site_settings
@@ -111,6 +160,7 @@ impl Database {
             .bind(Json(first_row(seeds)))
             .execute(&self.pool)
             .await?;
-        Ok(sqlx::query_as(READ).fetch_one(&self.pool).await?)
+        let Json(settings) = sqlx::query_scalar(READ).fetch_one(&self.pool).await?;
+        Ok(settings)
     }
 }

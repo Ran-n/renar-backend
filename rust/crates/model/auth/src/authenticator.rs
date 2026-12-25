@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.260116
-+ Revised: 	2026/12/25 14:35:52.260116
++ Revised: 	2026/12/25 15:41:01.279634
 */
 
 //! Codes of an authenticator app (TOTP) and the sealed secret they are made from.
@@ -11,6 +11,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use chrono::{DateTime, Utc};
 use data_encoding::BASE32_NOPAD;
 use hmac::{Hmac, Mac};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use sha1::Sha1;
 
 use crate::same_secret;
@@ -18,6 +19,17 @@ use crate::same_secret;
 const STEP_S: i64 = 30;
 const DIGITS: usize = 6;
 const NONCE_BYTES: usize = 12;
+/// 32 letters of base 32 once written out.
+const SECRET_BYTES: usize = 20;
+/// The name authenticator apps show beside the account's.
+const ISSUER: &str = "renar";
+/// What a link's label may hold as it is.
+const PLAIN: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'_')
+    .remove(b'.')
+    .remove(b'-')
+    .remove(b'~')
+    .remove(b'/');
 
 /// An account's sealed authenticator secret: AES-256-GCM, the nonce first, the account's id as associated data, so a
 /// secret copied to another account doesn't open.
@@ -45,6 +57,33 @@ pub fn open_sealed(key: &[u8], sealed: Sealed<'_>) -> Option<String> {
         )
         .ok()?;
     String::from_utf8(opened).ok()
+}
+
+/// Seals a secret for an account; `None` when the key isn't one.
+#[must_use]
+pub fn seal(key: &[u8], user_id: i32, secret: &str) -> Option<Vec<u8>> {
+    let nonce: [u8; NONCE_BYTES] = rand::random();
+    let aad = format!("renar-admin-totp:{user_id}");
+    let cipher = <Aes256Gcm as KeyInit>::new_from_slice(key).ok()?;
+    let payload = Payload {
+        msg: secret.as_bytes(),
+        aad: aad.as_bytes(),
+    };
+    let sealed = cipher.encrypt(&Nonce::from(nonce), payload).ok()?;
+    Some([nonce.as_slice(), &sealed].concat())
+}
+
+/// A new secret, as authenticator apps write it.
+#[must_use]
+pub fn new_secret() -> String {
+    BASE32_NOPAD.encode(&rand::random::<[u8; SECRET_BYTES]>())
+}
+
+/// The link an authenticator app reads from a QR code.
+#[must_use]
+pub fn secret_link(secret: &str, username: &str) -> String {
+    let name = utf8_percent_encode(username, PLAIN);
+    format!("otpauth://totp/{ISSUER}:{name}?secret={secret}&issuer={ISSUER}")
 }
 
 /// The six digits of one time step (RFC 6238 over SHA-1).

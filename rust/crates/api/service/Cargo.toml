@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:49.438556
-#+ Revised: 	2026/12/25 14:35:49.438556
+#+ Revised: 	2026/12/25 15:40:59.902445
 # ------------------------------------------------------------------------------
 
 [package]
@@ -17,6 +17,7 @@ publish.workspace = true
 axum.workspace = true
 renar-api-shared.workspace = true
 serde.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

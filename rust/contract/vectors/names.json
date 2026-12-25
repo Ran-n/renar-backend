@@ -575,7 +575,389 @@
   " A@Example.COM\t": "a@example.com",
   "ΣΑΣ@example.com": "σας@example.com",
   "\u001cİ@example.com": "i̇@example.com",
-  "a b@example.com": "a b@example.com"
+  "a b@example.com": "a b@example.com",
+  "ΑΣ.Σ@example.com": "ασ.ς@example.com",
+  "ΑΣ": "ας",
+  "Σ": "σ",
+  "ΑΣ́ Β": "ας́ β",
+  "ΆΣ-Σ": "άς-σ",
+  "ΑΣΑ": "ασα",
+  " a　": "a",
+  "​A": "​a"
+ },
+ "addresses": [
+  {
+   "typed": "ana@example.com",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "Ana.B+tag@Example.COM",
+   "stored": "Ana.B+tag@example.com"
+  },
+  {
+   "typed": " ana@example.com ",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "Ana <ana@example.com>",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "\"Ana B.\" <ana@example.com>",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "<ana@example.com>",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "Ana@B <ana@example.com>",
+   "reason": "The part after the @-sign contains invalid characters: '<', '>', '@', SPACE."
+  },
+  {
+   "typed": "ana@example.com>",
+   "reason": "The part after the @-sign contains invalid characters: '>'."
+  },
+  {
+   "typed": "INFO@example.com",
+   "stored": "info@example.com"
+  },
+  {
+   "typed": "PostMaster@example.com",
+   "stored": "postmaster@example.com"
+  },
+  {
+   "typed": "",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": " ",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": "ana",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": "ana@",
+   "reason": "There must be something after the @-sign."
+  },
+  {
+   "typed": "@example.com",
+   "reason": "There must be something before the @-sign."
+  },
+  {
+   "typed": "ana@example",
+   "reason": "The part after the @-sign is not valid. It should have a period."
+  },
+  {
+   "typed": "ana@@example.com",
+   "reason": "The part after the @-sign contains invalid characters: '@'."
+  },
+  {
+   "typed": "ana@b@example.com",
+   "reason": "The part after the @-sign contains invalid characters: '@'."
+  },
+  {
+   "typed": ".ana@example.com",
+   "reason": "An email address cannot start with a period."
+  },
+  {
+   "typed": "ana.@example.com",
+   "reason": "An email address cannot have a period immediately before the @-sign."
+  },
+  {
+   "typed": "a..na@example.com",
+   "reason": "An email address cannot have two periods in a row."
+  },
+  {
+   "typed": "a na@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: SPACE."
+  },
+  {
+   "typed": "a(na)@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: '(', ')'."
+  },
+  {
+   "typed": "ana,b@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: ','."
+  },
+  {
+   "typed": "\"ana b\"@example.com",
+   "reason": "Quoting the part before the @-sign is not allowed here."
+  },
+  {
+   "typed": "\"ana\"x@example.com",
+   "reason": "Extra character(s) found after close quote: 'x'"
+  },
+  {
+   "typed": "\"ana@example.com",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": "ana@.example.com",
+   "reason": "An email address cannot have a period immediately after the @-sign."
+  },
+  {
+   "typed": "ana@example.com.",
+   "reason": "An email address cannot end with a period."
+  },
+  {
+   "typed": "ana@example..com",
+   "reason": "An email address cannot have two periods in a row."
+  },
+  {
+   "typed": "noreply@-example.com",
+   "reason": "An email address cannot have a hyphen immediately after the @-sign."
+  },
+  {
+   "typed": "ana@example.com-",
+   "reason": "An email address cannot end with a hyphen."
+  },
+  {
+   "typed": "noreply@example-.com",
+   "reason": "An email address cannot have a period and a hyphen next to each other."
+  },
+  {
+   "typed": "ana@exam_ple.com",
+   "reason": "The part after the @-sign contains invalid characters: '_'."
+  },
+  {
+   "typed": "ana@exam ple.com",
+   "reason": "The part after the @-sign contains invalid characters: SPACE."
+  },
+  {
+   "typed": "noreply@ab--cd.com",
+   "reason": "An email address cannot have two letters followed by two dashes immediately after the @-sign or after a period, except Punycode."
+  },
+  {
+   "typed": "ana@xn--bcher-kva.example",
+   "stored": "ana@bücher.example"
+  },
+  {
+   "typed": "ana@bücher.example",
+   "stored": "ana@bücher.example"
+  },
+  {
+   "typed": "ana@BÜCHER.example",
+   "stored": "ana@bücher.example"
+  },
+  {
+   "typed": "ana@日本.example",
+   "stored": "ana@日本.example"
+  },
+  {
+   "typed": "noreply@xn--a.com",
+   "reason": "The part after the @-sign is not valid IDNA (Codepoint U+0080 at position 1 of '\\x80' not allowed)."
+  },
+  {
+   "typed": "ñandú@example.com",
+   "stored": "ñandú@example.com"
+  },
+  {
+   "typed": "nandú@example.com",
+   "stored": "nandú@example.com"
+  },
+  {
+   "typed": "́ana@example.com",
+   "reason": "The email address contains unsafe characters: COMBINING ACUTE ACCENT."
+  },
+  {
+   "typed": "a​na@example.com",
+   "reason": "The email address contains unsafe characters: ZERO WIDTH SPACE."
+  },
+  {
+   "typed": "ana@exam​ple.com",
+   "reason": "The email address contains unsafe characters: ZERO WIDTH SPACE."
+  },
+  {
+   "typed": "ana@exam­ple.com",
+   "reason": "The email address contains unsafe characters: SOFT HYPHEN."
+  },
+  {
+   "typed": "ana@example。com",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "ana@exa℀mple.com",
+   "reason": "The part after the @-sign contains invalid characters after Unicode normalization: '/'."
+  },
+  {
+   "typed": "ana＠example.com",
+   "reason": "The email address has the \"full-width\" at-sign (@) character instead of a regular at-sign."
+  },
+  {
+   "typed": "ana﹫example.com",
+   "reason": "The email address has the \"small commercial at\" character instead of a regular at-sign."
+  },
+  {
+   "typed": "ana@[127.0.0.1]",
+   "reason": "A bracketed IP address after the @-sign is not allowed here."
+  },
+  {
+   "typed": "ana@127.0.0.1",
+   "reason": "The part after the @-sign is not valid. It is not within a valid top-level domain."
+  },
+  {
+   "typed": "ana@example.c0m",
+   "stored": "ana@example.c0m"
+  },
+  {
+   "typed": "ana@example.1com",
+   "stored": "ana@example.1com"
+  },
+  {
+   "typed": "ana@localhost",
+   "reason": "The part after the @-sign is not valid. It should have a period."
+  },
+  {
+   "typed": "noreply@some.localhost",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "ana@example.test",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "ana@example.invalid",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "noreply@some.local",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "noreply@example.arpa",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "noreply@example.onion",
+   "reason": "The part after the @-sign is a special-use or reserved name that cannot be used with email."
+  },
+  {
+   "typed": "ana@latest",
+   "reason": "The part after the @-sign is not valid. It should have a period."
+  },
+  {
+   "typed": "noreply@my.contest",
+   "stored": "noreply@my.contest"
+  },
+  {
+   "typed": "ana\r@example.com",
+   "reason": "Carriage return and line feed characters are not allowed"
+  },
+  {
+   "typed": "ana@example.com\n",
+   "reason": "Carriage return and line feed characters are not allowed"
+  },
+  {
+   "typed": "ana\u0000@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: U+0000."
+  },
+  {
+   "typed": "ana\t@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: U+0009."
+  },
+  {
+   "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "stored": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com"
+  },
+  {
+   "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "stored": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com"
+  },
+  {
+   "typed": "noreply@xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.com",
+   "stored": "noreply@xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.com"
+  },
+  {
+   "typed": "noreply@xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.com",
+   "reason": "After the @-sign, periods cannot be separated by so many characters (1 character too many)."
+  },
+  {
+   "typed": "noreply@xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.xy.com",
+   "reason": "The email address is too long after the @-sign (5 characters too many)."
+  },
+  {
+   "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "reason": "The email address is too long (1 character too many)."
+  },
+  {
+   "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com",
+   "stored": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.com"
+  },
+  {
+   "typed": "ñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ@example.com",
+   "reason": "The email address is too long (4-8 characters too many)."
+  },
+  {
+   "typed": "ññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññ@example.com",
+   "reason": "The email address is too long (79-158 characters too many)."
+  },
+  {
+   "typed": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "reason": "Length must not exceed 2048 characters"
+  },
+  {
+   "typed": "ana@ex́ample.com",
+   "stored": "ana@ex́ample.com"
+  },
+  {
+   "typed": "ana@I♥NY.com",
+   "reason": "The part after the @-sign is invalid (Codepoint U+2665 at position 2 of 'i♥ny' not allowed)."
+  },
+  {
+   "typed": "ana@ß.example",
+   "stored": "ana@ß.example"
+  },
+  {
+   "typed": "'ana'@example.com",
+   "stored": "'ana'@example.com"
+  },
+  {
+   "typed": "ana<ana@example.com>",
+   "stored": "ana@example.com"
+  },
+  {
+   "typed": "(Ana) <ana@example.com>",
+   "reason": "The display name contains invalid characters when not quoted: '(', ')'."
+  },
+  {
+   "typed": "Ana <ana@example.com> x",
+   "reason": "There can't be anything after the email address."
+  },
+  {
+   "typed": "Ana <ana>",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": "Ana <>",
+   "reason": "An email address must have an @-sign."
+  },
+  {
+   "typed": "ana\\@example.com",
+   "reason": "The email address contains invalid characters before the @-sign: \"\\\"."
+  }
+ ],
+ "problems": {
+  "ana": null,
+  "an@": "Username must not contain @",
+  "a​na": "Username must not contain invisible or control characters",
+  "​": "Username must not contain invisible or control characters",
+  "an\u0007a": "Username must not contain invisible or control characters",
+  "аna": "Username must not mix alphabets, such as Latin with Cyrillic or Greek",
+  "ana日本": null,
+  "ана": null,
+  "日本ひらカナab": null,
+  "日本ㄅa": null,
+  "한글a": null,
+  "한글ひ": "Username must not mix alphabets, such as Latin with Cyrillic or Greek",
+  "αna": "Username must not mix alphabets, such as Latin with Cyrillic or Greek",
+  "a1-_.": null,
+  "ab": "Username must not contain invisible or control characters",
+  "an a": "Username must not contain invisible or control characters",
+  "a͸b": "Username must not contain invisible or control characters",
+  "①②③": null
  },
  "email_digests": [
   "ff557ccb07b1ecce",

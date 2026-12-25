@@ -1,0 +1,2044 @@
+{
+ "text": [
+  [
+   "a",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "a",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ab",
+   []
+  ],
+  [
+   "abcd",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 3 characters",
+     "input": "abcd",
+     "ctx": {
+      "max_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": null
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000",
+   []
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "\u0000",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ééé",
+   []
+  ]
+ ],
+ "text or null": [
+  [
+   "a",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "a",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ab",
+   []
+  ],
+  [
+   "abcd",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 3 characters",
+     "input": "abcd",
+     "ctx": {
+      "max_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   []
+  ],
+  [
+   "",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000",
+   []
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "\u0000",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ééé",
+   []
+  ]
+ ],
+ "storable": [
+  [
+   "a",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "a",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ab",
+   []
+  ],
+  [
+   "abcd",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 3 characters",
+     "input": "abcd",
+     "ctx": {
+      "max_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": null
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "a\u0000",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "\u0000",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "ééé",
+   []
+  ]
+ ],
+ "storable or null": [
+  [
+   "a",
+   [
+    {
+     "type": "too_short",
+     "loc": [],
+     "msg": "Value should have at least 2 items after validation, not 1",
+     "input": "a",
+     "ctx": {
+      "field_type": "Value",
+      "min_length": 2,
+      "actual_length": 1
+     }
+    }
+   ]
+  ],
+  [
+   "ab",
+   []
+  ],
+  [
+   "abcd",
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "Value should have at most 3 items after validation, not 4",
+     "input": "abcd",
+     "ctx": {
+      "field_type": "Value",
+      "max_length": 3,
+      "actual_length": 4
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   []
+  ],
+  [
+   "",
+   [
+    {
+     "type": "too_short",
+     "loc": [],
+     "msg": "Value should have at least 2 items after validation, not 0",
+     "input": "",
+     "ctx": {
+      "field_type": "Value",
+      "min_length": 2,
+      "actual_length": 0
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "a\u0000",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "\u0000",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "ééé",
+   []
+  ]
+ ],
+ "trimmed": [
+  [
+   " a ",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": " a ",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   " abcd ",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 3 characters",
+     "input": " abcd ",
+     "ctx": {
+      "max_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   " ab ",
+   []
+  ],
+  [
+   " a\u0000 ",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": " a\u0000 ",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 2 characters",
+     "input": "\u0000",
+     "ctx": {
+      "min_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   " ab　",
+   []
+  ]
+ ],
+ "trimmed or null": [
+  [
+   " a ",
+   [
+    {
+     "type": "too_short",
+     "loc": [],
+     "msg": "Value should have at least 2 items after validation, not 1",
+     "input": " a ",
+     "ctx": {
+      "field_type": "Value",
+      "min_length": 2,
+      "actual_length": 1
+     }
+    }
+   ]
+  ],
+  [
+   " abcd ",
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "Value should have at most 3 items after validation, not 4",
+     "input": " abcd ",
+     "ctx": {
+      "field_type": "Value",
+      "max_length": 3,
+      "actual_length": 4
+     }
+    }
+   ]
+  ],
+  [
+   " ab ",
+   []
+  ],
+  [
+   " a\u0000 ",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": " a\u0000 ",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "\u0000",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "\u0000",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   " ab　",
+   []
+  ]
+ ],
+ "one character": [
+  [
+   "ab",
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "Value should have at most 1 item after validation, not 2",
+     "input": "ab",
+     "ctx": {
+      "field_type": "Value",
+      "max_length": 1,
+      "actual_length": 2
+     }
+    }
+   ]
+  ]
+ ],
+ "name": [
+  [
+   " ab ",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 3 characters",
+     "input": " ab ",
+     "ctx": {
+      "min_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   "a@",
+   [
+    {
+     "type": "string_too_short",
+     "loc": [],
+     "msg": "String should have at least 3 characters",
+     "input": "a@",
+     "ctx": {
+      "min_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   "a@b",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain @",
+     "input": "a@b",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 50 characters",
+     "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "ctx": {
+      "max_length": 50
+     }
+    }
+   ]
+  ],
+  [
+   "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 50 characters",
+     "input": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+     "ctx": {
+      "max_length": 50
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000bc",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "a\u0000bc",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "abc",
+   []
+  ],
+  [
+   "a​bc",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain invisible or control characters",
+     "input": "a​bc",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ]
+ ],
+ "name or null": [
+  [
+   " ab ",
+   [
+    {
+     "type": "too_short",
+     "loc": [],
+     "msg": "Value should have at least 3 items after validation, not 2",
+     "input": " ab ",
+     "ctx": {
+      "field_type": "Value",
+      "min_length": 3,
+      "actual_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   "a@",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain @",
+     "input": "a@",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "a@b",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain @",
+     "input": "a@b",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "Value should have at most 50 items after validation, not 51",
+     "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+     "ctx": {
+      "field_type": "Value",
+      "max_length": 50,
+      "actual_length": 51
+     }
+    }
+   ]
+  ],
+  [
+   "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain @",
+     "input": "@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "a\u0000bc",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "a\u0000bc",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   "abc",
+   []
+  ],
+  [
+   "a​bc",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "Value error, Username must not contain invisible or control characters",
+     "input": "a​bc",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ]
+ ],
+ "code": [
+  [
+   "en",
+   []
+  ],
+  [
+   "E",
+   [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [],
+     "msg": "String should match pattern '^[a-z]{2,10}$'",
+     "input": "E",
+     "ctx": {
+      "pattern": "^[a-z]{2,10}$"
+     }
+    }
+   ]
+  ],
+  [
+   "aaaaaaaaaaa",
+   [
+    {
+     "type": "string_too_long",
+     "loc": [],
+     "msg": "String should have at most 10 characters",
+     "input": "aaaaaaaaaaa",
+     "ctx": {
+      "max_length": 10
+     }
+    }
+   ]
+  ],
+  [
+   "en\n",
+   [
+    {
+     "type": "string_pattern_mismatch",
+     "loc": [],
+     "msg": "String should match pattern '^[a-z]{2,10}$'",
+     "input": "en\n",
+     "ctx": {
+      "pattern": "^[a-z]{2,10}$"
+     }
+    }
+   ]
+  ]
+ ],
+ "whole": [
+  [
+   true,
+   []
+  ],
+  [
+   1.0,
+   []
+  ],
+  [
+   1.5,
+   [
+    {
+     "type": "int_from_float",
+     "loc": [],
+     "msg": "Input should be a valid integer, got a number with a fractional part",
+     "input": 1.5
+    }
+   ]
+  ],
+  [
+   "5",
+   []
+  ],
+  [
+   " 5 ",
+   []
+  ],
+  [
+   "5.0",
+   []
+  ],
+  [
+   "5.5",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": "5.5"
+    }
+   ]
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": "x"
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": ""
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "int_type",
+     "loc": [],
+     "msg": "Input should be a valid integer",
+     "input": null
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "int_type",
+     "loc": [],
+     "msg": "Input should be a valid integer",
+     "input": []
+    }
+   ]
+  ],
+  [
+   4611686018427387904,
+   []
+  ],
+  [
+   "1_000",
+   []
+  ],
+  [
+   "+5",
+   []
+  ],
+  [
+   "-0",
+   []
+  ],
+  [
+   0,
+   []
+  ],
+  [
+   9,
+   []
+  ]
+ ],
+ "whole 1 to 5": [
+  [
+   true,
+   []
+  ],
+  [
+   1.0,
+   []
+  ],
+  [
+   1.5,
+   [
+    {
+     "type": "int_from_float",
+     "loc": [],
+     "msg": "Input should be a valid integer, got a number with a fractional part",
+     "input": 1.5
+    }
+   ]
+  ],
+  [
+   "5",
+   []
+  ],
+  [
+   " 5 ",
+   []
+  ],
+  [
+   "5.0",
+   []
+  ],
+  [
+   "5.5",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": "5.5"
+    }
+   ]
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": "x"
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "int_parsing",
+     "loc": [],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": ""
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "int_type",
+     "loc": [],
+     "msg": "Input should be a valid integer",
+     "input": null
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "int_type",
+     "loc": [],
+     "msg": "Input should be a valid integer",
+     "input": []
+    }
+   ]
+  ],
+  [
+   4611686018427387904,
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 5",
+     "input": 4611686018427387904,
+     "ctx": {
+      "le": 5
+     }
+    }
+   ]
+  ],
+  [
+   "1_000",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 5",
+     "input": "1_000",
+     "ctx": {
+      "le": 5
+     }
+    }
+   ]
+  ],
+  [
+   "+5",
+   []
+  ],
+  [
+   "-0",
+   [
+    {
+     "type": "greater_than_equal",
+     "loc": [],
+     "msg": "Input should be greater than or equal to 1",
+     "input": "-0",
+     "ctx": {
+      "ge": 1
+     }
+    }
+   ]
+  ],
+  [
+   0,
+   [
+    {
+     "type": "greater_than_equal",
+     "loc": [],
+     "msg": "Input should be greater than or equal to 1",
+     "input": 0,
+     "ctx": {
+      "ge": 1
+     }
+    }
+   ]
+  ],
+  [
+   9,
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 5",
+     "input": 9,
+     "ctx": {
+      "le": 5
+     }
+    }
+   ]
+  ]
+ ],
+ "number 0.5 to 10": [
+  [
+   0.3,
+   [
+    {
+     "type": "greater_than_equal",
+     "loc": [],
+     "msg": "Input should be greater than or equal to 0.5",
+     "input": 0.3,
+     "ctx": {
+      "ge": 0.5
+     }
+    }
+   ]
+  ],
+  [
+   11,
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": 11,
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "0.7",
+   []
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "float_parsing",
+     "loc": [],
+     "msg": "Input should be a valid number, unable to parse string as a number",
+     "input": "x"
+    }
+   ]
+  ],
+  [
+   true,
+   []
+  ],
+  [
+   null,
+   [
+    {
+     "type": "float_type",
+     "loc": [],
+     "msg": "Input should be a valid number",
+     "input": null
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "float_type",
+     "loc": [],
+     "msg": "Input should be a valid number",
+     "input": []
+    }
+   ]
+  ],
+  [
+   3,
+   []
+  ]
+ ],
+ "steps of 0.5": [
+  [
+   0.7,
+   [
+    {
+     "type": "multiple_of",
+     "loc": [],
+     "msg": "Input should be a multiple of 0.5",
+     "input": 0.7,
+     "ctx": {
+      "multiple_of": 0.5
+     }
+    }
+   ]
+  ],
+  [
+   1.5,
+   []
+  ],
+  [
+   3,
+   []
+  ]
+ ],
+ "flag": [
+  [
+   1,
+   []
+  ],
+  [
+   0,
+   []
+  ],
+  [
+   2,
+   [
+    {
+     "type": "bool_parsing",
+     "loc": [],
+     "msg": "Input should be a valid boolean, unable to interpret input",
+     "input": 2
+    }
+   ]
+  ],
+  [
+   1.0,
+   []
+  ],
+  [
+   "yes",
+   []
+  ],
+  [
+   "maybe",
+   [
+    {
+     "type": "bool_parsing",
+     "loc": [],
+     "msg": "Input should be a valid boolean, unable to interpret input",
+     "input": "maybe"
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "bool_parsing",
+     "loc": [],
+     "msg": "Input should be a valid boolean, unable to interpret input",
+     "input": ""
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "bool_type",
+     "loc": [],
+     "msg": "Input should be a valid boolean",
+     "input": null
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "bool_type",
+     "loc": [],
+     "msg": "Input should be a valid boolean",
+     "input": []
+    }
+   ]
+  ],
+  [
+   "TRUE",
+   []
+  ],
+  [
+   " true",
+   [
+    {
+     "type": "bool_parsing",
+     "loc": [],
+     "msg": "Input should be a valid boolean, unable to interpret input",
+     "input": " true"
+    }
+   ]
+  ],
+  [
+   "off",
+   []
+  ],
+  [
+   "t",
+   []
+  ]
+ ],
+ "kind": [
+  [
+   "film",
+   []
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "enum",
+     "loc": [],
+     "msg": "Input should be 'film', 'series' or 'book'",
+     "input": "x",
+     "ctx": {
+      "expected": "'film', 'series' or 'book'"
+     }
+    }
+   ]
+  ],
+  [
+   1,
+   [
+    {
+     "type": "enum",
+     "loc": [],
+     "msg": "Input should be 'film', 'series' or 'book'",
+     "input": 1,
+     "ctx": {
+      "expected": "'film', 'series' or 'book'"
+     }
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "enum",
+     "loc": [],
+     "msg": "Input should be 'film', 'series' or 'book'",
+     "input": null,
+     "ctx": {
+      "expected": "'film', 'series' or 'book'"
+     }
+    }
+   ]
+  ],
+  [
+   "Film",
+   [
+    {
+     "type": "enum",
+     "loc": [],
+     "msg": "Input should be 'film', 'series' or 'book'",
+     "input": "Film",
+     "ctx": {
+      "expected": "'film', 'series' or 'book'"
+     }
+    }
+   ]
+  ]
+ ],
+ "side": [
+  [
+   "a",
+   []
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "literal_error",
+     "loc": [],
+     "msg": "Input should be 'a' or 'b'",
+     "input": "x",
+     "ctx": {
+      "expected": "'a' or 'b'"
+     }
+    }
+   ]
+  ],
+  [
+   1,
+   [
+    {
+     "type": "literal_error",
+     "loc": [],
+     "msg": "Input should be 'a' or 'b'",
+     "input": 1,
+     "ctx": {
+      "expected": "'a' or 'b'"
+     }
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "literal_error",
+     "loc": [],
+     "msg": "Input should be 'a' or 'b'",
+     "input": null,
+     "ctx": {
+      "expected": "'a' or 'b'"
+     }
+    }
+   ]
+  ]
+ ],
+ "day": [
+  [
+   "2020-01-02",
+   []
+  ],
+  [
+   "2020-13-02",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, month value is outside expected range of 1-12",
+     "input": "2020-13-02",
+     "ctx": {
+      "error": "month value is outside expected range of 1-12"
+     }
+    }
+   ]
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, input is too short",
+     "input": "x",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, input is too short",
+     "input": "",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "date_from_datetime_inexact",
+     "loc": [],
+     "msg": "Datetimes provided to dates should have zero time - e.g. be exact dates",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   "2020-01-02T00:00:00",
+   []
+  ],
+  [
+   "2020-01-02T01:00:00",
+   [
+    {
+     "type": "date_from_datetime_inexact",
+     "loc": [],
+     "msg": "Datetimes provided to dates should have zero time - e.g. be exact dates",
+     "input": "2020-01-02T01:00:00"
+    }
+   ]
+  ],
+  [
+   1577923200,
+   []
+  ],
+  [
+   null,
+   [
+    {
+     "type": "date_type",
+     "loc": [],
+     "msg": "Input should be a valid date",
+     "input": null
+    }
+   ]
+  ],
+  [
+   "2020-1-2",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, input is too short",
+     "input": "2020-1-2",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   "0000-01-01",
+   [
+    {
+     "type": "date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date in the format YYYY-MM-DD, year 0 is out of range",
+     "input": "0000-01-01",
+     "ctx": {
+      "error": "year 0 is out of range"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-02-30",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, day value is outside expected range",
+     "input": "2020-02-30",
+     "ctx": {
+      "error": "day value is outside expected range"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02x",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, invalid datetime separator, expected `T`, `t`, `_` or space",
+     "input": "2020-01-02x",
+     "ctx": {
+      "error": "invalid datetime separator, expected `T`, `t`, `_` or space"
+     }
+    }
+   ]
+  ],
+  [
+   " 2020-01-02",
+   [
+    {
+     "type": "date_from_datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid date or datetime, invalid character in year",
+     "input": " 2020-01-02",
+     "ctx": {
+      "error": "invalid character in year"
+     }
+    }
+   ]
+  ],
+  [
+   true,
+   [
+    {
+     "type": "date_type",
+     "loc": [],
+     "msg": "Input should be a valid date",
+     "input": true
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "date_type",
+     "loc": [],
+     "msg": "Input should be a valid date",
+     "input": []
+    }
+   ]
+  ]
+ ],
+ "moment": [
+  [
+   "2020-01-02",
+   []
+  ],
+  [
+   "2020-13-02",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, month value is outside expected range of 1-12",
+     "input": "2020-13-02",
+     "ctx": {
+      "error": "month value is outside expected range of 1-12"
+     }
+    }
+   ]
+  ],
+  [
+   "x",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, input is too short",
+     "input": "x",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   "",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, input is too short",
+     "input": "",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   []
+  ],
+  [
+   "2020-01-02T00:00:00",
+   []
+  ],
+  [
+   "2020-01-02T01:00:00",
+   []
+  ],
+  [
+   1577923200,
+   []
+  ],
+  [
+   null,
+   [
+    {
+     "type": "datetime_type",
+     "loc": [],
+     "msg": "Input should be a valid datetime",
+     "input": null
+    }
+   ]
+  ],
+  [
+   "2020-1-2",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, input is too short",
+     "input": "2020-1-2",
+     "ctx": {
+      "error": "input is too short"
+     }
+    }
+   ]
+  ],
+  [
+   "0000-01-01",
+   [
+    {
+     "type": "datetime_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime, year 0 is out of range",
+     "input": "0000-01-01",
+     "ctx": {
+      "error": "year 0 is out of range"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-02-30",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, day value is outside expected range",
+     "input": "2020-02-30",
+     "ctx": {
+      "error": "day value is outside expected range"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02x",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02x",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   " 2020-01-02",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, invalid character in year",
+     "input": " 2020-01-02",
+     "ctx": {
+      "error": "invalid character in year"
+     }
+    }
+   ]
+  ],
+  [
+   true,
+   [
+    {
+     "type": "datetime_type",
+     "loc": [],
+     "msg": "Input should be a valid datetime",
+     "input": true
+    }
+   ]
+  ],
+  [
+   [],
+   [
+    {
+     "type": "datetime_type",
+     "loc": [],
+     "msg": "Input should be a valid datetime",
+     "input": []
+    }
+   ]
+  ],
+  [
+   "2020-01-02T03:04",
+   []
+  ],
+  [
+   "2020-01-02 03:04:05.1234567Z",
+   []
+  ],
+  [
+   "2020-01-02T03:04:05+02:00",
+   []
+  ],
+  [
+   "2020-01-02T25:00:00",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02T25:00:00",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02T03:60",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02T03:60",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02T03:04:61",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02T03:04:61",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02T03:04:05+25:00",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02T03:04:05+25:00",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02T03:04:05-00:00",
+   []
+  ],
+  [
+   1577923200000,
+   []
+  ],
+  [
+   "1577923200.5",
+   []
+  ],
+  [
+   "2020-01-02T03",
+   [
+    {
+     "type": "datetime_from_date_parsing",
+     "loc": [],
+     "msg": "Input should be a valid datetime or date, unexpected extra characters at the end of the input",
+     "input": "2020-01-02T03",
+     "ctx": {
+      "error": "unexpected extra characters at the end of the input"
+     }
+    }
+   ]
+  ],
+  [
+   "2020-01-02t03:04:05z",
+   []
+  ],
+  [
+   "2020-01-02T03:04:05,5",
+   []
+  ]
+ ],
+ "address": [
+  [
+   "x",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "value is not a valid email address: An email address must have an @-sign.",
+     "input": "x",
+     "ctx": {
+      "reason": "An email address must have an @-sign."
+     }
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "string_type",
+     "loc": [],
+     "msg": "Input should be a valid string",
+     "input": null
+    }
+   ]
+  ],
+  [
+   "a@example.org",
+   []
+  ],
+  [
+   "a@b",
+   [
+    {
+     "type": "value_error",
+     "loc": [],
+     "msg": "value is not a valid email address: The part after the @-sign is not valid. It should have a period.",
+     "input": "a@b",
+     "ctx": {
+      "reason": "The part after the @-sign is not valid. It should have a period."
+     }
+    }
+   ]
+  ]
+ ],
+ "wholes": [
+  [
+   [],
+   [
+    {
+     "type": "too_short",
+     "loc": [],
+     "msg": "List should have at least 1 item after validation, not 0",
+     "input": [],
+     "ctx": {
+      "field_type": "List",
+      "min_length": 1,
+      "actual_length": 0
+     }
+    }
+   ]
+  ],
+  [
+   [
+    1,
+    2,
+    3
+   ],
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "List should have at most 2 items after validation, not 3",
+     "input": [
+      1,
+      2,
+      3
+     ],
+     "ctx": {
+      "field_type": "List",
+      "max_length": 2,
+      "actual_length": 3
+     }
+    }
+   ]
+  ],
+  [
+   [
+    "x",
+    2
+   ],
+   [
+    {
+     "type": "int_parsing",
+     "loc": [
+      0
+     ],
+     "msg": "Input should be a valid integer, unable to parse string as an integer",
+     "input": "x"
+    }
+   ]
+  ],
+  [
+   5,
+   [
+    {
+     "type": "list_type",
+     "loc": [],
+     "msg": "Input should be a valid list",
+     "input": 5
+    }
+   ]
+  ],
+  [
+   null,
+   [
+    {
+     "type": "list_type",
+     "loc": [],
+     "msg": "Input should be a valid list",
+     "input": null
+    }
+   ]
+  ],
+  [
+   {},
+   [
+    {
+     "type": "list_type",
+     "loc": [],
+     "msg": "Input should be a valid list",
+     "input": {}
+    }
+   ]
+  ],
+  [
+   [
+    1,
+    "x",
+    3
+   ],
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "List should have at most 2 items after validation, not 3",
+     "input": [
+      1,
+      "x",
+      3
+     ],
+     "ctx": {
+      "field_type": "List",
+      "max_length": 2,
+      "actual_length": 3
+     }
+    }
+   ]
+  ]
+ ],
+ "storables": [
+  [
+   [
+    "\u0000",
+    "a"
+   ],
+   [
+    {
+     "type": "too_long",
+     "loc": [],
+     "msg": "List should have at most 1 item after validation, not 2",
+     "input": [
+      "\u0000",
+      "a"
+     ],
+     "ctx": {
+      "field_type": "List",
+      "max_length": 1,
+      "actual_length": 2
+     }
+    }
+   ]
+  ],
+  [
+   [
+    "\u0000"
+   ],
+   [
+    {
+     "type": "value_error",
+     "loc": [
+      0
+     ],
+     "msg": "Value error, must not contain NUL bytes",
+     "input": "\u0000",
+     "ctx": {
+      "error": {}
+     }
+    }
+   ]
+  ],
+  [
+   [
+    "a"
+   ],
+   []
+  ]
+ ]
+}

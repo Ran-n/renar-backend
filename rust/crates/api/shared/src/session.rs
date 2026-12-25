@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.279215
-+ Revised: 	2026/12/25 14:35:51.279215
++ Revised: 	2026/12/25 15:41:00.680352
 */
 
 //! Who is signed in: the bearer token of a request.
@@ -32,6 +32,15 @@ fn bearer(asked: &Asked) -> Option<String> {
 }
 
 impl App {
+    /// The bearer token of a request.
+    ///
+    /// # Errors
+    ///
+    /// When it has none.
+    pub fn bearer(asked: &Asked) -> Result<String, ApiError> {
+        bearer(asked).ok_or(ApiError::SignedOut(NOBODY))
+    }
+
     fn access(&self, token: &str) -> Option<Access> {
         let read = read_access(token, self.settings.secret_key.expose(), Utc::now());
         read.inspect_err(|error| tracing::debug!("a bearer token isn't usable: {error}"))
@@ -49,7 +58,7 @@ impl App {
     ///
     /// When nobody is, not any more, or the account is banned.
     pub async fn signed_in(&self, asked: &Asked) -> Result<(Work, Account), ApiError> {
-        let token = bearer(asked).ok_or(ApiError::SignedOut(NOBODY))?;
+        let token = Self::bearer(asked)?;
         let access = self.access(&token).ok_or(ApiError::SignedOut(NO_LONGER))?;
         let mut work = self.database.begin().await?;
         let account = work

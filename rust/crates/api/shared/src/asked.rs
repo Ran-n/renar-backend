@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.880985
-+ Revised: 	2026/12/25 14:35:49.880985
++ Revised: 	2026/12/25 15:41:00.221267
 */
 
 //! A request, as the layers and the routes see it.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{AsHeaderName, HOST};
@@ -16,7 +16,7 @@ use http_body_util::{BodyExt, LengthLimitError, Limited};
 use percent_encoding::percent_decode;
 use renar_model_guard::Origin;
 
-use crate::{ApiError, App};
+use crate::{ApiError, App, Fields};
 
 const TOO_LARGE: &str = "Request body too large";
 
@@ -79,6 +79,17 @@ impl Asked {
         self.headers.get(name).map(|value| latin1(value.as_bytes()))
     }
 
+    /// The host name the request was sent to: lower-case, without port or brackets.
+    #[must_use]
+    pub fn host_name(&self) -> String {
+        let host = self.host().to_lowercase();
+        if let Some((address, _)) = host.strip_prefix('[').and_then(|rest| rest.split_once(']')) {
+            return address.to_owned();
+        }
+        let name = host.split_once(':').map_or(host.as_str(), |(name, _)| name);
+        name.to_owned()
+    }
+
     pub(crate) fn host(&self) -> String {
         self.header(HOST).unwrap_or_default()
     }
@@ -95,18 +106,57 @@ pub struct Call {
     pub app: App,
     /// The request.
     pub asked: Arc<Asked>,
-    pub(crate) body: Body,
+    /// The route's template.
+    pub(crate) template: &'static str,
+    /// Behind a lock only so that a route may lend the call to a helper that waits; it is never
+    /// locked.
+    pub(crate) body: Mutex<Body>,
     pub(crate) limit: usize,
 }
 
+/// `a=1&b=2`, percent-decoded. The last of two with one name wins.
+fn pairs(query: &str) -> impl Iterator<Item = (String, String)> {
+    let read = |part: &str| {
+        let spaced = part.replace('+', " ");
+        percent_decode(spaced.as_bytes())
+            .decode_utf8_lossy()
+            .into_owned()
+    };
+    let parts = query.split('&').filter(|part| !part.is_empty());
+    parts.map(move |part| {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        (read(name), read(value))
+    })
+}
+
 impl Call {
+    /// The fields of the query.
+    #[must_use]
+    pub fn query(&self) -> Fields {
+        Fields::of_texts(
+            "query",
+            pairs(self.asked.query.as_deref().unwrap_or_default()),
+        )
+    }
+
+    /// The parts of the path that the route's template leaves open, by their names there.
+    #[must_use]
+    pub fn path(&self) -> Fields {
+        let parts = self.asked.path.split('/').zip(self.template.split('/'));
+        let open = parts.filter_map(|(part, wanted)| {
+            let name = wanted.strip_prefix('{')?.strip_suffix('}')?;
+            Some((name.to_owned(), part.to_owned()))
+        });
+        Fields::of_texts("path", open)
+    }
+
     /// The whole body.
     ///
     /// # Errors
     ///
     /// When it is too long, or the caller hangs up.
     pub async fn body(&mut self) -> Result<Bytes, ApiError> {
-        let body = std::mem::take(&mut self.body);
+        let body = std::mem::take(self.body.get_mut().unwrap_or_else(PoisonError::into_inner));
         let read = Limited::new(body, self.limit).collect().await;
         read.map(http_body_util::Collected::to_bytes)
             .map_err(|error| {

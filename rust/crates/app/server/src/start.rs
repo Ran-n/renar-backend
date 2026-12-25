@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.722503
-+ Revised: 	2026/12/25 14:35:51.722503
++ Revised: 	2026/12/25 15:41:01.027619
 */
 
 //! What must be right before the server answers anyone.
 
-use renar_api_shared::{App, Options, load_site_settings};
+use renar_api_shared::{App, Options, Outside, load_site_settings};
 use renar_platform_database::{ConnectError, Database, Failure, Prepared, SchemaError};
 use renar_platform_settings::Settings;
 
@@ -32,13 +32,24 @@ pub enum StartError {
     Database(#[from] Failure),
 }
 
-/// Checks the settings and the database, and puts the server's parts together. An empty database
-/// gets its tables; one with today's schema is left as it is.
+/// Checks the settings and the database, and puts the server's parts together, with the real
+/// services outside it.
 ///
 /// # Errors
 ///
 /// [`StartError`], whose text is for whoever starts the server.
 pub async fn prepare(settings: Settings) -> Result<App, StartError> {
+    let outside = Outside::real(&settings);
+    prepare_with(settings, outside).await
+}
+
+/// The same with other services outside it. An empty database gets its tables; one with today's
+/// schema is left as it is.
+///
+/// # Errors
+///
+/// [`StartError`], whose text is for whoever starts the server.
+pub async fn prepare_with(settings: Settings, outside: Outside) -> Result<App, StartError> {
     if let Some(problem) = settings.forgeable_key() {
         return Err(StartError::ForgeableKey(problem));
     }
@@ -52,6 +63,7 @@ pub async fn prepare(settings: Settings) -> Result<App, StartError> {
         settings,
         database,
         version: version(),
+        outside,
     });
     load_site_settings(&app).await?;
     Ok(app)

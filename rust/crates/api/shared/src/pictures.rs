@@ -1,0 +1,153 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 15:36:21.253965
++ Revised: 	2026/12/25 15:41:03.787241
+*/
+
+//! Keeping the pictures people send, and letting go of those nothing shows any more.
+
+use renar_platform_database::Work;
+use renar_platform_pictures::{Crop, Fit, PictureError, hash_of, normal_jpeg};
+
+use axum::http::StatusCode;
+use data_encoding::BASE64;
+
+use crate::{ApiError, App};
+
+/// An uploaded picture, as a body carries it.
+pub struct Upload {
+    /// Its bytes in base 64. Python's reader passes over every other character.
+    pub base64: String,
+    /// The part to keep.
+    pub crop: Option<Crop>,
+    /// The most it is kept at.
+    pub fit: Fit,
+}
+
+fn unreadable() -> ApiError {
+    let reason = "Could not read that image file";
+    ApiError::Refused(StatusCode::UNPROCESSABLE_ENTITY, reason)
+}
+
+/// The bytes of a base 64 text, read as loosely as Python does: other characters don't count,
+/// and nothing after the padding does. A letter outside ASCII is refused, as there.
+fn decoded(text: &str) -> Option<Vec<u8>> {
+    if !text.is_ascii() {
+        return None;
+    }
+    let is_letter = |byte: &u8| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/');
+    let mut letters: Vec<u8> = Vec::with_capacity(text.len());
+    let mut padding = 0;
+    for byte in text.bytes() {
+        if is_letter(&byte) {
+            padding = 0;
+            letters.push(byte);
+        } else if byte == b'=' && letters.len() % 4 >= 2 {
+            padding += 1;
+            if letters.len() % 4 + padding == 4 {
+                letters.extend(std::iter::repeat_n(b'=', padding));
+                break;
+            }
+        }
+    }
+    BASE64.decode(&letters).ok()
+}
+
+/// Runs something slow away from the threads that answer requests.
+///
+/// # Errors
+///
+/// When it ends early, which is a bug.
+pub async fn aside<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    let done = tokio::task::spawn_blocking(work).await;
+    done.map_err(|error| ApiError::Crash(format!("work on the side ended early: {error}")))
+}
+
+impl App {
+    /// The JPEG to keep of an uploaded picture.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't a picture that can be used.
+    pub async fn read_upload(&self, upload: Upload) -> Result<Vec<u8>, ApiError> {
+        let read = move || {
+            let raw = decoded(&upload.base64).ok_or_else(unreadable)?;
+            normal_jpeg(&raw, upload.fit, upload.crop).map_err(|problem| match problem {
+                PictureError::TooLarge => {
+                    ApiError::Refused(StatusCode::UNPROCESSABLE_ENTITY, "That image is too large")
+                }
+                PictureError::Unreadable => unreadable(),
+            })
+        };
+        aside(read).await?
+    }
+
+    /// Keeps a picture and gives its row, to be hung up in the same transaction. `source` is
+    /// where it was fetched from.
+    ///
+    /// # Errors
+    ///
+    /// When the disk or the database fails.
+    pub async fn keep_picture(
+        &self,
+        work: &mut Work,
+        (bytes, source): (Vec<u8>, Option<&str>),
+    ) -> Result<i32, ApiError> {
+        let hash = hash_of(&bytes);
+        let size = i32::try_from(bytes.len())
+            .map_err(|_| ApiError::Crash("a picture of over 2 GB".to_owned()))?;
+        work.hold_picture(&hash).await?;
+        let pictures = self.pictures.clone();
+        aside(move || pictures.store(&bytes))
+            .await?
+            .map_err(|error| ApiError::Crash(format!("a picture can't be stored: {error}")))?;
+        Ok(work.picture_row((&hash, size), source).await?)
+    }
+
+    /// Lets go of pictures that were taken down, unless they hang somewhere else. Call it once
+    /// that change is committed. A failure is only logged: a picture is left over.
+    pub async fn drop_pictures(&self, ids: impl IntoIterator<Item = i32>) {
+        for id in ids {
+            if let Err(error) = self.drop_picture(id).await {
+                tracing::error!("picture {id} may be left over: {error:?}");
+            }
+        }
+    }
+
+    async fn drop_picture(&self, id: i32) -> Result<(), ApiError> {
+        let Some(gone) = self.database.unhang_picture(id).await? else {
+            return Ok(());
+        };
+        let (pictures, hash) = (self.pictures.clone(), gone.hash.clone());
+        aside(move || pictures.delete(&hash)).await?;
+        Ok(gone.release().await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decoded;
+
+    /// What Python's `b64decode` gives for the same texts.
+    #[test]
+    fn base_64_is_read_as_loosely_as_python_reads_it() {
+        let read = |text| decoded(text).map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        for (text, bytes) in [
+            ("YWJj", Some("abc")),
+            ("YW\nJj!", Some("abc")),
+            ("YWI=", Some("ab")),
+            ("YWI=YWJj", Some("ab")),
+            ("YQ==", Some("a")),
+            ("", Some("")),
+            ("YWI", None),
+            ("Y", None),
+            ("YQ=", None),
+            ("@@@", Some("")),
+            ("YWJjé", None),
+        ] {
+            assert_eq!(read(text).as_deref(), bytes, "{text:?}");
+        }
+    }
+}

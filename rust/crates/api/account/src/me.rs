@@ -1,19 +1,20 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.314408
-+ Revised: 	2026/12/25 14:35:49.314408
++ Revised: 	2026/12/25 15:40:59.838551
 */
 
-//! `GET /auth/me`: the account that is signed in. The app asks it to see whether its token still
-//! is.
+//! An account as its owner sees it, and `GET /auth/me`: the app asks it to see whether its token
+//! is still good.
 
 mod look;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
-use renar_api_shared::{Answer, Call, json, moment, some_moment};
+use renar_api_shared::{Answer, ApiError, App, Call, json, moment, some_moment};
 use renar_platform_database::{Account, SiteSettings};
 use serde::Serialize;
+use serde_json::Value;
 
 use crate::login::days_since;
 use look::Look;
@@ -65,16 +66,46 @@ struct Standing {
     badge: Option<&'static str>,
 }
 
+impl<'a> Me<'a> {
+    /// What its row says. The days left and the right to write reviews stay out: only
+    /// `GET /auth/me` tells them.
+    fn stored(account: &'a Account) -> Self {
+        Self {
+            identity: identity(account),
+            standing: standing(account),
+            look: Look::of(account),
+        }
+    }
+
+    fn whole(account: &'a Account, site: &SiteSettings) -> Self {
+        let mut me = Self::stored(account);
+        let grace = left(site.email_confirmation_grace_days, account.created_at);
+        me.identity.grace_days_remaining = (!account.email_confirmed).then_some(grace);
+        me.standing.deletion_grace_days_remaining = account
+            .deletion_requested_at
+            .map(|asked| left(site.deletion_grace_days, asked));
+        me.standing.can_review = account.can_review;
+        me.standing.is_reviewer = account.can_review;
+        me
+    }
+}
+
 /// The account that is signed in.
 pub async fn me(call: Call) -> Answer {
     let (_, account) = call.app.signed_in(&call.asked).await?;
-    let site = call.app.site();
-    let me = Me {
-        identity: identity(&account, &site),
-        standing: standing(&account, &site),
-        look: Look::of(&account),
-    };
-    json(StatusCode::OK, &me)
+    json(StatusCode::OK, &Me::whole(&account, &call.app.site()))
+}
+
+/// An account as it is stored now, the answer to a change of it.
+///
+/// # Errors
+///
+/// When the database fails, or the account was deleted since.
+pub async fn account_as_stored(app: &App, id: i32) -> Result<Value, ApiError> {
+    let account = app.database.begin().await?.account(id).await?;
+    let gone = || ApiError::Crash(format!("account {id} is gone right after its change"));
+    let account = account.ok_or_else(gone)?;
+    serde_json::to_value(Me::stored(&account)).map_err(|error| ApiError::Crash(error.to_string()))
 }
 
 /// Where a stored picture is, by its hash.
@@ -87,14 +118,7 @@ fn left(days: i32, since: DateTime<Utc>) -> i64 {
     (i64::from(days) - days_since(since, Utc::now())).max(0)
 }
 
-fn is_premium(account: &Account) -> bool {
-    account
-        .premium_until
-        .is_some_and(|until| until > Utc::now())
-}
-
-fn identity<'a>(account: &'a Account, site: &SiteSettings) -> Identity<'a> {
-    let grace = || left(site.email_confirmation_grace_days, account.created_at);
+fn identity(account: &Account) -> Identity<'_> {
     Identity {
         id: account.id,
         username: &account.username,
@@ -103,30 +127,29 @@ fn identity<'a>(account: &'a Account, site: &SiteSettings) -> Identity<'a> {
         avatar: picture(account.avatar_hash.as_ref()),
         created_at: account.created_at,
         premium_until: account.premium_until,
-        is_premium: is_premium(account),
+        is_premium: account.is_premium(Utc::now()),
         // While a new address waits for its code the app must ask for one.
         email_confirmed: account.email_confirmed && account.pending_email.is_none(),
         pending_email: account.pending_email.as_deref(),
         email_confirmation_bypassed: account.email_confirmation_bypassed,
-        grace_days_remaining: (!account.email_confirmed).then(grace),
+        grace_days_remaining: None,
     }
 }
 
-fn standing(account: &Account, site: &SiteSettings) -> Standing {
+fn standing(account: &Account) -> Standing {
     let badge = if account.verified {
         "verified"
     } else {
         "premium"
     };
-    let asked = account.deletion_requested_at;
     Standing {
-        deletion_requested_at: asked,
-        deletion_grace_days_remaining: asked.map(|asked| left(site.deletion_grace_days, asked)),
+        deletion_requested_at: account.deletion_requested_at,
+        deletion_grace_days_remaining: None,
         verified: account.verified,
         verification_requested: account.verification_requested,
-        can_review: account.can_review,
-        is_reviewer: account.can_review,
+        can_review: false,
+        is_reviewer: false,
         is_tester: account.tester_since.is_some(),
-        badge: is_premium(account).then_some(badge),
+        badge: account.is_premium(Utc::now()).then_some(badge),
     }
 }

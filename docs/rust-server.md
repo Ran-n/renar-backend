@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 14:35:48.621557
++ Revised: 	2026/12/25 15:40:59.410738
 -->
 
 # The Rust server
@@ -18,8 +18,8 @@ gets banned.
 | Ported | Routes |
 |---|---|
 | The server itself | `GET /`, `GET /health`, `GET /favicon.ico`, `GET /breren-logo.svg`, `GET /robots.txt` |
-| Signing in | `POST /auth/login`, `POST /auth/login/code` |
-| The current account | `GET /auth/me` |
+| Accounts | all of `/auth`: signing up, confirming an address, signing in, the authenticator, the profile, the password, deleting the account and its web page |
+| Pictures people uploaded | `GET /images/{hash}` |
 
 A session is a token the client keeps. There is no route to renew one or to
 sign out, in either server: a client checks its token with `GET /auth/me` and
@@ -39,13 +39,20 @@ rust/
     ├── platform/
     │   ├── settings/        the environment
     │   ├── logging/         the console and the daily files
+    │   ├── pictures/        uploaded pictures: checking, cropping, the files
     │   └── database/        connections, the schema, every SQL statement
+    ├── outside/             other people's services, one crate each
+    │   ├── http/            the client they share
+    │   ├── mail/            e-mail, through Brevo
+    │   └── turnstile/       the check that a person signs up
     ├── api/
     │   ├── shared/          a request's way in and out; reading and refusing it
     │   ├── service/         the routes of the server itself
-    │   └── account/         the routes for signing in and the current account
+    │   └── account/         the routes of `/auth`
     ├── app/server/          the program
-    └── tools/test-database/ a throwaway schema for a test
+    └── tools/
+        ├── fake-service/    a stand-in for an outside service, for a test
+        └── test-database/   a throwaway schema for a test
 ```
 
 `api/shared/src/server.rs` lists the layers a request goes through, in order.
@@ -116,5 +123,13 @@ On purpose, and only where no client can depend on it:
 - The guard forgets old counts and offences once a minute, not on a request.
 - `LOG_LEVEL=CRITICAL` logs errors too, and a log line never holds a line break.
 
-Not there yet: HTTPS, the admin panel with Cloudflare Access, the other
-periodic tasks, and making `ADMIN_KEY_FILE` when it doesn't exist.
+- `GET /images/{hash}` sends no `ETag`, no `Last-Modified` and no part of a
+  file. The address is the picture's own hash and may be kept for a year, so no
+  client asks twice.
+- A refusal answers at once, and the rest of a body still on its way is read and
+  thrown away, up to 20 MB and 30 seconds.
+- Whether someone is a person is only believed when Turnstile's `success` is
+  `true` itself.
+
+Not there yet: HTTPS, the admin panel with Cloudflare Access and the other
+periodic tasks.

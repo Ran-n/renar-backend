@@ -1,14 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.909253
-+ Revised: 	2026/12/25 14:42:39.429514
++ Revised: 	2026/12/25 15:41:01.672927
 */
 
 use chrono::DateTime;
 use data_encoding::HEXLOWER;
 use renar_model_auth::{
-    Sealed, fingerprint, hash_password, looks_like_recovery_code, matching_step, open_sealed,
-    password_fits, recovery_code_hash,
+    HashCost, Hasher, Sealed, fingerprint, looks_like_recovery_code, matching_step,
+    new_recovery_codes, new_secret, open_sealed, password_fits, recovery_code_hash, seal,
+    secret_link,
 };
 use serde::Deserialize;
 
@@ -65,9 +66,10 @@ fn a_hash_made_here_is_the_one_python_makes_from_the_same_salt() {
         let here = bcrypt::hash_with_salt(&made.typed, 12, salt).expect("a hash");
         assert_eq!(here.to_string(), made.hash);
     }
-    let new = hash_password("correct horse 1").expect("a hash");
+    let hasher = Hasher::new(HashCost::REAL);
+    let new = hasher.hash("correct horse 1").expect("a hash");
     assert!(new.starts_with("$2b$12$") && password_fits("correct horse 1", &new));
-    assert!(hash_password(&"x".repeat(73)).is_err());
+    assert!(hasher.hash(&"x".repeat(73)).is_err());
 }
 
 #[test]
@@ -129,4 +131,38 @@ fn an_account_has_the_same_fingerprint_on_both_servers() {
         fingerprint(&hash, version.parse().expect("a number"), &key),
         recorded.fingerprint
     );
+}
+
+#[test]
+fn a_new_authenticator_secret_is_sealed_for_one_account() {
+    let (key, secret) = ([7; 32], new_secret());
+    assert_eq!(secret.len(), 32);
+    assert_ne!(secret, new_secret());
+    let bytes = seal(&key, 5, &secret).expect("sealed");
+    let open = |user_id| {
+        open_sealed(
+            &key,
+            Sealed {
+                user_id,
+                bytes: &bytes,
+            },
+        )
+    };
+    assert_eq!(open(5), Some(secret));
+    assert_eq!(open(6), None);
+    assert!(seal(b"short", 5, "x").is_none());
+    assert_eq!(
+        secret_link("ABC", "ana ñ/b@c"),
+        "otpauth://totp/renar:ana%20%C3%B1/b%40c?secret=ABC&issuer=renar"
+    );
+}
+
+#[test]
+fn an_account_gets_ten_recovery_codes_that_differ() {
+    let codes = new_recovery_codes();
+    let different: std::collections::HashSet<_> = codes.iter().collect();
+    assert_eq!((codes.len(), different.len()), (10, 10));
+    for code in &codes {
+        assert!(looks_like_recovery_code(code) && code.len() == 14, "{code}");
+    }
 }

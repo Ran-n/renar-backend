@@ -1,22 +1,29 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 14:35:49.815951
++ Revised: 	2026/12/25 15:41:00.155036
 */
 
 //! The server's parts, shared by every request.
 
-use std::collections::HashSet;
+use std::any::{Any, TypeId};
+use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use renar_model_auth::Spent;
+use renar_model_auth::{Hasher, Spent};
 use renar_model_guard::{Budgets, Door};
+use renar_outside_mail::Mailer;
+use renar_outside_turnstile::Turnstile;
 use renar_platform_database::Database;
+use renar_platform_pictures::Pictures;
 use renar_platform_settings::Settings;
 use tokio::sync::{OnceCell, Semaphore};
+use tokio_util::task::TaskTracker;
 
 use crate::counter::Counter;
+use crate::events::Events;
+use crate::outside::Outside;
 use crate::site::Site;
 
 /// How many wrong passwords may be answered late at once: past that, waiting would only pile up
@@ -31,6 +38,8 @@ pub struct Options {
     pub database: Database,
     /// The version it says it is.
     pub version: &'static str,
+    /// What it reaches outside itself.
+    pub outside: Outside,
 }
 
 /// The server's parts. Cloning it is cheap.
@@ -51,6 +60,18 @@ pub struct Parts {
     pub spent: Spent,
     /// Room for answers made to wait.
     pub penalties: Semaphore,
+    /// Makes password hashes.
+    pub hasher: Hasher,
+    /// Sends e-mail.
+    pub mailer: Arc<dyn Mailer>,
+    /// Checks that whoever signs up is a person.
+    pub turnstile: Turnstile,
+    /// The folder of pictures.
+    pub pictures: Pictures,
+    /// Tells open sessions of changes.
+    pub events: Events,
+    memories: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+    after: TaskTracker,
     pub(crate) door: Door,
     pub(crate) bans_loaded: OnceCell<()>,
     pub(crate) site: Site,
@@ -71,18 +92,49 @@ impl App {
     #[must_use]
     pub fn new(options: Options) -> Self {
         let site = Site::new(&options.settings.seeds);
+        let after = TaskTracker::new();
+        // Closed only means that its end may be waited for: work is still taken.
+        after.close();
         Self(Arc::new(Parts {
-            settings: options.settings,
             database: options.database,
             version: options.version,
             budgets: Budgets::default(),
             spent: Spent::default(),
             penalties: Semaphore::new(PENALTIES),
+            hasher: Hasher::new(options.outside.hash_cost),
+            mailer: options.outside.mailer,
+            turnstile: options.outside.turnstile,
+            pictures: Pictures::new(&options.settings.media_dir),
+            events: Events::default(),
+            memories: Mutex::default(),
+            after,
             door: Door::default(),
             bans_loaded: OnceCell::new(),
             site,
             counter: Counter::default(),
             strangers: Mutex::default(),
+            settings: options.settings,
         }))
+    }
+
+    /// What an area of routes keeps in memory: one `T` for the whole server, empty at first. Each
+    /// area has types of its own, so none needs a place here.
+    #[must_use]
+    pub fn memory<T: Any + Default + Send + Sync>(&self) -> Arc<T> {
+        let mut memories = self.memories.lock().unwrap_or_else(PoisonError::into_inner);
+        let memory = memories
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Arc::new(T::default()));
+        Arc::clone(memory).downcast().unwrap_or_default()
+    }
+
+    /// Leaves work for after the answer, such as sending an e-mail.
+    pub fn later(&self, work: impl Future<Output = ()> + Send + 'static) {
+        self.after.spawn(work);
+    }
+
+    /// Waits until no work left for after an answer is under way.
+    pub async fn settled(&self) {
+        self.after.wait().await;
     }
 }

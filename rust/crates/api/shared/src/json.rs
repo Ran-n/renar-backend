@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.596455
-+ Revised: 	2026/12/25 14:35:50.596455
++ Revised: 	2026/12/25 15:41:00.473933
 */
 
 //! Reading a JSON body the way `FastAPI` does, down to what it says of one that isn't JSON.
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 pub(crate) use reader::parse;
 
-use crate::{ApiError, Call, Problem};
+use crate::{ApiError, Call, Fields, Problem};
 
 /// The answer to a body that can't even be looked at.
 pub(crate) const UNREADABLE: &str = "There was an error parsing the body";
@@ -44,29 +44,51 @@ fn is_json(content_type: &str) -> bool {
     subtype.is_some_and(|subtype| subtype == "json" || subtype.ends_with("+json"))
 }
 
+/// A JSON body as it came: read, but not looked into. A route first asks who is signed in, as the
+/// Python server does: that refusal comes before those of the fields.
+pub struct Sent(Option<Value>);
+
+impl Sent {
+    /// The body's fields.
+    #[must_use]
+    pub fn fields(self) -> Fields {
+        Fields::of_body(self.0)
+    }
+
+    /// The body's fields, unless there was no body or it was null.
+    #[must_use]
+    pub fn optional_fields(self) -> Option<Fields> {
+        let body = self.0.filter(|body| !body.is_null());
+        body.map(|body| Fields::of_body(Some(body)))
+    }
+}
+
 impl Call {
     /// The body's JSON. One sent under another type is a text, which no route takes.
     ///
     /// # Errors
     ///
-    /// When there is no body or it isn't JSON.
-    pub async fn json(&mut self) -> Result<Value, ApiError> {
+    /// When it isn't JSON.
+    pub async fn json(&mut self) -> Result<Sent, ApiError> {
         let body = self.body().await?;
         if body.is_empty() {
-            return Err(Problem::new("missing", "Field required", Value::Null).into());
+            return Ok(Sent(None));
         }
         let unreadable = || ApiError::Refused(StatusCode::BAD_REQUEST, UNREADABLE);
         if !is_json(&self.asked.header(CONTENT_TYPE).unwrap_or_default()) {
-            return Ok(Value::String(String::from_utf8_lossy(&body).into_owned()));
+            let text = String::from_utf8_lossy(&body).into_owned();
+            return Ok(Sent(Some(Value::String(text))));
         }
         let text = std::str::from_utf8(&body).map_err(|_| unreadable())?;
         let text = text.strip_prefix(BYTE_ORDER_MARK).unwrap_or(text);
-        parse(text).map_err(|broken| match broken {
+        let read = parse(text).map_err(|broken| match broken {
             Broken::TooDeep => unreadable(),
             Broken::At(what, place) => {
                 let problem = Problem::new("json_invalid", "JSON decode error", json!({}));
-                problem.at(place).with("error", what).into()
+                let problem = problem.with("error", what).under(place).under("body");
+                ApiError::Invalid(vec![problem])
             }
-        })
+        });
+        read.map(|body| Sent(Some(body)))
     }
 }

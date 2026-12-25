@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.329620
-+ Revised: 	2026/12/25 14:35:50.329620
++ Revised: 	2026/12/25 15:41:00.282643
 */
 
 //! Why a request isn't answered as asked.
@@ -35,22 +35,34 @@ pub struct Problem {
 }
 
 impl Problem {
-    /// A problem of `kind` with what was given as `input`, about the body as a whole.
+    /// A problem of `kind` with what was given as `input`. Where it is comes from whoever read it.
     #[must_use]
     pub fn new(kind: &'static str, msg: impl Into<String>, input: Value) -> Self {
         Self {
             kind,
-            loc: vec![json!("body")],
+            loc: Vec::new(),
             msg: msg.into(),
             input,
             ctx: None,
         }
     }
 
-    /// The same about one part of the body: a field's name, or a position.
+    /// A value a rule of the server's own refuses.
     #[must_use]
-    pub fn at(mut self, place: impl Into<Value>) -> Self {
-        self.loc.push(place.into());
+    pub fn refused(reason: &str, input: Value) -> Self {
+        Self::new("value_error", format!("Value error, {reason}"), input).with("error", json!({}))
+    }
+
+    /// The reason as the rule gave it, for a problem told outside a validation error.
+    #[must_use]
+    pub fn reason(&self) -> &str {
+        self.msg.strip_prefix("Value error, ").unwrap_or(&self.msg)
+    }
+
+    /// The same inside a part of the request: `body`, a field's name, a position.
+    #[must_use]
+    pub fn under(mut self, place: impl Into<Value>) -> Self {
+        self.loc.insert(0, place.into());
         self
     }
 
@@ -69,11 +81,13 @@ impl Problem {
 pub enum ApiError {
     /// The caller is told why.
     Refused(StatusCode, &'static str),
+    /// The caller is told why, in words made for this one.
+    Explained(StatusCode, String),
     /// Nobody is signed in, or not any more.
     SignedOut(&'static str),
     /// Too many tries: the reason, and the seconds to wait.
     Throttled(&'static str, i64),
-    /// The body can't be used.
+    /// The request can't be used.
     Invalid(Vec<Problem>),
     /// The database failed.
     Database(Failure),
@@ -91,17 +105,12 @@ impl From<Failure> for ApiError {
     }
 }
 
-impl From<Problem> for ApiError {
-    fn from(problem: Problem) -> Self {
-        Self::Invalid(vec![problem])
-    }
-}
-
 impl ApiError {
     /// The answer, with what the log should know of it. `route` is the route's template.
     pub(crate) fn answer(self, asked: &Asked, route: &str) -> Result<Response, Crashed> {
         match self {
             Self::Refused(status, reason) => Ok(detail(status, reason)),
+            Self::Explained(status, reason) => Ok(detail(status, &reason)),
             Self::SignedOut(reason) => {
                 let mut response = detail(StatusCode::UNAUTHORIZED, reason);
                 set(&mut response, WWW_AUTHENTICATE, "Bearer");

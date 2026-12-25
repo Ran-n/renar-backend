@@ -1,0 +1,103 @@
+/*
++ Authors: 	Ran# <ran.hash@proton.me>
++ Created: 	2026/12/25 15:36:20.059965
++ Revised: 	2026/12/25 15:41:02.610636
+*/
+
+//! Mending the address of an account that never confirmed one.
+//!
+//! It is replaced at once, without asking the present one, unlike the change of a confirmed
+//! address: the one on file may be the mistake.
+
+use axum::http::StatusCode;
+use renar_api_shared::{Answer, ApiError, App, Call, Email, Text, json};
+use renar_model_auth::normalize_email;
+use renar_platform_database::{Account, EMAIL_INDEXES, Failure, Work};
+use serde::Serialize;
+
+use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
+use crate::confirming::{Purpose, claim_send_slot, mail_code, typed};
+use crate::credentials::authenticate;
+
+const TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Email already taken");
+const CONFIRMED: ApiError = ApiError::Refused(
+    StatusCode::BAD_REQUEST,
+    "Email already confirmed — use the profile email-change flow instead",
+);
+
+#[derive(Serialize)]
+struct Changed {
+    email: String,
+}
+
+/// Refuses an address that an account has.
+///
+/// # Errors
+///
+/// The refusal.
+pub async fn require_free(work: &mut Work, email: &str) -> Result<(), ApiError> {
+    if work.email_is_taken(email).await? {
+        Err(TAKEN)
+    } else {
+        Ok(())
+    }
+}
+
+/// An address another request took since the check.
+fn taken_or_failed(failure: Failure) -> ApiError {
+    if failure.is_duplicate_of(EMAIL_INDEXES) {
+        TAKEN
+    } else {
+        failure.into()
+    }
+}
+
+async fn replace(app: &App, account: &Account, email: &str) -> Answer {
+    if account.email_confirmed || account.pending_email.is_some() {
+        return Err(CONFIRMED);
+    }
+    let email = normalize_email(email);
+    let mut work = app.database.begin().await?;
+    if email != account.email {
+        require_free(&mut work, &email).await?;
+    }
+    claim_send_slot(app, account.id)?;
+    let replaced = work.replace_email(account.id, &email).await;
+    replaced.map_err(taken_or_failed)?;
+    mail_code(app, work, (account.id, email.clone()), Purpose::Register).await?;
+    json(StatusCode::OK, &Changed { email })
+}
+
+/// `POST /auth/change-unconfirmed-email`: with a password, and the code of an account that has an
+/// authenticator. Leaving the code out costs no guess: the app can't know that one is needed.
+pub async fn change(mut call: Call) -> Answer {
+    let mut fields = call.json().await?.fields();
+    let typed = typed(&call, &mut fields);
+    let email = fields.required("email", &Email);
+    let code = fields.optional("code", &Text::any().at_most(LONGEST_CODE));
+    fields.finish()?;
+    let ip = typed.ip.clone();
+    let account = authenticate(&call.app, typed).await?;
+    if account.authenticator_enabled {
+        let code = code.filter(|code| !code.is_empty());
+        let missing = ApiError::Refused(StatusCode::UNAUTHORIZED, "code_required");
+        let attempt = Attempt {
+            code: &code.ok_or(missing)?,
+            ip: &ip,
+            refused: StatusCode::UNAUTHORIZED,
+            kinds: Kinds::AppOnly,
+        };
+        check_code(&call.app, account.id, attempt).await?;
+    }
+    replace(&call.app, &account, &email).await
+}
+
+/// `POST /auth/change-unconfirmed-email-session`.
+pub async fn change_session(mut call: Call) -> Answer {
+    let sent = call.json().await?;
+    let (_, account) = call.app.signed_in(&call.asked).await?;
+    let mut fields = sent.fields();
+    let email = fields.required("email", &Email);
+    fields.finish()?;
+    replace(&call.app, &account, &email).await
+}

@@ -1,10 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.465467
-+ Revised: 	2026/12/25 14:35:52.465467
++ Revised: 	2026/12/25 15:41:01.406718
 */
 
-//! What makes two usernames the same name, and the stored form of an e-mail address.
+//! What makes two usernames the same name, which names are refused, and the stored form of an
+//! e-mail address.
 //!
 //! The letter tables are the Python server's own: `data/folding.txt`, written by `scripts/unicode_tables.py`, and
 //! Unicode's list of look-alikes, which both servers read from `src/renar_backend/users/unicode`.
@@ -13,6 +14,12 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use unicode_normalization::UnicodeNormalization;
+
+pub use problem::NameProblem;
+
+use crate::unicode::{lower, only_char, pair, strip};
+
+mod problem;
 
 const FOLDING: &str = include_str!("../data/folding.txt");
 const LOOK_ALIKES: &str =
@@ -53,28 +60,6 @@ static TABLES: LazyLock<Tables> = LazyLock::new(|| Tables {
         .filter_map(|line| pair(line.split('#').next()?))
         .collect(),
 });
-
-/// `0041;0061 0062;…`: a character and the text that stands for it.
-fn pair(line: &str) -> Option<(char, String)> {
-    let mut fields = line.split(';');
-    Some((only_char(fields.next()?)?, text(fields.next()?)?))
-}
-
-fn text(points: &str) -> Option<String> {
-    let char_of = |point: &str| u32::from_str_radix(point, 16).ok().and_then(char::from_u32);
-    points.split_whitespace().map(char_of).collect()
-}
-
-fn only_char(points: &str) -> Option<char> {
-    let text = text(points)?;
-    let mut chars = text.chars();
-    chars.next().filter(|_| chars.next().is_none())
-}
-
-/// Python's `str.strip`, which also takes the four separators U+001C to U+001F for spaces.
-fn strip(text: &str) -> &str {
-    text.trim_matches(|char: char| char.is_whitespace() || ('\u{1C}'..='\u{1F}').contains(&char))
-}
 
 fn is_seen(char: char) -> bool {
     !TABLES.hidden.contains(&char)
@@ -125,5 +110,5 @@ pub fn username_key(name: &str) -> String {
 /// The stored form of an e-mail address.
 #[must_use]
 pub fn normalize_email(email: &str) -> String {
-    strip(email).to_lowercase()
+    lower(strip(email))
 }
