@@ -1,16 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.523258
-+ Revised: 	2026/12/25 15:41:00.893933
++ Revised: 	2026/12/25 18:39:39.206951
 */
 
 //! Renar's server: puts the parts together, starts them and stops them.
 
+mod https;
 mod run;
 mod start;
 
-pub use run::{listen, routes, serve};
-pub use start::{StartError, prepare, prepare_with};
+pub use https::{Certificate, CertificateError, Guarded};
+pub use run::{Caller, listen, routes, serve};
+pub use start::{StartError, for_a_command, prepare, prepare_with};
 
 /// The version of the Python server this one stands in for, which clients are told.
 #[must_use]

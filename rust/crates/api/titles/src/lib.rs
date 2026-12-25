@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.648450
-+ Revised: 	2026/12/25 16:38:33.470878
++ Revised: 	2026/12/25 18:28:59.617251
 */
 
 //! What several areas do with titles and the catalogues that know them: an answer of the film
@@ -15,8 +15,10 @@
 mod books;
 mod details;
 mod edition_out;
+mod editions;
 mod entry_out;
 mod links;
+mod matching;
 mod named;
 mod pictures;
 mod seasons;
@@ -27,8 +29,10 @@ mod trouble;
 pub use books::{book_title, read_book, spec_of_book};
 pub use details::{current_details, store_details};
 pub use edition_out::EditionOut;
+pub use editions::{Chosen, edition_of_work, usual_edition};
 pub use entry_out::{EntryOut, pages_total};
 pub use links::{NEW_AT_ONCE, are_stale, refresh_links};
+pub use matching::{Match, film_named, series_named, series_of_tvdb};
 pub use named::{NamedTitle, hold_title};
 pub use pictures::{Picture, SIZES, download_artwork};
 pub use seasons::{ensure_seasons, sync_announced_seasons, sync_seasons};

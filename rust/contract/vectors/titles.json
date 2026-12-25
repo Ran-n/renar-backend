@@ -217,6 +217,217 @@
    ]
   ]
  ],
+ "years": [
+  [
+   "Shogun 1980",
+   [
+    "Shogun",
+    "1980"
+   ]
+  ],
+  [
+   "Shogun (1980)",
+   [
+    "Shogun (",
+    "1980"
+   ]
+  ],
+  [
+   "Shogun",
+   [
+    "Shogun",
+    null
+   ]
+  ],
+  [
+   "1984",
+   [
+    "1984",
+    null
+   ]
+  ],
+  [
+   "A 1984",
+   [
+    "A 1984",
+    null
+   ]
+  ],
+  [
+   "Blade2049",
+   [
+    "Blade",
+    "2049"
+   ]
+  ],
+  [
+   "(1980)",
+   [
+    "(1980)",
+    null
+   ]
+  ],
+  [
+   " Ab  2001 ",
+   [
+    "Ab",
+    "2001"
+   ]
+  ],
+  [
+   "X (2001",
+   [
+    "X (",
+    "2001"
+   ]
+  ],
+  [
+   "Año 1850",
+   [
+    "Año 1850",
+    null
+   ]
+  ],
+  [
+   "Ñu 1999)",
+   [
+    "Ñu",
+    "1999"
+   ]
+  ],
+  [
+   "ドラゴンボール超スーパー ヒーロー",
+   [
+    "ドラゴンボール超スーパー ヒーロー",
+    null
+   ]
+  ],
+  [
+   "進撃の 巨人 2013",
+   [
+    "進撃の 巨人",
+    "2013"
+   ]
+  ],
+  [
+   "Nine Hundred Autumns",
+   [
+    "Nine Hundred Autumns",
+    null
+   ]
+  ],
+  [
+   "",
+   [
+    "",
+    null
+   ]
+  ]
+ ],
+ "spaces": [
+  [
+   "Shogun 1980",
+   null
+  ],
+  [
+   "Shogun (1980)",
+   null
+  ],
+  [
+   "Shogun",
+   null
+  ],
+  [
+   "1984",
+   null
+  ],
+  [
+   "A 1984",
+   null
+  ],
+  [
+   "Blade2049",
+   null
+  ],
+  [
+   "(1980)",
+   null
+  ],
+  [
+   " Ab  2001 ",
+   null
+  ],
+  [
+   "X (2001",
+   null
+  ],
+  [
+   "Año 1850",
+   null
+  ],
+  [
+   "Ñu 1999)",
+   null
+  ],
+  [
+   "ドラゴンボール超スーパー ヒーロー",
+   "ドラゴンボール超スーパーヒーロー"
+  ],
+  [
+   "進撃の 巨人 2013",
+   "進撃の巨人2013"
+  ],
+  [
+   "Nine Hundred Autumns",
+   null
+  ],
+  [
+   "",
+   null
+  ]
+ ],
+ "alike": [
+  [
+   "O Corpo Oberto|O Corpo Aberto",
+   0.9285714285714286
+  ],
+  [
+   "طعم كيلاس|طعم گيلاس",
+   0.8888888888888888
+  ],
+  [
+   "|",
+   1.0
+  ],
+  [
+   "abcd|bcde",
+   0.75
+  ],
+  [
+   "Straße| STRASSE ",
+   1.0
+  ],
+  [
+   "qabxcd|abycdf",
+   0.6666666666666666
+  ],
+  [
+   "private Thread|private volatile",
+   0.6666666666666666
+  ],
+  [
+   "The Amber Tide|",
+   0.0
+  ],
+  [
+   "ababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababxyz|xyzabababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab",
+   0.010238907849829351
+  ],
+  [
+   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaabbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijk|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaacdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijkcdefghijk",
+   0.0
+  ]
+ ],
  "files": [
   [
    "/abc.jpg",

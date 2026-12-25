@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.291073
-+ Revised: 	2026/12/25 17:24:59.166945
++ Revised: 	2026/12/25 18:51:35.576516
 */
 
 //! The app's own updates: installed apps ask for the newest file for their phone and download it.
@@ -32,17 +32,27 @@ const PLATFORMS: [(&str, &str); 3] = [
 /// A release as the apps and the panel read it.
 #[derive(Debug, Serialize)]
 pub struct ReleaseOut {
-    id: i32,
-    platform: String,
-    version: String,
-    size_bytes: i64,
-    sha256: String,
-    blake3: String,
-    notes: Option<String>,
-    signature: Option<String>,
+    /// Its number.
+    pub id: i32,
+    /// The phones it runs on.
+    pub platform: String,
+    /// Its version, as numbers with dots.
+    pub version: String,
+    /// The size of its file.
+    pub size_bytes: i64,
+    /// The file's SHA-256 hash.
+    pub sha256: String,
+    /// The file's BLAKE3 hash, which names it on the disk.
+    pub blake3: String,
+    /// What is new in it.
+    pub notes: Option<String>,
+    /// The publisher's signature.
+    pub signature: Option<String>,
+    /// When it was published.
     #[serde(serialize_with = "moment")]
-    uploaded_at: DateTime<Utc>,
-    download_url: String,
+    pub uploaded_at: DateTime<Utc>,
+    /// Where the apps fetch it.
+    pub download_url: String,
 }
 
 impl From<Release> for ReleaseOut {

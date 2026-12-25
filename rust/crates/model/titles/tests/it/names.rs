@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:03.410283
-+ Revised: 	2026/12/25 16:44:11.814686
++ Revised: 	2026/12/25 18:28:59.709950
 */
 
 use renar_model_titles::{
     Author, Edition, Kind, WorkPart, clean_isbn10, distinct_authors, distinct_genres,
-    guessed_edition, in_order, is_open_library_id, mark_of, normal_isbn, own_service, title_key,
+    guessed_edition, in_order, is_open_library_id, likeness, mark_of, normal_isbn, own_service,
+    title_key, without_spaces, without_year,
 };
 use serde_json::json;
 
@@ -127,4 +128,18 @@ fn a_name_is_kept_once_however_it_is_spaced() {
         author("é", None),
     ];
     assert_eq!(authors, kept);
+}
+
+#[test]
+fn a_name_of_another_app_is_taken_apart_as_python_does() {
+    same("years", |name| json!(without_year(name)));
+    same("spaces", |name| json!(without_spaces(name)));
+}
+
+#[test]
+fn two_names_are_as_alike_as_python_finds_them() {
+    same("alike", |pair| {
+        let (one, other) = pair.split_once('|').expect("a pair");
+        json!(likeness(one, other))
+    });
 }

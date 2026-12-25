@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.064367
-+ Revised: 	2026/12/25 17:09:57.064367
++ Revised: 	2026/12/25 18:28:59.529902
 */
 
 //! Moving an entry that no catalogue knows onto the catalogue's title its owner picked: the way
@@ -61,9 +61,9 @@ async fn picked_title(work: &mut Work, (entry, picked): (&Entry, i32)) -> Result
     Err(ApiError::Explained(StatusCode::CONFLICT, reason))
 }
 
-async fn guess(app: &App, account: &Account, title: &Title) -> Result<Option<Chosen>, ApiError> {
+async fn guess(app: &App, account: &Account, title: &Title) -> Option<Chosen> {
     if title.kind != Kind::Book {
-        return Ok(None);
+        return None;
     }
     usual_edition(app, title, &account.language).await
 }
@@ -86,7 +86,7 @@ pub async fn relink(
     let edition = if changes.names_an_edition() {
         None
     } else {
-        guess(app, account, &title).await?
+        guess(app, account, &title).await
     };
     let mut work = app.database.begin().await?;
     let entry = held(&mut work, account, entry.id).await?;

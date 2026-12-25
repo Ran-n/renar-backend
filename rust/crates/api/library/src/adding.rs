@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/25 17:23:03.904824
++ Revised: 	2026/12/25 18:28:59.499777
 */
 
 //! Adding a title to a library.
@@ -133,7 +133,7 @@ pub async fn add(mut call: Call) -> Answer {
     let language = wanted.language.as_deref().unwrap_or(&account.language);
     let edition = match picked {
         Some(picked) => Some(picked),
-        None => usual_edition(app, &title, language).await?,
+        None => usual_edition(app, &title, language).await,
     };
     let moment = Moment::now(call.asked.utc_offset());
     let id = make(app, (&account, &wanted, moment), (title.id, edition)).await?;

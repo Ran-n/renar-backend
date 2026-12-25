@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 16:28:09.173647
-Revised: 2026/12/25 16:44:11.852434
+Revised: 2026/12/25 18:28:59.741902
 
 What the Python server's code makes of titles' names, ids and picture addresses: contract/vectors/titles.json, for the
 tests of ``crates/model/titles``.
@@ -26,6 +26,16 @@ _ADDRESSES = [
     "/books/cover/012?size=M", "/books/cover/12?size=X", "/images/covers/12?size=w342", "/images/covers/12?size=w3",
     "/images/covers/12?size=original", "https://example.org/a.jpg", "",
 ]  # fmt: skip
+_NAMES = [
+    "Shogun 1980", "Shogun (1980)", "Shogun", "1984", "A 1984", "Blade2049", "(1980)", " Ab  2001 ", "X (2001",
+    "Año 1850", "Ñu 1999)", "ドラゴンボール超スーパー ヒーロー", "進撃の 巨人 2013", "Nine Hundred Autumns", "",
+]  # fmt: skip
+# Two names each, with a bar between.
+_PAIRS = [
+    "O Corpo Oberto|O Corpo Aberto", "طعم كيلاس|طعم گيلاس", "|", "abcd|bcde", "Straße| STRASSE ", "qabxcd|abycdf",
+    "private Thread|private volatile", "The Amber Tide|", f"{'ab' * 150}xyz|xyz{'ab' * 140}",
+    f"{'a' * 50}{'b' * 100}{'cdefghijk' * 10}|{'b' * 100}{'a' * 60}{'cdefghijk' * 9}",
+]  # fmt: skip
 
 
 def _place(address: str) -> list | None:
@@ -48,12 +58,16 @@ def cases() -> dict[str, list]:
     from renar_backend.catalog import isbn, titles
     from renar_backend.openlibrary import ids
     from renar_backend.schemas.common import is_shared_poster
+    from renar_backend.users import tvtime_import
 
     kinds = (ids.WORK_ID, ids.AUTHOR_ID, ids.EDITION_ID)
     return {
         "isbns": [[text, [isbn.normalize_isbn(text), isbn.clean_isbn10(text)]] for text in _ISBNS],
         "keys": [[text, titles.title_key_of(text)] for text in _TITLES],
         "library_ids": [[text, [kind.fullmatch(text) is not None for kind in kinds]] for text in _LIBRARY_IDS],
+        "years": [[name, tvtime_import._split_trailing_year(name)] for name in _NAMES],
+        "spaces": [[name, tvtime_import._cjk_space_stripped(name)] for name in _NAMES],
+        "alike": [[pair, tvtime_import._fuzzy_ratio(*pair.split("|"))] for pair in _PAIRS],
         "files": [[path, image_urls.artwork_id_for(path)] for path in _FILES],
         "artwork": [[text, image_urls.artwork_path_of(text)] for text in _ARTWORK],
         "addresses": [

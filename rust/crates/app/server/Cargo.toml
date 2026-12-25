@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/25 16:38:26.276719
+#+ Revised: 	2026/12/25 18:39:39.236206
 # ------------------------------------------------------------------------------
 
 [package]
@@ -27,8 +27,10 @@ renar-api-shared.workspace = true
 renar-platform-database.workspace = true
 renar-platform-logging.workspace = true
 renar-platform-settings.workspace = true
+renar-upkeep.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
+tokio-rustls.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
@@ -42,6 +44,7 @@ renar-outside-tmdb.workspace = true
 renar-outside-turnstile.workspace = true
 renar-outside-tvdb.workspace = true
 renar-outside-wikidata.workspace = true
+rcgen.workspace = true
 renar-test-database.workspace = true
 serde_json.workspace = true
 

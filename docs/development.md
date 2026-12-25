@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/25 14:52:04.140606
++ Revised: 	2026/12/25 18:54:35.147074
 -->
 
 # Development guide
@@ -93,8 +93,8 @@ bash scripts/ci.sh         # format, lint and the default test run without tests
 bash scripts/ci.sh full    # before a release: every test under the coverage gate, the timing tests, the security scan
 ```
 
-Format, lint and the size limits run first, then the Rust server's lint and tests,
-and a failure in either ends the run. It needs a Rust toolchain (1.95 or newer).
+Format, lint and the size limits run first, then the Rust server's lint, its tests and
+the recorded contract (`rust/scripts/contract_check.py`), and a failure in any ends the run. It needs a Rust toolchain (1.95 or newer).
 The whole default run took 54 minutes on the dev PC while other builds kept it
 busy, so its slowest group, the tests of single migrations, runs only in `full`;
 without them it takes about 45 minutes, with three workers.
@@ -164,8 +164,8 @@ run reaches that number by itself, so give it a throwaway server started with
 in `RENAR_TEST_DATABASE_URL` (`postgres://postgres@127.0.0.1:<port>/postgres`)
 and `scripts/ci.sh` makes the tests' account there.
 
-`tests/contract/` is not part of any test run. It records what this server answers
-and checks another server against that; its [README](../tests/contract/README.md)
+`tests/contract/` is not part of any pytest run. It records what this server answers
+and checks another server against that, as `scripts/ci.sh` does with the Rust one; its [README](../tests/contract/README.md)
 says how. A change to an answer needs the case recorded again.
 
 ```powershell

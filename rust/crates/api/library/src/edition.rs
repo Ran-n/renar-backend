@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.885752
-+ Revised: 	2026/12/25 16:38:30.928266
++ Revised: 	2026/12/25 18:28:59.558650
 */
 
 //! The edition of a book that someone has.
 
 use axum::http::StatusCode;
 use renar_api_shared::{ApiError, App};
+pub use renar_api_titles::Chosen;
 use renar_api_titles::Trouble;
-use renar_model_titles::{Edition, guessed_edition};
+use renar_model_titles::Edition;
 use renar_outside_open_library::OpenLibraryError;
 use renar_platform_database::Title;
 
@@ -20,10 +21,6 @@ pub const OTHER_BOOK: ApiError = ApiError::Refused(
     StatusCode::UNPROCESSABLE_ENTITY,
     "That edition belongs to another book",
 );
-
-/// An edition and how it was chosen. None of them when a guess found none, which is kept too, so
-/// nobody guesses again.
-pub type Chosen = (Option<Edition>, &'static str);
 
 /// The edition with a number here, or an ISBN, as the book catalogue has it now.
 async fn read(app: &App, (id, isbn): (Option<i32>, Option<&str>)) -> Result<Edition, ApiError> {
@@ -67,28 +64,8 @@ pub async fn named_edition(
 }
 
 /// The edition a reader of a language most likely has. None for what isn't a book of the
-/// catalogue, and while that doesn't answer: the daily task guesses then.
-///
-/// # Errors
-///
-/// Never for the catalogue's sake.
-pub async fn usual_edition(
-    app: &App,
-    title: &Title,
-    language: &str,
-) -> Result<Option<Chosen>, ApiError> {
-    let Some(work_id) = &title.work_id else {
-        return Ok(None);
-    };
-    match app.catalogues.open_library.editions(work_id).await {
-        Ok(editions) => {
-            let guess = guessed_edition(&editions, Some(language));
-            Ok(Some((guess.cloned(), "guess")))
-        }
-        Err(OpenLibraryError::NotFound) => Ok(Some((None, "guess"))),
-        Err(OpenLibraryError::Unavailable) => {
-            tracing::warn!("no edition of work {work_id} is guessed until Open Library answers");
-            Ok(None)
-        }
-    }
+/// catalogue, and while that doesn't answer.
+pub async fn usual_edition(app: &App, title: &Title, language: &str) -> Option<Chosen> {
+    let work_id = title.work_id.as_deref()?;
+    renar_api_titles::usual_edition(app, work_id, language).await
 }
