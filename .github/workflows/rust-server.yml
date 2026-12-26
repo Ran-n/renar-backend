@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 22:05:14.438875
-#+ Revised: 	2026/12/26 00:57:37.110067
+#+ Revised: 	2026/12/26 01:58:43.775449
 # ------------------------------------------------------------------------------
 
 name: rust-server
@@ -100,10 +100,32 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install --yes postgresql-client-17
           pg_dump --version | grep ' 17\.'
-      - name: an empty database for the installed server
+      - name: a database that lets the server in only with TLS and a password
+        env:
+          CONTAINER: ${{ job.services.postgres.id }}
         run: |
-          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE renar LOGIN"
-          psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE renar OWNER renar"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=127.0.0.1" -keyout server.key -out server.crt
+          for file in server.key server.crt; do docker cp "$file" "$CONTAINER:/var/lib/postgresql/$file"; done
+          docker exec "$CONTAINER" sh -c '
+            chown postgres:postgres /var/lib/postgresql/server.*
+            chmod 600 /var/lib/postgresql/server.key
+            printf "hostssl renar renar all scram-sha-256\nhost renar renar all reject\n" | cat - "$PGDATA/pg_hba.conf" >/tmp/rules
+            cat /tmp/rules >"$PGDATA/pg_hba.conf"'
+          password="$(openssl rand -hex 16)"
+          psql -h 127.0.0.1 -U postgres \
+            -c "ALTER SYSTEM SET ssl_cert_file = '/var/lib/postgresql/server.crt'" \
+            -c "ALTER SYSTEM SET ssl_key_file = '/var/lib/postgresql/server.key'" \
+            -c "ALTER SYSTEM SET ssl = on" -c "SELECT pg_reload_conf()" \
+            -c "CREATE ROLE renar LOGIN PASSWORD '$password'" -c "CREATE DATABASE renar OWNER renar"
+          rm server.key server.crt
+          # Here in the query, which mustn't become an argument of any program either.
+          echo "ADDRESS=postgresql://renar@127.0.0.1:5432/renar?sslmode=require&password=$password" >>"$GITHUB_ENV"
+          echo "::add-mask::$password"
+      - name: a computer like others, where only root writes in /opt
+        run: |
+          ls -ld /opt
+          sudo chown root:root /opt
+          sudo chmod 755 /opt
       - name: two builds that trust a made-up key, and what signs with it
         run: |
           mkdir "$RUNNER_TEMP/builds"
@@ -117,6 +139,4 @@ jobs:
           cp target/release/renar-server "$RUNNER_TEMP/builds/new"
         working-directory: rust
       - name: install the server and update it
-        run: >-
-          bash rust/scripts/update_check.sh "$RUNNER_TEMP/builds"
-          postgresql://renar@127.0.0.1:5432/renar
+        run: bash rust/scripts/update_check.sh "$RUNNER_TEMP/builds" "$ADDRESS"
