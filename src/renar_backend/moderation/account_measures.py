@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:23.629500
-Revised: 2026/12/25 22:13:11.824517
+Revised: 2026/12/26 00:42:09.108804
 
 Measures on a whole account: ban and unban, withdraw and restore the right
 to post reviews, and delete the account. The admin panel

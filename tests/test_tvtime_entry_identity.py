@@ -2,11 +2,11 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/15 02:40:49.416025
-Revised: 2026/12/15 02:40:49.416025
+Revised: 2026/12/26 03:30:40.876884
 
 Regression tests for how a TV Time row lands on a title: a list's series takes
-over a TVDB-only title its TMDB match names, and a TVDB-keyed entry that a TMDB
-backfill merges away returns the user's surviving entry, never the dead id
+over a TVDB-only title its TMDB match names, and a TVDB-keyed entry dropped for one
+on the TMDB title its row leads to returns the user's surviving entry, never the dead id
 (users/tvtime_import.py).
 """
 
@@ -71,7 +71,7 @@ def _seed_winner_and_loser(user_id: int) -> tuple[int, int]:
         return winner_entry.id, loser_entry.id
 
 
-def test_a_tvdb_entry_merged_away_by_a_tmdb_backfill_returns_the_users_surviving_entry(client, alice):
+def test_a_tvdb_entry_dropped_for_one_on_the_tmdb_title_returns_the_users_surviving_entry(client, alice):
     user_id = alice[0]["id"]
     winner_entry_id, loser_entry_id = _seed_winner_and_loser(user_id)
     # The snapshot knew only the TVDB-keyed entry; the user also tracks the TMDB winner (a sibling row's doing).

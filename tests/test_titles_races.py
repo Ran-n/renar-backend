@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 14:25:25.401369
-Revised: 2026/12/15 02:17:06.326560
+Revised: 2026/12/26 03:30:40.833692
 
 catalog/titles.py's concurrency fallbacks and local-search helpers.
 
@@ -28,7 +28,6 @@ from renar_backend.catalog.titles import (
     TitleFill,
     TitleSpec,
     backfill_title_tmdb_id,
-    backfill_title_tvdb_id,
     find_or_create_title,
     resolve_genres,
 )
@@ -161,7 +160,7 @@ def test_popular_local_titles_ranks_by_library_count(db):
 
 
 # ---------------------------------------------------------------------------
-# backfill_title_tmdb_id / backfill_title_tvdb_id: metadata gaps + failures
+# backfill_title_tmdb_id: metadata gaps + failures
 # ---------------------------------------------------------------------------
 
 
@@ -172,54 +171,46 @@ def _unmatched(db, media_type=MediaType.tv_show, **fields) -> Title:
     return row
 
 
-_BACKFILLS = [
-    pytest.param(backfill_title_tmdb_id, "tmdb_id", id="tmdb"),
-    pytest.param(backfill_title_tvdb_id, "tvdb_id", id="tvdb"),
-]
-
-
-@pytest.mark.parametrize(("backfill", "identity"), _BACKFILLS)
-def test_backfill_fills_missing_metadata(db, backfill, identity):
+def test_backfill_fills_missing_metadata(db):
     row = _unmatched(db)
 
-    backfill(db, row, 501, fill=TitleFill(poster_url="/p.jpg", runtime_minutes=42, total_episodes=10))
+    backfill_title_tmdb_id(db, row, 501, fill=TitleFill(poster_url="/p.jpg", runtime_minutes=42, total_episodes=10))
 
-    assert getattr(row, identity) == 501
+    assert row.tmdb_id == 501
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/p.jpg", 42, 10)
 
 
-@pytest.mark.parametrize(("backfill", "identity"), _BACKFILLS)
-def test_backfill_never_overwrites_known_metadata(db, backfill, identity):
+def test_backfill_never_overwrites_known_metadata(db):
     row = _unmatched(db, poster_url="/mine.jpg", runtime_minutes=30, total_episodes=8)
 
-    backfill(db, row, 502, fill=TitleFill(poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20))
+    backfill_title_tmdb_id(
+        db, row, 502, fill=TitleFill(poster_url="/theirs.jpg", runtime_minutes=60, total_episodes=20)
+    )
 
-    assert getattr(row, identity) == 502
+    assert row.tmdb_id == 502
     assert (row.poster_url, row.runtime_minutes, row.total_episodes) == ("/mine.jpg", 30, 8)
 
 
-@pytest.mark.parametrize(("backfill", "identity"), _BACKFILLS)
-def test_backfill_leaves_row_unmatched_when_claimant_cannot_be_found(db, monkeypatch, caplog, backfill, identity):
+def test_backfill_leaves_row_unmatched_when_claimant_cannot_be_found(db, monkeypatch, caplog):
     """The identity collided, but the claiming row isn't visible to the
     re-query: nothing to merge into, so the row stays unmatched (and the
     savepoint rollback keeps the session usable)."""
-    commit_elsewhere(Title(media_type=MediaType.tv_show, title="Claimant", **{identity: 503}))
+    commit_elsewhere(Title(media_type=MediaType.tv_show, title="Claimant", tmdb_id=503))
     row = _unmatched(db)
     monkeypatch.setattr(titles, "find_title", lambda *a, **kw: None)
 
     with caplog.at_level(logging.INFO, logger=titles.__name__):
-        backfill(db, row, 503)
+        backfill_title_tmdb_id(db, row, 503)
 
-    assert getattr(row, identity) is None
+    assert row.tmdb_id is None
     assert "already claimed by another title" in caplog.text
     assert db.query(Title).filter(Title.id == row.id).one().title == "Raw Name"
 
 
-@pytest.mark.parametrize(("backfill", "identity"), _BACKFILLS)
-def test_backfill_leaves_row_unmatched_when_merge_fails(db, monkeypatch, caplog, backfill, identity):
+def test_backfill_leaves_row_unmatched_when_merge_fails(db, monkeypatch, caplog):
     """The identity collided with a real claimant, but folding the duplicate
     into it failed too: both rows survive, the failure is logged."""
-    (claimant_id,) = commit_elsewhere(Title(media_type=MediaType.tv_show, title="Claimant", **{identity: 504}))
+    (claimant_id,) = commit_elsewhere(Title(media_type=MediaType.tv_show, title="Claimant", tmdb_id=504))
     row = _unmatched(db)
 
     def _merge_fails(session, *, loser, winner):
@@ -228,9 +219,9 @@ def test_backfill_leaves_row_unmatched_when_merge_fails(db, monkeypatch, caplog,
     monkeypatch.setattr(titles, "merge_titles", _merge_fails)
 
     with caplog.at_level(logging.WARNING, logger=titles.__name__):
-        backfill(db, row, 504)
+        backfill_title_tmdb_id(db, row, 504)
 
-    assert getattr(row, identity) is None
+    assert row.tmdb_id is None
     assert f"already claimed by title_id={claimant_id}" in caplog.text
     assert "merge of duplicate 'Raw Name' also failed" in caplog.text
     assert db.query(Title).count() == 2

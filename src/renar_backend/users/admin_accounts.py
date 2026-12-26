@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:46:44.195690
-Revised: 2026/12/25 22:13:11.861411
+Revised: 2026/12/26 00:42:09.252685
 
 Admin roles on renar accounts: grant, revoke, list, and the rule that the
 panel always keeps at least one ``admin``.

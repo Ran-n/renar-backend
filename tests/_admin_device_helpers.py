@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.203523
-Revised: 2026/12/07 15:39:13.914616
+Revised: 2026/12/26 00:42:09.453859
 
 Shared helpers for the paired-phone tests: a phone's key pair, the pairing
 round trip and the phone's sign-in.
@@ -57,8 +57,8 @@ def issued(monkeypatch):
     codes: list[str] = []
     original = admin_devices.new_pairing_code
 
-    def spy(user_id: int) -> str:
-        codes.append(original(user_id))
+    def spy(db, user_id: int) -> str:
+        codes.append(original(db, user_id))
         return codes[-1]
 
     monkeypatch.setattr(admin_devices, "new_pairing_code", spy)

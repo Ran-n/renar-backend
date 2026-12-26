@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:32:04.483190
-Revised: 2026/12/19 23:05:08.785765
+Revised: 2026/12/26 02:34:22.608697
 
 Which accounts have a panel role, for the Users pages: one query for a page
 of ids, and the pill each role shows beside the username (styled by

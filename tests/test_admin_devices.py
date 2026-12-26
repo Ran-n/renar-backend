@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:46.077944
-Revised: 2026/12/19 23:05:11.909521
+Revised: 2026/12/26 00:42:09.594126
 
 Phones paired with admin accounts (users/admin_devices.py and the Phones
 page): pairing with a one-use code from a fully signed-in session, signing
@@ -147,7 +147,7 @@ def test_an_account_pairs_at_most_five_phones(client, enrolled, clock, issued, p
     assert "the most one account can pair" in client.get("/admin/devices").text
 
     with SessionLocal() as db:  # a code from before the fifth phone
-        code = admin_devices.new_pairing_code(db.query(User).filter_by(username="ada").one().id)
+        code = admin_devices.new_pairing_code(db, db.query(User).filter_by(username="ada").one().id)
     assert refused(pair(client, Phone(), code))
 
 
@@ -178,7 +178,7 @@ def test_confirming_a_phone_that_is_not_there_changes_nothing(client, enrolled, 
 
 
 def test_a_full_pairing_store_is_a_page_saying_so_not_a_500(client, enrolled, clock, monkeypatch):
-    def full(user_id: int) -> str:
+    def full(db, user_id: int) -> str:
         raise admin_devices.DeviceRefused("too many pending codes")
 
     monkeypatch.setattr(admin_devices, "new_pairing_code", full)

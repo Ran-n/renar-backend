@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:51:51.456017
-Revised: 2026/12/19 23:05:09.469954
+Revised: 2026/12/26 00:42:09.196224
 
 Phones: pair a phone with the signed-in admin account, list and remove them.
 The JSON routes the paired phone signs in with are in phone_auth.py.
@@ -125,7 +125,7 @@ def pair_code(
     if refusal is not None:
         return HTMLResponse(_devices_page(db, admin, error=refusal.message), status_code=refusal.status_code)
     try:
-        pairing = admin_devices.new_pairing_code(admin.user_id)
+        pairing = admin_devices.new_pairing_code(db, admin.user_id)
     except admin_devices.DeviceRefused as exc:  # every pending slot is taken (a flood of pairings)
         _log.warning("admin %s could not get a pairing code: %s", admin.username, exc)
         busy = "Too many pairings are waiting; try again in 5 minutes."

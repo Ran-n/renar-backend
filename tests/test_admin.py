@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.847810
-Revised: 2026/12/14 23:41:42.347086
+Revised: 2026/12/26 01:09:51.003333
 
 Admin panel: HTTP Basic gate and the user-delete action.
 """
@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from _race_helpers import commit_elsewhere, fail_commit_adding, hide_selects, integrity_error
+from _settings_helpers import loaded_now
 from conftest import PASSWORD
 from sqlalchemy.exc import IntegrityError
 
@@ -416,7 +417,7 @@ def test_admin_settings_post_updates_and_persists(client, admin_enabled):
         "deletion_grace_days": "30",
         # invite_only omitted → False (unchecked checkbox)
     }
-    r = client.post("/admin/settings", data=payload, headers=admin_enabled, follow_redirects=False)
+    r = client.post("/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled, follow_redirects=False)
     assert r.status_code == 303
 
     db = SessionLocal()
@@ -457,7 +458,7 @@ def test_admin_settings_page_renders_exempt_ip_pills(client, admin_enabled):
         "deletion_grace_days": "30",
         "exempt_ips": "127.0.0.1, ::1",
     }
-    client.post("/admin/settings", data=payload, headers=admin_enabled)
+    client.post("/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled)
 
     r = client.get("/admin/settings", headers=admin_enabled)
     assert r.status_code == 200
@@ -492,7 +493,7 @@ def test_admin_settings_invite_only_toggle(client, admin_enabled):
         "username_cooldown_days": "30",
         "deletion_grace_days": "30",
     }
-    r = client.post("/admin/settings", data=payload, headers=admin_enabled, follow_redirects=False)
+    r = client.post("/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled, follow_redirects=False)
     assert r.status_code == 303
 
     db = SessionLocal()
@@ -1119,7 +1120,7 @@ def test_revoked_invite_cannot_register(client, admin_enabled):
     from renar_backend import site_settings
 
     # enable invite-only via the admin panel
-    client.post("/admin/settings", data=_INVITE_ONLY_SETTINGS, headers=admin_enabled)
+    client.post("/admin/settings", data={**_INVITE_ONLY_SETTINGS, **loaded_now()}, headers=admin_enabled)
     site_settings.invalidate()
 
     client.post("/admin/invites/create", data={"max_uses": "1"}, headers=admin_enabled)

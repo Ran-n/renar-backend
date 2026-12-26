@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 23:25:00.356823
-Revised: 2026/12/25 19:50:20.506796
+Revised: 2026/12/26 02:34:22.372884
 
 The role check every admin route passes through (a dependency of the whole
 admin router): a moderator's request to a route outside ``_roles``'s table,

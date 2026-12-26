@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:23.680452
-Revised: 2026/12/15 01:11:30.322283
+Revised: 2026/12/26 00:42:09.076922
 
 Admin command-line tools, run on the server host (over SSH on prod).
 
@@ -15,14 +15,14 @@ restart it afterwards (``sudo systemctl restart renar-backend`` on prod).
 ``uv run admin-grant <username> admin|moderator`` gives a renar account a
 role in the admin panel (or changes it), ``uv run admin-revoke <username>``
 takes it away and ``uv run admin-list`` shows who has one.
-``uv run admin-reset-totp <username>`` clears any account's authenticator (a
-lost phone), with a role or without: it signs in with the password alone
+``uv run admin-reset-totp <username>`` clears any account's authenticator and
+removes its paired phones (a lost phone), with a role or without: it signs in with the password alone
 again, and an account with a role sets a new one up at its next sign-in, in
 the panel or the app. The role and TOTP commands refuse with a one-line
 reason on stderr and exit code 1: an unknown username, a grant to a banned
 account or one pending deletion (a revoke or reset on one is allowed), a
-change that would leave no ``admin``, or an account with no authenticator to
-clear. ``admin-unban`` exits 2 for an argument that
+change that would leave no ``admin``, or an account with no authenticator and
+no paired phone. ``admin-unban`` exits 2 for an argument that
 isn't an IP address, and 0 (saying nothing was banned) when the IP has no
 record to lift.
 Making the account itself is ``uv run user-create`` (user_cli.py).
@@ -108,7 +108,8 @@ def reset_totp_main(argv: list[str] | None = None) -> int:
     from .users import authenticator
 
     parser = argparse.ArgumentParser(
-        prog="admin-reset-totp", description="Clear an account's authenticator (a lost phone), with a role or not."
+        prog="admin-reset-totp",
+        description="Clear an account's authenticator and paired phones (a lost phone), with a role or not.",
     )
     parser.add_argument("username")
     return _role_change(lambda db, a: authenticator.reset_authenticator(db, a.username), parser, argv)

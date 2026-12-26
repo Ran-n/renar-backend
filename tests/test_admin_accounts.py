@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 21:49:38.276483
-Revised: 2026/12/25 22:13:11.897444
+Revised: 2026/12/26 00:42:09.510853
 
 Admin roles on renar accounts (users/admin_accounts.py and the admin-grant,
 admin-revoke and admin-list commands): each change and each refusal, the

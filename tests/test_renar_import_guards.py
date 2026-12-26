@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.747998
-Revised: 2026/12/20 17:56:54.115749
+Revised: 2026/12/26 00:42:09.742007
 
 The Renar-export import's guards: comment ids that
 can't key a reply are dropped and counted, not a crash; dates are UTC and an
@@ -64,15 +64,15 @@ def test_a_comment_root_with_a_text_id_keeps_its_replies(client, alice):
     assert (summary["comments"], summary["comments_skipped"]) == (2, 0)
 
 
-def test_a_comment_date_without_a_zone_is_utc_and_an_unreadable_one_is_counted():
+def test_a_comment_date_without_a_zone_is_utc_and_an_unusable_one_is_counted():
     job = renar_import_comments._CommentImport(SessionLocal(), _run(0))
     try:
         assert job._created({"created_at": "2020-01-01T10:00:00"}) == datetime(2020, 1, 1, 10, tzinfo=UTC)
         assert job._created({"created_at": "2020-01-01T10:00:00"}).tzinfo is UTC
         before = datetime.now(UTC)
-        kept = job._created({"created_at": "not a date"})
-        assert before <= kept <= datetime.now(UTC)
-        assert job.dropped == {"comments with an unreadable date, kept with the import time": 1}
+        for unusable in ("not a date", "2999-01-01T00:00:00+00:00"):
+            assert before <= job._created({"created_at": unusable}) <= datetime.now(UTC)
+        assert job.dropped == {"comments with an unreadable or future date, kept with the import time": 2}
     finally:
         job.db.close()
 

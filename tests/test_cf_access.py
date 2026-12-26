@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:53:53.885574
-Revised: 2026/12/01 10:28:32.695356
+Revised: 2026/12/26 00:42:09.679204
 
 Cloudflare Access check on the admin path (users/cf_access.py).
 
@@ -14,6 +14,8 @@ with an RSA key made for the test, and the JWKS lookup is patched to return
 its public half, so no request leaves the machine.
 """
 
+import io
+import json
 import logging
 import time
 import types
@@ -242,6 +244,64 @@ def test_key_fetch_failure_is_503_and_logged(client, admin_enabled, access_on, m
     assert "Cloudflare Access keys unavailable" in caplog.text
     assert any(record.exc_info for record in caplog.records)
     assert strikes_and_bans() == (0, 0)
+
+
+class _Certs:
+    """Stands in for the network under PyJWT: counts the fetches and answers ``body``, or no answer."""
+
+    def __init__(self):
+        self.fetches = 0
+        self.body: bytes | None = None
+
+    def open(self, _request, timeout):
+        self.fetches += 1
+        if self.body is None:
+            raise TimeoutError("no answer")
+        return io.BytesIO(self.body)
+
+
+@pytest.fixture
+def certs(monkeypatch) -> _Certs:
+    fake = _Certs()
+    monkeypatch.setattr(settings, "cf_access_team_domain", TEAM)
+    monkeypatch.setattr(settings, "cf_access_aud", AUD)
+    monkeypatch.setattr(jwt.jwks_client.urllib.request, "build_opener", lambda *handlers: fake)
+    return fake
+
+
+def _key_set() -> bytes:
+    public = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(_KEY.public_key()))
+    return json.dumps({"keys": [{**public, "kid": "test-key", "use": "sig"}]}).encode()
+
+
+@pytest.mark.parametrize("body", [None, b"<html>an error page</html>", b"[]", b'{"keys": []}'])
+def test_a_failed_key_fetch_is_not_repeated_for_every_request(certs, monkeypatch, body):
+    """Each request would otherwise wait for the fetch's whole timeout, one after another."""
+    certs.body = body
+    for _ in range(5):
+        with pytest.raises(cf_access.AccessUnavailable):
+            cf_access.verify_access_jwt(make_token())
+    assert certs.fetches == 1
+
+    certs.body = _key_set()
+    later = time.monotonic() + cf_access._KEYS_RETRY_SECONDS
+    monkeypatch.setattr(cf_access.time, "monotonic", lambda: later)
+    cf_access.verify_access_jwt(make_token())
+    assert certs.fetches == 2
+
+
+def test_keys_already_held_are_used_while_a_new_fetch_fails(certs):
+    certs.body = _key_set()
+    cf_access.verify_access_jwt(make_token())
+    client = cf_access._keys_client(f"{ISSUER}/cdn-cgi/access/certs")
+    client.cooldown_duration = 0  # an unknown key is looked for again at once
+    certs.body = None
+    forged = jwt.encode({}, _OTHER_KEY, algorithm="RS256", headers={"kid": "unknown"})
+    for _ in range(3):
+        with pytest.raises(cf_access.AccessUnavailable):
+            cf_access.verify_access_jwt(forged)
+    assert certs.fetches == 2
+    cf_access.verify_access_jwt(make_token())
 
 
 def test_token_naming_an_unknown_key_is_404_not_503(client, admin_enabled, access_on, monkeypatch, caplog):

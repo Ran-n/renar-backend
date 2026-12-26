@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 18:21:32.033791
++ Revised: 	2026/12/26 18:21:55.742717
 -->
 
 # Changelog
@@ -138,6 +138,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TV Time file can no longer join two titles for everybody on the Rust server: when another title has the number already, only its owner's things move there, and that title gets no episodes, number or redirect from the file
 - The Rust server no longer stores a TV Time file's TheTVDB number on a title it found by the file's name alone; the same file finds the title again by its name when TMDB doesn't answer
 - Whoever adds a title by its name while an import on the Rust server gives that title a number gets a title of that name, not the series the import made of it
+
+## [0.32.2] - 2026-12-26
+
+### Fixed
+- The last admin who can sign in keeps the role and the account: a banned admin no longer counts as another one
+- Importing a Renar export no longer renames an author other readers' books share: the author ids in the file are ignored
+- `admin-reset-totp` also removes the account's paired phones, even when it has no authenticator, so a lost phone can't open the panel any more
+- A pairing code stops working when the account's password, role or authenticator changes, also when a command on the server changes it
+- While Cloudflare Access's keys can't be fetched, panel requests are refused at once instead of waiting in line for one more failed fetch each: a failure is remembered for 10 seconds
+- Imported comments dated in the future get the time of the import, so they no longer stay above everybody else's (Renar and TV Time)
+- A TV Time file can't turn a title other accounts use into another series: it numbers a title only when nobody else has an entry, comment, review or list item on it and no other title has the number, never merges two titles, and otherwise moves only the importer's own things to the numbered title
+- A TV Time row matched only by its name no longer stores the file's TheTVDB number on the title
+- A series whose TheTVDB number is on a title with another TMDB number no longer fails on every TV Time import: it is stored without that number
+- Somebody who adds a title by its name while an import gives it a number no longer ends up on the numbered series
+- Moving one account's things to another title no longer loads everybody's reviews, list items and badges, and a title left without ratings can be cleaned up
+- A TV Time row that reaches an entry by its name no longer stores its episodes on that entry's title when TheTVDB knows the title as another series
+- The name an imported file gave a film, series or book known by its number lasts only until the catalogue's details arrive: TMDB's, TheTVDB's or Open Library's name then replaces it for everybody
+- Opening a book's page replaces a name an import gave it while Open Library was down, and a work Open Library has no name for keeps the stored one instead of showing its id
+- A changed site setting can no longer lock everybody out: the limits have sensible minimums (requests 60 and flood ban 120 a minute, sign-in requests 5 a minute, sign-in failures 3 per address and 5 per account, unknown paths 5, offenses 3) and the flood ban must be above the soft limit; a lower value already stored keeps working
+- The Site Settings page warns that turning `X-Forwarded-For` off behind a proxy makes every visitor count as one address
+- Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused
+- A save the Site Settings page refuses for a limit too low, a wrong exempt address or a change made meanwhile shows the page with the reason above it instead of raw JSON
+- A fresh checkout on Windows keeps the served copy of the publisher's logo byte for byte, as it did the original, so its test passes there
+- The test that a self-update step takes its child processes with it no longer depends on how fast a busy computer kills them
 
 ## [0.32.1] - 2026-12-25
 

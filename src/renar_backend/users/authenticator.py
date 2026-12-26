@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 03:52:29.006461
-Revised: 2026/12/10 03:52:29.006461
+Revised: 2026/12/26 00:42:09.310358
 
 An account's authenticator: setting it up, checking its codes and clearing
 it. One per account, shared by the app's sign-in
@@ -31,7 +31,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..models import User, UserAuthenticator
-from . import admin_crypto, recovery_codes
+from . import admin_crypto, admin_devices, recovery_codes
 from .admin_accounts import AdminAccountError, secret_key
 from .admin_session import same_secret
 from .username_key import username_key
@@ -196,31 +196,46 @@ def finish(db: Session, user_id: int, code: str, *, now: float | None = None) ->
     return codes
 
 
-def clear(db: Session, user_id: int) -> bool:
-    """Forget ``user_id``'s authenticator, any set-up in progress and its
-    recovery codes; bumps ``version``. False when there was nothing to
-    clear. Commits."""
+def _forget(db: Session, user_id: int) -> bool:
+    """``clear`` without its commit."""
     row = _locked(db, user_id)
     if row is None or (row.secret_enc is None and row.pending_secret_enc is None):
-        db.rollback()
         return False
     row.secret_enc = row.pending_secret_enc = row.last_step = None
     row.version += 1
     recovery_codes.delete_codes(db, user_id)
+    return True
+
+
+def clear(db: Session, user_id: int) -> bool:
+    """Forget ``user_id``'s authenticator, any set-up in progress and its
+    recovery codes; bumps ``version``. False when there was nothing to
+    clear. Commits."""
+    if not _forget(db, user_id):
+        db.rollback()
+        return False
     db.commit()
     _log.warning("authenticator cleared for user id=%s", user_id)
     return True
 
 
 def reset_authenticator(db: Session, username: str) -> str:
-    """Forget ``username``'s authenticator (a lost phone), for ``admin-reset-totp``:
-    any account, with a role or not. It signs in with the password alone again
-    (an account with a role sets a new one up first), and its panel sessions
-    end. Commits."""
+    """Forget ``username``'s authenticator and paired phones (a lost phone), for
+    ``admin-reset-totp``: any account, with a role or not. It signs in with the
+    password alone again (an account with a role sets a new one up first), and
+    its panel sessions end. The phones go even when there is no authenticator:
+    the lost phone may be one that opens the panel by itself. Commits."""
     user = db.scalar(select(User).where(User.username_key == username_key(username)))
     if user is None:
         raise AdminAccountError(f"no account is called {username!r}")
-    if not clear(db, user.id):
-        raise AdminAccountError(f"{username} has no authenticator")
-    _log.warning("authenticator reset for %s", username)
-    return f"{username}: authenticator cleared; it is set up again at the next sign-in"
+    # held until the commit, so a phone being paired meanwhile goes too (admin_devices.pair); key_share,
+    # as in credentials.lock_unchanged
+    db.query(User.id).filter(User.id == user.id).with_for_update(key_share=True).first()
+    cleared, phones = _forget(db, user.id), admin_devices.forget_all(db, user.id)
+    if not cleared and not phones:
+        raise AdminAccountError(f"{username} has no authenticator and no paired phone")
+    db.commit()
+    _log.warning("authenticator reset for %s: cleared=%s, paired phones removed=%d", username, cleared, phones)
+    done = ["authenticator cleared; it is set up again at the next sign-in"] if cleared else []
+    done += [f"paired phones removed: {phones}"] if phones else []
+    return f"{username}: {'; '.join(done)}"

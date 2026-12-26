@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/15 11:52:55.150739
-Revised: 2026/11/25 10:25:52.877313
+Revised: 2026/12/26 00:42:09.339046
 
 Cloudflare Access check for the admin path.
 
@@ -17,12 +17,15 @@ do prove it.
 A request without a valid token gets the 404 an unknown path gets, before
 any admin code runs, and no abuse strike (a stale browser tab must not get
 the operator banned). If the signing keys can't be fetched the answer is a
-503: never fail open. Both settings empty (dev) means no check at all.
+503: never fail open. A failed fetch is remembered for a few seconds, in
+which requests get that 503 at once: each would otherwise hold a worker
+thread for as long as the fetch may take. Both settings empty (dev) means no check at all.
 
 See docs/design-decisions.md, "Prod admin panel behind Cloudflare Access".
 """
 
 import logging
+import time
 from functools import lru_cache
 
 import anyio
@@ -41,6 +44,7 @@ _ALGORITHMS = ["RS256"]
 _CLOCK_SKEW_SECONDS = 60
 _KEYS_LIFESPAN_SECONDS = 3600
 _KEYS_TIMEOUT_SECONDS = 10
+_KEYS_RETRY_SECONDS = 10  # how long a failed fetch is remembered
 
 # PyJWT's own exception for each refusal, most specific first, and the
 # reason logged for it.
@@ -73,10 +77,29 @@ def _issuer() -> str:
     return f"https://{settings.cf_access_team_domain}"
 
 
+class _KeysClient(jwt.PyJWKClient):
+    """The JWKS client, remembering a failed fetch for _KEYS_RETRY_SECONDS. PyJWT looks one
+    key up at a time, so without this every request waiting for its turn would repeat the
+    fetch and its timeout. Keys already held go on being served meanwhile."""
+
+    _failed_at: float | None = None
+
+    def fetch_data(self):
+        if self._failed_at is not None and time.monotonic() - self._failed_at < _KEYS_RETRY_SECONDS:
+            raise jwt.exceptions.PyJWKClientConnectionError("the last fetch of the keys failed a moment ago")
+        try:
+            keys = super().fetch_data()
+        except (jwt.PyJWTError, OSError, ValueError) as exc:  # no answer, or one that holds no keys
+            self._failed_at = time.monotonic()
+            raise jwt.exceptions.PyJWKClientConnectionError(str(exc)) from exc
+        self._failed_at = None
+        return keys
+
+
 @lru_cache(maxsize=4)
-def _keys_client(certs_url: str) -> jwt.PyJWKClient:
+def _keys_client(certs_url: str) -> _KeysClient:
     """One cached JWKS client per certs URL (the URL only changes in tests)."""
-    return jwt.PyJWKClient(certs_url, lifespan=_KEYS_LIFESPAN_SECONDS, timeout=_KEYS_TIMEOUT_SECONDS)
+    return _KeysClient(certs_url, lifespan=_KEYS_LIFESPAN_SECONDS, timeout=_KEYS_TIMEOUT_SECONDS)
 
 
 def _signing_key(token: str):

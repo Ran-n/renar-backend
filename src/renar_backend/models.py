@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 15:00:42.528522
+Revised: 2026/12/26 03:30:40.398801
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1096,7 +1096,7 @@ class Title(Base):
     # only as a harmless crosswalk, not re-read by app logic — but every
     # details sync still refreshes it from TMDB's own external_ids
     # (tmdb/tmdb_store.py's sync_title_details), collision-guarded against
-    # the unique index the same way backfill_title_tvdb_id is.
+    # the unique index the same way claim_number is.
     tvdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Cross-reference ids from TMDB's external_ids, synced alongside the rest
     # of sync_title_details — not an identity source (no unique index), just
@@ -1122,7 +1122,8 @@ class Title(Base):
     title_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     # TMDB's own original_title/original_name: language-independent, unlike
-    # `title` above (which is frozen to whatever language first added it).
+    # `title` above (TMDB's English name once its details are synced; until then
+    # what the search or file that first named the title called it).
     original_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     poster_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

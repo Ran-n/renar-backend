@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/19 22:51:49.738984
-Revised: 2026/12/20 00:16:57.373155
+Revised: 2026/12/26 02:34:23.234097
 
 What a moderator may do to the content of an account that holds a role
 (routers/admin/_guard.py): nothing. Its comments, reviews, profile reports and

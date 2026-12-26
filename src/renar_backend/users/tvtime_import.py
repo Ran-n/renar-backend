@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/23 14:19:50.168416
+Revised: 2026/12/26 03:30:40.561435
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -61,11 +61,9 @@ from sqlalchemy.orm import Session, object_session
 from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import caught_up_status, regular_episode_count
 from ..catalog.status_history import date_latest_status
+from ..catalog.title_claims import numbered_for_importer, spec_for_importer
 from ..catalog.titles import (
-    TitleFill,
     TitleSpec,
-    backfill_title_tmdb_id,
-    backfill_title_tvdb_id,
     find_or_create_title,
     find_title,
     title_key_of,
@@ -245,6 +243,14 @@ def _parse_dt(value: str | None) -> datetime | None:
         return None
 
 
+def _comment_date(value: str | None) -> datetime:
+    """When a TV Time comment was written; the import's own time when the file doesn't say, or
+    names a moment still to come, which would keep the comment above everybody's until then."""
+    now = datetime.now(UTC)
+    written = _parse_dt(value)
+    return written if written is not None and written <= now else now
+
+
 def _results(data: dict, key: str = "results") -> list[dict]:
     """The usable results of a TMDB answer: objects with a whole-number id. A malformed
     entry is left out, so it can't fail the row, or the whole import, further on."""
@@ -387,12 +393,18 @@ def _find_tv_via_tvdb_fallback(tvdb_id: str) -> dict | None:
     return None
 
 
+# Marks a TMDB match the row's own name alone led to: whoever made the file wrote both the name and
+# the TVDB id, so such a match says nothing about that id and never stores it on a shared title.
+_BY_NAME = "_matched_by_name"
+
+
 def _match_show(tvdb_id: str, name: str) -> tuple[dict | None, dict, dict | None]:
     """Resolve one show to TMDB (preferred) and fetch its details, falling
     back to TheTVDB's own data when TMDB has no match at all. Network-only,
     no DB access.
 
-    Returns (tmdb_found, details, tvdb_fallback). `tvdb_fallback` — a
+    Returns (tmdb_found, details, tvdb_fallback). `tmdb_found` carries _BY_NAME
+    when nothing but the row's name led to it. `tvdb_fallback` — a
     summary dict plus an "episodes" list, from tvdb_store.series_summary/
     fetch_series_episodes — is only non-None when tmdb_found is None *and*
     TheTVDB has the series: previously, a TMDB outage (or a title TMDB
@@ -402,7 +414,9 @@ def _match_show(tvdb_id: str, name: str) -> tuple[dict | None, dict, dict | None
     """
     if not name:
         return None, {}, None
-    found = _find_tv_by_tvdb(tvdb_id) or _find_tv_via_tvdb_fallback(tvdb_id) or _search_tv(name)
+    found = _find_tv_by_tvdb(tvdb_id) or _find_tv_via_tvdb_fallback(tvdb_id)
+    if not found and (by_name := _search_tv(name)):
+        found = {**by_name, _BY_NAME: True}
     if found:
         return found, _tmdb_show_details(found["id"]), None
     return None, {}, _tvdb_fallback_summary(tvdb_id)
@@ -687,8 +701,8 @@ def _upsert_library_entry(req: _EntryRequest) -> tuple[int | None, bool, bool, b
 
 
 def _reconcile_existing(db: Session, req: _EntryRequest, item_id: int) -> tuple[int | None, bool, bool, bool, bool]:
-    """Reconcile the tracked entry `item_id` with the row, and commit. A backfill can merge the entry's
-    own title into a title this user also tracks, which drops this entry: that surviving entry takes the row."""
+    """Reconcile the tracked entry `item_id` with the row, and commit. A backfill can move the user's things
+    to a title they also track, which drops this entry: that surviving entry takes the row."""
     entry = db.get(LibraryEntry, item_id, with_for_update=True)
     if entry is None:
         db.rollback()
@@ -714,6 +728,9 @@ def _reconcile_existing(db: Session, req: _EntryRequest, item_id: int) -> tuple[
 # existing_map's key prefix for a tracked title's name whatever ids it has:
 # only a film row that matched no catalog id looks there (_existing_item_id).
 _ANY_NAME = "any_name"
+# The same for a tracked series with a TMDB id and no TVDB id, as a match by the row's name leaves it:
+# a show row TMDB doesn't match this time (an outage) finds it there instead of doubling it.
+_NO_TVDB_NAME = "no_tvdb_name"
 
 
 def _existing_item_id(req: _EntryRequest) -> int | None:
@@ -728,14 +745,14 @@ def _existing_item_id(req: _EntryRequest) -> int | None:
         # of becoming a second, id-less one. A show row always has a TVDB key
         # (its tv_show_id), so it never reaches this line.
         item_id = req.existing_map.get((_ANY_NAME, *req.title_key))
+    if item_id is None and req.tvdb_key and not req.tmdb_key:
+        item_id = req.existing_map.get((_NO_TVDB_NAME, *req.title_key))
     return item_id
 
 
 def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bool, bool, bool]:
-    db_title = find_or_create_title(
-        db,
-        TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta),
-    )
+    spec = TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta)
+    db_title = find_or_create_title(db, spec_for_importer(db, spec, req.user_id))
     entry = LibraryEntry(
         user_id=req.user_id, title_id=db_title.id, **req.entry_fields, **take_add_snapshot(db, db_title, req.user_id)
     )
@@ -749,8 +766,7 @@ def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bo
             raise
         return _recover_from_race(db, req)
     db.refresh(entry)
-    if req.tvdb_episodes and db_title.tmdb_id is None:
-        sync_tvdb_episodes(db, db_title, req.tvdb_episodes)
+    if _store_tvdb_facts(db, req, db_title):
         db.commit()
     return entry.id, True, False, False, False
 
@@ -783,8 +799,8 @@ def _recover_from_race(db: Session, req: _EntryRequest) -> tuple[int | None, boo
 
 
 def _surviving_entry(db: Session, req: _EntryRequest) -> LibraryEntry | None:
-    """The user's entry on the title `req` now resolves to, once a backfill merged the entry's own
-    title into a title the user also tracks (the merge drops the duplicate entry and keeps this one)."""
+    """The user's entry on the title `req` now resolves to, once a backfill moved their things
+    to a title they also track (the move drops the duplicate entry and keeps this one)."""
     title_row = find_title(db, TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id))
     if title_row is None:
         return None
@@ -792,22 +808,22 @@ def _surviving_entry(db: Session, req: _EntryRequest) -> LibraryEntry | None:
 
 
 def _backfill(db: Session, req: _EntryRequest, title_row: Title) -> None:
-    fill = TitleFill(
-        title=req.title,
-        poster_url=req.title_meta.get("poster_url"),
-        runtime_minutes=req.title_meta.get("runtime_minutes"),
-        total_episodes=req.title_meta.get("total_episodes"),
-    )
-    if req.tmdb_id is not None:
-        backfill_title_tmdb_id(db, title_row, req.tmdb_id, fill=fill)
-    elif req.tvdb_id is not None:
-        backfill_title_tvdb_id(db, title_row, req.tvdb_id, fill=fill)
-    if inspect(title_row).deleted:
-        # tmdb_id/tvdb_id was already claimed by another Title: merged
-        # into it and this row no longer exists — nothing left to sync.
-        return
-    if req.tvdb_episodes and title_row.tmdb_id is None:
-        sync_tvdb_episodes(db, title_row, req.tvdb_episodes)
+    """Give the title of the user's entry the number its row resolved to, or, when other accounts use
+    that title too or another title has the number, move the user's own things to the numbered one
+    (catalog/title_claims.py). That drops the entry when the user already has one there."""
+    spec = TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta)
+    _store_tvdb_facts(db, req, numbered_for_importer(db, title_row, spec, user_id=req.user_id))
+
+
+def _store_tvdb_facts(db: Session, req: _EntryRequest, title_row: Title) -> bool:
+    """Store TheTVDB's name and episodes on the title of the series the row names, while TMDB has no
+    match for it; its name replaces the one a file gave when TheTVDB didn't answer. False when the
+    row brought none, or the title is another series: its name alone led there. No commit."""
+    if req.tvdb_episodes is None or title_row.tmdb_id is not None or title_row.tvdb_id != req.tvdb_id:
+        return False
+    title_row.title = req.title or title_row.title
+    sync_tvdb_episodes(db, title_row, req.tvdb_episodes)
+    return True
 
 
 def _show_rating(row: dict | None) -> int | None:
@@ -933,7 +949,7 @@ def _process_show(
         tmdb_key=keys.tmdb_key,
         existing_map=existing_map,
         reconcile=_reconcile_show_entry,
-        tvdb_id=keys.tvdb_id,
+        tvdb_id=None if found and found.get(_BY_NAME) else keys.tvdb_id,
         tvdb_key=keys.tvdb_key,
         tvdb_episodes=tvdb_fallback.get("episodes") if tvdb_fallback else None,
     )
@@ -1412,6 +1428,8 @@ class _Import:
             if not t.tmdb_id and not t.tvdb_id:
                 self.existing_map[name] = entry_id
             self.existing_map.setdefault((_ANY_NAME, *name), entry_id)  # for rows no catalog matched
+            if t.tmdb_id and not t.tvdb_id:
+                self.existing_map.setdefault((_NO_TVDB_NAME, *name), entry_id)
 
     def _match_shows(self) -> None:
         # Each row is matched against TMDB and inserted/reconciled (own session)
@@ -1885,7 +1903,7 @@ class _Import:
         for done, (tvtime_id, parent_tvtime_id, item_id, season, episode, text, row) in enumerate(jobs, 1):
             if done % 100 == 0:
                 _set(user_id, done=done)
-            created_at = _parse_dt(row.get("created_at")) or datetime.now(UTC)
+            created_at = _comment_date(row.get("created_at"))
             if parent_tvtime_id:
                 pending.append((tvtime_id, parent_tvtime_id, text, created_at))
                 continue

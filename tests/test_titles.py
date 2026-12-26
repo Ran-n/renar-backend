@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/07 15:39:18.449875
+Revised: 2026/12/26 03:30:40.787949
 
 Shared Title resolution and normalized genres: one Genre row per name,
 linked to titles through title_genres, round-tripped as list[str].
@@ -14,7 +14,7 @@ from renar_backend.catalog.titles import (
     TitleFill,
     TitleSpec,
     backfill_title_tmdb_id,
-    backfill_title_tvdb_id,
+    claim_number,
     escape_like,
     find_title,
     merge_titles,
@@ -194,76 +194,30 @@ def test_backfill_title_tmdb_id_handles_collision_with_existing_winner(client):
 
 
 # ---------------------------------------------------------------------------
-# backfill_title_tvdb_id
+# claim_number
 # ---------------------------------------------------------------------------
 
 
-def test_backfill_title_tvdb_id_attaches_tvdb_identity(client):
-    """Basic happy path: sets tvdb_id, clears title_key."""
-    db = SessionLocal()
-    try:
-        t = _make_unmatched(db)
-        backfill_title_tvdb_id(db, t, tvdb_id=9999)
-        assert t.tvdb_id == 9999
-        assert t.title_key is None
-    finally:
-        db.rollback()
-        db.close()
+@pytest.mark.parametrize("identity", ["tmdb_id", "tvdb_id"])
+def test_claim_number_gives_a_title_its_number_and_name(client, identity):
+    with SessionLocal() as db:
+        t = _make_unmatched(db, media_type=MediaType.tv_show)
+        assert claim_number(db, t, TitleSpec(MediaType.tv_show, title="Its Name", **{identity: 9999}))
+        assert (getattr(t, identity), t.title, t.title_key) == (9999, "Its Name", None)
 
 
-def test_backfill_title_tvdb_id_skips_when_tmdb_id_already_set(client):
-    db = SessionLocal()
-    try:
-        t = Title(media_type=MediaType.film, tmdb_id=111, title="Already Matched", title_key=None)
-        db.add(t)
-        db.flush()
-        backfill_title_tvdb_id(db, t, tvdb_id=222)
-        assert t.tvdb_id is None  # no change; tmdb_id guard fired
-    finally:
-        db.rollback()
-        db.close()
-
-
-def test_backfill_title_tvdb_id_skips_when_tvdb_id_already_set(client):
-    db = SessionLocal()
-    try:
-        t = _make_unmatched(db)
-        t.tvdb_id = 333
-        db.flush()
-        backfill_title_tvdb_id(db, t, tvdb_id=444)
-        assert t.tvdb_id == 333  # unchanged
-    finally:
-        db.rollback()
-        db.close()
-
-
-def test_backfill_title_tvdb_id_updates_title_when_provided(client):
-    db = SessionLocal()
-    try:
-        t = _make_unmatched(db)
-        backfill_title_tvdb_id(db, t, 555, fill=TitleFill(title="TVDB Title"))
-        assert t.title == "TVDB Title"
-    finally:
-        db.rollback()
-        db.close()
-
-
-def test_backfill_title_tvdb_id_handles_collision_with_existing_winner(client):
-    """IntegrityError on tvdb_id collision triggers a merge."""
-    db = SessionLocal()
-    try:
-        winner = Title(media_type=MediaType.tv_show, tvdb_id=8888, title="TVDB Winner", title_key=None)
-        loser = _make_unmatched(db, media_type=MediaType.tv_show)
-        db.add(winner)
+@pytest.mark.parametrize("identity", ["tmdb_id", "tvdb_id"])
+def test_claim_number_leaves_a_title_alone_when_another_holds_the_number(client, identity):
+    with SessionLocal() as db:
+        holder = Title(media_type=MediaType.tv_show, title="Holder", **{identity: 8888})
+        t = _make_unmatched(db, media_type=MediaType.tv_show)
+        db.add(holder)
         db.flush()
 
-        backfill_title_tvdb_id(db, loser, tvdb_id=8888)
-        db.flush()
+        assert not claim_number(db, t, TitleSpec(MediaType.tv_show, title="Its Name", **{identity: 8888}))
 
-        assert db.query(Title).filter(Title.tvdb_id == 8888).count() == 1
-    finally:
-        db.rollback()
-        db.close()
+        assert (getattr(t, identity), t.title, t.title_key) == (None, "Raw Name", "raw-name")
+        assert db.query(Title).count() == 2
 
 
 # ---------------------------------------------------------------------------

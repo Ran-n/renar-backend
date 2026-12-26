@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 02:51:10.410015
-Revised: 2026/12/23 14:19:50.013668
+Revised: 2026/12/26 00:42:09.397699
 
 The comments part of a Renar-export import (users/export.py's comments.json).
 Roots come first, each on its title (a film's or series' shared Title, or a
@@ -25,7 +25,7 @@ from ..constants import MAX_REPLY_DEPTH
 from ..models import Comment, MediaType
 from . import renar_import_refs
 from .import_limits import comment_text, episode_number, log_dropped, season_number, title_name
-from .import_readers import utc_stamp
+from .import_readers import past_stamp
 from .renar_import_run import ImportRun
 from .renar_import_titles import named_title
 
@@ -79,10 +79,11 @@ class _CommentImport:
         return self.db.query(Comment.id).filter(Comment.user_id == self.run.user_id, *conditions).limit(1).scalar()
 
     def _created(self, row: dict) -> datetime:
-        """The comment's date in UTC; an unreadable one is the import's own time, and counted."""
-        when = utc_stamp(row.get("created_at"))
+        """The comment's date in UTC. An unreadable one is the import's own time, and counted; so is
+        one still to come, which would keep the comment above everybody's until then."""
+        when = past_stamp(row.get("created_at"))
         if when is None:
-            self.dropped["comments with an unreadable date, kept with the import time"] += 1
+            self.dropped["comments with an unreadable or future date, kept with the import time"] += 1
             return datetime.now(UTC)
         return when
 

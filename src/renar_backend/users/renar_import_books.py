@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:17:33.279122
-Revised: 2026/12/23 13:25:46.142008
+Revised: 2026/12/26 00:42:09.369375
 
 A book's side of the Renar import (item 83): an export row's Open Library
 work, authors and page count become the Title it names, its pages read and
@@ -34,13 +34,12 @@ from ..models import Edition, EditionSource, LibraryEntry, MediaType, Title
 from ..openlibrary import openlibrary_api
 from ..openlibrary.openlibrary_http import OpenLibraryNotFound, OpenLibraryUnavailable
 from ..schemas import MAX_PAGE_COUNT, MAX_PAGES_READ
-from ..schemas.media import OPENLIBRARY_AUTHOR_ID, OPENLIBRARY_EDITION_ID
+from ..schemas.media import OPENLIBRARY_EDITION_ID
 from . import renar_import_refs
 from .import_limits import title_name, whole_between, year_value
 
 _log = logging.getLogger(__name__)
 
-_AUTHOR_ID = re.compile(OPENLIBRARY_AUTHOR_ID, re.ASCII)
 _EDITION_ID = re.compile(OPENLIBRARY_EDITION_ID, re.ASCII)
 # More authors than any book has; the rest of a longer list is ignored.
 MAX_IMPORTED_AUTHORS = 50
@@ -56,11 +55,14 @@ def work_id(row: dict) -> str | None:
 
 
 def _authors(value: object) -> tuple[AuthorSpec, ...]:
+    """The row's authors by name alone, as an add by hand names them (routers/_book_entries.py):
+    an author's row is shared and its name follows its id, so an id from a file would let the
+    file rename that author for everybody."""
     authors = []
     for author in value[:MAX_IMPORTED_AUTHORS] if isinstance(value, list) else []:
         name = title_name(author.get("name")) if isinstance(author, dict) else ""
         if name:
-            authors.append(AuthorSpec(name, _matching(_AUTHOR_ID, author.get("ref"))))
+            authors.append(AuthorSpec(name))
     return tuple(authors)
 
 

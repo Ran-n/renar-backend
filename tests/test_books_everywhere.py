@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:51:35.335771
-Revised: 2026/12/10 19:58:43.776109
+Revised: 2026/12/26 01:09:51.124672
 
 Books wherever a title shows up (items 74, 85): stats count books read, books
 being read and pages read without adding watch time; a finished book is an
@@ -244,4 +244,4 @@ def test_a_comment_first_then_the_first_reader_fills_the_book_from_open_library(
     assert client.post("/comments", json=body, headers=alice[1]).status_code == 201
     entry = _add(client, alice[1], media_type="book", title="P&P", title_id=title_id)
     assert (entry["page_count"], [a["name"] for a in entry["authors"]]) == (351, ["Jane Austen"])
-    assert entry["title"] == "P&P"  # the name already shared is kept
+    assert entry["title"] == "Pride and Prejudice"  # Open Library's, not the first one somebody gave it

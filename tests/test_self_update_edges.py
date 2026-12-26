@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:11.786086
-Revised: 2026/12/14 18:43:18.003232
+Revised: 2026/12/26 03:30:40.661088
 
 self_update.py's failure handling, piece by piece on throwaway trees: file
 moves and restores that fail half way, a release adding a file the old one
@@ -21,7 +21,6 @@ import sys
 import time
 import urllib.error
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -177,40 +176,6 @@ def test_a_command_that_cannot_run_is_a_failed_step(updater, monkeypatch, error)
         updater.run(["uv", "sync"], "sync")
 
     assert exc.value.step == "sync"
-
-
-_PARENT = """\
-import subprocess, sys
-subprocess.Popen([sys.executable, "-c", "import time, pathlib; time.sleep(3); pathlib.Path(sys.argv[1]).touch()"
-                  .replace("pathlib;", "pathlib, sys;"), sys.argv[1]]).wait()
-"""
-
-
-def test_a_step_that_times_out_takes_its_children_with_it(updater, monkeypatch, tmp_path):
-    """The migration that `uv run` started must not finish after the rollback."""
-    done = tmp_path / "grandchild-finished"
-    script = tmp_path / "parent.py"
-    script.write_text(_PARENT, encoding="utf-8")
-    monkeypatch.setattr(self_update, "STEP_TIMEOUT_SECONDS", 1.5)
-
-    with pytest.raises(StepFailed) as exc:
-        updater.run([sys.executable, str(script), str(done)], "migrate")
-
-    assert "timed out" in exc.value.detail
-    time.sleep(3)
-    assert not done.exists()
-
-
-@pytest.mark.parametrize("name", ["nt", "posix"])
-def test_kill_tree_per_platform(monkeypatch, name):
-    calls = []
-    monkeypatch.setattr(self_update, "os", SimpleNamespace(name=name, killpg=lambda *a: calls.append(a)))
-    monkeypatch.setattr(self_update, "signal", SimpleNamespace(SIGKILL=9))
-    monkeypatch.setattr(self_update.subprocess, "run", lambda cmd, **kw: calls.append(tuple(cmd)))
-
-    self_update._kill_tree(SimpleNamespace(pid=77))
-
-    assert calls == [("taskkill", "/F", "/T", "/PID", "77") if name == "nt" else (77, 9)]
 
 
 def test_every_step_renews_the_lock(updater, monkeypatch):

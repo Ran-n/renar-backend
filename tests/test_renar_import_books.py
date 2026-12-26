@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 06:18:14.443482
-Revised: 2026/12/23 14:19:50.232568
+Revised: 2026/12/26 00:42:09.710298
 
 Books through a Renar export and re-import (item 83): a book comes back as
 the same Open Library work with its authors, page count, pages read, own
@@ -20,7 +20,7 @@ from _openlibrary_helpers import WORK, WORK_JSON
 from test_renar_import import _import_into, _library_7z
 
 from renar_backend.database import SessionLocal
-from renar_backend.models import EditionSource, LibraryEntry, Title
+from renar_backend.models import Author, EditionSource, LibraryEntry, Title
 
 pytestmark = pytest.mark.regression
 
@@ -145,6 +145,21 @@ def test_a_work_open_library_no_longer_has_falls_back_to_the_title(client, alice
     (entry,) = _entries(user["id"])
     assert entry.title_ref.openlibrary_work_id is None and entry.title == "Gone"
     assert [a.name for a in entry.title_ref.authors] == ["Jane Austen"]
+
+
+@pytest.mark.parametrize("work_id", [None, "OL5W"])
+def test_a_file_never_renames_a_known_author(client, alice, library, work_id):
+    """By title alone, or by a work Open Library doesn't know: the file's author ids are not read."""
+    user, headers = alice
+    with SessionLocal() as db:
+        db.add(Author(name="Jane Austen", openlibrary_author_id="OL21594A"))
+        db.commit()
+    planted = [{"source": "authors", "ref": "OL21594A", "name": "Somebody Else"}]
+    _import_into(client, _library_7z([_row(openlibrary_work_id=work_id, title="Mine", authors=planted)]), headers)
+    with SessionLocal() as db:
+        assert db.query(Author).filter_by(openlibrary_author_id="OL21594A").one().name == "Jane Austen"
+    (entry,) = _entries(user["id"])
+    assert [(a.name, a.openlibrary_author_id) for a in entry.title_ref.authors] == [("Somebody Else", None)]
 
 
 def test_out_of_range_pages_are_dropped(client, alice, library):
