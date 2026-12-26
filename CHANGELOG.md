@@ -81,6 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's updater refuses to start when it can't find the running server, puts nothing back before what the new version saved is kept, names that dump in the panel, believes only the service's own answer, and ends sessions that would hold it up
 - GitHub's update of the Rust server also meets a database with TLS and a password, a server on another port, an old `pg_restore` and an impostor on the server's port
 - What the Rust server's updater makes can't be opened by other accounts at any moment, also in a folder whose default ACL opens new files to everyone
+- A test shows on Linux that a file the Rust server's updater makes takes the place of any other and is only its owner's
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

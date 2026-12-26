@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.277140
-+ Revised: 	2026/12/26 02:13:44.393255
++ Revised: 	2026/12/26 02:33:55.265600
 */
 
 //! What the panel makes of the folder.
@@ -125,12 +125,12 @@ fn a_private_file_takes_the_place_of_any_other() {
     let place = Place::new("private");
     let file = place.1.join("file");
     std::fs::write(&file, "somebody's").expect("written");
-    let made = create_private(&file).expect("made");
-    assert_eq!(made.metadata().expect("about it").len(), 0);
+    let private = create_private(&file).expect("made");
+    assert_eq!(private.metadata().expect("about it").len(), 0);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = made.metadata().expect("about it").permissions().mode();
+        let mode = private.metadata().expect("about it").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
 }
