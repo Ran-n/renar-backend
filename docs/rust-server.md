@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 20:30:10.246060
++ Revised: 	2026/12/26 20:30:18.898390
 -->
 
 # The Rust server
@@ -348,6 +348,8 @@ On purpose, and only where no client can depend on it:
   is always "signed release", and `log_path` in the answer of `POST /admin/update` is the command that shows the log. An
   update that found nothing newer, or refused a release, says so with banners of their own.
 - With no updater installed, the page says so and asks no forge.
+- A new invite code has 16 characters, not 14, and begins with a letter or a digit. The commands take an older one that
+  begins with a dash as it is; the Python ones need `--` before it.
 - When the site settings are refused, the page still has what was typed, unless somebody else changed them meanwhile. The
   Python server's shows the stored ones. A value that no form would send is a JSON error in both.
 - The daily search for unmatched titles looks for a series with a number at TheTVDB by that number and by its names

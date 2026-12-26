@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.381533
-+ Revised: 	2026/12/25 18:39:09.381533
++ Revised: 	2026/12/26 20:20:29.477278
 */
 
 //! Invite codes, from the page that shows a new one to the sign-up that uses it.
@@ -31,7 +31,7 @@ async fn a_new_code_is_shown_once_and_never_in_an_address() {
         FROM invite_codes";
     let made = server.schema.lines(made).await.remove(0);
     let (code, rest) = made.split_once(' ').expect("a code");
-    assert_eq!((code.len(), rest), (14, "seed_code 2 2999"));
+    assert_eq!((code.len(), rest), (16, "seed_code 2 2999"));
     assert!(!page.contains(code));
     let shown = format!("<span class=\"just-generated-code\">{code}</span>");
     assert!(text(&browser.get(&page).await).contains(&shown));

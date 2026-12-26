@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.536589
-+ Revised: 	2026/12/25 20:06:23.192372
++ Revised: 	2026/12/26 20:20:29.791929
 */
 
 //! `invite-create`, `invite-list`, `invite-revoke`, `invite-restore`, `invite-restore-expiry`,
@@ -75,6 +75,28 @@ const DELETE: Options = Options {
     values: &[],
 };
 
+/// How long the codes were that could begin with a dash.
+const OLD_CODE: usize = 14;
+
+fn is_old_code(word: &str) -> bool {
+    let is_sign = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+    word.starts_with('-') && word.len() == OLD_CODE && word.bytes().all(is_sign)
+}
+
+/// The same call with an old code that begins with a dash behind `--`, so that it isn't read as an
+/// option.
+fn with_old_code(mut called: Called) -> Called {
+    if called.arguments.iter().any(|word| word == "--") {
+        return called;
+    }
+    let words = std::mem::take(&mut called.arguments).into_iter();
+    let (codes, mut words): (Vec<_>, Vec<_>) = words.partition(|word| is_old_code(word));
+    words.push("--".to_owned());
+    words.extend(codes);
+    called.arguments = words;
+    called
+}
+
 fn described(code: &str, invite: &Invite) -> String {
     let most = invite.max_uses;
     let most = most.map_or_else(|| "unlimited".to_owned(), |most| most.to_string());
@@ -131,11 +153,13 @@ async fn changed(called: &Called, code: &str, change: InviteChange) -> Said {
 }
 
 async fn change(called: Called, change: InviteChange) -> Said {
+    let called = with_old_code(called);
     let code = called.read(Options::default())?.only("code")?;
     changed(&called, code, change).await
 }
 
 async fn renew(called: Called) -> Said {
+    let called = with_old_code(called);
     let given = called.read(RENEW)?;
     let code = given.only("code")?;
     // A code that isn't there is told before a day that can't be read.
@@ -145,6 +169,7 @@ async fn renew(called: Called) -> Said {
 }
 
 async fn delete(called: Called) -> Said {
+    let called = with_old_code(called);
     let given = called.read(DELETE)?;
     let code = given.only("code")?;
     let id = invite(&called, code).await?.id;
