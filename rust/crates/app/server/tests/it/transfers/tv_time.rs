@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.550612
-+ Revised: 	2026/12/25 19:45:13.884331
++ Revised: 	2026/12/26 01:26:07.624881
 */
 
 //! What an import of TV Time's makes of its series and films.
@@ -405,7 +405,10 @@ fn tvdb_answer(asked: &Received) -> Canned {
 }
 
 /// A server that has both catalogues.
-async fn beside_both((films, series): (&FakeService, &FakeService), first: &str) -> Running {
+pub(super) async fn beside_both(
+    (films, series): (&FakeService, &FakeService),
+    first: &str,
+) -> Running {
     let mut outside = catalogues((films.address(), "http://127.0.0.1:9"));
     let key = Secret::new("made-up".to_owned());
     outside.catalogues.tvdb = Tvdb::at((series.address(), series.address()), key);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.845709
-+ Revised: 	2026/12/25 16:38:49.378590
++ Revised: 	2026/12/26 01:26:08.586215
 */
 
 //! Giving a title that was made without a catalogue's number the one it turns out to have.
@@ -102,7 +102,9 @@ impl Work {
     }
 
     /// The title an import made with only a number at `TheTVDB`, given its number at the film
-    /// catalogue, for a spec that has both. None when there is no such title.
+    /// catalogue, for a spec that has both. None when there is no such title, or somebody uses it:
+    /// the film catalogue may have been asked by a name in a file, which says nothing about what
+    /// others have.
     pub(super) async fn adopt_title(&mut self, spec: &TitleSpec) -> Result<Option<Title>> {
         let (Some(number), Some(held_as)) = (spec.tmdb_id, spec.tvdb_id) else {
             return Ok(None);
@@ -117,6 +119,9 @@ impl Work {
         let Some(held) = self.lock_title(held.id).await? else {
             return Ok(None);
         };
+        if self.is_used_by_others(held.id, None).await? {
+            return Ok(None);
+        }
         let fill = Fill {
             title: Some(spec.title.clone()),
             poster_url: spec.poster_url.clone(),

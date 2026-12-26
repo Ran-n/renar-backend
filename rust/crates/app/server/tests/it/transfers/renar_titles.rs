@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:45:58.178190
-+ Revised: 	2026/12/25 20:02:40.815483
++ Revised: 	2026/12/26 01:26:07.528308
 */
 
 //! What an import of Renar's own asks the film catalogue about its titles.
@@ -14,7 +14,7 @@ use crate::around::catalogues;
 use crate::running::Running;
 
 /// A title is one, however often a file names it: its catalogue is asked once, and what that says
-/// counts for more than the file. Only its name stays as the file has it, as in the Python server.
+/// counts for more than the file, its name included.
 #[tokio::test]
 async fn a_title_named_all_over_a_file_is_asked_about_once() {
     let catalogue = FakeService::start(|asked| match asked.path.as_str() {
@@ -45,6 +45,6 @@ async fn a_title_named_all_over_a_file_is_asked_about_once() {
     assert_eq!(times, 1);
     let schema = server.stop().await;
     let kept = "SELECT concat_ws('|', title, year, runtime_minutes) FROM titles";
-    assert_eq!(schema.lines(kept).await, ["Not its name|1995|170"]);
+    assert_eq!(schema.lines(kept).await, ["Heat|1995|170"]);
     schema.remove().await;
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:02.406891
-+ Revised: 	2026/12/25 16:38:35.891864
++ Revised: 	2026/12/26 01:26:08.037786
 */
 
 //! The facts of a film or a series that are kept from the catalogue's answer about it.
@@ -52,6 +52,8 @@ pub struct ShowFacts {
 /// the status, the release date and the next episode are replaced also by nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
+    /// Its name.
+    pub title: Option<String>,
     /// What it is about.
     pub overview: Option<String>,
     /// Its motto.
@@ -188,6 +190,7 @@ impl Facts {
         }));
         let genres = objects(details.get("genres")).filter_map(|genre| text(genre.get("name")));
         Self {
+            title: title(if is_film { "title" } else { "name" }),
             overview: text_cut(details.get("overview"), 2000),
             tagline: text_cut(details.get("tagline"), 500),
             original_title: title("original_title").or_else(|| title("original_name")),

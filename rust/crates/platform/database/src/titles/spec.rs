@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.162626
-+ Revised: 	2026/12/25 16:38:50.352782
++ Revised: 	2026/12/26 01:26:08.746964
 */
 
 //! Finding the title someone names, or making it.
@@ -91,6 +91,13 @@ impl Work {
             if let Some(found) = self.adopt_title(spec).await? {
                 return Ok(found);
             }
+            if self.is_tvdb_number_taken(spec).await? {
+                let without = TitleSpec {
+                    tvdb_id: None,
+                    ..spec.clone()
+                };
+                return Box::pin(self.find_or_create_title(&without)).await;
+            }
             tracing::warn!("a title was there and gone again; it is made once more");
         }
         Err(Failure::lost_race())
@@ -152,7 +159,7 @@ impl Work {
         Ok(())
     }
 
-    /// Gives a book what it lacks of its details at the book catalogue.
+    /// Gives a book its name at the book catalogue, and what it lacks of its details there.
     ///
     /// # Errors
     ///
@@ -165,7 +172,8 @@ impl Work {
     ) -> Result<()> {
         let fill = "UPDATE titles SET year = coalesce(year, $2),
                 poster_url = coalesce(poster_url, $3), page_count = coalesce(page_count, $4),
-                overview = coalesce(overview, $5), updated_at = $6
+                overview = coalesce(overview, $5), updated_at = $6,
+                title = coalesce(nullif($7, ''), title)
             WHERE id = $1";
         let fill = sqlx::query(fill)
             .bind(id)
@@ -173,7 +181,8 @@ impl Work {
             .bind(poster_url)
             .bind(book.page_count)
             .bind(&book.overview)
-            .bind(Utc::now());
+            .bind(Utc::now())
+            .bind(&book.title);
         fill.execute(&mut *self.0).await?;
         if self.authors(id).await?.is_empty() {
             self.set_authors(id, &book.authors).await?;

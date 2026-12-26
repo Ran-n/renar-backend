@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/25 19:45:13.469377
++ Revised: 	2026/12/26 01:26:06.950468
 */
 
 //! The series of an export.
@@ -72,8 +72,8 @@ fn row(series: &Series, (found, marks): (Found, &Marks)) -> Row {
         is_favorite: series.is_favorite,
         rating: marks.grades.get(&series.id).copied().flatten(),
         episodes: match found {
-            Found::Tvdb(fallback) => fallback.episodes,
-            Found::Films(..) | Found::Nothing => Vec::new(),
+            Found::Tvdb(fallback) => Some(fallback.episodes),
+            Found::Films(..) | Found::Nothing => None,
         },
         takes: Takes::Marks,
     }

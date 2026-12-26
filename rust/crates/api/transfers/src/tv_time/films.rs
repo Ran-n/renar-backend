@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.756192
-+ Revised: 	2026/12/25 19:45:13.288357
++ Revised: 	2026/12/26 01:26:06.855924
 */
 
 //! The films of an export.
@@ -53,7 +53,7 @@ fn row(name: &str, film: &Film, found: Option<Match>) -> Row {
         },
         is_favorite: false,
         rating: None,
-        episodes: Vec::new(),
+        episodes: None,
         takes: Takes::Watched,
     }
 }
