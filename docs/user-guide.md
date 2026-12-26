@@ -192,6 +192,10 @@ It checks the release's signature, keeps the program there was, dumps the databa
 change itself, usually a few seconds. A new version that doesn't answer in two minutes is taken back, with the database
 as it was. After a power cut in the middle, the computer finishes or undoes the update when it starts.
 
+**An update that changes the database ends every other connection of the server's role to it**, once the server is
+stopped. That includes a `psql` you opened as `renar`, a backup that runs as `renar` and a `sudo renar` command: wait for
+them first, or use another role, such as `postgres`.
+
 | What the page or `journalctl -u renar-update` says | What to do |
 |---|---|
 | "This server has no updater installed" | Do step 5 above |

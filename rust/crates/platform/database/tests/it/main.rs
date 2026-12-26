@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/26 00:27:26.213450
++ Revised: 	2026/12/26 03:14:43.097078
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -36,7 +36,15 @@ fn open(schema: &TestSchema) -> Database {
 
 /// A schema with Renar's tables, and the database that works in it.
 async fn made() -> (TestSchema, Database) {
-    let schema = TestSchema::new().await;
+    filled(TestSchema::new().await).await
+}
+
+/// The same in a database of its own, for what ends every session in it.
+async fn made_alone() -> (TestSchema, Database) {
+    filled(TestSchema::alone().await).await
+}
+
+async fn filled(schema: TestSchema) -> (TestSchema, Database) {
     let database = open(&schema);
     database
         .prepare(History::OURS)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.950279
-+ Revised: 	2026/12/26 01:58:45.374072
++ Revised: 	2026/12/26 03:33:37.052849
 */
 
 //! Bringing an older database up to date: all of it or nothing.
@@ -14,7 +14,7 @@ use renar_platform_database::{
 use renar_platform_settings::Secret;
 use renar_test_database::TestSchema;
 
-use crate::{LIMITS, done, made, open};
+use crate::{LIMITS, done, made, made_alone, open};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const REVISION: &str = "SELECT version_num FROM alembic_version";
@@ -136,7 +136,7 @@ async fn nothing_is_changed_that_belongs_to_another_account() {
 /// stay: neither may keep an updater from going back.
 #[tokio::test]
 async fn whoever_holds_the_schema_is_waited_for_only_so_long_and_can_be_ended() {
-    let (schema, database) = made().await;
+    let (schema, database) = made_alone().await;
     let hold = format!(
         "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended(current_schema()::text, {SCHEMA_LOCK}))"
     );
@@ -147,12 +147,26 @@ async fn whoever_holds_the_schema_is_waited_for_only_so_long_and_can_be_ended() 
     let failed = database.settled_revision(short).await;
     let failed = failed.expect_err("somebody holds it").to_string();
     assert!(failed.contains("55P03"), "{failed}");
-    assert_eq!(database.end_leftovers().await, Ok(2));
+    // The session that made the schema may still be on its way out.
+    assert!(database.end_leftovers().await.expect("they end") >= 3);
     assert!(!holder.is_alive().await && !writer.is_alive().await);
-    assert!(other.is_alive().await, "it holds nothing");
+    assert!(!other.is_alive().await, "it could take the lock next");
     let settled = database.settled_revision(PATIENCE).await;
     assert_eq!(settled.expect("a revision").as_deref(), Some(BASELINE));
-    assert_eq!(database.end_leftovers().await, Ok(0));
-    drop(other);
+    done((schema, database)).await;
+}
+
+/// The caller may have more connections open than the one that ends the others.
+#[tokio::test]
+async fn ending_the_others_leaves_the_caller_able_to_work() {
+    let (schema, database) = made_alone().await;
+    let open = tokio::join!(database.begin(), database.begin(), database.begin());
+    assert!(open.0.is_ok() && open.1.is_ok() && open.2.is_ok());
+    drop(open);
+    database.end_leftovers().await.expect("they end");
+    let ask = || database.settled_revision(PATIENCE);
+    for revision in <[_; 3]>::from(tokio::join!(ask(), ask(), ask())) {
+        assert_eq!(revision.expect("a revision").as_deref(), Some(BASELINE));
+    }
     done((schema, database)).await;
 }

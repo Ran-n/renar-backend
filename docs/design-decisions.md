@@ -5385,7 +5385,9 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
   with `\restrict`, which forbids `psql` every further command, isn't played. That is tried before the server is
   stopped, so an old client means that nothing happens.
 - **From inside the server, hold on to the database.** Its role can take any lock on its own tables. The updater waits a
-  minute, and once the server is stopped it ends every session of that role that still holds something.
+  minute for a lock, and only when that is what fails does it stop the server for it. Once the server is stopped, it ends
+  every other session of that role in the database, whatever it holds: one that holds nothing yet could take a lock a
+  moment later. An administrator's `psql` or a backup under that role ends too, which the user guide says.
 - **On the same computer, answer for the new version.** While the server is away, any account can take its port and say
   what the updater hopes for, so a version that doesn't work would stay. An answer counts only when the service is
   active, has the same process before and after it, and every socket that listens there belongs to that process's
@@ -5437,8 +5439,6 @@ didn't have: who may start services may start one as anybody.
 **Why an account of its own for PostgreSQL's programs, and not `DynamicUser=`:** systemd would have to start each of them
 as a service, and a password given to a service can be read by every account of the computer (`systemctl show`).
 
-**Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
-says the version, which is what shows that the new program answers and not the old one. A server that answers it has
 **Why no TLS to a database on the same computer, unless the address says so:** sqlx, which the server speaks with,
 tries TLS first when no `sslmode` is named, as `psql` does. But when the handshake fails, such as with an X.509 v1
 certificate, or a `hostnossl` rule refuses it, `psql` tries again without TLS and sqlx gives up. The Python server got
@@ -5446,4 +5446,6 @@ in there, and nothing is gained by encrypting what never leaves the computer. To
 going on in plain text should be somebody's decision, so the error names `?sslmode=`. Where the connection really goes
 counts (`hostaddr` before the host), and `PGSSLMODE` counts as naming a mode, because PostgreSQL's programs read it too.
 
+**Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
+says the version, which is what shows that the new program answers and not the old one. A server that answers it has
 read its settings and found its database at the right revision, or it wouldn't have started.

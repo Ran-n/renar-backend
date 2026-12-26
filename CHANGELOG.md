@@ -106,6 +106,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Each test of the Rust server's updater has a database of its own, so none can end the sessions of another; the tests' account needs the right to make databases (`ALTER ROLE reska CREATEDB`)
 - The Rust server uses no TLS with a database on its own computer unless `DATABASE_URL` names an `sslmode`, so it connects again to a PostgreSQL with an X.509 v1 certificate or a `hostnossl` rule; a connection that fails over TLS names `?sslmode=`, and the updater's PostgreSQL programs make the same choice
 - The Rust server's updater stops the server for a held schema only when a lock is what failed, not for any failure of the database
+- The Rust server's updater ends every other session of the server's role in the database once the server is stopped, not only those that hold a lock at that moment
 
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.585367
-+ Revised: 	2026/12/26 01:58:45.333824
++ Revised: 	2026/12/26 03:14:42.923089
 */
 
 //! The schema: made from the baseline and the changes since in an empty database, recognised in
@@ -88,17 +88,12 @@ impl From<sqlx::Error> for SchemaError {
     }
 }
 
-/// Ends whoever holds the advisory lock of [`hold`] or a lock on a table of the schema, and waits
-/// up to 10 seconds for each.
+/// Ends every other client session of this role in this database, and waits up to 10 seconds for
+/// each.
 const LEFTOVERS: &str = "
-    SELECT pg_terminate_backend(holder.pid, 10000) FROM (
-        SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
-        WHERE l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()
-            AND a.usename = current_user AND a.backend_type = 'client backend'
-            AND ((l.locktype = 'advisory' AND l.objsubid = 1 AND (l.classid::bigint << 32) | l.objid::bigint
-                    = hashtextextended(current_schema()::text, $1))
-                OR l.relation IN (SELECT oid FROM pg_class WHERE relnamespace = quote_ident(current_schema())::regnamespace))
-    ) holder";
+    SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity
+    WHERE pid <> pg_backend_pid() AND datname = current_database()
+        AND usename = current_user AND backend_type = 'client backend'";
 
 /// How the schema of a database compares with a history.
 enum Found<'a> {
@@ -224,16 +219,17 @@ impl Database {
         Ok(revision(&mut work).await?)
     }
 
-    /// Ends the sessions that hold the schema or anything in it, and gives how many there were. For
-    /// when the server is stopped: what it left behind would keep others waiting. Only sessions of
-    /// the same role can be ended; what they hadn't committed is undone.
+    /// Ends every other session of the server's role in the database, and gives how many there
+    /// were. For when the server is stopped: what it left behind would keep others waiting, and one
+    /// that holds nothing yet could take a lock a moment later. Only sessions of the same role can
+    /// be ended, an operator's `psql` among them; what they hadn't committed is undone.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn end_leftovers(&self) -> Result<usize, Failure> {
         let mut work = self.begin_chore().await?;
-        let ended = sqlx::query_scalar::<_, bool>(LEFTOVERS).bind(SCHEMA_LOCK);
+        let ended = sqlx::query_scalar::<_, bool>(LEFTOVERS);
         Ok(ended.fetch_all(&mut *work).await?.len())
     }
 
