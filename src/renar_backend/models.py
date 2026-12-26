@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/26 01:09:50.616064
+Revised: 2026/12/26 03:30:40.398801
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1096,7 +1096,7 @@ class Title(Base):
     # only as a harmless crosswalk, not re-read by app logic — but every
     # details sync still refreshes it from TMDB's own external_ids
     # (tmdb/tmdb_store.py's sync_title_details), collision-guarded against
-    # the unique index the same way backfill_title_tvdb_id is.
+    # the unique index the same way claim_number is.
     tvdb_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Cross-reference ids from TMDB's external_ids, synced alongside the rest
     # of sync_title_details — not an identity source (no unique index), just

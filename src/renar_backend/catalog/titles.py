@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 00:00:00.000000
-Revised: 2026/12/23 14:19:49.846781
+Revised: 2026/12/26 03:30:40.344475
 
 Shared Title resolution: every place that addresses a global title by
 (media_type, tmdb_id, else tvdb_id, else a book's openlibrary_work_id, else
@@ -12,7 +12,7 @@ implementation of the identity rules described on the Title model.
 """
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -180,23 +180,38 @@ def fill_from_spec(db: Session, title_row: Title, spec: TitleSpec) -> None:
         title_row.genre_rows = resolve_genres(db, spec.genres)
 
 
-def _settle_collision(db: Session, title_row: Title, claim: TitleSpec) -> None:
-    """A concurrent worker claimed ``claim``'s identity for a different
-    Title. Merge the duplicate into that Title; if nothing can be merged,
-    leave ``title_row`` unmatched rather than failing the caller."""
-    label, value = ("tmdb_id", claim.tmdb_id) if claim.tmdb_id is not None else ("tvdb_id", claim.tvdb_id)
-    winner = find_title(db, claim)
+def claim_number(db: Session, title_row: Title, spec: TitleSpec) -> bool:
+    """Give a Title ``spec``'s number (its TMDB id, else its TVDB id) with its text and whatever
+    metadata the row still lacks. False, and the row stays as it was, when another Title holds that
+    number already or takes it at the same moment (uq_title_tmdb/uq_title_tvdb)."""
+    try:
+        with db.begin_nested():
+            if spec.tmdb_id is not None:
+                title_row.tmdb_id = spec.tmdb_id
+            else:
+                title_row.tvdb_id = spec.tvdb_id
+            title_row.title_key = None
+            _fill_gaps(title_row, TitleFill(spec.title, spec.poster_url, spec.runtime_minutes, spec.total_episodes))
+            db.flush()
+    except IntegrityError:
+        return False
+    return True
+
+
+def _settle_collision(db: Session, title_row: Title, tmdb_id: int) -> None:
+    """Another Title holds ``tmdb_id``. Merge the duplicate into that Title; if nothing can be
+    merged, leave ``title_row`` unmatched rather than failing the caller."""
+    winner = find_title(db, TitleSpec(title_row.media_type, tmdb_id=tmdb_id))
     if winner is None or winner.id == title_row.id:
-        _log.info("%s=%s already claimed by another title; leaving %r unmatched", label, value, title_row.title)
+        _log.info("tmdb_id=%s already claimed by another title; leaving %r unmatched", tmdb_id, title_row.title)
         return
     try:
         with db.begin_nested():
             merge_titles(db, loser=title_row, winner=winner)
     except IntegrityError:
         _log.warning(
-            "%s=%s already claimed by title_id=%s; merge of duplicate %r also failed, leaving unmatched",
-            label,
-            value,
+            "tmdb_id=%s already claimed by title_id=%s; merge of duplicate %r also failed, leaving unmatched",
+            tmdb_id,
             winner.id,
             title_row.title,
         )
@@ -204,11 +219,9 @@ def _settle_collision(db: Session, title_row: Title, claim: TitleSpec) -> None:
 
 def backfill_title_tmdb_id(db: Session, title_row: Title, tmdb_id: int, *, fill: TitleFill = _NO_FILL) -> None:
     """Fill in tmdb_id (and any metadata the row is still missing) on a Title
-    that was created without a match — e.g. a TV Time import row that
-    resolved to nothing at the time, later re-imported after a transient
-    TMDB failure clears up. Without this, a title-text match against that
-    row's existing (tmdb_id-less) Title reconciles the entry but never
-    upgrades the Title itself, so it stays degraded forever.
+    that was created without a match, for everybody who uses it: what the
+    server's own daily match does (social/notifier.py). An import never comes
+    here, since it may not merge titles for others (catalog/title_claims.py).
 
     `fill.title`, when given, replaces the row's stored `title` unconditionally
     (unlike the metadata fields, which only fill gaps) — an unmatched
@@ -217,45 +230,20 @@ def backfill_title_tmdb_id(db: Session, title_row: Title, tmdb_id: int, *, fill:
     that's no longer the best text available; the caller's own resolved
     title is.
 
-    Race-safe like resolve_genres/find_or_create_title: a concurrent import
-    worker claiming the same tmdb_id for a *different* Title (a genuine
-    crosswalk collision, per uq_title_tmdb) is caught and skipped rather than
-    raised — the caller's row still reconciles into title_row either way.
+    When a *different* Title holds the tmdb_id already, the row is merged into it.
     """
     if title_row.tmdb_id is not None:
         return
-    try:
-        with db.begin_nested():
-            title_row.tmdb_id = tmdb_id
-            title_row.title_key = None
-            _fill_gaps(title_row, fill)
-            db.flush()
-    except IntegrityError:
-        _settle_collision(db, title_row, TitleSpec(title_row.media_type, tmdb_id=tmdb_id))
-
-
-def backfill_title_tvdb_id(db: Session, title_row: Title, tvdb_id: int, *, fill: TitleFill = _NO_FILL) -> None:
-    """TVDB counterpart to backfill_title_tmdb_id: attaches TheTVDB's own
-    fallback identity to a Title that has neither tmdb_id nor tvdb_id yet —
-    the case where TMDB itself has no match at all for a show TV Time gave
-    a TVDB id for (see users/tvtime_import.py's TVDB fallback).
-
-    Never touches a Title that already has *either* identity: an existing
-    tmdb_id always wins (this only runs when TMDB found nothing), and an
-    existing tvdb_id means some earlier run already attached one. Race-safe
-    like backfill_title_tmdb_id, against the same kind of crosswalk
-    collision (via uq_title_tvdb instead of uq_title_tmdb).
-    """
-    if title_row.tmdb_id is not None or title_row.tvdb_id is not None:
-        return
-    try:
-        with db.begin_nested():
-            title_row.tvdb_id = tvdb_id
-            title_row.title_key = None
-            _fill_gaps(title_row, fill)
-            db.flush()
-    except IntegrityError:
-        _settle_collision(db, title_row, TitleSpec(title_row.media_type, tvdb_id=tvdb_id))
+    spec = TitleSpec(
+        title_row.media_type,
+        tmdb_id=tmdb_id,
+        title=fill.title,
+        poster_url=fill.poster_url,
+        runtime_minutes=fill.runtime_minutes,
+        total_episodes=fill.total_episodes,
+    )
+    if not claim_number(db, title_row, spec):
+        _settle_collision(db, title_row, tmdb_id)
 
 
 def lock_for_reference(db: Session, title: Title | None) -> Title | None:
@@ -271,13 +259,24 @@ def lock_for_reference(db: Session, title: Title | None) -> Title | None:
     return title if still_there is not None else None
 
 
+def _locked_match(db: Session, spec: TitleSpec) -> Title | None:
+    """The Title ``spec`` addresses, locked (lock_for_reference). One found by its name is that
+    title only while it keeps the name: an import may have numbered it, as another series, while
+    this waited for its lock, and then nobody has the name any more."""
+    found = lock_for_reference(db, find_title(db, spec))
+    if found is None or spec.has_external_id:
+        return found
+    still_named = select(Title.id).where(Title.id == found.id, Title.title_key == title_key_of(spec.title))
+    return found if db.scalar(still_named) is not None else None
+
+
 def find_or_create_title(db: Session, spec: TitleSpec) -> Title:
     """Find the shared Title, creating it (with its genre links) if no one
     has tracked or commented on it yet. Race-safe: a concurrent insert of
     the same identity is resolved by re-querying after the unique-index hit.
     The title found is locked for the caller's transaction (lock_for_reference).
     """
-    found = lock_for_reference(db, find_title(db, spec))
+    found = _locked_match(db, spec)
     if found:
         if spec.media_type != MediaType.book:  # a book is filled from Open Library only (book_titles.py)
             fill_from_spec(db, found, spec)
@@ -286,22 +285,30 @@ def find_or_create_title(db: Session, spec: TitleSpec) -> Title:
         return _insert_title(db, spec)
     except IntegrityError:
         # another import/request created the same global Title in the meantime
-        existing = lock_for_reference(db, find_title(db, spec))
+        existing = _locked_match(db, spec)
         if existing is None and spec.tmdb_id is not None:
             existing = _adopt_tvdb_only_title(db, spec)
         if existing is not None:
             _log.info("title %r was created by another request meanwhile; using it", spec.title)
             return existing
+        if spec.tmdb_id is not None and _is_tvdb_number_taken(db, spec):
+            _log.warning("tvdb_id=%s is another title's; storing %r without it", spec.tvdb_id, spec.title)
+            return find_or_create_title(db, replace(spec, tvdb_id=None))
         # gone again by the time it was found (the title cleanup), as the found branch treats it: insert once more
         _log.warning("title %r collided on insert and was gone when found again; inserting it once more", spec.title)
         return _insert_title(db, spec)
 
 
+def _is_tvdb_number_taken(db: Session, spec: TitleSpec) -> bool:
+    """Whether a Title holds ``spec``'s tvdb_id."""
+    return spec.tvdb_id is not None and find_title(db, TitleSpec(spec.media_type, tvdb_id=spec.tvdb_id)) is not None
+
+
 def _adopt_tvdb_only_title(db: Session, spec: TitleSpec) -> Title | None:
     """The Title that holds ``spec``'s tvdb_id with no tmdb_id yet (an earlier TVDB-fallback
     import made it), given ``spec``'s tmdb_id, so a TMDB-matched row lands on it instead of
-    failing on uq_title_tvdb. A Title that already has a different tmdb_id is no match: the
-    collision stands and the caller sees it."""
+    failing on uq_title_tvdb. A Title that already has a different tmdb_id is no match, and one
+    whose tmdb_id another Title took meanwhile stays apart: that other one is the match."""
     if spec.tvdb_id is None:
         return None
     held = lock_for_reference(
@@ -312,14 +319,7 @@ def _adopt_tvdb_only_title(db: Session, spec: TitleSpec) -> Title | None:
     )
     if held is None:
         return None
-    fill = TitleFill(
-        title=spec.title,
-        poster_url=spec.poster_url,
-        runtime_minutes=spec.runtime_minutes,
-        total_episodes=spec.total_episodes,
-    )
-    backfill_title_tmdb_id(db, held, spec.tmdb_id, fill=fill)
-    # the row may have been merged into the Title that already holds the tmdb_id: that one is the match
+    claim_number(db, held, spec)
     return lock_for_reference(db, find_title(db, spec))
 
 

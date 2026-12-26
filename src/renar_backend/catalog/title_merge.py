@@ -2,18 +2,18 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:25:35.312588
-Revised: 2026/12/26 01:09:50.513437
+Revised: 2026/12/26 03:30:40.173937
 
 Folding a duplicate Title into the one that holds its identity.
 
 Happens when a transient TMDB/TVDB outage let an import create a fresh
 unmatched row for a show that's already tracked under a different Title (see
-catalog/titles.py's backfill_title_tmdb_id/backfill_title_tvdb_id). Without
+catalog/titles.py's backfill_title_tmdb_id). Without
 the merge the two rows stay permanently split, and every caller resolving
 the winner never sees the loser's library entries, watches, ratings,
 comments, reviews or list items. Also moving one account's things alone from
-one title to another (move_own_rows), when an import may not merge the two for
-everybody (catalog/title_claims.py).
+one title to another (move_own_rows): an import never merges two titles
+(catalog/title_claims.py).
 """
 
 import logging
@@ -95,10 +95,12 @@ def move_own_rows(db: Session, user_id: int, *, source: Title, target: Title) ->
     """Move what ``user_id`` alone has on ``source`` to ``target``: their entry, review, badges, list
     items and the threads they started that nobody else wrote in. Both titles stay, with all that is
     other people's. Where ``target`` already has the account's own, that one wins, as in a merge."""
-    if source.id == target.id:  # numbered by somebody else meanwhile: everything is already there
+    if source.id == target.id:
         return
     entries = db.query(LibraryEntry).filter(LibraryEntry.title_id == source.id, LibraryEntry.user_id == user_id)
     _merge_library_entries(db, entries, target)
+    # the triggers moved the ratings, and an aggregate down to nobody's would keep the title from the cleanup
+    db.query(EpisodeRatingAggregate).filter_by(title_id=source.id, rating_count=0).delete()
     reviews = db.query(Review).filter(Review.title_id == source.id, Review.user_id == user_id)
     _merge_rows(db, reviews, target, key=("user_id",))
     own_lists = db.query(List.id).filter(List.user_id == user_id)
@@ -165,7 +167,11 @@ def _record_redirect(db: Session, loser: Title, winner: Title) -> None:
 
 
 def _merge_library_entries(db: Session, entries: Query, winner: Title) -> None:
-    winner_users = {uid for (uid,) in db.query(LibraryEntry.user_id).filter(LibraryEntry.title_id == winner.id)}
+    """Move `entries` to `winner`; one whose user already has an entry there is dropped, with its
+    episode watches, and theirs on `winner` stays as it is."""
+    movers = entries.with_entities(LibraryEntry.user_id)
+    on_winner = db.query(LibraryEntry.user_id).filter(LibraryEntry.title_id == winner.id)
+    winner_users = {uid for (uid,) in on_winner.filter(LibraryEntry.user_id.in_(movers))}
     orphaned_images: set[int | None] = set()
     moved = []
     for entry in entries:
@@ -174,7 +180,7 @@ def _merge_library_entries(db: Session, entries: Query, winner: Title) -> None:
             moved.append(entry)
             continue
         _log.warning(
-            "merge_titles: user_id=%s tracks both title_id=%s and title_id=%s; dropping the duplicate entry",
+            "user_id=%s tracks both title_id=%s and title_id=%s; dropping the duplicate entry",
             entry.user_id,
             entry.title_id,
             winner.id,
@@ -192,13 +198,16 @@ def _merge_library_entries(db: Session, entries: Query, winner: Title) -> None:
 def _merge_rows(db: Session, rows: Query, winner: Title, *, key: tuple[str, ...]) -> None:
     """Move `rows`, one model's rows of another title, to `winner`, deleting those
     whose `key` it already has. Deleted through the ORM, so a dropped
-    review takes its likes and reports with it."""
+    review takes its likes and reports with it. Of `winner`'s own rows only those
+    that share the key's first column with `rows` are read: nobody else's."""
     model = rows.column_descriptions[0]["entity"]
+    owner = getattr(model, key[0])
 
     def key_of(row) -> tuple:
         return tuple(getattr(row, name) for name in key)
 
-    taken = {key_of(row) for row in db.query(model).filter(model.title_id == winner.id)}
+    on_winner = db.query(model).filter(model.title_id == winner.id, owner.in_(rows.with_entities(owner)))
+    taken = {key_of(row) for row in on_winner}
     for row in rows:
         if key_of(row) in taken:
             db.delete(row)

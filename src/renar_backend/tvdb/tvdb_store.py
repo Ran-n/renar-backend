@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 00:00:00.000000
-Revised: 2026/12/15 08:07:24.973437
+Revised: 2026/12/26 03:30:40.523874
 
 Fetch + shape TheTVDB v4 data for the import fallback path: a series'
 extended record (name/aliases/poster/overview/status) and its full episode
@@ -72,8 +72,8 @@ def series_names(data: dict) -> list[str]:
 
 
 def series_summary(tvdb_id: str, data: dict) -> dict:
-    """Map an extended record to the shape find_or_create_title/
-    backfill_title_tvdb_id expect — one tier down from routers/_catalog_map.py's
+    """Map an extended record to the shape find_or_create_title
+    expects — one tier down from routers/_catalog_map.py's
     map_details (TVDB's base fields carry no genre list)."""
     return {
         "tvdb_id": int(tvdb_id),

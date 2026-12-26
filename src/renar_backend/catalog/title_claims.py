@@ -2,39 +2,32 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/26 00:48:13.743451
-Revised: 2026/12/26 01:09:51.484878
+Revised: 2026/12/26 03:30:40.052937
 
 What an import may do to a title other accounts use.
 
 A title without a supplier number is shared by its name, so an entry of the
 importing account can sit on the title everybody with that name uses. A file
 that gives the name another series' number must not turn everybody's title into
-that series. So a file numbers a title (catalog/titles.py's backfills, which may
-merge it into the title that holds the number) only while nobody but the
-importing account has anything on it; otherwise only that account's own things
-move to the numbered title (catalog/title_merge.py ``move_own_rows``) and the
-shared title stays as it is. The server's own daily match
-(social/notifier.py ``retry_unmatched_titles``) still numbers a shared title for
-everybody.
+that series, nor bring its own title's episodes and ids onto the title that holds
+the number. So a file numbers a title (catalog/titles.py ``claim_number``) only
+while nobody but the importing account has anything on it and no other title has
+the number. Otherwise only that account's own things move to the title with the
+number (catalog/title_merge.py ``move_own_rows``) and both titles stay as they
+are: an import never merges two. The server's own daily match
+(social/notifier.py ``retry_unmatched_titles``) still numbers and merges shared
+titles for everybody.
 """
 
 import logging
 from dataclasses import replace
 
-from sqlalchemy import inspect, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, aliased
 
 from ..models import Comment, LibraryEntry, List, ListItem, Review, Title
 from .title_merge import move_own_rows
-from .titles import (
-    TitleFill,
-    TitleSpec,
-    backfill_title_tmdb_id,
-    backfill_title_tvdb_id,
-    find_or_create_title,
-    find_title,
-    lock_for_reference,
-)
+from .titles import TitleSpec, claim_number, find_or_create_title, find_title, lock_for_reference
 
 _log = logging.getLogger(__name__)
 
@@ -60,21 +53,17 @@ def used_by_others(db: Session, title: Title, user_id: int) -> bool:
 
 
 def _lacks(title: Title, spec: TitleSpec) -> bool:
-    """Whether the backfills would give ``title`` the number of ``spec``: a TMDB id where it has none,
-    a TVDB id where it has neither."""
+    """Whether ``spec`` has a number for ``title``: a TMDB id where it has none, a TVDB id where it
+    has neither."""
     if spec.tmdb_id is not None:
         return title.tmdb_id is None
     return spec.tvdb_id is not None and title.tmdb_id is None and title.tvdb_id is None
 
 
-def _number(db: Session, title: Title, spec: TitleSpec) -> Title:
-    fill = TitleFill(spec.title, spec.poster_url, spec.runtime_minutes, spec.total_episodes)
-    if spec.tmdb_id is not None:
-        backfill_title_tmdb_id(db, title, spec.tmdb_id, fill=fill)
-    else:
-        backfill_title_tvdb_id(db, title, spec.tvdb_id, fill=fill)
-    # the number may have been another title's: ``title`` was merged into that one
-    return find_title(db, spec) if inspect(title).deleted else title
+def _same_series(title: Title, spec: TitleSpec) -> bool:
+    """Whether ``title``'s own TVDB id, if it has one, is what led to ``spec``'s number. ``spec``
+    carries none when only a name led there, and a name may not pair two numbers."""
+    return title.tvdb_id is None or title.tvdb_id == spec.tvdb_id
 
 
 def numbered_for_importer(db: Session, title: Title, spec: TitleSpec, *, user_id: int) -> Title:
@@ -84,13 +73,16 @@ def numbered_for_importer(db: Session, title: Title, spec: TitleSpec, *, user_id
         return title
     lock_for_reference(db, title)  # somebody adding it right now is seen by the check below
     db.refresh(title)  # and so is a number it was given meanwhile
-    if not used_by_others(db, title, user_id):
-        return _number(db, title, spec)
-    # one number only: a TVDB id beside the TMDB one may be the shared title's own
+    if not _lacks(title, spec):
+        return title
+    # one number only: a TVDB id beside the TMDB one may be another title's
     number = replace(spec, tvdb_id=None) if spec.tmdb_id is not None else spec
+    may_claim = _same_series(title, spec) and not used_by_others(db, title, user_id)
+    if may_claim and find_title(db, number) is None and claim_number(db, title, number):
+        return title
     target = find_or_create_title(db, number)
     move_own_rows(db, user_id, source=title, target=target)
-    _log.info("import of user_id=%s: title_id=%s is shared, so only their things moved", user_id, title.id)
+    _log.info("import of user_id=%s: their things moved from title_id=%s to %s", user_id, title.id, target.id)
     return target
 
 

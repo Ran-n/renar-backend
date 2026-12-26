@@ -2,13 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/26 00:48:13.711991
-Revised: 2026/12/26 01:09:51.700525
+Revised: 2026/12/26 03:30:40.921807
 
 A TV Time file and the titles other accounts use (catalog/title_claims.py). A
 title without a number is shared by its name, and a file may pair that name with
-any series' number: it numbers the title, or merges it into the series that holds
-the number, only when nobody but the importing account uses it. Otherwise only
-that account's own things move to the numbered title.
+any series' number: it numbers the title only when nobody but the importing account
+uses it. Otherwise only that account's own things move to the numbered title.
+Numbers another title already holds: test_tvtime_numbers_taken.py.
 """
 
 import pytest

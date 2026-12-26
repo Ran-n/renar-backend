@@ -19,7 +19,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A pairing code stops working when the account's password, role or authenticator changes, also when a command on the server changes it
 - While Cloudflare Access's keys can't be fetched, panel requests are refused at once instead of waiting in line for one more failed fetch each: a failure is remembered for 10 seconds
 - Imported comments dated in the future get the time of the import, so they no longer stay above everybody else's (Renar and TV Time)
-- A TV Time file can't turn a title other accounts use into another series: it numbers or merges a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only the importer's own things to the numbered title
+- A TV Time file can't turn a title other accounts use into another series: it numbers a title only when nobody else has an entry, comment, review or list item on it and no other title has the number, never merges two titles, and otherwise moves only the importer's own things to the numbered title
+- A TV Time row matched only by its name no longer stores the file's TheTVDB number on the title
+- A series whose TheTVDB number is on a title with another TMDB number no longer fails on every TV Time import: it is stored without that number
+- Somebody who adds a title by its name while an import gives it a number no longer ends up on the numbered series
+- Moving one account's things to another title no longer loads everybody's reviews, list items and badges, and a title left without ratings can be cleaned up
 - A TV Time row that reaches an entry by its name no longer stores its episodes on that entry's title when TheTVDB knows the title as another series
 - The name an imported file gave a film, series or book known by its number lasts only until the catalogue's details arrive: TMDB's, TheTVDB's or Open Library's name then replaces it for everybody
 - A changed site setting can no longer lock everybody out: the limits have sensible minimums (requests 60 and flood ban 120 a minute, sign-in requests 5 a minute, sign-in failures 3 per address and 5 per account, unknown paths 5, offenses 3) and the flood ban must be above the soft limit; a lower value already stored keeps working
