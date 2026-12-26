@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/26 03:14:43.532213
+#+ Revised: 	2026/12/26 22:32:32.171159
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -13,7 +13,8 @@
 #                        then the security scan (needs the network)
 #
 # The database: the tests' own default (docs/development.md), or, when RENAR_TEST_DATABASE_URL is set, the throwaway
-# server whose administrator it names, as the hook does; the tests' account is made there.
+# server whose administrator it names, as the hook does; the tests' account is made there. It is PostgreSQL 17, as on
+# the real server: the hook reads the version here, and pg_dump refuses a server newer than itself.
 # PYTEST_WORKERS sets how many run side by side (default 4: each holds a full copy of the app).
 set -uo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

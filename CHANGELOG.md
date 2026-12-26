@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 21:46:40.268528
++ Revised: 	2026/12/26 22:32:32.204166
 -->
 
 # Changelog
@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [0.33.1] - 2026-12-26
 
 ### Changed
+- The checks before a push run on PostgreSQL 17, the version of the real server, also where a newer one is installed
 - `backup-pull` fetches the pictures from the Rust server's folder, `/var/lib/renar/media`, where the real server keeps them now
 
 ### Fixed
