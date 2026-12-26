@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 20:47:23.508842
++ Revised: 	2026/12/26 20:52:23.733481
 -->
 
 # Changelog
@@ -97,6 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What the Rust server lists of an app release can be read by its other parts, not only sent
 - `docs/rust-server.md` says what of its owner's an import moves between two titles of one series, and what the Python server leaves
 - `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
+- The user guide no longer says how long an invite code is: the Python and the Rust server make codes of different lengths
 
 ### Fixed
 - Of two requests for an export at the same moment, the Rust server takes one

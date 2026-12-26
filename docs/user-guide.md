@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 18:21:55.800613
++ Revised: 	2026/12/26 20:52:16.856843
 -->
 
 # User guide
@@ -389,7 +389,7 @@ For a dump from the PC, `scp` it to the VPS first; restore the images with
     Its **About** card at the bottom shows the version and build, the author, the
     publisher Breren with its logo, the license (readable in place), every
     runtime package with its license, and a link to report a problem.
-  - **Invite Codes** (`/invites`) — generate random 14-character invite codes with
+  - **Invite Codes** (`/invites`) — generate random invite codes with
     configurable max-uses (single/5/10/25/unlimited/custom) and optional expiry;
     revoke active codes on-page.
   - **Server Update** (`/update`) — one-click update (git checkout:
