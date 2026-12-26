@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.858196
-+ Revised: 	2026/12/25 19:45:13.380356
++ Revised: 	2026/12/26 03:16:37.473695
 */
 
 //! The lists of an export. One goes into the account's list of its name, or a new one. What is in
@@ -10,7 +10,7 @@
 use std::collections::HashMap;
 
 use renar_model_titles::{Kind, title_key};
-use renar_platform_database::{TitleSpec, Work};
+use renar_platform_database::{Adopts, TitleSpec, Work};
 
 use super::Import;
 use super::export::{Item, List};
@@ -63,7 +63,16 @@ impl Import<'_> {
                 ..bare
             }
         };
-        self.store_title(spec).await
+        if spec.title.is_empty() {
+            return Ok(None);
+        }
+        let mut work = self.begin().await?;
+        // Only the film catalogue ties the two numbers here, never a name in the file.
+        let whose = (self.user, Adopts::Anyones);
+        let (title, gone) = work.title_for(whose, &spec).await?;
+        work.commit().await?;
+        self.app.drop_pictures(gone).await;
+        Ok(Some(title.id))
     }
 
     /// The same of a film.

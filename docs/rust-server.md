@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 01:26:04.791373
++ Revised: 	2026/12/26 03:16:36.867075
 -->
 
 # The Rust server
@@ -242,7 +242,8 @@ On purpose, and only where no client can depend on it:
   `/auth/me` instead of answering 500.
 - What counts as a letter in the name before an e-mail address (`Ana <ana@example.com>`) follows Rust's tables, which
   differ from Python's in a few rare scripts.
-- `titles.updated_at` is set on every write to a title, also when nothing in it changed.
+- `titles.updated_at` is set on every write to a title, also when nothing in it changed, except when
+  only its name was to be written.
 - Whether someone is a person is only believed when Turnstile's `success` is
   `true` itself.
 - Deleting a comment holds every reply beneath it first, so one written at the
@@ -315,6 +316,9 @@ On purpose, and only where no client can depend on it:
 - `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
   unusable, wherever it is. The Python server takes some of it.
 - A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
+- A series known only by its number at TheTVDB can't always be given its TMDB number: another title has that, or, for a
+  series of the export itself, other people use the title. Its owner's list then has the one with the TMDB number in its
+  place. The Python server leaves the old one in the list beside it, unless they follow the series.
 - An import that fails names at most 20 titles nobody knew, as one that ends well does.
 - An export's pictures aren't packed again, because a JPEG gets no smaller, and each file is a block of its own, so
   that an import unpacks only what it wants. Either server reads the other's exports.
@@ -368,7 +372,7 @@ A piece two areas need goes in a shared crate. These are there:
 | An entry in an answer | `Work::entry` or its own query, `Work::sheets`, then `EntryOut::of`; `for_others` when the reader isn't its owner |
 | An edition in an answer | `EditionOut` |
 | Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links` |
-| Making or joining titles | `Work::find_or_create_title`, `fill_title`, `merge_titles` |
+| Making or joining titles | `Work::find_or_create_title`, `fill_title`, `merge_titles`; for a row of a file `title_for`, which never joins two |
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
 | Telling a person's open apps | `App::events` |
@@ -402,9 +406,17 @@ What other areas call, and what they should know:
 - **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
   they are asked for, so nothing is called after one.
 - **A file speaks for its owner only.** Titles and authors are everybody's, so an import gives a title a catalogue's
-  number only when nobody else has an entry, a comment, a review or a list item on it. Otherwise what its owner has there
-  moves to the title with the number (`Work::move_own`), except a comment of theirs that others answered. Author ids in a
-  file aren't read, and a title takes its catalogue's name as soon as its details arrive.
+  number only when nobody else has an entry, a comment, a review or a list item on it and no other title has the number.
+  Otherwise what its owner has there moves to the title with the number (`Work::move_own`), except a comment of theirs
+  that others answered, and the two titles are never joined. An entry keeps all its watches, also those of episodes the
+  other title lacks. If its owner has an entry on that title too, that one stays and the other goes with its watches, as
+  when the server joins two titles; the file's own watches are then added to it. A series in a list only is given its
+  number whoever uses it, since TMDB itself ties the two there.
+- A match by the file's name says nothing about the number the file gives, so that isn't stored. When TMDB doesn't know a
+  series, or is away, the file finds it again by its name among those of its owner that have no number at TheTVDB. A name
+  that TMDB spells in another way isn't found then, and the series is there twice.
+- Author ids in a file aren't read, and a title takes its catalogue's name as soon as its details arrive; a book's page
+  is enough for that.
 - **Exports** hold JSON and pictures, no table a spreadsheet would open, so no cell can be run as a formula.
 - How archives are read, and why in the server itself, is in
   [Design decisions](design-decisions.md#archives-are-read-in-the-server-itself-decided-2026-12-25).

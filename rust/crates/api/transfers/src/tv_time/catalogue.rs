@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.487628
-+ Revised: 	2026/12/25 19:45:13.061057
++ Revised: 	2026/12/26 03:16:37.132420
 */
 
 //! Finding what TV Time means in the catalogues. A row costs a few questions, and nothing in the
@@ -40,7 +40,11 @@ pub struct Fallback {
 /// What a series of an export turned out to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Found {
+    /// The film catalogue has it under its number, or under a name `TheTVDB` has for that.
     Films(Match, Details),
+    /// The film catalogue has something by the name in the file. That says nothing about whose
+    /// number the file gives.
+    Named(Match, Details),
     Tvdb(Fallback),
     Nothing,
 }
@@ -181,14 +185,20 @@ impl Catalogue<'_> {
     /// it, or by the export's; and if it isn't there at all, as `TheTVDB` has it.
     pub async fn series(&self, (tvdb_id, name): (i32, &str)) -> Found {
         if let Some(found) = self.numbered(tvdb_id).await {
-            return self.with_details(found).await;
+            let details = self.details(&found).await;
+            return Found::Films(found, details);
         }
         let series = self.0.catalogues.tvdb.series(tvdb_id).await;
         let names = series.iter().flat_map(|series| &series.names);
-        for name in names.map(String::as_str).chain([name]) {
+        for name in names {
             if let Some(found) = self.series_named(name).await {
-                return self.with_details(found).await;
+                let details = self.details(&found).await;
+                return Found::Films(found, details);
             }
+        }
+        if let Some(found) = self.series_named(name).await {
+            let details = self.details(&found).await;
+            return Found::Named(found, details);
         }
         let known = series.and_then(|series| Some((series.name.clone()?, series)));
         let Some((name, series)) = known else {
@@ -202,10 +212,9 @@ impl Catalogue<'_> {
         })
     }
 
-    async fn with_details(&self, found: Match) -> Found {
+    async fn details(&self, found: &Match) -> Details {
         let answer = self.ask(&format!("/tv/{}", found.tmdb_id), &[]).await;
-        let details = answer.map_or_else(|_| Details::default(), |answer| details(&answer));
-        Found::Films(found, details)
+        answer.map_or_else(|_| Details::default(), |answer| details(&answer))
     }
 
     /// Every episode of a series, its specials too: no catalogue finds an episode by its name.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/26 01:26:06.950468
++ Revised: 	2026/12/26 03:16:37.520916
 */
 
 //! The series of an export.
@@ -41,9 +41,11 @@ fn spec(series: &Series, found: &Found) -> TitleSpec {
     };
     let is_some = |number: &i32| *number != 0;
     match found {
-        Found::Films(found, details) => TitleSpec {
-            tmdb_id: Some(found.tmdb_id),
-            title: Some(found.name.clone())
+        Found::Films(one, details) | Found::Named(one, details) => TitleSpec {
+            // Everybody would see the file's number on this title.
+            tvdb_id: bare.tvdb_id.filter(|_| !matches!(found, Found::Named(..))),
+            tmdb_id: Some(one.tmdb_id),
+            title: Some(one.name.clone())
                 .filter(|name| !name.is_empty())
                 .unwrap_or(bare.title),
             poster_url: details.poster_url.clone(),
@@ -67,13 +69,14 @@ fn spec(series: &Series, found: &Found) -> TitleSpec {
 fn row(series: &Series, (found, marks): (Found, &Marks)) -> Row {
     Row {
         spec: spec(series, &found),
+        tvdb_id: Some(series.id),
         key: title_key(&series.name),
         status: marks.status(series.id),
         is_favorite: series.is_favorite,
         rating: marks.grades.get(&series.id).copied().flatten(),
         episodes: match found {
             Found::Tvdb(fallback) => Some(fallback.episodes),
-            Found::Films(..) | Found::Nothing => None,
+            Found::Films(..) | Found::Named(..) | Found::Nothing => None,
         },
         takes: Takes::Marks,
     }

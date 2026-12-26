@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.552475
-+ Revised: 	2026/12/26 01:26:06.656473
++ Revised: 	2026/12/26 03:16:37.286890
 */
 
 //! The entry of a series or film of an export: the one that is there, or a new one.
@@ -10,7 +10,7 @@ use renar_model_library::Status;
 use renar_platform_database::library::Kept;
 use renar_platform_database::transfers::Restored;
 use renar_platform_database::{
-    Entry, Fill, Identity, NewEntry, NewEpisode, Title, TitleSpec, Work,
+    Adopts, Entry, Fill, Identity, NewEntry, NewEpisode, Title, TitleSpec, Work,
 };
 
 use super::Import;
@@ -31,6 +31,9 @@ pub enum Takes {
 #[derive(Debug, Clone)]
 pub struct Row {
     pub spec: TitleSpec,
+    /// The number the export has for it at `TheTVDB`. The spec has it only when that is known to be
+    /// this title's.
+    pub tvdb_id: Option<i32>,
     /// The key of its name in the export.
     pub key: String,
     pub status: Status,
@@ -86,15 +89,28 @@ impl Row {
 
     /// The number the row has for a title that has none that counts for as much.
     fn number_for(&self, title: &Title) -> Option<Identity<'_>> {
-        let is_known =
-            |number: &Identity<'_>| matches!(number, Identity::Tvdb(_)) && title.tvdb_id.is_some();
-        self.number().filter(|number| !is_known(number))
+        self.number().filter(|number| {
+            title.tmdb_id.is_none()
+                && (title.tvdb_id.is_none() || matches!(number, Identity::Tmdb(_)))
+        })
+    }
+
+    /// Whether a title may be given the row's number: nobody else uses it, and it goes by no other
+    /// number than the row's. The caller holds it.
+    async fn may_number(
+        &self,
+        work: &mut Work,
+        (user, title): (i32, &Title),
+    ) -> Result<bool, Refusal> {
+        let is_same = title.tvdb_id.is_none() || title.tvdb_id == self.spec.tvdb_id;
+        Ok(is_same && !work.is_used_by_others(title.id, user).await?)
     }
 
     /// Gives the title of an entry the number the row knows it by, if it had none, and the
-    /// episodes only `TheTVDB` has. That may join it to another title. A title that others use too
-    /// stays as it is, since a file speaks for its owner only: what they have on it moves to the
-    /// title with the number. Gives the pictures that nothing shows after that.
+    /// episodes only `TheTVDB` has. A title that others use too stays as it is, and so does one that
+    /// has the number already, since a file speaks for its owner only: what they have moves to the
+    /// title with the number, and the two are never joined. Gives the pictures that nothing shows
+    /// after that.
     async fn number_title(
         &self,
         work: &mut Work,
@@ -103,25 +119,23 @@ impl Row {
         let Some(title) = work.lock_title(title).await? else {
             return Ok(Vec::new());
         };
-        let (title, gone) = match self.number_for(&title) {
-            Some(_) if work.is_used_by_others(title.id, Some(user)).await? => {
-                // One number only: the other may be the shared title's own.
-                let spec = TitleSpec {
-                    tvdb_id: self.spec.tvdb_id.filter(|_| self.spec.tmdb_id.is_none()),
-                    ..self.spec.clone()
-                };
-                let (title, gone) = work.move_own((user, &title), &spec).await?;
-                (Some(title), gone)
-            }
-            Some(number) => {
-                let gone = work.claim_number(&title, number, &self.fill()).await?;
-                (work.title(title.id).await?, gone)
-            }
-            None => (Some(title), Vec::new()),
-        };
-        if let Some(title) = title {
+        let Some(number) = self.number_for(&title) else {
             self.store_series(work, &title).await?;
-        }
+            return Ok(Vec::new());
+        };
+        let is_numbered = self.may_number(work, (user, &title)).await?
+            && work.give_number(title.id, number, &self.fill()).await?;
+        let (title, gone) = if is_numbered {
+            (work.title(title.id).await?.unwrap_or(title), Vec::new())
+        } else {
+            // One number only: the other may be the shared title's own.
+            let spec = TitleSpec {
+                tvdb_id: self.spec.tvdb_id.filter(|_| self.spec.tmdb_id.is_none()),
+                ..self.spec.clone()
+            };
+            work.move_own((user, &title), &spec).await?
+        };
+        self.store_series(work, &title).await?;
         Ok(gone)
     }
 
@@ -179,7 +193,7 @@ impl Import<'_> {
         let names = Names {
             kind: row.spec.kind,
             tmdb_id: row.spec.tmdb_id,
-            tvdb_id: row.spec.tvdb_id,
+            tvdb_id: row.tvdb_id,
             key: &row.key,
         };
         if let Some(entry) = self.known.find(names) {
@@ -190,7 +204,8 @@ impl Import<'_> {
 
     async fn make(&self, row: &Row) -> Result<Option<Outcome>, Refusal> {
         let mut work = self.begin().await?;
-        let title = work.find_or_create_title(&row.spec).await?;
+        let whose = (self.user, Adopts::OwnOf(self.user));
+        let (title, gone) = work.title_for(whose, &row.spec).await?;
         let new = row.new_entry(self.user, title.id);
         let restored = Restored {
             rating: row.rating,
@@ -211,6 +226,7 @@ impl Import<'_> {
         work.date_latest_status(entry, None).await?;
         row.store_series(&mut work, &title).await?;
         work.commit().await?;
+        self.app.drop_pictures(gone).await;
         Ok(Some(Outcome {
             entry,
             is_new: true,
@@ -230,7 +246,7 @@ impl Import<'_> {
         } else {
             Vec::new()
         };
-        // The title may have been joined to one its owner has an entry of too: that one stays.
+        // Its owner may have an entry of the title with the number too: that one stays.
         let entry = match work.lock_entry(entry).await? {
             Some(entry) => Some(entry),
             None => row.surviving(&mut work, self.user).await?,

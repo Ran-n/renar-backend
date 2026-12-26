@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.065117
-+ Revised: 	2026/12/25 21:23:40.338702
++ Revised: 	2026/12/26 03:16:37.715528
 */
 
 //! An account that changes while a request about it is under way. The test holds its row, waits
@@ -33,15 +33,21 @@ pub fn beside(schema: &TestSchema) -> Database {
 
 /// Waits until a request waits for a row of an account, or of its authenticator.
 async fn until_one_waits(schema: &TestSchema) {
-    let waiting = "SELECT count(*)::text FROM pg_locks WHERE locktype = 'tuple'
-        AND relation IN ('users'::regclass, 'user_authenticators'::regclass)";
+    until_one_waits_for(schema, "'users'::regclass, 'user_authenticators'::regclass").await;
+}
+
+/// Waits until somebody waits for a row of these tables.
+pub async fn until_one_waits_for(schema: &TestSchema, tables: &str) {
+    let waiting = format!(
+        "SELECT count(*)::text FROM pg_locks WHERE locktype = 'tuple' AND relation IN ({tables})"
+    );
     for _ in 0..1000 {
-        if schema.lines(waiting).await != ["0"] {
+        if schema.lines(&waiting).await != ["0"] {
             return;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
-    panic!("nobody waits for the account");
+    panic!("nobody waits for a row of {tables}");
 }
 
 /// The answer to a request that meets `change` half done: it began before, and has to wait for it.

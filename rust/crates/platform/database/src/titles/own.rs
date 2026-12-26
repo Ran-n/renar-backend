@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 01:26:02.374418
-+ Revised: 	2026/12/26 01:26:02.374418
++ Revised: 	2026/12/26 03:16:38.293336
 */
 
 //! What one account has on a title that others may use too.
@@ -11,7 +11,7 @@
 
 use chrono::Utc;
 
-use super::{Identity, Title, TitleSpec};
+use super::{Adopts, Identity, Title, TitleSpec};
 use crate::{Result, Work};
 
 /// What of the account's goes when it has the same on the title its things move to: that one
@@ -48,13 +48,12 @@ const MOVED: [&str; 4] = [
 
 impl Work {
     /// Whether anyone but this account has an entry, a review, a list with it or a comment on a
-    /// title; anyone at all when no account is given. The caller holds the title
-    /// ([`Work::lock_title`]).
+    /// title. The caller holds the title ([`Work::lock_title`]).
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn is_used_by_others(&mut self, title: i32, but: Option<i32>) -> Result<bool> {
+    pub async fn is_used_by_others(&mut self, title: i32, but: i32) -> Result<bool> {
         let used = "WITH RECURSIVE thread AS (
                 SELECT id, user_id FROM comments WHERE title_id = $1
                 UNION ALL SELECT reply.id, reply.user_id
@@ -67,6 +66,28 @@ impl Work {
                 OR EXISTS (SELECT FROM thread WHERE user_id IS DISTINCT FROM $2)";
         let used = sqlx::query_scalar(used).bind(title).bind(but);
         Ok(used.fetch_one(&mut *self.0).await?)
+    }
+
+    /// The title that a row of an account's file names, made if nobody has it yet, and locked. One
+    /// known only by its number at `TheTVDB` is given the other number of the spec if that is
+    /// allowed; if not, or another title has it, what the account has there moves along. Gives the
+    /// pictures too, as [`Work::move_own`] does.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn title_for(
+        &mut self,
+        (user, adopts): (i32, Adopts),
+        spec: &TitleSpec,
+    ) -> Result<(Title, Vec<i32>)> {
+        let Some(held) = self.half_numbered(spec).await? else {
+            return Ok((self.find_or_create_title(spec).await?, Vec::new()));
+        };
+        match self.adopt_title(&held, (spec, adopts)).await? {
+            Some(title) => Ok((title, Vec::new())),
+            None => self.move_own((user, &held), spec).await,
+        }
     }
 
     /// Moves what an account has on a title to the one a spec names, which is made if nobody has
@@ -91,6 +112,10 @@ impl Work {
             WHERE gone.title_id = $1 AND kept.title_id = $2 AND user_id = $3";
         let twice = sqlx::query_scalar(twice).bind(from.id).bind(to).bind(user);
         let twice: Vec<i32> = twice.fetch_all(&mut *self.0).await?;
+        if !twice.is_empty() {
+            let from = from.id;
+            tracing::warn!("user_id={user} has both title {from} and title {to}: one entry goes");
+        }
         let pictures = self.delete_entries(&twice).await?;
         let entry = "UPDATE media_items SET title_id = $2, updated_at = $4
             WHERE title_id = $1 AND user_id = $3";

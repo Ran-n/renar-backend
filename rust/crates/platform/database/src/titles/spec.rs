@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.162626
-+ Revised: 	2026/12/26 01:26:08.746964
++ Revised: 	2026/12/26 03:16:38.350078
 */
 
 //! Finding the title someone names, or making it.
@@ -58,11 +58,21 @@ impl TitleSpec {
 }
 
 impl Work {
+    /// The title of a spec, locked. One found by its name may have been numbered, as another
+    /// title even, while this waited for it: then nobody has the name any more.
     async fn find_and_lock(&mut self, spec: &TitleSpec) -> Result<Option<Title>> {
-        match self.find_title(spec.kind, spec.identity()).await? {
-            Some(found) => self.lock_title(found.id).await,
-            None => Ok(None),
+        let identity = spec.identity();
+        let Some(found) = self.find_title(spec.kind, identity).await? else {
+            return Ok(None);
+        };
+        let held = self.lock_title(found.id).await?;
+        if matches!(identity, Identity::Name(_)) {
+            let named = self.find_title(spec.kind, identity).await?;
+            return Ok(named
+                .filter(|_| held.is_some())
+                .filter(|named| named.id == found.id));
         }
+        Ok(held)
     }
 
     /// The title a spec names, made if nobody has it yet, and locked
@@ -84,11 +94,8 @@ impl Work {
             if let Some(id) = self.insert_title(spec).await? {
                 return self.title(id).await?.ok_or_else(Failure::lost_race);
             }
-            // Another request made it since, or an import did under its number at TheTVDB.
+            // Another request made it since.
             if let Some(found) = self.find_and_lock(spec).await? {
-                return Ok(found);
-            }
-            if let Some(found) = self.adopt_title(spec).await? {
                 return Ok(found);
             }
             if self.is_tvdb_number_taken(spec).await? {
@@ -173,7 +180,7 @@ impl Work {
         let fill = "UPDATE titles SET year = coalesce(year, $2),
                 poster_url = coalesce(poster_url, $3), page_count = coalesce(page_count, $4),
                 overview = coalesce(overview, $5), updated_at = $6,
-                title = coalesce(nullif($7, ''), title)
+                title = coalesce(nullif(nullif($7, ''), openlibrary_work_id), title)
             WHERE id = $1";
         let fill = sqlx::query(fill)
             .bind(id)
