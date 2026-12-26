@@ -1,21 +1,21 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.239567
-+ Revised: 	2026/12/26 03:16:37.876361
++ Revised: 	2026/12/26 18:38:37.012021
 */
 
 //! One import at a time for each account, and what is refused before a file is read.
 
 use std::time::Duration;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use super::exports::folder;
 use super::{
     FULL, LONGEST_IMPORT, PLAIN, SUSPENDED, ask, ended, import, read, renar, send, server, upload,
 };
-use crate::running::Answer;
+use crate::running::{Answer, Running};
 
 #[tokio::test]
 async fn an_account_has_one_import_at_a_time_and_another_account_its_own() {
@@ -88,6 +88,21 @@ async fn an_upload_that_stops_halfway_is_let_go() {
     server.stop().await.remove().await;
 }
 
+/// Uploads a file when the place is free: the server may meet the upload that was cut off at any moment of the test.
+async fn send_once_free(server: &Running, file: &[u8]) -> (u16, Value) {
+    let until_free = async {
+        loop {
+            let answer = send(server, PLAIN, file).await;
+            if answer.0 != 409 {
+                return answer;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let answer = tokio::time::timeout(LONGEST_IMPORT, until_free).await;
+    answer.expect("the place is given back")
+}
+
 #[tokio::test]
 async fn an_upload_that_is_cut_off_or_refused_gives_its_place_back() {
     let server = server("").await;
@@ -95,13 +110,12 @@ async fn an_upload_that_is_cut_off_or_refused_gives_its_place_back() {
     let request = upload(PLAIN, &file, &[]);
     drop(server.connect(&request[..request.len() - 40]).await);
     for _ in 0..3 {
-        let mut answer = send(&server, PLAIN, b"no archive at all").await;
-        while answer.0 == 409 {
-            answer = send(&server, PLAIN, b"no archive at all").await;
-        }
+        let answer = send_once_free(&server, b"no archive at all").await;
         assert_eq!(answer, (422, json!({"detail": "Unrecognized export file"})));
     }
-    import(&server, PLAIN, &file).await;
+    let (status, told) = send_once_free(&server, &file).await;
+    assert_eq!(status, 202, "{told}");
+    ended(&server, PLAIN).await;
     server.stop().await.remove().await;
 }
 

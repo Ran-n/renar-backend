@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 18:21:55.742717
++ Revised: 	2026/12/26 18:40:49.426398
 -->
 
 # Changelog
@@ -110,6 +110,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's updater ends every other session of the server's role in the database once the server is stopped, not only those that hold a lock at that moment
 - The Rust server's panel names the dump of what a taken-back version left until the next update, with the 14 days it is kept, not only to the first admin who looks
 - The user guide asks for PostgreSQL 15 or newer for the Rust server, and says who must be able to read the files `DATABASE_URL` names
+- The Rust server's test of an upload that is cut off no longer fails when the server meets that upload late
 - A TV Time import on the Rust server no longer lists a series twice that was in the list under its TheTVDB number alone
 
 ### Security
