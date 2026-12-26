@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:24:17.332518
-+ Revised: 	2026/12/26 00:24:17.332518
++ Revised: 	2026/12/26 02:13:44.160449
 */
 
 //! The built program of a release: its three files, and getting it only when it is signed.
@@ -139,6 +139,20 @@ async fn text(client: &Client, (name, address): (&str, &str)) -> Result<String, 
     Ok(String::from_utf8_lossy(&reply.body).into_owned())
 }
 
+/// A new file that only its owner can open, whatever rights its folder gives to new ones: nobody may
+/// change the program between its check and its first run.
+fn created(file: &Path) -> io::Result<File> {
+    match std::fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file)
+}
+
 impl Forges {
     /// Downloads a program to a file, which is only left there when one of `keys` signed it as
     /// this version, name and content. The signature is looked at before the program is asked
@@ -194,7 +208,7 @@ impl Forges {
 
     async fn download(&self, program: &Program, to: &Path) -> Result<Sink, NotFetched> {
         let mut sink = Sink {
-            file: File::create(to).map_err(NotFetched::Disk)?,
+            file: created(to).map_err(NotFetched::Disk)?,
             blake3: blake3::Hasher::new(),
             blake2b: Blake2b512::new(),
         };

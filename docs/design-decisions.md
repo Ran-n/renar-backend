@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 01:58:43.845282
++ Revised: 	2026/12/26 02:13:44.036805
 -->
 
 # Design decisions
@@ -5375,6 +5375,8 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
 - **From inside the server, reach the updater's files.** The program, the environment file, the journal and the dumps
   are root's, and the updater refuses to begin when the program, its own folder or any folder above them can be written
   by another account. The dumps can't be read by the server either.
+  What the updater makes is its own from the first moment, also in a folder whose default ACL opens new files to
+  others: nobody can change a program between its check and its first run.
 - **From inside the server, through the database.** The updater dumps and restores what the server's role wrote, and
   that role can name a function as it likes. In older versions of `pg_dump`, such a name could become a command of `psql`
   and run as whoever restores (CVE-2025-8714, CVE-2025-8715). Two things stand against it, because the next hole of the

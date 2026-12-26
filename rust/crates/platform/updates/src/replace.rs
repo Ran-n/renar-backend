@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.189804
-+ Revised: 	2026/12/26 00:29:27.189804
++ Revised: 	2026/12/26 02:13:44.320203
 */
 
 //! Writing a file so that a power cut leaves the old one or the new one, never a half.
@@ -36,6 +36,24 @@ const fn let_read(_file: &File, _readers: Readers) -> io::Result<()> {
     Ok(())
 }
 
+/// Makes a file that only its owner can open, in the place of any other. A folder can give new files
+/// more rights than the process allows (a default ACL), but never more than are asked for here.
+///
+/// # Errors
+///
+/// When the disk refuses.
+pub fn create_private(file: &Path) -> io::Result<File> {
+    match fs::remove_file(file) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    let mut options = File::options();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(file)
+}
+
 /// Makes sure that what was renamed in a folder stays so after a power cut.
 #[cfg(unix)]
 fn settle(folder: &Path) -> io::Result<()> {
@@ -66,9 +84,9 @@ pub fn put_in_place(from: &Path, to: &Path) -> io::Result<()> {
 /// When the disk refuses; the file is as it was then.
 pub fn replace(file: &Path, content: &[u8], readers: Readers) -> io::Result<()> {
     let part = file.with_added_extension("part");
-    let mut new = File::create(&part)?;
-    let_read(&new, readers)?;
+    let mut new = create_private(&part)?;
     new.write_all(content)?;
+    let_read(&new, readers)?;
     new.sync_all()?;
     drop(new);
     put_in_place(&part, file)

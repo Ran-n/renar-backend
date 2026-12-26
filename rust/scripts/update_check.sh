@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:46:09.984389
-#+ Revised: 	2026/12/26 01:58:45.638193
+#+ Revised: 	2026/12/26 02:13:44.524554
 # ------------------------------------------------------------------------------
 
 # Installs the server with systemd as the user guide says, and updates it with the units, from a forge on this
@@ -222,7 +222,7 @@ sudo systemctl restart renar-server
 until_is 60 "$old" version
 
 echo "== a client of PostgreSQL that could be made to run commands is refused before anything changes"
-drop="psql --no-psqlrc --set ON_ERROR_STOP=1 --single-transaction \"\$DATABASE_URL\" \
+drop="/usr/bin/psql --no-psqlrc --set ON_ERROR_STOP=1 --single-transaction \"\$DATABASE_URL\" \
     --command \"ALTER TABLE users DROP COLUMN email CASCADE\" \
     --command \"UPDATE alembic_version SET version_num = 'update_check'\""
 wrap pg_restore "/usr/bin/pg_restore \"\$@\" | grep -v '^.restrict '"
@@ -244,6 +244,10 @@ if sudo -u renar ls "$updates/backups" 2>/dev/null; then
     echo "renar can read the dumps" >&2
     exit 1
 fi
+
+echo "== nobody else can write what the updater made, whatever the folder gives to new files"
+open="$(sudo find /opt/renar "$updates" -path "$updates/asked" -prune -o -perm /022 -print)"
+[[ -z "$open" ]] || { echo "open to others: $open" >&2; exit 1; }
 
 echo "== one that changes the database and doesn't start is taken back, with the database"
 invent 999.1.0 update_check "$drop" "exit 1"

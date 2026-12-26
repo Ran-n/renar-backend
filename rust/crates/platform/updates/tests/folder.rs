@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.277140
-+ Revised: 	2026/12/26 00:42:29.041064
++ Revised: 	2026/12/26 02:13:44.393255
 */
 
 //! What the panel makes of the folder.
@@ -10,7 +10,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use renar_platform_updates::{Last, Outcome, Phase, Status, Updates};
+use renar_platform_updates::{Last, Outcome, Phase, Status, Updates, create_private};
 
 /// A folder of the test's own, gone at its end.
 struct Place(Updates, PathBuf);
@@ -118,4 +118,19 @@ fn a_status_is_read_as_it_was_written_and_a_broken_one_is_told() {
     std::fs::write(place.0.status_file(), "{\"status\":").expect("written");
     assert!(matches!(place.0.last(), Last::Unreadable(_)));
     assert_eq!(place.phase(), Phase::Idle);
+}
+
+#[test]
+fn a_private_file_takes_the_place_of_any_other() {
+    let place = Place::new("private");
+    let file = place.1.join("file");
+    std::fs::write(&file, "somebody's").expect("written");
+    let made = create_private(&file).expect("made");
+    assert_eq!(made.metadata().expect("about it").len(), 0);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = made.metadata().expect("about it").permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
 }

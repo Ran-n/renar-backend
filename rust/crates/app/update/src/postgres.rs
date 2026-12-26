@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.211240
-+ Revised: 	2026/12/26 01:58:45.072124
++ Revised: 	2026/12/26 02:13:44.091740
 */
 
 //! Keeping the database as it is, and putting it back, with `PostgreSQL`'s own programs.
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use renar_platform_database::{Database, SCHEMA_LOCK};
 use renar_platform_settings::Secret;
-use renar_platform_updates::{Readers, put_in_place, replace};
+use renar_platform_updates::{Readers, create_private, put_in_place, replace};
 use tokio::process::Command;
 
 use crate::account::Account;
@@ -160,7 +160,7 @@ impl Postgres {
         dumping.arg(format!("--schema=\"{quoted}\""));
         dumping.args(["--format=custom", "--lock-wait-timeout=60s"]);
         dumping.args(more);
-        let file = File::create(to).map_err(Trouble::of)?;
+        let file = create_private(to).map_err(Trouble::of)?;
         let output = file.try_clone().map_err(Trouble::of)?.into();
         let input = Stdio::null();
         run_between(dumping, Streams { input, output }, LIMIT).await?;
@@ -180,7 +180,8 @@ impl Postgres {
         let rehearsed = async {
             self.dump_to(&dump, &["--schema-only"]).await?;
             let workings = self.script(&dump, list).await?;
-            std::fs::write(&workings.script, PROBE).map_err(Trouble::of)?;
+            let mut probe = create_private(&workings.script).map_err(Trouble::of)?;
+            probe.write_all(PROBE.as_bytes()).map_err(Trouble::of)?;
             let tried = self.play(&workings.script).await;
             tried.map_err(|why| Trouble(format!("{why}: maybe it {TOO_OLD}")))
         };
@@ -228,7 +229,7 @@ impl Postgres {
         let wanted: Vec<&str> = wanted.collect();
         let wanted = wanted.join("\n");
         replace(list, wanted.as_bytes(), Readers::Everyone).map_err(Trouble::of)?;
-        let mut script = File::create(&workings.script).map_err(Trouble::of)?;
+        let mut script = create_private(&workings.script).map_err(Trouble::of)?;
         script.write_all(CLEAR.as_bytes()).map_err(Trouble::of)?;
         let mut writing = self.program("pg_restore")?;
         writing.args(["--format=custom", "--no-owner", "--file=-", "--use-list"]);

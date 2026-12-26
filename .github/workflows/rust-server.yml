@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 22:05:14.438875
-#+ Revised: 	2026/12/26 01:58:43.775449
+#+ Revised: 	2026/12/26 02:13:43.950558
 # ------------------------------------------------------------------------------
 
 name: rust-server
@@ -121,9 +121,10 @@ jobs:
           # Here in the query, which mustn't become an argument of any program either.
           echo "ADDRESS=postgresql://renar@127.0.0.1:5432/renar?sslmode=require&password=$password" >>"$GITHUB_ENV"
           echo "::add-mask::$password"
+      # GitHub also leaves a rule there that opens every new file to everyone. It stays, for the updater to cope with.
       - name: a computer like others, where only root writes in /opt
         run: |
-          ls -ld /opt
+          getfacl /opt || ls -ld /opt
           sudo chown root:root /opt
           sudo chmod 755 /opt
       - name: two builds that trust a made-up key, and what signs with it
