@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.756192
-+ Revised: 	2026/12/25 19:45:13.288357
++ Revised: 	2026/12/26 03:16:37.362599
 */
 
 //! The films of an export.
@@ -45,6 +45,7 @@ fn row(name: &str, film: &Film, found: Option<Match>) -> Row {
     };
     Row {
         spec,
+        tvdb_id: None,
         key: title_key(name),
         status: if film.is_watched {
             Status::Completed
@@ -53,7 +54,7 @@ fn row(name: &str, film: &Film, found: Option<Match>) -> Row {
         },
         is_favorite: false,
         rating: None,
-        episodes: Vec::new(),
+        episodes: None,
         takes: Takes::Watched,
     }
 }

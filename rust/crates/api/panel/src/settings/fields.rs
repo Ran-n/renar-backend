@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.462647
-+ Revised: 	2026/12/25 20:06:19.972069
++ Revised: 	2026/12/26 01:26:05.968218
 */
 
 //! The fields of the settings form, each named as its column is. The order is that of the form's
@@ -31,24 +31,29 @@ enum Kind {
 const NAME_MOST: usize = 100;
 const ADDRESS_MOST: usize = 200;
 
+/// The least any limit could be before some had a higher one, so a stored value may be this low.
+const LEAST_STORED: i64 = 1;
+
+/// Every setting. The least of a limit keeps the server usable: with one request a minute, or a ban
+/// for the first unknown path, nobody could open the panel to undo it.
 const SETTINGS: [(&str, Kind); 27] = [
     ("registration_open", Kind::Switch),
     ("invite_only", Kind::Switch),
     ("turnstile_enabled", Kind::Switch),
     ("turnstile_dev_hostnames", Kind::List),
     ("email_confirmation_enabled", Kind::Switch),
-    ("rate_limit_per_minute", Kind::Number(1, 100_000)),
-    ("flood_ban_per_minute", Kind::Number(1, 100_000)),
-    ("auth_rate_limit_per_minute", Kind::Number(1, 10_000)),
+    ("rate_limit_per_minute", Kind::Number(60, 100_000)),
+    ("flood_ban_per_minute", Kind::Number(120, 100_000)),
+    ("auth_rate_limit_per_minute", Kind::Number(5, 10_000)),
     ("register_per_hour_per_ip", Kind::Number(1, 10_000)),
     ("username_check_per_minute", Kind::Number(1, 10_000)),
-    ("login_backoff_threshold", Kind::Number(1, 1000)),
-    ("login_backoff_account_threshold", Kind::Number(1, 10_000)),
+    ("login_backoff_threshold", Kind::Number(3, 1000)),
+    ("login_backoff_account_threshold", Kind::Number(5, 10_000)),
     ("login_backoff_minutes", Kind::Number(1, 10_080)),
-    ("probe_ban_threshold", Kind::Number(1, 1000)),
+    ("probe_ban_threshold", Kind::Number(5, 1000)),
     ("probe_window_minutes", Kind::Number(1, 1440)),
     ("ban_minutes", Kind::Number(1, 1440)),
-    ("strike_ban_threshold", Kind::Number(1, 100)),
+    ("strike_ban_threshold", Kind::Number(3, 100)),
     ("trust_proxy_headers", Kind::Switch),
     ("exempt_ips", Kind::List),
     ("tmdb_db_cache_hours", Kind::Number(1, 8760)),
@@ -79,6 +84,12 @@ pub fn bounds(name: &str) -> (i64, i64) {
         Some((_, Kind::Number(least, most))) => (*least, *most),
         _ => (0, i64::MAX),
     }
+}
+
+/// What a number is read by. Its least is asked only of one that changes, once it is known what is
+/// stored: one from before it had that least must not keep the rest of the page from being saved.
+fn number(least: i64, most: i64) -> Whole {
+    Whole::between(least.min(LEAST_STORED), most)
 }
 
 /// A text whose spaces round it are gone before anything else looks at it.
@@ -126,7 +137,7 @@ pub fn checked(name: &str, typed: &str) -> Option<(&'static str, Result<Value, V
     let typed = Value::from(typed);
     let value = match kind {
         Kind::Switch => Flag.read(&typed).map(Value::from),
-        Kind::Number(least, most) => Whole::between(least, most).read(&typed).map(Value::from),
+        Kind::Number(least, most) => number(least, most).read(&typed).map(Value::from),
         Kind::List => Text::storable().read(&typed).map(Value::from),
         Kind::Name => sender_name().read(&typed).map(Value::from),
         Kind::Address => Address.read(&typed).map(Value::from),
@@ -144,7 +155,7 @@ impl Submitted {
             let value = match kind {
                 Kind::Switch => Value::from(form.or(field, &Flag, false)),
                 Kind::Number(least, most) => {
-                    Value::from(form.required(field, &Whole::between(least, most)))
+                    Value::from(form.required(field, &number(least, most)))
                 }
                 Kind::List => Value::from(form.or(field, &Text::storable(), String::new())),
                 Kind::Name => Value::from(form.required(field, &sender_name())),
@@ -175,7 +186,7 @@ mod tests {
 
     #[test]
     fn a_number_has_its_bounds() {
-        assert_eq!(bounds("strike_ban_threshold"), (1, 100));
+        assert_eq!(bounds("strike_ban_threshold"), (3, 100));
         assert_eq!(bounds("username_cooldown_days"), (0, 365));
     }
 }

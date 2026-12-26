@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.532291
-+ Revised: 	2026/12/25 19:45:12.309619
++ Revised: 	2026/12/26 01:26:06.458719
 */
 
 //! What is a book's own in an export: its work, its authors and pages, and how far its reader is.
 
 use renar_api_shared::App;
 use renar_api_titles::{Trouble, read_book};
-use renar_model_titles::{Author, Kind, WorkPart, is_open_library_id};
+use renar_model_titles::{Author, Kind};
 use renar_outside_open_library::OpenLibraryError;
 use renar_platform_database::TitleSpec;
 use renar_platform_database::library::Kept;
@@ -24,14 +24,13 @@ use crate::values::{Row, is_given, title_name, whole, year};
 const MOST_AUTHORS: usize = 50;
 const MOST_PAGES: i32 = 100_000;
 
+/// An author by name alone, as when a book is added by hand. The row of an author is everybody's
+/// and its name follows its id, so with an id a file could rename the author for all.
 fn author(value: &Value) -> Option<Author> {
-    let author = value.as_object()?;
-    let name = title_name(author.get("name"));
-    let id = author.get("ref").and_then(Value::as_str);
-    let id = id.filter(|id| is_open_library_id(id, WorkPart::Author));
-    (!name.is_empty()).then(|| Author {
+    let name = title_name(value.as_object()?.get("name"));
+    (!name.is_empty()).then_some(Author {
         name,
-        open_library_id: id.map(str::to_owned),
+        open_library_id: None,
     })
 }
 

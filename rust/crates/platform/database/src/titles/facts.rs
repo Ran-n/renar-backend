@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.325042
-+ Revised: 	2026/12/25 16:38:49.624369
++ Revised: 	2026/12/26 03:16:38.230572
 */
 
 //! Writing down what the film catalogue says of a title.
@@ -35,7 +35,8 @@ const NETWORKS: Organisations = Organisations {
 };
 
 impl Work {
-    /// Keeps the facts of a film or a series. A series that ended, or goes on after all, changes
+    /// Keeps the facts of a film or a series, its name among them: whoever named it first, a file
+    /// maybe, named it only until its catalogue answered. A series that ended, or goes on after all, changes
     /// the status of everyone who watches it.
     ///
     /// # Errors
@@ -63,6 +64,20 @@ impl Work {
         }
     }
 
+    /// Gives a title the name its catalogue has for it. An empty one, the same, or a book's id,
+    /// which stands for a name the catalogue lacks, writes nothing.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn name_title(&mut self, title: i32, name: &str) -> Result<()> {
+        let store = "UPDATE titles SET title = $2, updated_at = $3 WHERE id = $1
+            AND $2 NOT IN ('', title, coalesce(openlibrary_work_id, ''))";
+        let store = sqlx::query(store).bind(title).bind(name);
+        store.bind(Utc::now()).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
     async fn store_shared_facts(&mut self, title: i32, facts: &Facts) -> Result<()> {
         let store = "UPDATE titles SET overview = $2, tagline = $3,
                 original_title = coalesce($4, original_title), imdb_id = coalesce($5, imdb_id),
@@ -70,7 +85,8 @@ impl Work {
                 backdrop_url = coalesce($8, backdrop_url),
                 tmdb_vote_count = coalesce($9, tmdb_vote_count), year = coalesce($10, year),
                 runtime_minutes = coalesce($11, runtime_minutes),
-                original_language = coalesce($12, original_language), updated_at = $13
+                original_language = coalesce($12, original_language), updated_at = $13,
+                title = coalesce($14, title)
             WHERE id = $1";
         let store = sqlx::query(store)
             .bind(title)
@@ -85,7 +101,8 @@ impl Work {
             .bind(facts.year)
             .bind(facts.runtime)
             .bind(&facts.language)
-            .bind(Utc::now());
+            .bind(Utc::now())
+            .bind(&facts.title);
         store.execute(&mut *self.0).await?;
         Ok(())
     }

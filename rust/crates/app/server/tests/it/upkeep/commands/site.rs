@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.165865
-+ Revised: 	2026/12/25 20:17:14.212696
++ Revised: 	2026/12/26 01:26:07.828691
 */
 
 //! What holds for the whole site.
@@ -50,7 +50,7 @@ async fn a_setting_is_shown_and_changed() {
 }
 
 /// What is asked of a setting, and why it is refused.
-const CANT_BE: [(&str, &str); 10] = [
+const CANT_BE: [(&str, &str); 12] = [
     ("nope", "no site setting is called 'nope'"),
     ("nope 1", "no site setting is called 'nope'"),
     (
@@ -64,6 +64,14 @@ const CANT_BE: [(&str, &str); 10] = [
     (
         "ban_minutes 1441",
         "ban_minutes: Input should be less than or equal to 1440",
+    ),
+    (
+        "strike_ban_threshold 1",
+        "strike_ban_threshold: the lowest value is 3",
+    ),
+    (
+        "flood_ban_per_minute 600",
+        "flood_ban_per_minute (600) must be above rate_limit_per_minute (600)",
     ),
     (
         "ban_minutes ten",

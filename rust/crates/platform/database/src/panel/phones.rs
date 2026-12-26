@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:54.034336
-+ Revised: 	2026/12/25 18:34:04.809052
++ Revised: 	2026/12/26 01:26:08.295992
 */
 
 //! Phones paired with accounts that have a role.
@@ -9,6 +9,7 @@
 use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 
+use super::Holder;
 use crate::{Result, Work};
 
 /// A paired phone.
@@ -66,17 +67,21 @@ impl Work {
     }
 
     /// Locks the account's role until the transaction ends, so only one phone is paired with it
-    /// at a time. False when it has none, or can't sign in.
+    /// at a time, and keeps the account as it is: a change of its password waits, and then finds
+    /// the new phone to forget. None when it has no role, or can't sign in.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn lock_for_pairing(&mut self, user_id: i32) -> Result<bool> {
+    pub async fn lock_for_pairing(&mut self, user_id: i32) -> Result<Option<Holder>> {
         let lock = "SELECT user_id FROM admin_accounts WHERE user_id = $1 FOR UPDATE";
         let lock = sqlx::query_scalar::<_, i32>(lock).bind(user_id);
-        let has_role = lock.fetch_optional(&mut *self.0).await?.is_some();
+        lock.fetch_optional(&mut *self.0).await?;
+        let keep = sqlx::query("SELECT id FROM users WHERE id = $1 FOR SHARE");
+        keep.bind(user_id).execute(&mut *self.0).await?;
+        // Read apart: the statements that waited still see the other tables as they were before.
         let holder = self.holder(user_id).await?;
-        Ok(has_role && holder.is_some_and(|holder| holder.may_sign_in))
+        Ok(holder.filter(|holder| holder.may_sign_in))
     }
 
     /// Stores a phone and gives its id.
@@ -114,6 +119,18 @@ impl Work {
         let mark = sqlx::query(mark).bind(phone_id).bind(user_id);
         let marked = mark.bind(Utc::now()).execute(&mut *self.0).await?;
         Ok(marked.rows_affected() == 1)
+    }
+
+    /// Cuts every phone of an account off, and gives how many there were. The caller holds the
+    /// account, so one that is being paired ([`Work::lock_for_pairing`]) goes too.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn forget_phones(&mut self, user_id: i32) -> Result<u64> {
+        let forget = "DELETE FROM admin_devices WHERE user_id = $1";
+        let forget = sqlx::query(forget).bind(user_id);
+        Ok(forget.execute(&mut *self.0).await?.rows_affected())
     }
 
     /// Cuts an account's phone off; false when it isn't its.

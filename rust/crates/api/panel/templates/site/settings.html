@@ -37,6 +37,7 @@
     </div>
 
     <form method="post" action="{{ frame.root }}/settings" id="settings-form">
+      <input type="hidden" name="loaded" value="{{ loaded }}">
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
         {% call toggle("registration_open", "Registration open", "New accounts can be created at all. Off closes signups completely.") %}{% endcall %}
@@ -65,6 +66,9 @@
           {%- call number("register_per_hour_per_ip", "New accounts / IP / hour") %}{% endcall %}
           {%- call number("username_check_per_minute", "Username checks / IP / min (signup, as typed)") %}{% endcall %}
         </div>
+        <p class="settings-hint">
+          The flood ban must be above the soft throttle, or it would ban whoever the throttle should only slow down.
+        </p>
       </div>
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x23F3;</span>Login backoff</div>
@@ -87,9 +91,11 @@
         <div class="settings-title"><span class="icon">&#x1F310;</span>Network &amp; exemptions</div>
         {% call toggle("trust_proxy_headers", "Trust X-Forwarded-For", "Only turn this on when there's an actual reverse proxy/CDN in front of this server.") %}{% endcall %}
         <p class="settings-warning">
-          &#x26A0; Without a real proxy, that header is entirely client-supplied &mdash;
+          &#x26A0; Without a real proxy, that header is entirely client-supplied:
           turning this on lets anyone spoof their IP to dodge every limit above,
-          or get an innocent IP (the proxy's own) banned.
+          or get an innocent IP (the proxy's own) banned. Behind a proxy, turning
+          this off makes every visitor count as the proxy's one IP: everybody shares
+          the limits above, and one visitor's ban locks out all of them, you included.
         </p>
         {%- call tags("exempt_ips", "Exempt IPs", "Add an IP, press Enter") %}{% endcall %}
         <p class="settings-hint">

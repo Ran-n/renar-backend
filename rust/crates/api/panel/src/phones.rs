@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:57.660951
-+ Revised: 	2026/12/25 17:57:57.660951
++ Revised: 	2026/12/26 01:26:05.480519
 */
 
 //! The Phones page: pairing a phone with the signed-in account, and cutting one off.
@@ -35,9 +35,11 @@ const PAIRING: Terms = Terms {
     each: usize::MAX,
 };
 
-/// The pairing codes that were shown and not used yet, each with its account.
+/// The pairing codes that were shown and not used yet, each with its account and the
+/// fingerprint of the session that asked for it. A code ends with what that stands for: a
+/// command that changes a password is another program, and can't reach the codes themselves.
 #[derive(Default)]
-pub struct Pairings(pub OneUse);
+pub struct Pairings(pub OneUse<(i32, String)>);
 
 #[derive(Template)]
 #[template(path = "own/devices.html")]
@@ -110,10 +112,8 @@ async fn begin(mut visit: Visit, admin: Admin) -> Shown {
     }
     let code = random_token::<16>();
     let pairings = visit.app.memory::<Pairings>();
-    if !pairings
-        .0
-        .hold((&code, admin.user_id), PAIRING, Instant::now())
-    {
+    let owner = (admin.user_id, admin.fingerprint.clone());
+    if !pairings.0.hold((&code, owner), PAIRING, Instant::now()) {
         let name = &admin.username;
         tracing::warn!("admin {name} gets no pairing code: too many are waiting");
         return shown(who, (StatusCode::SERVICE_UNAVAILABLE, BUSY)).await;

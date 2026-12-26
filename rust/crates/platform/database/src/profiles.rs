@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/25 21:08:14.728319
++ Revised: 	2026/12/26 01:26:08.402293
 */
 
 //! What an owner changes in their account.
@@ -195,8 +195,7 @@ impl Work {
         let change = "UPDATE users SET password_hash = $2, password_changed_at = $3 WHERE id = $1";
         let change = sqlx::query(change).bind(id).bind(hash).bind(now);
         change.execute(&mut *self.0).await?;
-        let forget = "DELETE FROM admin_devices WHERE user_id = $1";
-        sqlx::query(forget).bind(id).execute(&mut *self.0).await?;
+        self.forget_phones(id).await?;
         Ok(now)
     }
 

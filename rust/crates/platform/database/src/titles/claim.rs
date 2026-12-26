@@ -1,13 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.845709
-+ Revised: 	2026/12/25 16:38:49.378590
++ Revised: 	2026/12/26 03:16:38.116421
 */
 
 //! Giving a title that was made without a catalogue's number the one it turns out to have.
 
 use chrono::Utc;
-use renar_model_titles::Kind;
 use sqlx::{Acquire, Postgres, Transaction};
 
 use super::{Identity, Title, TitleSpec};
@@ -63,9 +62,42 @@ async fn write_number(
     }
 }
 
+/// Whose title may be given the number at the film catalogue that belongs to its number at
+/// `TheTVDB`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Adopts {
+    /// One nobody uses but this account: the two numbers may be tied by what its file says.
+    OwnOf(i32),
+    /// Anyone's: the film catalogue itself ties the two.
+    Anyones,
+}
+
 impl Work {
+    /// Gives a title its number at the film catalogue or at `TheTVDB`. Whether nobody else has it:
+    /// when another title does, nothing changes.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn give_number(
+        &mut self,
+        title: i32,
+        number: Identity<'_>,
+        fill: &Fill,
+    ) -> Result<bool> {
+        let mut point = self.0.begin().await?;
+        let is_free = write_number(&mut point, (title, number), fill).await?;
+        if is_free {
+            point.commit().await?;
+        } else {
+            point.rollback().await?;
+        }
+        Ok(is_free)
+    }
+
     /// Gives a title its number at the film catalogue or at `TheTVDB`, unless it has one that
-    /// counts for more. When another title has that number already, this one is joined to it.
+    /// counts for more. When another title has that number already, this one is joined to it, for
+    /// everybody: a file's word isn't enough for that ([`Work::give_number`]).
     /// Gives the pictures that nothing shows any more after that: see [`Work::merge_titles`].
     ///
     /// # Errors
@@ -84,12 +116,9 @@ impl Work {
         if is_known {
             return Ok(Vec::new());
         }
-        let mut point = self.0.begin().await?;
-        if write_number(&mut point, (title.id, number), fill).await? {
-            point.commit().await?;
+        if self.give_number(title.id, number, fill).await? {
             return Ok(Vec::new());
         }
-        point.rollback().await?;
         let holder = self.find_title(title.kind, number).await?;
         let Some(holder) = holder.filter(|holder| holder.id != title.id) else {
             tracing::info!(
@@ -101,33 +130,45 @@ impl Work {
         self.merge_titles(title.id, holder.id).await
     }
 
-    /// The title an import made with only a number at `TheTVDB`, given its number at the film
-    /// catalogue, for a spec that has both. None when there is no such title.
-    pub(super) async fn adopt_title(&mut self, spec: &TitleSpec) -> Result<Option<Title>> {
-        let (Some(number), Some(held_as)) = (spec.tmdb_id, spec.tvdb_id) else {
+    /// The title that has only the number at `TheTVDB` of a spec with both, locked.
+    pub(super) async fn half_numbered(&mut self, spec: &TitleSpec) -> Result<Option<Title>> {
+        let (Some(_), Some(number)) = (spec.tmdb_id, spec.tvdb_id) else {
             return Ok(None);
         };
-        if spec.kind == Kind::Book {
-            return Ok(None);
-        }
-        let held = self.find_title(spec.kind, Identity::Tvdb(held_as)).await?;
+        let held = self.find_title(spec.kind, Identity::Tvdb(number)).await?;
         let Some(held) = held.filter(|held| held.tmdb_id.is_none()) else {
             return Ok(None);
         };
-        let Some(held) = self.lock_title(held.id).await? else {
+        // Somebody may have numbered it while this waited for it.
+        let held = self.lock_title(held.id).await?;
+        Ok(held.filter(|held| held.tmdb_id.is_none()))
+    }
+
+    /// Gives such a title its number at the film catalogue. None when it isn't to be given one, or
+    /// another title has it.
+    pub(super) async fn adopt_title(
+        &mut self,
+        held: &Title,
+        (spec, adopts): (&TitleSpec, Adopts),
+    ) -> Result<Option<Title>> {
+        let Some(number) = spec.tmdb_id else {
             return Ok(None);
         };
+        if let Adopts::OwnOf(user) = adopts
+            && self.is_used_by_others(held.id, user).await?
+        {
+            return Ok(None);
+        }
         let fill = Fill {
             title: Some(spec.title.clone()),
             poster_url: spec.poster_url.clone(),
             runtime_minutes: spec.runtime_minutes,
             total_episodes: spec.total_episodes,
         };
-        self.claim_number(&held, Identity::Tmdb(number), &fill)
-            .await?;
-        match self.find_title(spec.kind, Identity::Tmdb(number)).await? {
-            Some(found) => self.lock_title(found.id).await,
-            None => Ok(None),
+        let number = Identity::Tmdb(number);
+        if self.give_number(held.id, number, &fill).await? {
+            return self.title(held.id).await;
         }
+        Ok(None)
     }
 }

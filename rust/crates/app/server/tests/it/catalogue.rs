@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/25 16:38:34.463490
++ Revised: 	2026/12/26 03:16:37.573721
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -39,6 +39,7 @@ fn details() -> Value {
 fn book(path: &str) -> Canned {
     let body = match path {
         "/works/OL2W.json" => json!({"type": {"key": "/type/redirect"}, "location": "/works/OL1W"}),
+        "/works/OL3W.json" => json!({"key": "/works/OL3W"}),
         "/works/OL1W.json" => json!({"key": "/works/OL1W", "title": "The Amber Tide"}),
         _ => json!({"docs": []}),
     };
@@ -122,5 +123,39 @@ async fn a_book_that_was_joined_to_another_takes_its_comments_along() {
     let leads = "SELECT old_id || ' ' || new_id FROM title_redirects";
     assert_eq!(schema.lines(leads).await, ["2 3"]);
     assert_eq!(scene.get("/catalog/2").await.1["id"], 3);
+    scene.server.stop().await.remove().await;
+}
+
+/// Whoever brings a book in while its catalogue is silent names it for everybody, until its page
+/// is opened. Reading the page again writes nothing.
+#[tokio::test]
+async fn the_page_of_a_book_gives_it_its_own_name() {
+    let scene = Scene::new().await;
+    let schema = &scene.server.schema;
+    schema
+        .run("UPDATE titles SET title = 'Not its name' WHERE id = 3")
+        .await;
+    let (status, page) = scene.get("/catalog/3").await;
+    assert_eq!((status, &page["title"]), (200, &json!("The Amber Tide")));
+    let stored = "SELECT title || ' ' || updated_at FROM titles WHERE id = 3";
+    let first = schema.lines(stored).await;
+    assert!(first[0].starts_with("The Amber Tide "), "{first:?}");
+    assert_eq!(scene.get("/catalog/3").await.0, 200);
+    assert_eq!(schema.lines(stored).await, first);
+    scene.server.stop().await.remove().await;
+}
+
+/// A work without a name goes by its id in what the catalogue answers, which names nothing.
+#[tokio::test]
+async fn a_book_its_catalogue_has_no_name_for_keeps_its_own() {
+    let scene = Scene::new().await;
+    let schema = &scene.server.schema;
+    schema
+        .run("UPDATE titles SET openlibrary_work_id = 'OL3W' WHERE id = 3")
+        .await;
+    let (status, page) = scene.get("/catalog/3").await;
+    assert_eq!((status, &page["title"]), (200, &json!("The Amber Tide")));
+    let stored = "SELECT title FROM titles WHERE id = 3";
+    assert_eq!(schema.lines(stored).await, ["The Amber Tide"]);
     scene.server.stop().await.remove().await;
 }

@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.351296
-+ Revised: 	2026/12/25 19:30:17.632368
++ Revised: 	2026/12/26 01:26:07.330013
 */
 
 //! What an admin sets for the whole site.
 
 use super::accounts::{refused, went_to};
 use super::browser::{Browser, header, server, text};
-use crate::running::Running;
+use crate::running::{Answer, Running};
 
 /// Every number of the form, as the page has them.
 const NUMBERS: [&str; 18] = [
@@ -34,8 +34,20 @@ const NUMBERS: [&str; 18] = [
 const SENDER: &str = "email_sender_name=Renar&email_sender_address=noreply%40example.com";
 const SAVED: &str = "/admin/settings?saved=1";
 
-pub fn form(more: &str) -> String {
-    format!("{}&{SENDER}{more}", NUMBERS.join("&"))
+/// The form of the page as it is now, with these fields besides the numbers and the sender. Of a
+/// field that is there twice the last one counts.
+pub async fn form(browser: &Browser<'_>, more: &str) -> String {
+    let page = text(&browser.get("/admin/settings").await);
+    let loaded = page.split(r#"name="loaded" value=""#).nth(1);
+    let loaded = loaded.and_then(|rest| rest.split('"').next());
+    let loaded = loaded.unwrap_or_default();
+    format!("{}&{SENDER}&loaded={loaded}{more}", NUMBERS.join("&"))
+}
+
+/// Saves the page with these fields.
+async fn save(browser: &Browser<'_>, more: &str) -> Answer {
+    let form = form(browser, more).await;
+    browser.post("/admin/settings", &form).await
 }
 
 /// One column of the settings, as text.
@@ -50,7 +62,7 @@ async fn settings_are_saved_at_once_and_followed_by_the_next_request() {
     let browser = Browser::admin(&server).await;
     let more = "&registration_open=1&email_confirmation_enabled=1&turnstile_dev_hostnames=a.example%2C+b.example\
         &exempt_ips=0%3A0%3A0%3A0%3A0%3A0%3A0%3A1%2C+192.0.2.1";
-    let answer = browser.post("/admin/settings", &form(more)).await;
+    let answer = save(&browser, more).await;
     went_to(&answer, SAVED);
     assert_eq!(
         stored(&server, "exempt_ips").await,
@@ -64,9 +76,7 @@ async fn settings_are_saved_at_once_and_followed_by_the_next_request() {
     assert!(page.contains("PayBack License (PBL) v") && page.contains("<td>sqlx</td>"));
     // Closed, for the very next request.
     went_to(
-        &browser
-            .post("/admin/settings", &form("&email_confirmation_enabled=1"))
-            .await,
+        &save(&browser, "&email_confirmation_enabled=1").await,
         SAVED,
     );
     let body =
@@ -126,13 +136,101 @@ async fn a_host_or_an_address_that_is_none_changes_nothing() {
             "Exempt IPs: 'x' isn't an IP address",
         ),
     ] {
-        refused(
-            &browser.post("/admin/settings", &form(more)).await,
-            422,
-            why,
-        );
+        refused(&save(&browser, more).await, 422, why);
     }
     assert_eq!(stored(&server, "site_settings").await, before);
+    server.stop().await.remove().await;
+}
+
+const STALE: &str = "The settings changed after this page was loaded. Reload it to see them, then make your change again.";
+
+/// The form sends every setting, so one from before another admin's change would undo it.
+#[tokio::test]
+async fn a_page_from_before_another_change_undoes_nothing() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let old = form(&browser, "&exempt_ips=192.0.2.9").await;
+    went_to(&save(&browser, "&exempt_ips=192.0.2.1").await, SAVED);
+    refused(&browser.post("/admin/settings", &old).await, 409, STALE);
+    // The same page sent twice did what it says already.
+    let twice = form(&browser, "&exempt_ips=192.0.2.2").await;
+    for _ in 0..2 {
+        went_to(&browser.post("/admin/settings", &twice).await, SAVED);
+    }
+    let unsaid = old.replace("&loaded=", "&other=");
+    refused(&browser.post("/admin/settings", &unsaid).await, 409, STALE);
+    let kept = r#"["192.0.2.2"]"#;
+    assert_eq!(stored(&server, "exempt_ips").await, kept);
+    // What another page changes isn't in this form, so it is no reason to refuse.
+    let now = form(&browser, "&exempt_ips=192.0.2.9").await;
+    let perk = browser.post("/admin/premium/toggle", "feature=themes&value=0");
+    assert_eq!(perk.await.status, 303);
+    went_to(&browser.post("/admin/settings", &now).await, SAVED);
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn of_two_pages_saved_at_once_one_counts() {
+    let server = server("").await;
+    let (one, two) = (Browser::admin(&server).await, Browser::admin(&server).await);
+    let first = form(&one, "&exempt_ips=192.0.2.1").await;
+    let second = form(&two, "&exempt_ips=192.0.2.2").await;
+    let (first, second) = tokio::join!(
+        one.post("/admin/settings", &first),
+        two.post("/admin/settings", &second)
+    );
+    let mut statuses = [first.status, second.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [303, 409]);
+    server.stop().await.remove().await;
+}
+
+/// Each of these would shut everybody out, admins too, within a few ordinary requests.
+#[tokio::test]
+async fn no_limit_can_be_so_low_that_it_shuts_everybody_out() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let before = stored(&server, "site_settings").await;
+    for low in [
+        "rate_limit_per_minute=59",
+        "flood_ban_per_minute=119",
+        "auth_rate_limit_per_minute=4",
+        "login_backoff_threshold=2",
+        "login_backoff_account_threshold=4",
+        "probe_ban_threshold=4",
+        "strike_ban_threshold=2",
+    ] {
+        let (name, value) = low.split_once('=').expect("a name and a value");
+        let least = value.parse::<i32>().expect("a number") + 1;
+        let why = format!("{name}: the lowest value is {least}");
+        refused(&save(&browser, &format!("&{low}")).await, 422, &why);
+    }
+    let why = "flood_ban_per_minute (600) must be above rate_limit_per_minute (600)";
+    let equal = "&rate_limit_per_minute=600&flood_ban_per_minute=600";
+    refused(&save(&browser, equal).await, 422, why);
+    assert_eq!(stored(&server, "site_settings").await, before);
+    server.stop().await.remove().await;
+}
+
+/// A value from before there was a least one stays until somebody changes it, and is no reason to
+/// refuse the rest of the page.
+#[tokio::test]
+async fn a_stored_limit_below_the_least_one_stops_nothing() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let low = "UPDATE site_settings SET strike_ban_threshold = 1, rate_limit_per_minute = 600,
+        flood_ban_per_minute = 500";
+    server.schema.run(low).await;
+    let page = text(&browser.get("/admin/settings").await);
+    let field = r#"name="strike_ban_threshold" value="1" min="1" max="100""#;
+    assert!(page.contains(field));
+    let same = "&strike_ban_threshold=1&flood_ban_per_minute=500&exempt_ips=192.0.2.1";
+    went_to(&save(&browser, same).await, SAVED);
+    assert_eq!(stored(&server, "strike_ban_threshold").await, "1");
+    assert_eq!(stored(&server, "exempt_ips").await, r#"["192.0.2.1"]"#);
+    went_to(&save(&browser, "&strike_ban_threshold=3").await, SAVED);
+    let back = save(&browser, "&strike_ban_threshold=1").await;
+    assert_eq!(back.status, 422, "it isn't lowered again");
     server.stop().await.remove().await;
 }
 
@@ -143,13 +241,11 @@ async fn without_the_confirmation_nobody_waits_for_it() {
     let waiting = "SELECT count(*)::text FROM users WHERE NOT email_confirmed";
     assert_ne!(server.schema.lines(waiting).await, ["0"]);
     went_to(
-        &browser
-            .post("/admin/settings", &form("&email_confirmation_enabled=on"))
-            .await,
+        &save(&browser, "&email_confirmation_enabled=on").await,
         SAVED,
     );
     assert_ne!(server.schema.lines(waiting).await, ["0"]);
-    went_to(&browser.post("/admin/settings", &form("")).await, SAVED);
+    went_to(&save(&browser, "").await, SAVED);
     assert_eq!(server.schema.lines(waiting).await, ["0"]);
     let passed = "SELECT id::text FROM users WHERE email_confirmation_bypassed ORDER BY id";
     assert_eq!(server.schema.lines(passed).await, ["5", "6"]);

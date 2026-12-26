@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/25 16:38:50.878712
++ Revised: 	2026/12/26 03:16:38.411866
 */
 
 //! Titles: found, made, seen and joined.
 
 use renar_model_titles::{Author, Closeness, Kind};
-use renar_platform_database::{Identity, NewEpisode, Seen, Title, TitleSpec, Work};
+use renar_platform_database::{Adopts, Identity, NewEpisode, Seen, Title, TitleSpec, Work};
 
 use crate::{done, made};
 
@@ -87,7 +87,9 @@ async fn a_title_with_the_other_number_takes_the_one_it_turns_out_to_have() {
         tvdb_id: Some(70),
         ..series("Larkhollow")
     };
-    let known = make(&mut work, &known).await;
+    let known = work.title_for((1, Adopts::Anyones), &known).await;
+    let (known, pictures) = known.expect("a title");
+    assert!(pictures.is_empty());
     assert_eq!(known.id, imported.id);
     assert_eq!(
         (known.tmdb_id, known.title.as_str()),

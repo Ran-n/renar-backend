@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:01.729947
-+ Revised: 	2026/12/25 20:17:14.128807
++ Revised: 	2026/12/26 01:26:05.610482
 */
 
 //! Who has a role in the panel, and clearing a lost authenticator. Only the server's operator does
@@ -102,22 +102,34 @@ impl Acting<'_> {
         Ok(format!("{name}: revoked {role}"))
     }
 
-    /// Forgets the account's authenticator, a set-up under way and its recovery codes, for a phone
-    /// that was lost. Its sessions in the panel end. Says what happened.
+    /// Forgets the account's authenticator, a set-up under way, its recovery codes and its paired
+    /// phones, for a phone that was lost: with or without an authenticator, it may be one that
+    /// opens the panel by itself. The account's sessions there end. Says what happened.
     ///
     /// # Errors
     ///
-    /// When it isn't there or has none.
+    /// When it isn't there or has none of them.
     pub async fn reset_authenticator(self, name: &str) -> Result<String, Stop> {
         let mut work = self.app.database.begin().await?;
         let id = named(&mut work, name).await?.id;
-        if !work.clear_authenticator(id).await? {
-            return Err(refused(format!("{name} has no authenticator")));
+        // Held, so that a phone being paired meanwhile goes too.
+        work.lock_account(id).await?;
+        let is_cleared = work.clear_authenticator(id).await?;
+        let phones = work.forget_phones(id).await?;
+        let mut done = Vec::new();
+        if is_cleared {
+            done.push("authenticator cleared; it is set up again at the next sign-in".to_owned());
+        }
+        if phones > 0 {
+            done.push(format!("paired phones removed: {phones}"));
+        }
+        if done.is_empty() {
+            let why = format!("{name} has no authenticator and no paired phone");
+            return Err(refused(why));
         }
         work.commit().await?;
-        tracing::warn!("admin={} reset the authenticator of user id={id}", self.who);
-        Ok(format!(
-            "{name}: authenticator cleared; it is set up again at the next sign-in"
-        ))
+        let done = done.join("; ");
+        tracing::warn!("admin={} reset user id={id}: {done}", self.who);
+        Ok(format!("{name}: {done}"))
     }
 }

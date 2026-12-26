@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.964243
-+ Revised: 	2026/12/25 20:57:15.401793
++ Revised: 	2026/12/26 01:26:05.724761
 */
 
 //! Who a request to the panel comes from.
@@ -33,6 +33,8 @@ pub struct Admin {
     pub phone_id: Option<i32>,
     /// The hash of the password the session depends on.
     password_hash: String,
+    /// What the session was opened with ([`fingerprint`]).
+    pub fingerprint: String,
 }
 
 impl Admin {
@@ -68,7 +70,9 @@ impl Opening {
     }
 }
 
-fn fingerprint(app: &App, holder: &Holder) -> String {
+/// What stands for the account's password, role and authenticator as they are: another one of any
+/// of them gives another fingerprint, and ends what was made under this one.
+pub fn fingerprint(app: &App, holder: &Holder) -> String {
     let parts = (holder.version, holder.password_hash.as_str());
     panel_fingerprint(holder.role.name(), parts, app.settings.secret_key.expose())
 }
@@ -124,6 +128,7 @@ pub async fn any_session(
         stage: session.stage,
         phone_id: session.device_id,
         password_hash: holder.password_hash,
+        fingerprint: session.fingerprint,
     }))
 }
 

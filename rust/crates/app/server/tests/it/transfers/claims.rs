@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.239567
-+ Revised: 	2026/12/25 19:45:13.687594
++ Revised: 	2026/12/26 03:16:37.876361
 */
 
 //! One import at a time for each account, and what is refused before a file is read.
@@ -15,6 +15,7 @@ use super::exports::folder;
 use super::{
     FULL, LONGEST_IMPORT, PLAIN, SUSPENDED, ask, ended, import, read, renar, send, server, upload,
 };
+use crate::running::Answer;
 
 #[tokio::test]
 async fn an_account_has_one_import_at_a_time_and_another_account_its_own() {
@@ -46,6 +47,43 @@ async fn an_account_has_one_import_at_a_time_and_another_account_its_own() {
         "it was only waited for"
     );
     ended(&server, PLAIN).await;
+    import(&server, PLAIN, &file).await;
+    server.stop().await.remove().await;
+}
+
+/// The route itself ends an upload that never does. The clock stands still only once the body is
+/// awaited, so nothing else runs out of time.
+#[tokio::test]
+async fn an_upload_that_stops_halfway_is_let_go() {
+    let server = server("").await;
+    let file = renar(&json!({}));
+    let request = upload(PLAIN, &file, &[]);
+    let mut stuck = server.connect(&request[..request.len() - 40]).await;
+    let coming = folder(&server.schema).join("media").join("transfers");
+    let begins = async {
+        while !coming.exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let begun = tokio::time::timeout(LONGEST_IMPORT, begins).await;
+    begun.expect("it begins");
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_mins(31)).await;
+    tokio::time::resume();
+    // The answer is there before the connection ends: the server waits a little for the rest.
+    let mut answer = Vec::new();
+    let read_out = async {
+        while !answer.ends_with(b"}") {
+            let read = tokio::io::AsyncReadExt::read_buf(&mut stuck, &mut answer).await;
+            assert_ne!(read.expect("an answer"), 0, "it hung up");
+        }
+    };
+    let ended = tokio::time::timeout(Duration::from_secs(20), read_out).await;
+    ended.expect("it is let go");
+    drop(stuck);
+    let slow =
+        json!({"detail": "The upload took too long. Please try again on a faster connection."});
+    assert_eq!(read(&Answer::read(&answer)), (408, slow));
     import(&server, PLAIN, &file).await;
     server.stop().await.remove().await;
 }

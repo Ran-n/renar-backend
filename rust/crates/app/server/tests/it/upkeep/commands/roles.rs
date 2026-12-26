@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.123045
-+ Revised: 	2026/12/25 22:13:11.707887
++ Revised: 	2026/12/26 01:26:07.726043
 */
 
 //! Who has a role in the panel, and what ends with it.
@@ -167,7 +167,8 @@ async fn an_authenticator_is_forgotten_with_its_codes() {
     }
     for name in ["ana", "cai", "dan"] {
         let said = run(&bench, &format!("admin-reset-totp {name}")).await;
-        assert_eq!(said, refused(&format!("{name} has no authenticator")));
+        let none = format!("{name} has no authenticator and no paired phone");
+        assert_eq!(said, refused(&none));
     }
     let left = "SELECT concat_ws(' ', user_id, version, coalesce(secret_enc, pending_secret_enc)
         IS NULL, last_step) FROM user_authenticators ORDER BY user_id";
@@ -175,6 +176,28 @@ async fn an_authenticator_is_forgotten_with_its_codes() {
     bench
         .has("SELECT code_hash FROM authenticator_recovery_codes", &[])
         .await;
+    bench.end().await;
+}
+
+/// The lost phone may be one that opens the panel by itself, with an authenticator beside it or
+/// without.
+#[tokio::test]
+async fn a_lost_phone_opens_the_panel_no_more() {
+    let first = "INSERT INTO admin_accounts (user_id, role, granted_at)
+            VALUES (1, 'admin', now()), (2, 'admin', now());
+        INSERT INTO admin_devices (user_id, name, public_key, created_at)
+            VALUES (1, 'one', 'k', now()), (1, 'two', 'k', now()), (2, 'another''s', 'k', now());
+        INSERT INTO user_authenticators (user_id, secret_enc, version) VALUES (1, 'sealed', 4);";
+    let bench = Bench::new(nobody(), first).await;
+    let cleared = "ana: authenticator cleared; it is set up again at the next sign-in; \
+        paired phones removed: 2";
+    let said = run(&bench, "admin-reset-totp ana").await;
+    assert_eq!(said, done!(cleared));
+    let phones = "SELECT name FROM admin_devices";
+    bench.has(phones, &["another's"]).await;
+    let said = run(&bench, "admin-reset-totp bea").await;
+    assert_eq!(said, done!("bea: paired phones removed: 1"));
+    bench.has(phones, &[]).await;
     bench.end().await;
 }
 

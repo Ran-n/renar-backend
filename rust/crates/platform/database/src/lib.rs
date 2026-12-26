@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/26 03:14:42.834504
++ Revised: 	2026/12/26 18:21:32.120722
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -54,8 +54,8 @@ pub use schema::{BASELINE, History, Migration, Prepared, SCHEMA_LOCK, SchemaErro
 pub use site::{Perks, SiteSettings};
 pub use tasks::{Outcome, TaskState};
 pub use titles::{
-    CacheSlot, Fill, Identity, Link, Linked, NO_SEASON, NewEpisode, Role, SeasonState, Seen,
-    Stored, StoredEdition, StreamingService, Title, TitleSpec,
+    Adopts, CacheSlot, Fill, Identity, Link, Linked, NO_SEASON, NewEpisode, Role, SeasonState,
+    Seen, Stored, StoredEdition, StreamingService, Title, TitleSpec,
 };
 pub use usage::{Calls, Usage};
 

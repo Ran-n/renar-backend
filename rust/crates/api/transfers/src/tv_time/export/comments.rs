@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.656468
-+ Revised: 	2026/12/25 19:45:13.202876
++ Revised: 	2026/12/26 01:26:06.763060
 */
 
 //! The comments of an export. Each of its tables numbers its own, so an id only means something
@@ -75,6 +75,8 @@ pub struct Comment {
     pub parent: Option<String>,
     pub on: On,
     pub text: String,
+    /// When it was written. None when the export doesn't say, or says a moment still to come: the
+    /// comment would stay above everybody's until then.
     pub at: Option<DateTime<Utc>>,
 }
 
@@ -89,7 +91,7 @@ fn comment(cells: &Cells<'_>, (table, on): (&str, On)) -> Comment {
         parent: id(1),
         on,
         text: cut(&plain(&cells.text(2)), LONGEST_COMMENT),
-        at: moment(cells.get(3).as_deref()),
+        at: moment(cells.get(3).as_deref()).filter(|at| *at <= Utc::now()),
     }
 }
 

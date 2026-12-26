@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:56.788954
-+ Revised: 	2026/12/25 16:38:28.932818
++ Revised: 	2026/12/26 03:16:37.045247
 */
 
 //! A title's page.
@@ -109,13 +109,23 @@ fn book_page(book: Book) -> (Listed, Extra) {
 async fn page(
     app: &App,
     account: &Account,
-    (title, (listed, mut extra)): (&Title, (Listed, Extra)),
+    (title, (mut listed, mut extra)): (&Title, (Listed, Extra)),
 ) -> Result<DetailsOut, ApiError> {
     let mut work = app.database.begin().await?;
     let seen = see(&mut work, (title.kind, std::slice::from_ref(&listed))).await?;
     let id = seen.get(&listed.key).copied().unwrap_or(title.id);
     let numbers: Vec<i32> = listed.number().into_iter().collect();
     let own = own_posters(&mut work, account, (title.kind, &numbers)).await?;
+    // A film or series takes its name with its facts. Whoever brought a book in while its catalogue
+    // was silent named it.
+    if let Key::Book(work_id) = &listed.key {
+        work.name_title(id, &cut(&listed.title, LONGEST_TITLE))
+            .await?;
+        // The id stands in for a name the catalogue lacks: the stored one says more.
+        if listed.title == *work_id {
+            listed.title.clone_from(&title.title);
+        }
+    }
     work.commit().await?;
     if title.kind == Kind::Book && id != title.id {
         join(app, (title.id, id)).await?;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.620752
-+ Revised: 	2026/12/25 16:38:49.227390
++ Revised: 	2026/12/26 03:16:38.049632
 */
 
 //! Titles: the films, series and books everyone shares, and what is known of them.
@@ -18,6 +18,7 @@ mod facts;
 mod links;
 mod local;
 mod merge;
+mod own;
 mod parts;
 mod people;
 mod seen;
@@ -29,7 +30,7 @@ use renar_model_titles::{Kind, title_key};
 use sqlx::FromRow;
 
 pub use cache::{CacheSlot, NO_SEASON, Stored};
-pub use claim::Fill;
+pub use claim::{Adopts, Fill};
 pub use editions::StoredEdition;
 pub use episodes::{NewEpisode, SeasonState};
 pub use links::{Link, Linked};

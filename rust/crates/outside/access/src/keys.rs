@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:49:05.544954
-+ Revised: 	2026/12/25 17:49:05.544954
++ Revised: 	2026/12/26 00:42:46.531667
 */
 
 //! The keys Access signs with. They change every few weeks, so they are fetched, and kept for an hour.
@@ -22,6 +22,9 @@ const WAIT: Duration = Duration::from_secs(10);
 const KEPT: Duration = Duration::from_hours(1);
 /// A token that names a key nobody knows has them fetched again, but not more often than this: anyone can send one.
 const COOLDOWN: Duration = Duration::from_secs(30);
+/// After a failure nobody asks again for this long. The requests that wait meanwhile would each
+/// ask in turn, and each be held for as long as the address takes to fail.
+const REST: Duration = Duration::from_secs(10);
 
 struct Named {
     id: String,
@@ -36,12 +39,24 @@ struct Fetched {
     at: Instant,
 }
 
+struct Failed {
+    why: Denied,
+    at: Instant,
+}
+
+/// What came of asking for the keys.
+#[derive(Default)]
+struct Known {
+    fetched: Option<Fetched>,
+    failed: Option<Failed>,
+}
+
 /// See the module.
 pub(crate) struct Keys {
     client: Client,
     address: String,
     /// Held while they are fetched, so requests that come together ask once.
-    fetched: Mutex<Option<Fetched>>,
+    known: Mutex<Known>,
 }
 
 fn number(key: &Value, name: &str) -> Option<Vec<u8>> {
@@ -81,32 +96,60 @@ impl Fetched {
     }
 }
 
+impl Known {
+    fn named(&self, id: Option<&str>) -> Option<Key> {
+        self.fetched.as_ref()?.named(id)
+    }
+}
+
 impl Keys {
     pub(crate) fn at(address: &str) -> Self {
         Self {
             client: Client::new(WAIT, Redirects::Given),
             address: address.to_owned(),
-            fetched: Mutex::default(),
+            known: Mutex::default(),
         }
     }
 
     /// The key of this name.
     pub(crate) async fn named(&self, id: Option<&str>) -> Result<Key, Denied> {
-        let mut held = self.fetched.lock().await;
-        let fresh = held.take_if(|fetched| fetched.at.elapsed() <= KEPT);
-        let known = match fresh {
-            Some(known) => known,
-            None => self.fetch().await?,
-        };
-        let known = held.insert(known);
+        let mut known = self.known.lock().await;
+        let age = known.fetched.as_ref().map(|fetched| fetched.at.elapsed());
+        if age.is_none_or(|age| age > KEPT) {
+            self.renew(&mut known).await?;
+        }
         if let Some(key) = known.named(id) {
             return Ok(key);
         }
-        if known.at.elapsed() >= COOLDOWN {
+        if age.is_some_and(|age| age >= COOLDOWN && age <= KEPT) {
             // A failure leaves the ones that are known.
-            *known = self.fetch().await?;
+            self.renew(&mut known).await?;
         }
         known.named(id).ok_or(Denied::Refused("bad signature"))
+    }
+
+    /// Fetches the keys, unless that failed a moment ago: then it still does.
+    async fn renew(&self, known: &mut Known) -> Result<(), Denied> {
+        let failed = known.failed.as_ref();
+        if let Some(failed) = failed.filter(|failed| failed.at.elapsed() < REST) {
+            return Err(failed.why.clone());
+        }
+        match self.fetch().await {
+            Ok(fetched) => {
+                *known = Known {
+                    fetched: Some(fetched),
+                    failed: None,
+                };
+                Ok(())
+            }
+            Err(why) => {
+                known.failed = Some(Failed {
+                    why: why.clone(),
+                    at: Instant::now(),
+                });
+                Err(why)
+            }
+        }
     }
 
     async fn fetch(&self) -> Result<Fetched, Denied> {

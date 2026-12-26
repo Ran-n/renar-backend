@@ -1,11 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.981642
-+ Revised: 	2026/12/25 19:45:12.163554
++ Revised: 	2026/12/26 01:26:06.360815
 */
 
 //! What an uploaded file may hold. Its bytes are a stranger's: an archive of a few KB can unpack
 //! to terabytes, and one cell can ask for billions of rows. The numbers are the Python server's.
+
+use std::time::Duration;
+
+use renar_api_shared::FILES;
 
 const MIB: u64 = 1024 * 1024;
 
@@ -15,6 +19,12 @@ pub const MOST_UPLOADED: u64 = 200 * MIB;
 pub const MOST_KEPT: u64 = 2 * MOST_UPLOADED;
 /// All the uploads coming in: they are on the disk before anyone can say what they are.
 pub const MOST_COMING_IN: u64 = 4 * MOST_UPLOADED;
+/// The slowest line an upload of the longest file still gets through on, in bytes a second: about
+/// 1 Mbit/s.
+const SLOWEST_LINE: u64 = 125_000;
+/// How long an upload may take to come in, half an hour: those that never end would otherwise
+/// keep all the room of [`MOST_COMING_IN`] from everybody else.
+pub const LONGEST_COMING_IN: Duration = Duration::from_secs(FILES as u64 / SLOWEST_LINE + 60);
 /// How many uploads are looked into at once.
 pub const LOOKED_INTO_AT_ONCE: usize = 5;
 

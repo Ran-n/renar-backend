@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.531656
-+ Revised: 	2026/12/25 19:30:16.296547
++ Revised: 	2026/12/26 02:34:26.421843
 */
 
 //! Decisions on comments, reviews and profiles that somebody reported, or that a moderator found.

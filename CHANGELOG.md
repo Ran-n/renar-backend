@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 03:14:40.545426
++ Revised: 	2026/12/26 18:21:32.033791
 -->
 
 # Changelog
@@ -90,6 +90,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 - The Rust server doesn't keep a season's episodes in memory once they are in the database
 - What the Rust server lists of an app release can be read by its other parts, not only sent
+- `docs/rust-server.md` says what of its owner's an import moves between two titles of one series, and what the Python server leaves
 - `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
 
 ### Fixed
@@ -109,6 +110,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's updater ends every other session of the server's role in the database once the server is stopped, not only those that hold a lock at that moment
 - The Rust server's panel names the dump of what a taken-back version left until the next update, with the 14 days it is kept, not only to the first admin who looks
 - The user guide asks for PostgreSQL 15 or newer for the Rust server, and says who must be able to read the files `DATABASE_URL` names
+- A TV Time import on the Rust server no longer lists a series twice that was in the list under its TheTVDB number alone
 
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
@@ -124,6 +126,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server uses the development pair of Turnstile keys only for requests from its own computer
 - The Rust server doesn't start when one of the two certificate files is missing or can't be found
 - The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes
+- While Cloudflare Access's keys couldn't be fetched, the Rust server asked for them for each request to the panel in turn, up to 10 seconds each; now it remembers a failure for 10 seconds, still lets nobody in unchecked, and goes on checking with the keys it has
+- An import of the Rust server no longer reads the author ids of a Renar export: one could rename any known author for everybody
+- The Rust server gives an imported comment dated in the future the time of the import, so it no longer stays above everybody else's (Renar and TV Time)
+- A TV Time file can't turn a title others use into another series on the Rust server: it numbers a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only its owner's things to the numbered title. A series only TheTVDB knows gets its name and episodes from there by its number, never by the name in the file
+- On the Rust server, the name an imported file gave a film, series or book known by its number lasts only until the details of TMDB or Open Library arrive: their name then replaces it for everybody
+- `admin-reset-totp` of the Rust server also removes the account's paired phones, even without an authenticator, and a pairing code ends when the account's password, role or authenticator changes, also from a command
+- The Rust server ends the upload of an import that isn't in after half an hour (408), so a few slow ones can't keep everybody else from importing
+- The Rust server's site settings have minimums that keep everybody from being locked out, and the flood ban must be above the soft limit; a lower value that is stored already stays until it is changed. A settings page loaded before somebody else's change is refused (409) instead of undoing it
+- Opening a book's page on the Rust server stores the name Open Library has for it, in place of what an imported file called it while Open Library was down; a book Open Library has no name for keeps its own instead of showing its id
+- A TV Time file can no longer join two titles for everybody on the Rust server: when another title has the number already, only its owner's things move there, and that title gets no episodes, number or redirect from the file
+- The Rust server no longer stores a TV Time file's TheTVDB number on a title it found by the file's name alone; the same file finds the title again by its name when TMDB doesn't answer
+- Whoever adds a title by its name while an import on the Rust server gives that title a number gets a title of that name, not the series the import made of it
 
 ## [0.32.1] - 2026-12-25
 

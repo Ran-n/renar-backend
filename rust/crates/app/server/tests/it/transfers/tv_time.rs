@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.550612
-+ Revised: 	2026/12/25 19:45:13.884331
++ Revised: 	2026/12/26 03:16:37.929675
 */
 
 //! What an import of TV Time's makes of its series and films.
@@ -186,7 +186,7 @@ async fn series_come_in_with_how_someone_stood_with_them() {
     let entries = [
         "tv_show|555|100|Dark|completed|80|t|2",
         "tv_show|556|101|Severance|dropped|70|f|1",
-        "tv_show|80|102|Shōgun|want_to_watch|f|0",
+        "tv_show|80|Shōgun|want_to_watch|f|0",
         "tv_show|103|Nowhere|watching|f|0",
     ];
     assert_eq!(schema.lines(ENTRIES).await, entries);
@@ -388,7 +388,7 @@ async fn a_special_that_was_watched_is_an_episode_of_its_series() {
     schema.remove().await;
 }
 
-fn tvdb_answer(asked: &Received) -> Canned {
+pub(super) fn tvdb_answer(asked: &Received) -> Canned {
     let body = match asked.path.as_str() {
         "/login" => json!({"data": {"token": "made-up"}}),
         "/series/200/extended" => json!({"data": {"name": "Only there", "year": "1999",
@@ -405,7 +405,10 @@ fn tvdb_answer(asked: &Received) -> Canned {
 }
 
 /// A server that has both catalogues.
-async fn beside_both((films, series): (&FakeService, &FakeService), first: &str) -> Running {
+pub(super) async fn beside_both(
+    (films, series): (&FakeService, &FakeService),
+    first: &str,
+) -> Running {
     let mut outside = catalogues((films.address(), "http://127.0.0.1:9"));
     let key = Secret::new("made-up".to_owned());
     outside.catalogues.tvdb = Tvdb::at((series.address(), series.address()), key);

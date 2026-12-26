@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:56.689843
-+ Revised: 	2026/12/25 17:57:56.689843
++ Revised: 	2026/12/26 01:26:05.364120
 */
 
 //! How a paired phone signs in, in JSON: it is paired with a code, asks for a challenge, and gets
@@ -16,14 +16,14 @@ use std::time::{Duration, Instant};
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use renar_api_shared::{Answer, ApiError, App, Asked, Call, Route, Text, Whole, json};
-use renar_model_auth::{PanelStage, strip};
+use renar_model_auth::{PanelStage, same_secret, strip};
 use renar_platform_database::panel::Phone;
 use serde_json::json;
 
 use crate::one_use::{OneUse, Terms, random_token};
 use crate::phone_keys::{bytes, has_signed, is_key};
 use crate::phones::{MOST, Pairings};
-use crate::session::{Opening, opened};
+use crate::session::{Opening, fingerprint, opened};
 
 /// The longest name of a phone that is kept.
 const LONGEST_NAME: usize = 60;
@@ -94,7 +94,7 @@ async fn pair(mut call: Call) -> Answer {
 
 async fn paired(app: &App, code: &str, (name, key): (&str, &str)) -> Result<i32, Refused> {
     let owner = app.memory::<Pairings>().0.take(code, Instant::now());
-    let user_id = owner.ok_or_else(|| because("unknown, used or expired code"))?;
+    let (user_id, made_under) = owner.ok_or_else(|| because("unknown, used or expired code"))?;
     let key = bytes(key)
         .filter(|key| is_key(key))
         .ok_or_else(|| because("no P-256 key"))?;
@@ -102,10 +102,12 @@ async fn paired(app: &App, code: &str, (name, key): (&str, &str)) -> Result<i32,
     let name = if name.is_empty() { NO_NAME } else { &name };
     let mut work = app.database.begin().await?;
     // The role may be gone, or the account closed, since the code was made.
-    if !work.lock_for_pairing(user_id).await? {
-        return Err(because(format!(
-            "account {user_id} can't pair phones any more"
-        )));
+    let holder = work.lock_for_pairing(user_id).await?;
+    let holder =
+        holder.ok_or_else(|| because(format!("account {user_id} can't pair phones any more")))?;
+    if !same_secret(&made_under, &fingerprint(app, &holder)) {
+        let what = "password, role or authenticator changed since the code was made";
+        return Err(because(format!("account {user_id}: its {what}")));
     }
     if work.phones_of(user_id).await?.len() >= MOST {
         return Err(because(format!("account {user_id} has {MOST} phones")));

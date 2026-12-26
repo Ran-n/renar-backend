@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:53.972502
-+ Revised: 	2026/12/25 22:13:11.750051
++ Revised: 	2026/12/26 02:34:27.987075
 */
 
 //! Accounts with a role in the panel.

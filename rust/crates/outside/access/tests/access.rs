@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:53:49.945132
-+ Revised: 	2026/12/25 18:08:44.896699
++ Revised: 	2026/12/26 00:42:46.578049
 */
 
 //! Access as a stand-in for it answers, with keys made for the test.
 
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
@@ -185,6 +186,55 @@ async fn without_the_keys_nobody_is_let_through() {
     ));
 }
 
+/// Lets this much time go by.
+async fn wait(seconds: u64) {
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(seconds)).await;
+    tokio::time::resume();
+}
+
+#[tokio::test]
+async fn keys_that_cant_be_fetched_are_asked_for_once_in_a_while_not_by_every_request() {
+    let (service, access) = answering(500, keys("first")).await;
+    let token = token(&json!({}));
+    for _ in 0..3 {
+        let checked = check(&access, &token).await;
+        assert!(matches!(checked, Err(Denied::Unavailable(_))));
+    }
+    assert_eq!(service.received().len(), 1, "the failure is remembered");
+    wait(11).await;
+    assert!(check(&access, &token).await.is_err());
+    assert_eq!(service.received().len(), 1, "but not for ever");
+}
+
+/// Anyone can send a token with a key nobody knows. While the keys can't be fetched again, that
+/// holds up nobody whose key is known.
+#[tokio::test]
+async fn a_failure_to_renew_the_keys_leaves_those_that_are_known() {
+    static ASKED: AtomicU32 = AtomicU32::new(0);
+    let service = FakeService::start(|_| {
+        if ASKED.fetch_add(1, Ordering::Relaxed) == 0 {
+            Canned::json(200, &keys("first"))
+        } else {
+            Canned::json(500, &json!({}))
+        }
+    });
+    let service = service.await.expect("a port");
+    let access = Access::at(service.address(), TEAM);
+    let good = token(&json!({}));
+    assert_eq!(check(&access, &good).await, Ok(()));
+    wait(31).await;
+    let other = json!({ "alg": "RS256", "kid": "other", "typ": "JWT" });
+    let unknown = signed(its_key(), &other, &claims(&json!({})));
+    assert_eq!(service.received().len(), 1);
+    for _ in 0..3 {
+        let checked = check(&access, &unknown).await;
+        assert!(matches!(checked, Err(Denied::Unavailable(_))));
+        assert_eq!(check(&access, &good).await, Ok(()));
+    }
+    assert_eq!(service.received().len(), 1, "asked once for all three");
+}
+
 #[tokio::test]
 async fn new_keys_are_fetched_for_a_name_nobody_knows_but_not_for_everyone_who_sends_one() {
     let (service, access) = answering(200, keys("second")).await;
@@ -194,9 +244,7 @@ async fn new_keys_are_fetched_for_a_name_nobody_knows_but_not_for_everyone_who_s
         assert_eq!(check(&access, &unknown).await, refused);
     }
     assert_eq!(service.received().len(), 1, "asked once for all three");
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(31)).await;
-    tokio::time::resume();
+    wait(31).await;
     assert_eq!(check(&access, &unknown).await, refused);
     assert_eq!(service.received().len(), 1, "and once more since");
 }

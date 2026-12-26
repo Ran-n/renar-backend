@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.840854
-+ Revised: 	2026/12/25 19:06:54.139217
++ Revised: 	2026/12/26 02:34:27.085287
 */
 
 //! What a moderator decides about accounts and comments, and the letters that tell people.
