@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.128865
-+ Revised: 	2026/12/26 02:13:44.238235
++ Revised: 	2026/12/26 03:14:43.295618
 */
 
 //! The folder through which the server and its updater speak. They are two programs with different
@@ -30,6 +30,8 @@ pub use status::{Last, Outcome, Status};
 
 /// How often the updater shows that it is alive while it works.
 pub const BEAT: Duration = Duration::from_secs(10);
+/// How long a dump is kept, in days. `renar-update.conf` has systemd delete the older ones.
+pub const KEPT_DAYS: i64 = 14;
 /// How long after its last sign the updater counts as dead.
 const SILENCE: Duration = Duration::from_mins(1);
 /// How long the service manager may take to start the updater.

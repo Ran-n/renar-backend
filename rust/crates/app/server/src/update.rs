@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.502840
-+ Revised: 	2026/12/26 01:58:44.508855
++ Revised: 	2026/12/26 03:14:41.364980
 */
 
 //! `renar-server update`: the updater, on the computer it runs on. What it does and why is in
@@ -12,7 +12,7 @@ use std::path::Path;
 use renar_outside_forges::{Forges, Keys};
 use renar_platform_database::Database;
 use renar_platform_settings::Settings;
-use renar_platform_updates::{Outcome, Status, Updates};
+use renar_platform_updates::{KEPT_DAYS, Outcome, Status, Updates};
 use renar_server::version;
 use renar_update::{Account, Control, Host, PATIENCE, Places, Postgres, Updater};
 
@@ -130,7 +130,7 @@ fn told(status: &Status) -> Ended {
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
     let kept = status.kept.as_ref().map_or_else(String::new, |name| {
-        format!("; what {to} left in the database is kept as {name}")
+        format!("; what {to} left in the database is kept as {name} for {KEPT_DAYS} days")
     });
     match status.outcome {
         Outcome::Ok => Ok(format!("updated from {from} to {to}")),

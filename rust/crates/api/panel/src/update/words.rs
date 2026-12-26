@@ -1,21 +1,24 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:38:30.568359
-+ Revised: 	2026/12/26 01:58:44.227678
++ Revised: 	2026/12/26 03:14:41.231305
 */
 
 //! What the page of server updates says.
 
+use chrono::TimeDelta;
 use renar_outside_forges::Release;
-use renar_platform_updates::{Last, Outcome, Phase, Status};
+use renar_platform_updates::{KEPT_DAYS, Last, Outcome, Phase, Status};
 
 use super::Found;
 
-/// Whether an outcome is only news. The others stay until the next update, because somebody has
-/// to look at the server.
-pub const fn is_told_once(outcome: Outcome) -> bool {
-    match outcome {
-        Outcome::Ok | Outcome::Current | Outcome::Refused | Outcome::RolledBack => true,
+/// Whether the last update is only news. Otherwise it is told until the next one, because somebody
+/// has to look at the server, or may want what the new version left in the database.
+pub const fn is_told_once(status: &Status) -> bool {
+    match status.outcome {
+        Outcome::Ok | Outcome::Current | Outcome::Refused | Outcome::RolledBack => {
+            status.kept.is_none()
+        }
         Outcome::Running | Outcome::Failed => false,
     }
 }
@@ -47,7 +50,12 @@ fn ended(status: &Status) -> Banner<'_> {
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
     let kept = status.kept.as_ref().map_or_else(String::new, |name| {
-        format!(" What {to} left in the database is kept in backups/{name}.")
+        let ended = status.finished_at.unwrap_or(status.started_at);
+        let until = (ended + TimeDelta::days(KEPT_DAYS)).format("%Y-%m-%d");
+        format!(
+            " What {to} left in the database is kept in backups/{name} for {KEPT_DAYS} days, \
+             until {until}."
+        )
     });
     match status.outcome {
         Outcome::Ok => Banner::plain("banner-ok", format!("Updated {from} \u{2192} {to}.")),

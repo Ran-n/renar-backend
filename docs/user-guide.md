@@ -205,7 +205,8 @@ them first, or use another role, such as `postgres`.
 | "the server that runs isn't found" | It listens somewhere else than `SERVER_HOST` and `SERVER_PORT` say; see "Another port or address" above |
 | "is too old to restore a database safely" | Install newer client programs of PostgreSQL, see the start of this section |
 | "there is no account renar-postgres" | `sudo /opt/renar/renar-server units`, then `sudo systemd-sysusers renar-accounts.conf` |
-| "What … left in the database is kept" | The new version ran for a moment and may have saved something. It isn't in the database any more, but in the dump of that name in `/var/lib/renar-update/backups/` |
+| "What … left in the database is kept" | The new version ran for a moment and may have saved something. It isn't in the database any more, but in the dump of that name in `/var/lib/renar-update/backups/`, for 14 days. The page says so until the next update |
+| "`?sslmode=` in DATABASE_URL says whether to use TLS" | See [TLS with the database](#tls-with-the-database) |
 | "server version mismatch" | `pg_dump` is older than the database: install the client programs of its version |
 | "must belong to the account that updates" | Another account may write in the folder it names: `sudo chown root:root` it, and `sudo chmod go-w` |
 | "going back failed" | The message says at which step; at `keep`, there was no room to keep what the new version saved, so nothing was put back yet. Mend that, then `sudo systemctl start renar-update-recover` |

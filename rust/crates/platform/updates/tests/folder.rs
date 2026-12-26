@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.277140
-+ Revised: 	2026/12/26 02:33:55.265600
++ Revised: 	2026/12/26 03:14:43.388494
 */
 
 //! What the panel makes of the folder.
@@ -10,7 +10,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use renar_platform_updates::{Last, Outcome, Phase, Status, Updates, create_private};
+use renar_platform_updates::{KEPT_DAYS, Last, Outcome, Phase, Status, Updates, create_private};
 
 /// A folder of the test's own, gone at its end.
 struct Place(Updates, PathBuf);
@@ -89,6 +89,16 @@ fn the_rest_of_an_update_can_be_asked_for() {
     status.outcome = Outcome::Ok;
     status.write(&place.0.status_file()).expect("written");
     assert_eq!(place.phase(), Phase::Idle);
+}
+
+#[test]
+fn dumps_are_kept_as_long_as_is_said() {
+    let units = "../../../../scripts/deploy/server/renar-update.conf";
+    let conf = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(units);
+    let conf = std::fs::read_to_string(conf).expect("the file for systemd");
+    let backups = conf.lines().find(|line| line.contains("/backups "));
+    let age = format!(" {KEPT_DAYS}d");
+    assert!(backups.is_some_and(|line| line.ends_with(&age)), "{conf}");
 }
 
 #[test]

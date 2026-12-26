@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:38:30.536948
-+ Revised: 	2026/12/26 00:57:00.241457
++ Revised: 	2026/12/26 03:14:41.114223
 */
 
 //! `/admin/update`: which version runs, which is the newest, and the button that asks for it.
@@ -120,7 +120,7 @@ struct UpdatePage<'a> {
 fn news<'a>(updates: &Updates, last: &'a Last) -> Option<&'a Status> {
     match last {
         Last::Known(status) => {
-            let is_old = words::is_told_once(status.outcome) && updates.was_seen(status);
+            let is_old = words::is_told_once(status) && updates.was_seen(status);
             (!is_old).then_some(status)
         }
         Last::Never | Last::Unreadable(_) => None,

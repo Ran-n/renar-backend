@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:42:28.732772
-+ Revised: 	2026/12/26 01:58:44.561554
++ Revised: 	2026/12/26 03:14:41.516574
 */
 
 //! The page of server updates: what it offers, and that its button only leaves a request.
@@ -172,13 +172,22 @@ async fn how_the_last_one_ended_is_told() {
         failed_step: Some("verify".to_owned()),
         to_version: NEWER.to_owned(),
         kept: Some("renar.dump.after".to_owned()),
+        finished_at: Some("2026-12-01T10:00:00Z".parse().expect("a moment")),
         ..Status::begun("1.0.0")
     };
     site.report(&last);
     let ended = json!({"running": false, "result": "rolled_back"});
     assert_eq!(status(&browser).await, ended);
-    let banner = "Update failed at <b>verify</b>; rolled back to 1.0.0. \
-        What 999.1.0 left in the database is kept in backups/renar.dump.after.";
+    let banner = "Update failed at <b>verify</b>; rolled back to 1.0.0.";
+    let kept = "What 999.1.0 left in the database is kept in backups/renar.dump.after for 14 days, \
+        until 2026-12-15.";
+    for _ in 0..2 {
+        let page = text(&browser.get(PAGE).await);
+        assert!(page.contains(&format!("{banner} {kept}")), "{page}");
+    }
+    last.kept = None;
+    last.started_at += chrono::Duration::hours(1);
+    site.report(&last);
     assert!(text(&browser.get(PAGE).await).contains(banner));
     assert!(!text(&browser.get(PAGE).await).contains(banner), "once");
     last.outcome = Outcome::Failed;
