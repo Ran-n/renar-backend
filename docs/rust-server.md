@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 20:30:18.898390
++ Revised: 	2026/12/26 21:14:43.159111
 -->
 
 # The Rust server
@@ -11,9 +11,9 @@
 `rust/` holds the server that will replace the Python one in `src/`. It answers
 the same requests in the same way, on the same PostgreSQL database.
 
-**It isn't ready to serve anyone.** Only the routes below exist. To the guard,
-an app asking for any other is a scanner walking unknown paths, and its address
-gets banned.
+It has every route of the Python server, and takes over its database as it is
+([how](#what-is-left)). To the guard, an app asking for any other route is a
+scanner walking unknown paths, and its address gets banned.
 
 | Ported | Routes |
 |---|---|

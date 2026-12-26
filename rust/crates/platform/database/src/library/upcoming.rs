@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.098183
-+ Revised: 	2026/12/25 17:09:56.098183
++ Revised: 	2026/12/26 21:14:43.367318
 */
 
 //! What is still to come of the titles someone follows, and what already came.
@@ -112,7 +112,7 @@ impl Work {
     }
 
     /// The episodes of these series that aired before a day, the last `limit` of each. Those of
-    /// one day all come along.
+    /// one day all come along, in the order of their numbers.
     ///
     /// # Errors
     ///
@@ -126,13 +126,13 @@ impl Work {
                 SELECT title_id, air_date, season, episode_number, name,
                     rank() OVER (PARTITION BY title_id ORDER BY air_date DESC) AS rank
                 FROM episodes WHERE title_id = ANY($1) AND air_date < $2) AS ranked
-            WHERE rank <= $3";
+            WHERE rank <= $3 ORDER BY air_date DESC, title_id, season, episode_number";
         let list = sqlx::query_as(list).bind(titles).bind(before).bind(limit);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
     /// Someone's entries of films that came out before a day: the newest `limit`, with every one
-    /// of the last day.
+    /// of the last day, always in the same order.
     ///
     /// # Errors
     ///
@@ -150,7 +150,8 @@ impl Work {
                 WHERE mine.user_id = $1 AND film.media_type = 'film' AND film.tmdb_id IS NOT NULL
                     AND mine.status <> 'dropped' AND film.release_date < $3
                     AND ($2::text IS NULL OR mine.status = $2::watchstatus)) AS ranked
-                WHERE rank <= $4)"
+                WHERE rank <= $4)
+            ORDER BY titles.release_date DESC, media_items.id"
         );
         let list = sqlx::query_as(list)
             .bind(followed.user)

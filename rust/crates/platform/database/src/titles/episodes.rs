@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.186665
-+ Revised: 	2026/12/25 16:38:49.534303
++ Revised: 	2026/12/26 21:14:43.332211
 */
 
 //! The episodes of series.
@@ -58,6 +58,9 @@ impl Work {
             ON CONFLICT ON CONSTRAINT uq_episode_key DO UPDATE SET name = excluded.name,
                 air_date = excluded.air_date, updated_at = excluded.updated_at,
                 runtime_minutes = coalesce(excluded.runtime_minutes, episodes.runtime_minutes)
+            WHERE (episodes.name, episodes.air_date, episodes.runtime_minutes) IS DISTINCT FROM
+                (excluded.name, excluded.air_date,
+                coalesce(excluded.runtime_minutes, episodes.runtime_minutes))
             RETURNING xmax = 0";
         let store = sqlx::query_scalar(store)
             .bind(title)

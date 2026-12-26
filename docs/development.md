@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/26 20:47:23.586162
++ Revised: 	2026/12/26 21:14:43.224452
 -->
 
 # Development guide
@@ -192,7 +192,7 @@ uv run renar-backend-sign verify dist/renar_backend-<version>.tar.gz
 keepassxc-cli show -s -a Password <db> "renar-backend release signing" | uv run renar-backend-sign sign - dist/renar_backend-<version>.tar.gz
 ```
 
-**The Rust server's program** goes in the same release, once it is ready to serve, with its `.b3` and its
+**The Rust server's program** goes in the same release, from 0.33.0 on, with its `.b3` and its
 `.minisig`. Build it on the maintainer's PC and never sign one that a forge's machine built: servers run it as root
 when they update ([why](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26)).
 On Windows, `scripts/build_linux.sh` builds a commit inside a WSL distribution with glibc 2.31, so it also runs on older

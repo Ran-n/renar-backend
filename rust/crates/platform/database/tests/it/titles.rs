@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/26 20:29:51.559170
++ Revised: 	2026/12/26 21:16:41.316087
 */
 
 //! Titles: found, made, seen and joined.
@@ -239,6 +239,51 @@ async fn a_known_runtime_outlives_an_answer_without_it() {
     let state = state.expect("a season");
     assert_eq!((state.last, state.has_runtimes), (1, true));
     assert_eq!(work.season_state(title, 2).await.expect("a look"), None);
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn only_episodes_that_changed_are_written_again() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let title = make(&mut work, &series("Larkhollow")).await.id;
+    let both = [episode(1, Some(44)), episode(2, Some(44))];
+    assert_eq!(work.store_episodes(title, &both).await.expect("them"), 2);
+    work.commit().await.expect("kept");
+    schema
+        .run("UPDATE episodes SET updated_at = '2020-01-01Z'")
+        .await;
+    let renamed = NewEpisode {
+        name: Some("The lighthouse".to_owned()),
+        ..episode(2, None)
+    };
+    let mut work = database.begin().await.expect("a transaction");
+    let again = [episode(1, None), renamed];
+    assert_eq!(work.store_episodes(title, &again).await.expect("them"), 0);
+    work.commit().await.expect("kept");
+    let written = "SELECT concat_ws(' ', name, runtime_minutes, updated_at > '2020-01-01Z')
+        FROM episodes ORDER BY episode_number";
+    assert_eq!(
+        schema.lines(written).await,
+        ["Part 1 44 f", "The lighthouse 44 t"]
+    );
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn what_aired_on_one_day_comes_in_the_order_of_its_numbers() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    let title = make(&mut work, &series("Larkhollow")).await.id;
+    for number in [3, 1, 4, 2] {
+        let one = [episode(number, None)];
+        work.store_episodes(title, &one).await.expect("it");
+    }
+    let day = chrono::NaiveDate::from_ymd_opt(2021, 1, 1).expect("a day");
+    let aired = work.aired_before(&[title], (day, 20)).await.expect("them");
+    let numbers: Vec<_> = aired.iter().map(|one| one.episode_number).collect();
+    assert_eq!(numbers, [1, 2, 3, 4]);
     drop(work);
     done((schema, database)).await;
 }

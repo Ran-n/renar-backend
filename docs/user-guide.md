@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 20:52:16.856843
++ Revised: 	2026/12/26 21:14:43.191328
 -->
 
 # User guide
@@ -53,8 +53,8 @@ certificate, and run it as a service that starts with the machine (under systemd
 
 ## Install the Rust server on Linux
 
-The [Rust server](rust-server.md) is one program, with nothing else to install but PostgreSQL. No release carries it
-yet, and it doesn't answer every request; until one does, [install the Python server](#install).
+The [Rust server](rust-server.md) is one program, with nothing else to install but PostgreSQL. Releases carry it
+from 0.33.0 on. It will replace the [Python server](#install).
 
 You need an x86_64 Linux with systemd and glibc 2.31 or newer (Debian 11, Ubuntu 20.04 or later), PostgreSQL 15 or
 newer (it is tested with 17) with its client programs (`pg_dump`, `pg_restore`, `psql`) of the same version or a later one, and a
