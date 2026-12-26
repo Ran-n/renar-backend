@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 01:16:19.615235
++ Revised: 	2026/12/26 02:33:16.205990
 -->
 
 # Changelog
@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Site Settings page warns that turning `X-Forwarded-For` off behind a proxy makes every visitor count as one address
 - Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused with a message to reload
 - A fresh checkout on Windows keeps the served copy of the publisher's logo byte for byte, as it did the original, so its test passes there
+- The two tests that build the comment page by hand pass it the comments a moderator can't delete, which the page now needs
 
 ## [0.32.1] - 2026-12-25
 
