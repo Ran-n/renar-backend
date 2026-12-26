@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/25 19:45:12.077917
++ Revised: 	2026/12/26 01:26:06.231014
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -18,7 +18,7 @@ use tokio::fs::File;
 
 use crate::archives::patience::{Patience, in_turn};
 use crate::jobs::{Claimed, Imports, Progress, Reporter, Source};
-use crate::limits::MOST_UPLOADED;
+use crate::limits::{LONGEST_COMING_IN, MOST_UPLOADED};
 use crate::refusal::Refusal;
 use crate::renar;
 use crate::scratch::Scratch;
@@ -28,6 +28,10 @@ const RUNNING: ApiError = ApiError::Refused(StatusCode::CONFLICT, "An import is 
 const BUSY: ApiError = ApiError::Refused(
     StatusCode::TOO_MANY_REQUESTS,
     "Too many imports running right now. Please try again shortly.",
+);
+const TOO_SLOW: ApiError = ApiError::Refused(
+    StatusCode::REQUEST_TIMEOUT,
+    "The upload took too long. Please try again on a faster connection.",
 );
 const TOO_LARGE: ApiError = ApiError::Refused(StatusCode::PAYLOAD_TOO_LARGE, "File too large");
 const UNKNOWN: ApiError =
@@ -84,6 +88,13 @@ struct Received {
 
 fn unwritten(error: &std::io::Error) -> ApiError {
     ApiError::Crash(format!("an upload has nowhere to go: {error}"))
+}
+
+/// What came of an upload, if it is in within the time one may take. What it had on the disk goes
+/// with it.
+async fn in_time<T>(coming: impl Future<Output = Result<T, ApiError>>) -> Result<T, ApiError> {
+    let came = tokio::time::timeout(LONGEST_COMING_IN, coming).await;
+    came.unwrap_or(Err(TOO_SLOW))
 }
 
 /// Takes the body in. Only what a request says is looked at here, not the file.
@@ -189,7 +200,7 @@ pub async fn import(mut call: Call) -> Answer {
     let user = call.app.signed_in(&call.asked).await?.1.id;
     let imports = call.app.memory::<Imports>();
     let sending = imports.claim(user, Claimed::Sending).ok_or(RUNNING)?;
-    let received = receive(&mut call, &imports).await?;
+    let received = in_time(receive(&mut call, &imports)).await?;
     let claim = imports.claim(user, Claimed::Import).ok_or(RUNNING)?;
     drop(sending);
     let kept = received.size.min(MOST_UPLOADED);
@@ -265,3 +276,6 @@ pub async fn status(call: Call) -> Answer {
     };
     json(StatusCode::OK, &told)
 }
+
+#[cfg(test)]
+mod tests;
