@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.828003
-+ Revised: 	2026/12/25 17:09:55.828003
++ Revised: 	2026/12/26 19:24:45.503694
 */
 
 //! The sums of everyone's grades, which triggers keep, and the keys of a library.
 
+use renar_model_library::Status;
 use renar_model_titles::Kind;
 use sqlx::FromRow;
 
@@ -34,7 +35,7 @@ pub struct EpisodeGrades {
     pub grades: Grades,
 }
 
-/// What tells whether a title is in someone's library.
+/// What tells whether a title is in someone's library, and how far they are with it.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 pub struct LibraryKey {
     /// The title.
@@ -46,6 +47,15 @@ pub struct LibraryKey {
     pub title: String,
     /// The owner's link to it.
     pub url: Option<String>,
+    /// The entry.
+    pub entry_id: i32,
+    /// Where they are with it.
+    #[sqlx(try_from = "String")]
+    pub status: Status,
+    /// How many pages of a book they read.
+    pub pages_read: i32,
+    /// The pages of their copy: as they say, else as its edition says, else the book's.
+    pub pages_total: Option<i32>,
 }
 
 impl Work {
@@ -97,8 +107,11 @@ impl Work {
     /// When the database fails.
     pub async fn library_keys(&mut self, user: i32) -> Result<Vec<LibraryKey>> {
         let list = "SELECT titles.id AS title_id, titles.media_type::text AS kind, titles.title,
-                media_items.url
+                media_items.url, media_items.id AS entry_id, media_items.status::text AS status,
+                media_items.pages_read,
+                coalesce(edition_pages, editions.page_count, titles.page_count) AS pages_total
             FROM titles JOIN media_items ON media_items.title_id = titles.id
+            LEFT JOIN editions ON editions.id = media_items.edition_id
             WHERE media_items.user_id = $1";
         let list = sqlx::query_as(list).bind(user);
         Ok(list.fetch_all(&mut *self.0).await?)

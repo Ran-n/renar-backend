@@ -18,6 +18,8 @@
       {
         "background": null,
         "badge": null,
+        "episodes_aired": null,
+        "episodes_left": null,
         "episodes_watched": 0,
         "is_reviewer": false,
         "is_tester": false,

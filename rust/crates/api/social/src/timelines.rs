@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:05:53.911364
-+ Revised: 	2026/12/25 17:08:54.590550
++ Revised: 	2026/12/26 19:24:45.194140
 */
 
 //! What others have in their libraries: one account's, and the feed of those one follows.
@@ -31,7 +31,7 @@ struct FeedEntry {
 }
 
 /// Each field of the feed and its name in an entry.
-const FEED_FIELDS: [(&str, &str); 13] = [
+const FEED_FIELDS: [(&str, &str); 15] = [
     ("item_id", "id"),
     ("media_type", "media_type"),
     ("title", "title"),
@@ -42,6 +42,8 @@ const FEED_FIELDS: [(&str, &str); 13] = [
     ("title_id", "title_id"),
     ("episodes_watched", "episodes_watched"),
     ("total_episodes", "total_episodes"),
+    ("episodes_aired", "episodes_aired"),
+    ("episodes_left", "episodes_left"),
     ("pages_read", "pages_read"),
     ("page_count", "pages_total"),
     ("updated_at", "updated_at"),

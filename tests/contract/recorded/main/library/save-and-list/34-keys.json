@@ -15,25 +15,49 @@
     },
     "json": [
       {
+        "entry_id": 1,
+        "episodes_aired": null,
+        "episodes_left": null,
         "media_type": "film",
+        "pages_read": null,
+        "pages_total": null,
+        "status": "completed",
         "title": "Winter Meridian",
         "title_id": 1,
         "url": null
       },
       {
+        "entry_id": 2,
+        "episodes_aired": null,
+        "episodes_left": null,
         "media_type": "tv_show",
+        "pages_read": null,
+        "pages_total": null,
+        "status": "watching",
         "title": "Larkhollow (fixture series)",
         "title_id": 2,
         "url": null
       },
       {
+        "entry_id": 3,
+        "episodes_aired": null,
+        "episodes_left": null,
         "media_type": "book",
+        "pages_read": 0,
+        "pages_total": 336,
+        "status": "want_to_watch",
         "title": "The Amber Tide",
         "title_id": 3,
         "url": null
       },
       {
+        "entry_id": 4,
+        "episodes_aired": null,
+        "episodes_left": null,
         "media_type": "film",
+        "pages_read": null,
+        "pages_total": null,
+        "status": "want_to_watch",
         "title": "Hollow Garden",
         "title_id": 4,
         "url": "https://example.org/hollow-garden"
