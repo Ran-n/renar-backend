@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/26 00:48:13.711991
-Revised: 2026/12/26 03:30:40.921807
+Revised: 2026/12/26 03:41:44.979071
 
 A TV Time file and the titles other accounts use (catalog/title_claims.py). A
 title without a number is shared by its name, and a file may pair that name with
@@ -21,6 +21,7 @@ from renar_backend.database import SessionLocal
 from renar_backend.models import (
     Comment,
     Episode,
+    EpisodeWatch,
     LibraryEntry,
     List,
     ListItem,
@@ -173,10 +174,13 @@ def test_an_entry_the_importer_already_has_on_the_numbered_title_is_the_one_kept
     real = tvtime._process_show
     monkeypatch.setattr(tvtime, "_process_show", lambda *a, **kw: (_track(numbered, alice), real(*a, **kw))[1])
 
-    summary = _run(alice[0]["id"], _build_zip(shows=[_ROW]))
+    watched = [{"s_id": "100", "s_no": "1", "ep_no": "1", "created_at": "2026-01-02 00:00:00"}]
+    summary = _run(alice[0]["id"], _build_zip(shows=[_ROW], episode_events=watched))
 
     assert summary["errors"] == 0
     assert [title.id for title in _titles_of(alice)] == [numbered]
+    with SessionLocal() as db:
+        assert [(watch.season, watch.episode) for watch in db.query(EpisodeWatch)] == [(1, 1)]  # the file's own
     assert [title.id for title in _titles_of(bob)] == [shared]
 
 
