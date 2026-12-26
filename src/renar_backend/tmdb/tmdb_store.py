@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/10 18:19:17.543016
-Revised: 2026/12/23 14:19:49.977206
+Revised: 2026/12/26 01:09:50.916310
 
 Write-through persistence for TMDB data (see TmdbCache in models.py).
 
@@ -193,6 +193,10 @@ def _sync_identity(db: Session, title: Title, data: dict) -> None:
 
 
 def _sync_text(title: Title, data: dict) -> None:
+    # TMDB's name replaces the stored one, which may be what an import's file called this number.
+    # title_key stays as it is: it is only an identity while there is no tmdb_id (uq_title_key).
+    name = text_of(data.get("title" if title.media_type == MediaType.film else "name"), 300)
+    title.title = name or title.title
     title.overview = text_of(data.get("overview"), 2000)
     title.tagline = text_of(data.get("tagline"), 500)
     original = text_of(data.get("original_title"), 300) or text_of(data.get("original_name"), 300)

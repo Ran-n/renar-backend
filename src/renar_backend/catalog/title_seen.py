@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:08.990293
-Revised: 2026/12/14 04:44:41.851679
+Revised: 2026/12/26 01:09:50.549656
 
 Stub titles for catalog answers (item 84). Search, trending, popular and
 details show films, shows and books that no one has added yet; each one
@@ -65,8 +65,9 @@ def upsert_seen_titles(db: Session, kind: MediaType, results: list[dict]) -> dic
     that had a usable name. Commits its own transaction: the caller is a read
     route whose session holds nothing else to save.
 
-    An existing row keeps its name; a missing year or poster is filled from
-    the answer (COALESCE), since no other source has it yet.
+    An existing row keeps its name (a details sync sets it: tmdb/tmdb_store.py);
+    a missing year or poster is filled from the answer (COALESCE), since no
+    other source has it yet.
     """
     column = supplier_column(kind)
     now = utcnow()

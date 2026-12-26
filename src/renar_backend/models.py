@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/23 15:00:42.528522
+Revised: 2026/12/26 01:09:50.616064
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -1122,7 +1122,8 @@ class Title(Base):
     title_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
     title: Mapped[str] = mapped_column(String(300))
     # TMDB's own original_title/original_name: language-independent, unlike
-    # `title` above (which is frozen to whatever language first added it).
+    # `title` above (TMDB's English name once its details are synced; until then
+    # what the search or file that first named the title called it).
     original_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     poster_url: Mapped[str | None] = mapped_column(String(500), nullable=True)

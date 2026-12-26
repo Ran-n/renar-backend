@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:58:09.812664
-Revised: 2026/12/14 04:44:39.631458
+Revised: 2026/12/26 01:09:50.472429
 
 A book's shared Title from Open Library's details (items 73, 75, 83): the
 one place that turns a work's details (openlibrary/mapping.py's shape) into
@@ -46,7 +46,9 @@ def open_library_spec(details: dict) -> TitleSpec:
 
 def fill_book_gaps(db: Session, title: Title, details: dict) -> None:
     """Give a book's Title what Open Library knows and it still lacks (one
-    named first by a comment or a list has only its name)."""
+    named first by a comment or a list has only its name), and Open Library's
+    name for the work: the stored one may be what an import's file called it."""
+    title.title = details["title"] or title.title
     for field in ("year", "poster_url", "page_count", "overview"):
         if getattr(title, field) is None and details.get(field) is not None:
             setattr(title, field, details[field])
@@ -80,8 +82,8 @@ def book_title_for(db: Session, spec: TitleSpec) -> Title:
             "Open Library unavailable while adding work %s; kept the caller's values as a stub until it answers",
             spec.openlibrary_work_id,
         )
-        # Name and work id only: fill_book_gaps fills only empty fields, so any
-        # other value of the caller's would stay on the shared Title for good.
+        # Name and work id only: fill_book_gaps replaces the name and fills only empty
+        # fields, so any other value of the caller's would stay on the shared Title for good.
         stub = TitleSpec(MediaType.book, openlibrary_work_id=spec.openlibrary_work_id, title=spec.title)
         return existing or find_or_create_title(db, stub)
     if existing is None:

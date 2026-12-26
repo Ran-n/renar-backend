@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 01:15:57.985134
++ Revised: 	2026/12/26 01:16:04.506602
 -->
 
 # Changelog
@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Imported comments dated in the future get the time of the import, so they no longer stay above everybody else's (Renar and TV Time)
 - A TV Time file can't turn a title other accounts use into another series: it numbers or merges a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only the importer's own things to the numbered title
 - A TV Time row that reaches an entry by its name no longer stores its episodes on that entry's title when TheTVDB knows the title as another series
+- The name an imported file gave a film, series or book known by its number lasts only until the catalogue's details arrive: TMDB's, TheTVDB's or Open Library's name then replaces it for everybody
 
 ## [0.32.1] - 2026-12-25
 
