@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 01:16:11.359107
++ Revised: 	2026/12/26 01:16:19.615235
 -->
 
 # Changelog
@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A changed site setting can no longer lock everybody out: the limits have sensible minimums (requests 60 and flood ban 120 a minute, sign-in requests 5 a minute, sign-in failures 3 per address and 5 per account, unknown paths 5, offenses 3) and the flood ban must be above the soft limit; a lower value already stored keeps working
 - The Site Settings page warns that turning `X-Forwarded-For` off behind a proxy makes every visitor count as one address
 - Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused with a message to reload
+- A fresh checkout on Windows keeps the served copy of the publisher's logo byte for byte, as it did the original, so its test passes there
 
 ## [0.32.1] - 2026-12-25
 
