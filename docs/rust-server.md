@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 01:58:43.961834
++ Revised: 	2026/12/26 03:14:40.887392
 -->
 
 # The Rust server
@@ -220,7 +220,9 @@ The contract server never calls an outside service. Its answers of TMDB, Open Li
 same made-up titles the recorder uses.
 
 The tests use the same local database as the Python ones, or the one in
-`RENAR_TEST_DATABASE_URL`, each in a schema of its own.
+`RENAR_TEST_DATABASE_URL`, each in a schema of its own. Those of the updater end every session of their account in a
+database, so each makes a database of its own (`TestSchema::alone`). The account needs the right to:
+`ALTER ROLE reska CREATEDB`, once, as an administrator. `scripts/ci.sh` gives it on a throwaway server.
 
 ## Where it differs
 

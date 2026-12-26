@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/25 22:07:21.161832
+#+ Revised: 	2026/12/26 03:14:43.532213
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -40,8 +40,8 @@ stop_if_failed() {
 
 uv sync --locked || exit 1
 
-# The suite runs as `reska`, an account that owns its database and nothing else: a superuser owns pg_catalog too, and
-# the ownership check before a migration would find nothing to refuse.
+# The suite runs as `reska`, an account that owns its database and may make others, for the tests of the Rust updater,
+# but no more: a superuser owns pg_catalog too, and the ownership check before a migration would find nothing to refuse.
 if [[ -n "${RENAR_TEST_DATABASE_URL:-}" ]]; then
     RENAR_TEST_DATABASE_URL="$(
         uv run --no-sync python - <<'PY'
@@ -52,7 +52,7 @@ from sqlalchemy.engine import make_url
 
 server = make_url(os.environ["RENAR_TEST_DATABASE_URL"].replace("postgres://", "postgresql://", 1))
 with psycopg.connect(server.render_as_string(hide_password=False), autocommit=True) as conn:
-    conn.execute("CREATE ROLE reska LOGIN PASSWORD 'reska'")
+    conn.execute("CREATE ROLE reska LOGIN CREATEDB PASSWORD 'reska'")
     conn.execute("CREATE DATABASE reska OWNER reska")
 print(f"postgresql+psycopg://reska:reska@{server.host}:{server.port}/reska")
 PY

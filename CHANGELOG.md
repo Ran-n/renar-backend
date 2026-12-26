@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:38:57.142494
++ Revised: 	2026/12/26 03:14:40.545426
 -->
 
 # Changelog
@@ -103,6 +103,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server answers an app release sent twice at the same moment as already published, not with 409
 - The first page of the Rust server's panel has no "Server Update" tile, which led to a 404: how a compiled server is updated isn't decided yet
 - A command of the Rust server asks for a confirmation on standard error, as the Python one does, so its result can go to a file
+- Each test of the Rust server's updater has a database of its own, so none can end the sessions of another; the tests' account needs the right to make databases (`ALTER ROLE reska CREATEDB`)
 
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)

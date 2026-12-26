@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.383920
-+ Revised: 	2026/12/26 01:58:45.597815
++ Revised: 	2026/12/26 03:22:23.868934
 */
 
 //! A throwaway schema for a test, in the same local database the Python tests use.
@@ -30,6 +30,8 @@ impl Session {
 pub struct TestSchema {
     name: String,
     server: String,
+    /// The database from which the schema's own was made, if it has one.
+    made_in: Option<String>,
 }
 
 impl Default for TestSchema {
@@ -40,6 +42,7 @@ impl Default for TestSchema {
         Self {
             name: format!("renar_rust_{}_{number}", std::process::id()),
             server,
+            made_in: None,
         }
     }
 }
@@ -54,6 +57,34 @@ impl TestSchema {
         let schema = Self::default();
         let name = &schema.name;
         let make = format!("DROP SCHEMA IF EXISTS {name} CASCADE; CREATE SCHEMA {name};");
+        schema.plain(&make).await;
+        schema
+    }
+
+    /// Makes an empty schema in a database of its own, for what reaches every session of the
+    /// tests' account in a database: in the shared one, that would be other tests.
+    ///
+    /// # Panics
+    ///
+    /// When the account may not make databases.
+    pub async fn alone() -> Self {
+        let mut schema = Self::default();
+        let name = &schema.name;
+        let mut connection = schema.connection().await;
+        for statement in [
+            format!("DROP DATABASE IF EXISTS {name}"),
+            format!("CREATE DATABASE {name}"),
+        ] {
+            let made = connection.execute(sqlx::raw_sql(AssertSqlSafe(statement)));
+            made.await.expect(
+                "the tests' account may make databases: ALTER ROLE reska CREATEDB, as an administrator",
+            );
+        }
+        connection.close().await.expect("the connection closes");
+        let (place, _) = schema.server.rsplit_once('/').expect("an address");
+        let own = format!("{place}/{name}");
+        schema.made_in = Some(std::mem::replace(&mut schema.server, own));
+        let make = format!("CREATE SCHEMA {}", schema.name);
         schema.plain(&make).await;
         schema
     }
@@ -137,8 +168,18 @@ impl TestSchema {
     /// # Panics
     ///
     /// When the database refuses.
-    pub async fn remove(self) {
-        self.plain(&format!("DROP SCHEMA {} CASCADE", self.name))
-            .await;
+    pub async fn remove(mut self) {
+        let what = if let Some(server) = self.made_in.take() {
+            self.server = server;
+            // Not `WITH (FORCE)`, which would also have to end an autovacuum of the system's. Without
+            // it, that one is asked to go.
+            let end = "SELECT pg_terminate_backend(pid, 10000) FROM pg_stat_activity
+                WHERE usename = current_user AND datname";
+            self.plain(&format!("{end} = '{}'", self.name)).await;
+            format!("DROP DATABASE {}", self.name)
+        } else {
+            format!("DROP SCHEMA {} CASCADE", self.name)
+        };
+        self.plain(&what).await;
     }
 }

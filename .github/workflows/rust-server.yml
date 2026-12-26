@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 22:05:14.438875
-#+ Revised: 	2026/12/26 02:13:43.950558
+#+ Revised: 	2026/12/26 03:14:40.424062
 # ------------------------------------------------------------------------------
 
 name: rust-server
@@ -47,9 +47,9 @@ jobs:
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
           sudo apt-get install --yes postgresql-client-17
           pg_dump --version | grep ' 17\.'
-      - name: the tests' account, which owns its database and nothing else
+      - name: the tests' account, which owns its database and may make others
         run: |
-          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE reska LOGIN PASSWORD 'reska'"
+          psql -h 127.0.0.1 -U postgres -c "CREATE ROLE reska LOGIN CREATEDB PASSWORD 'reska'"
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE reska OWNER reska"
           psql -h 127.0.0.1 -U postgres -c "CREATE DATABASE started OWNER reska"
       - name: lint

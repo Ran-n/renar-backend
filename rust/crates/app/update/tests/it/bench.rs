@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.288056
-+ Revised: 	2026/12/26 01:58:45.167342
++ Revised: 	2026/12/26 03:14:42.031011
 */
 
 //! An installed server of the test's own, and a computer on which things go wrong when told to.
@@ -287,7 +287,7 @@ async fn filled(schema: &TestSchema) -> Database {
 impl Bench {
     /// A server of the old version, whose next one makes these changes to the database.
     pub async fn new(changes: &'static [Migration]) -> Self {
-        let schema = TestSchema::new().await;
+        let schema = TestSchema::alone().await;
         let folder = std::env::temp_dir().join(schema.name());
         let places = installed(&folder);
         let database = filled(&schema).await;
