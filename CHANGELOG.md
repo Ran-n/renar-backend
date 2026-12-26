@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 19:42:25.392689
++ Revised: 	2026/12/26 20:08:05.667726
 -->
 
 # Changelog
@@ -116,6 +116,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The user guide asks for PostgreSQL 15 or newer for the Rust server, and says who must be able to read the files `DATABASE_URL` names
 - The Rust server's test of an upload that is cut off no longer fails when the server meets that upload late
 - The Rust server's test of the time an upload may take sends one that trickles, so the rule for silent uploads can't answer first
+- The Rust server's tests of what it logs no longer miss a line that another test reached first
 - A TV Time import on the Rust server no longer lists a series twice that was in the list under its TheTVDB number alone
 
 ### Security

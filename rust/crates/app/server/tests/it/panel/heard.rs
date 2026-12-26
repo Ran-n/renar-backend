@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:24:23.094882
-+ Revised: 	2026/12/26 01:26:07.028421
++ Revised: 	2026/12/26 20:05:03.856185
 */
 
 //! What the server says to its log while a test runs, and what it must never say.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 
 use tracing::field::{Field, Visit};
 use tracing::subscriber::DefaultGuard;
@@ -38,8 +38,16 @@ impl<S: Subscriber> Layer<S> for Heard {
     }
 }
 
+/// Every thread listens from the first `Heard` on, to nothing. Otherwise a line first reached by a test that doesn't
+/// listen is marked as wanted by nobody, and the test that does listen misses it.
+static EVERY_THREAD: Once = Once::new();
+
 impl Heard {
     pub fn listen() -> (Self, DefaultGuard) {
+        EVERY_THREAD.call_once(|| {
+            tracing::subscriber::set_global_default(tracing_subscriber::registry())
+                .expect("no other listener for every thread");
+        });
         let heard = Self::default();
         let lines = tracing_subscriber::registry().with(heard.clone());
         (heard, tracing::subscriber::set_default(lines))
