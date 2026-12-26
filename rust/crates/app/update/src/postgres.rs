@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.211240
-+ Revised: 	2026/12/26 02:13:44.091740
++ Revised: 	2026/12/26 03:14:41.927038
 */
 
 //! Keeping the database as it is, and putting it back, with `PostgreSQL`'s own programs.
@@ -120,7 +120,7 @@ impl Postgres {
         database: Database,
         account: Account,
     ) -> Result<Self, NotAnAddress> {
-        let (address, password) = parted(address)?;
+        let (address, password) = parted(address, database.sslmode())?;
         Ok(Self {
             database,
             account,
@@ -272,6 +272,44 @@ impl Postgres {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the programs are given for an address of the server's.
+    fn given(address: &str) -> String {
+        let address = Secret::new(address.to_owned());
+        let limits = renar_platform_settings::DatabaseLimits {
+            statement_s: 1,
+            idle_transaction_s: 1,
+        };
+        let database = Database::new(&address, limits).expect("an address");
+        let postgres = Postgres::new(&address, database, Account::Own);
+        postgres.expect("an address").address
+    }
+
+    #[tokio::test]
+    async fn the_programs_use_tls_when_the_server_does() {
+        let (near, far) = (
+            "postgresql://127.0.0.1/renar",
+            "postgresql://192.0.2.1/renar",
+        );
+        for (address, meant) in [
+            (near.to_owned(), format!("{near}?sslmode=disable")),
+            (far.to_owned(), format!("{far}?sslmode=prefer")),
+            (
+                format!("{near}?hostaddr=192.0.2.1"),
+                format!("{near}?hostaddr=192.0.2.1&sslmode=prefer"),
+            ),
+            (
+                format!("{near}?ssl-mode=Require&sslrootcert=/a%20b.pem"),
+                format!("{near}?sslrootcert=/a%20b.pem&sslmode=require"),
+            ),
+            (
+                format!("{far}?sslmode=require&password=x&sslmode=verify-full"),
+                format!("{far}?sslmode=verify-full"),
+            ),
+        ] {
+            assert_eq!(given(&address), meant, "{address}");
+        }
+    }
 
     #[test]
     fn a_script_counts_only_when_it_is_restricted_from_the_start() {

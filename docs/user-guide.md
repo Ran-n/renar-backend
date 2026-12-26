@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 01:58:44.073782
++ Revised: 	2026/12/26 03:36:47.264062
 -->
 
 # User guide
@@ -98,7 +98,8 @@ need them. `pg_restore --version` says which one you have.
 
    In the address, put a colon and the password of step 1 between `renar` and `@`. In a password, write `@` as `%40`,
    `:` as `%3A`, `/` as `%2F` and `%` as `%25`. Keep `127.0.0.1`: the updater isn't the account `renar`, so a local
-   socket wouldn't let it in. Every other setting, such as `TMDB_API_KEY` for films and series:
+   socket wouldn't let it in. For a database on another computer, see
+   [TLS with the database](#tls-with-the-database). Every other setting, such as `TMDB_API_KEY` for films and series:
    [environment variables](environment-variables.md).
 5. Install what runs and updates the server, and start both:
 
@@ -148,6 +149,35 @@ service: the updater wouldn't know, and refuses to update a server it can't find
 
 To change a service, use `sudo systemctl edit renar-server`, which keeps your lines apart from ours. Any
 [server command](#server-commands) runs as `sudo renar <command>`.
+
+### TLS with the database
+
+To a database on the same computer (`127.0.0.1`, `localhost`, `::1` or a socket) the server speaks without TLS. To any
+other it speaks with TLS when the database offers it, and without when it doesn't. `sslmode` at the end of
+`DATABASE_URL` decides otherwise, for the server, its commands, the updater and PostgreSQL's programs alike:
+
+| The address ends in | What it does |
+|---|---|
+| `?sslmode=disable` | Never TLS |
+| `?sslmode=require` | Always TLS, whoever answers |
+| `?sslmode=verify-full&sslrootcert=/etc/renar-tls/ca.crt` | Always TLS, and only with a server that has a trusted certificate for that name; the file is the certificate of the authority that signed it. Use it over a network you don't control |
+
+**When the connection fails and the message names `?sslmode=`:** the database offers TLS that can't be used, such as
+with an old certificate (X.509 version 1), or its `pg_hba.conf` lets the server in only with TLS (`hostssl`) or only
+without (`hostnossl`). Unlike `psql`, the server doesn't try the other way by itself. Say which one with `sslmode`.
+
+**Files named in the address** (`sslrootcert`, `sslcert`, `sslkey`) are read by the server, which is the account `renar`,
+and by PostgreSQL's programs, which are `renar-postgres`: both must be able to read them, or updates are refused. They
+can't be in `/etc/renar` or a home folder, which are closed to them, and PostgreSQL's programs take a private key only
+when root owns it and nobody but its group can read it. Once step 5 has made the accounts:
+
+```sh
+sudo install -d -m 0755 /etc/renar-tls
+sudo install -m 0644 ca.crt client.crt /etc/renar-tls/
+sudo install -o root -g renar-postgres -m 0640 client.key /etc/renar-tls/
+sudo usermod -aG renar-postgres renar
+sudo systemctl restart renar-server
+```
 
 ### Updating the Rust server
 

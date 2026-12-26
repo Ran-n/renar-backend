@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 02:13:44.036805
++ Revised: 	2026/12/26 03:14:40.617527
 -->
 
 # Design decisions
@@ -5439,4 +5439,11 @@ as a service, and a password given to a service can be read by every account of 
 
 **Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
 says the version, which is what shows that the new program answers and not the old one. A server that answers it has
+**Why no TLS to a database on the same computer, unless the address says so:** sqlx, which the server speaks with,
+tries TLS first when no `sslmode` is named, as `psql` does. But when the handshake fails, such as with an X.509 v1
+certificate, or a `hostnossl` rule refuses it, `psql` tries again without TLS and sqlx gives up. The Python server got
+in there, and nothing is gained by encrypting what never leaves the computer. To another computer, giving up is right:
+going on in plain text should be somebody's decision, so the error names `?sslmode=`. Where the connection really goes
+counts (`hostaddr` before the host), and `PGSSLMODE` counts as naming a mode, because PostgreSQL's programs read it too.
+
 read its settings and found its database at the right revision, or it wouldn't have started.

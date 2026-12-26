@@ -469,6 +469,8 @@ changing it:
 - `PostgreSQL`'s programs run as the account `renar-postgres`, which can't open the updater's files: it gets them open,
   as standard input and output (`postgres.rs`). A new use of one of them goes through `Postgres::program`, never through
   a `Command` of its own.
+- When the server speaks TLS with the database is decided in `platform/database/src/address.rs` alone. The programs get
+  the outcome as `sslmode=` in their address, so they never decide for themselves.
 - Its tests run `pg_dump`, `pg_restore` and `psql` from the `PATH`, which have to be as new as the database, and new
   enough for `\restrict`. They run them as themselves; only the job on GitHub changes the account.
 - A real update under systemd runs in the job `update` of `.github/workflows/rust-server.yml`, with

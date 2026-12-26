@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/26 00:27:26.173235
++ Revised: 	2026/12/26 03:14:42.834504
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -10,6 +10,7 @@
 //! this crate as it is, because its text can quote a row: see [`Failure`].
 
 mod accounts;
+mod address;
 mod authenticator_setup;
 mod authenticators;
 mod bans;
@@ -36,11 +37,12 @@ mod usage;
 mod widgets;
 
 pub use accounts::Account;
+pub use address::ConnectError;
 pub use authenticator_setup::Setup;
 pub use authenticators::Authenticator;
 pub use bans::Strike;
 pub use confirmation::{MailedCode, NewCode};
-pub use connect::{ConnectError, Database, Work};
+pub use connect::{Database, Work};
 pub use failure::{Failure, Kind};
 pub use invites::{Invite, NewInvite};
 pub use library::{Entry, EntrySheet, Moment, NewEntry, Origin, Scope, WatchPlace};

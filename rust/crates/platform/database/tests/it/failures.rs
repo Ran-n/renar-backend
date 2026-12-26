@@ -1,11 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.984282
-+ Revised: 	2026/12/25 20:36:58.435088
++ Revised: 	2026/12/26 03:14:43.005462
 */
 
 use renar_platform_database::{Database, Failure, Kind};
 use renar_platform_settings::Secret;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 use crate::{LIMITS, done, made};
 
@@ -91,4 +93,27 @@ async fn no_database_is_an_error_without_the_address() {
     assert!(!format!("{failure:?}").contains("hidden"));
     let refused = Database::new(&Secret::new("sqlite:///hidden".into()), LIMITS);
     assert!(refused.is_err_and(|error| !error.to_string().contains("hidden")));
+}
+
+/// A server that says yes to TLS and then can't do it, as with a certificate this one can't read.
+#[tokio::test]
+async fn a_failed_handshake_names_the_setting_that_turns_tls_off() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("its address").port();
+    let serving = tokio::spawn(async move {
+        let (mut caller, _) = listener.accept().await.expect("a caller");
+        caller.read_exact(&mut [0; 8]).await.expect("a request");
+        let answer = b"Snothing that TLS would say";
+        caller.write_all(answer).await.expect("an answer");
+        // Until the caller is gone: closing first could take the answer away from it.
+        drop(caller.read_to_end(&mut Vec::new()).await);
+    });
+    let address = format!("postgresql://ana@127.0.0.1:{port}/hidden?sslmode=prefer");
+    let database = Database::new(&Secret::new(address), LIMITS).expect("an address");
+    let failure = database.banned_ips().await.expect_err("no handshake");
+    let told = failure.to_string();
+    assert!(told.contains("?sslmode="), "{told}");
+    assert!(!told.contains("hidden"), "{told}");
+    drop(database);
+    serving.await.expect("it was asked");
 }

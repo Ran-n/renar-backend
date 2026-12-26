@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:53.986186
-#+ Revised: 	2026/12/25 16:38:27.332290
+#+ Revised: 	2026/12/26 03:14:42.320980
 # ------------------------------------------------------------------------------
 
 [package]
@@ -24,6 +24,7 @@ serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+url.workspace = true
 
 [dev-dependencies]
 renar-test-database.workspace = true

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/25 14:42:39.496021
++ Revised: 	2026/12/26 03:14:42.491773
 */
 
 //! Connections, and the transactions requests work in.
@@ -10,19 +10,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use renar_platform_settings::{DatabaseLimits, Secret};
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{ConnectOptions, PgPool, Postgres, Transaction};
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{PgPool, Postgres, Transaction};
 
+use crate::address::{ConnectError, options, sslmode};
 use crate::{Failure, Kind, Result};
 
 const MAX_CONNECTIONS: u32 = 15;
 /// How long a request waits for a connection, a new one or another request's.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
-
-/// The address isn't one of a Postgres database. It holds a password, so it isn't shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("DATABASE_URL isn't the address of a Postgres database")]
-pub struct ConnectError;
 
 /// A transaction. Dropping it without [`Work::commit`] undoes it.
 pub struct Work(pub(crate) Transaction<'static, Postgres>);
@@ -45,18 +41,6 @@ pub struct Database {
     limits: DatabaseLimits,
     /// Connections opened before this moment are closed instead of used again.
     stale_before: Arc<Mutex<Option<Instant>>>,
-}
-
-fn options(address: &Secret) -> std::result::Result<PgConnectOptions, ConnectError> {
-    // SQLAlchemy names its driver in the scheme: postgresql+psycopg://
-    let (scheme, rest) = address.expose().split_once("://").ok_or(ConnectError)?;
-    if !matches!(scheme.split('+').next(), Some("postgresql" | "postgres")) {
-        return Err(ConnectError);
-    }
-    let options: PgConnectOptions = format!("{scheme}://{rest}")
-        .parse()
-        .map_err(|_| ConnectError)?;
-    Ok(options.disable_statement_logging())
 }
 
 fn is_stale(stale_before: &Mutex<Option<Instant>>, age: Duration) -> bool {
@@ -91,6 +75,12 @@ impl Database {
             limits,
             stale_before,
         })
+    }
+
+    /// When it is spoken to with TLS, as `PostgreSQL`'s own programs call it (`sslmode`).
+    #[must_use]
+    pub fn sslmode(&self) -> &'static str {
+        sslmode(&self.pool.connect_options())
     }
 
     /// Opens a transaction for a request, whose statements and pauses have time limits, so a bug

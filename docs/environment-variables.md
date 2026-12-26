@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/26 01:58:43.905736
++ Revised: 	2026/12/26 03:14:40.716902
 -->
 
 # Environment variables
@@ -18,7 +18,7 @@ into that file, so `.env` only needs to override what you care about;
 | Variable | Default | What it does |
 |---|---|---|
 | `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a random value of at least 32 characters in every environment: the server refuses to start with the built-in default, the `.env.example` placeholder or anything shorter, since tokens signed with a known key can be forged (it listens on every interface, dev included). `deploy-prod` checks prod's key the same way before it deploys, reading only its length and kind, never the key. |
-| `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. |
+| `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. The Rust server uses no TLS with a database on the same computer, and `prefer` with any other, unless `?sslmode=` here or `PGSSLMODE` names a mode: [TLS with the database](user-guide.md#tls-with-the-database). |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `DB_STATEMENT_TIMEOUT_S` | `30` (at least 1) | Longest a request handler's database statement may run; Postgres cancels it after that and the request answers 503 "The server is busy, please try again" (logged at ERROR). Background jobs (imports, exports, the account purge and the other periodic tasks) have no limit. |
 | `DB_IDLE_TRANSACTION_TIMEOUT_S` | `600` (10 minutes; at least 1) | Longest a request handler's transaction may sit idle (open, no statement running); Postgres then ends it, so a transaction a bug left open can't hold a connection and its locks. Higher than the slowest chain of TMDB calls a request makes between two statements. |

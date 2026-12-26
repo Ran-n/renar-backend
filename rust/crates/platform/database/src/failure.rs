@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.442386
-+ Revised: 	2026/12/25 16:38:27.469078
++ Revised: 	2026/12/26 03:15:00.233301
 */
 
 //! Errors of the database, told apart by what a client is answered and safe to log.
@@ -10,6 +10,9 @@ use std::fmt;
 
 /// The most of the database's own message that is logged, in characters.
 const SHOWN_CHARS: usize = 200;
+/// What to do about a connection that TLS, or the lack of it, kept from being made.
+const ABOUT_TLS: &str = "; `?sslmode=` in DATABASE_URL says whether to use TLS, such as \
+    `?sslmode=disable` or `?sslmode=require`";
 const STALE_PLAN: &str = "cached plan must not change result type";
 
 /// What went wrong, as far as an answer depends on it.
@@ -39,6 +42,8 @@ pub struct Failure {
     duplicate_of: Option<String>,
     /// Whether a rule between rows refused it.
     is_conflict: bool,
+    /// Whether somebody else held a lock for longer than it waits.
+    is_lock_timeout: bool,
 }
 
 impl Failure {
@@ -57,6 +62,12 @@ impl Failure {
         self.is_conflict
     }
 
+    /// Whether it failed because somebody else held a lock for longer than it waits.
+    #[must_use]
+    pub const fn is_lock_timeout(&self) -> bool {
+        self.is_lock_timeout
+    }
+
     /// Something was taken by other requests each time it was looked for.
     pub(crate) fn lost_race() -> Self {
         Self {
@@ -64,6 +75,7 @@ impl Failure {
             summary: "other requests made and removed the same row meanwhile".to_owned(),
             duplicate_of: None,
             is_conflict: false,
+            is_lock_timeout: false,
         }
     }
 
@@ -132,16 +144,64 @@ fn read(error: &sqlx::Error) -> (Kind, String, String) {
     }
 }
 
+/// Whether the server and the database didn't agree on TLS: the handshake failed, or the rules of
+/// `pg_hba.conf`, which can ask for TLS or forbid it, let nobody in this way.
+fn is_about_tls(error: &sqlx::Error, code: &str, message: &str) -> bool {
+    match error {
+        sqlx::Error::Tls(_) => true,
+        // What a handshake that fails comes as.
+        sqlx::Error::Io(lost) => lost.kind() == std::io::ErrorKind::InvalidData,
+        _ => code == "28000" && message.contains("pg_hba.conf"),
+    }
+}
+
 impl From<sqlx::Error> for Failure {
     fn from(error: sqlx::Error) -> Self {
         let (kind, code, message) = read(&error);
+        let hint = if is_about_tls(&error, &code, &message) {
+            ABOUT_TLS
+        } else {
+            ""
+        };
         let first = message.lines().next().unwrap_or_default();
         let first: String = first.chars().take(SHOWN_CHARS).collect();
         Self {
             kind,
             is_conflict: code.starts_with("23"),
-            summary: format!("sqlstate {code}: {first}"),
+            is_lock_timeout: code == "55P03",
+            summary: format!("sqlstate {code}: {first}{hint}"),
             duplicate_of: duplicate_of(&error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_about_tls_is_told_from_other_refusals() {
+        // Only its kind matters here: that it is neither of the connection nor of the handshake.
+        let refused = sqlx::Error::RowNotFound;
+        let rule =
+            "pg_hba.conf rejects connection for host \"192.0.2.1\", user \"a\", SSL encryption";
+        assert!(is_about_tls(&refused, "28000", rule));
+        assert!(!is_about_tls(
+            &refused,
+            "28000",
+            "role \"a\" does not exist"
+        ));
+        assert!(!is_about_tls(&refused, "28P01", "password failed"));
+        let lost = |kind| sqlx::Error::Io(std::io::Error::from(kind));
+        assert!(is_about_tls(
+            &lost(std::io::ErrorKind::InvalidData),
+            "none",
+            ""
+        ));
+        assert!(!is_about_tls(
+            &lost(std::io::ErrorKind::ConnectionReset),
+            "none",
+            ""
+        ));
     }
 }
