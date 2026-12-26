@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 01:26:02.374418
-+ Revised: 	2026/12/26 03:16:38.293336
++ Revised: 	2026/12/26 20:20:29.929591
 */
 
 //! What one account has on a title that others may use too.
@@ -45,6 +45,12 @@ const MOVED: [&str; 4] = [
         UPDATE comments SET title_id = $2 WHERE title_id = $1
             AND id NOT IN (SELECT root FROM thread WHERE user_id IS DISTINCT FROM $3)",
 ];
+/// The totals that the moved grades left at nobody's: they would keep the title from the clean-up of
+/// the leftovers. One that somebody writes to at this moment stays, and isn't waited for: they may
+/// be waiting for what this holds.
+const NOBODYS: &str = "DELETE FROM episode_rating_aggregates WHERE id IN (
+    SELECT id FROM episode_rating_aggregates WHERE title_id = $1 AND rating_count = 0
+    FOR UPDATE SKIP LOCKED)";
 
 impl Work {
     /// Whether anyone but this account has an entry, a review, a list with it or a comment on a
@@ -125,6 +131,8 @@ impl Work {
             let run = sqlx::query(sql).bind(from.id).bind(to).bind(user);
             run.execute(&mut *self.0).await?;
         }
+        let nobodys = sqlx::query(NOBODYS).bind(from.id);
+        nobodys.execute(&mut *self.0).await?;
         tracing::info!(
             "what user_id={user} has on title {} moved to title {to}",
             from.id

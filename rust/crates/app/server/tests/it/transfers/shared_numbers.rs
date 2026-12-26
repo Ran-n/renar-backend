@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 02:50:52.717056
-+ Revised: 	2026/12/26 03:16:38.456717
++ Revised: 	2026/12/26 20:20:29.612161
 */
 
 //! What the numbers in a file may do to titles, which are everybody's, and what they must do for
@@ -76,7 +76,8 @@ async fn a_file_joins_no_title_of_its_owners_to_one_that_others_use() {
     assert_eq!(schema.lines(SEEN).await, seen);
     assert!(schema.lines(REDIRECTS).await.is_empty());
     let grades = "SELECT concat_ws(' ', title_id, rating_sum, rating_count)
-        FROM episode_rating_aggregates WHERE rating_count > 0";
+        FROM episode_rating_aggregates";
+    // Totals of nobody's grades would keep the title given up for ever.
     assert_eq!(schema.lines(grades).await, ["2 80 1"]);
     schema.remove().await;
 }

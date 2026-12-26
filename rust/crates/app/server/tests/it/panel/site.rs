@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.351296
-+ Revised: 	2026/12/26 01:26:07.330013
++ Revised: 	2026/12/26 20:20:29.543860
 */
 
 //! What an admin sets for the whole site.
@@ -48,6 +48,19 @@ pub async fn form(browser: &Browser<'_>, more: &str) -> String {
 async fn save(browser: &Browser<'_>, more: &str) -> Answer {
     let form = form(browser, more).await;
     browser.post("/admin/settings", &form).await
+}
+
+/// The page of a save that was refused, which says why above the settings.
+fn page_refused(answer: &Answer, status: u16, why: &str) -> String {
+    let page = text(answer);
+    assert_eq!(answer.status, status, "{page}");
+    assert_eq!(header(answer, "content-type"), "text/html; charset=utf-8");
+    let why = why.replace('\'', "&#x27;");
+    let banner = format!(
+        r#"<div class="flash-banner refused" role="alert">&#x26A0; Nothing was saved. {why}</div>"#
+    );
+    assert!(page.contains(&banner), "{why}");
+    page
 }
 
 /// One column of the settings, as text.
@@ -136,13 +149,52 @@ async fn a_host_or_an_address_that_is_none_changes_nothing() {
             "Exempt IPs: 'x' isn't an IP address",
         ),
     ] {
-        refused(&save(&browser, more).await, 422, why);
+        page_refused(&save(&browser, more).await, 422, why);
     }
     assert_eq!(stored(&server, "site_settings").await, before);
     server.stop().await.remove().await;
 }
 
-const STALE: &str = "The settings changed after this page was loaded. Reload it to see them, then make your change again.";
+/// What was typed is still in the page, to be mended and sent again; what is said to be stored is
+/// what is.
+#[tokio::test]
+async fn what_was_typed_outlives_a_refusal() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let on = "&registration_open=1&email_confirmation_enabled=1";
+    went_to(&save(&browser, on).await, SAVED);
+    let usual = text(&browser.get("/admin/settings").await);
+    assert!(!usual.contains("data-confirming"));
+    let typed = "&invite_only=1&ban_minutes=77&strike_ban_threshold=2&email_sender_name=%22Me%22\
+        &exempt_ips=192.0.2.1%2C+%3Cx%3E";
+    let why = "Exempt IPs: '&lt;x&gt;' isn't an IP address";
+    let page = page_refused(&save(&browser, typed).await, 422, why);
+    for part in [
+        r#"name="ban_minutes" value="77""#,
+        r#"name="strike_ban_threshold" value="2" min="3""#,
+        r#"value="&quot;Me&quot;""#,
+        r#"name="exempt_ips" value="192.0.2.1, &lt;x&gt;""#,
+        r#"data-value="&lt;x&gt;""#,
+        // The boxes are as they were left, above them stands what is stored.
+        r#"id="invite_only" value="1" aria-describedby="invite_only_desc" checked"#,
+        r#"id="registration_open" value="1" aria-describedby="registration_open_desc" >"#,
+        r#"Registration</span>
+        <span class="status-chip-value">Open"#,
+        // Off confirms everybody for good, so it is asked again.
+        "data-confirming",
+    ] {
+        assert!(page.contains(part), "{part}");
+    }
+    // Sent again as it is but for the wrong entries, it is saved.
+    let loaded = page.split(r#"name="loaded" value=""#).nth(1);
+    let loaded = loaded.and_then(|rest| rest.split('"').next());
+    let loaded = loaded.expect("the fingerprint");
+    let mended = format!("{}&{SENDER}&loaded={loaded}", NUMBERS.join("&"));
+    went_to(&browser.post("/admin/settings", &mended).await, SAVED);
+    server.stop().await.remove().await;
+}
+
+const STALE: &str = "The settings changed after you opened the page. It now shows the current ones: make your change again.";
 
 /// The form sends every setting, so one from before another admin's change would undo it.
 #[tokio::test]
@@ -151,14 +203,19 @@ async fn a_page_from_before_another_change_undoes_nothing() {
     let browser = Browser::admin(&server).await;
     let old = form(&browser, "&exempt_ips=192.0.2.9").await;
     went_to(&save(&browser, "&exempt_ips=192.0.2.1").await, SAVED);
-    refused(&browser.post("/admin/settings", &old).await, 409, STALE);
+    // Not what was typed: sent again with the rest of it, that would undo the other change.
+    let page = page_refused(&browser.post("/admin/settings", &old).await, 409, STALE);
+    assert!(page.contains(r#"name="exempt_ips" value="192.0.2.1""#));
+    let unusable = old.replace("192.0.2.9", "x");
+    let page = browser.post("/admin/settings", &unusable).await;
+    page_refused(&page, 409, STALE);
     // The same page sent twice did what it says already.
     let twice = form(&browser, "&exempt_ips=192.0.2.2").await;
     for _ in 0..2 {
         went_to(&browser.post("/admin/settings", &twice).await, SAVED);
     }
     let unsaid = old.replace("&loaded=", "&other=");
-    refused(&browser.post("/admin/settings", &unsaid).await, 409, STALE);
+    page_refused(&browser.post("/admin/settings", &unsaid).await, 409, STALE);
     let kept = r#"["192.0.2.2"]"#;
     assert_eq!(stored(&server, "exempt_ips").await, kept);
     // What another page changes isn't in this form, so it is no reason to refuse.
@@ -203,11 +260,11 @@ async fn no_limit_can_be_so_low_that_it_shuts_everybody_out() {
         let (name, value) = low.split_once('=').expect("a name and a value");
         let least = value.parse::<i32>().expect("a number") + 1;
         let why = format!("{name}: the lowest value is {least}");
-        refused(&save(&browser, &format!("&{low}")).await, 422, &why);
+        page_refused(&save(&browser, &format!("&{low}")).await, 422, &why);
     }
     let why = "flood_ban_per_minute (600) must be above rate_limit_per_minute (600)";
     let equal = "&rate_limit_per_minute=600&flood_ban_per_minute=600";
-    refused(&save(&browser, equal).await, 422, why);
+    page_refused(&save(&browser, equal).await, 422, why);
     assert_eq!(stored(&server, "site_settings").await, before);
     server.stop().await.remove().await;
 }

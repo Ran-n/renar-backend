@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/26 00:47:27.713423
++ Revised: 	2026/12/26 20:47:23.586162
 -->
 
 # Development guide
@@ -195,18 +195,20 @@ keepassxc-cli show -s -a Password <db> "renar-backend release signing" | uv run 
 **The Rust server's program** goes in the same release, once it is ready to serve, with its `.b3` and its
 `.minisig`. Build it on the maintainer's PC and never sign one that a forge's machine built: servers run it as root
 when they update ([why](design-decisions.md#the-rust-server-is-updated-by-a-program-apart-from-it-decided-2026-12-26)).
-[cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild) with [zig](https://ziglang.org/download/) links it for
-glibc 2.31, so it also runs on older systems:
+On Windows, `scripts/build_linux.sh` builds a commit inside a WSL distribution with glibc 2.31, so it also runs on older
+systems, and refuses a program that needs a newer one:
 
 ```bash
-cd rust
-cargo zigbuild --release --locked --target x86_64-unknown-linux-gnu.2.31 --bin renar-server
-cd ..
-cp rust/target/x86_64-unknown-linux-gnu/release/renar-server dist/renar-server-<version>-linux-x86_64
-(cd dist && b3sum renar-server-<version>-linux-x86_64 > renar-server-<version>-linux-x86_64.b3)
+scripts/build_linux.sh v<version>      # HEAD without one; only what is committed is built
 gpg --batch -q -d ~/.release-keys/renar-backend-release-signing.key.gpg | uv run renar-backend-sign sign - dist/renar-server-<version>-linux-x86_64
 uv run renar-backend-sign verify dist/renar-server-<version>-linux-x86_64
 ```
+
+It fetches the crates on Windows, builds without a network in a new folder in WSL that it deletes again, and leaves
+the program and its `.b3` in `dist/`. Once, prepare the distribution (`Ubuntu-20.04`, or the one in
+`LINUX_BUILD_DISTRO`): `gcc` and `binutils`, and in `~/rust195` (or the folder in `LINUX_BUILD_RUST`) the `rustc`,
+`cargo` and `rust-std` of the Rust version that `rust/Cargo.toml` names. They are archives at
+<https://static.rust-lang.org/dist/>, each installed with `./install.sh --prefix=$HOME/rust195 --disable-ldconfig`.
 
 A release without the three files shows as "Blocked" on Rust servers, and installs nothing.
 

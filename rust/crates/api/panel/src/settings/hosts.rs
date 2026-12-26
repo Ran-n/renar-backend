@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.501919
-+ Revised: 	2026/12/25 20:06:20.162603
++ Revised: 	2026/12/26 20:20:29.407773
 */
 
 //! The two settings that are lists, typed as one text with commas.
@@ -13,7 +13,7 @@ use renar_api_statistics::canonical_address;
 use renar_model_auth::strip;
 
 /// The entries of a text with commas.
-fn entries(typed: &str) -> impl Iterator<Item = &str> {
+pub fn entries(typed: &str) -> impl Iterator<Item = &str> {
     typed
         .split(',')
         .map(strip)

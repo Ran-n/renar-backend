@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.384712
-+ Revised: 	2026/12/26 01:26:05.841005
++ Revised: 	2026/12/26 20:20:29.343751
 */
 
 //! `/admin/settings`: who may sign up, the guard's limits, the e-mail and the accounts' terms,
@@ -20,30 +20,28 @@ use renar_platform_database::panel::StoredSettings;
 use serde_json::Value;
 
 use crate::acting::Acting;
-use crate::html::{Frame, show_ok};
+use crate::html::{Frame, show, show_ok};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
 use about::About;
 use checks::{check_limits, fingerprint};
 use fields::{NAMES, Submitted, bounds, checked};
-use hosts::{checked_addresses, checked_hosts};
+use hosts::{checked_addresses, checked_hosts, entries};
 
 pub use hosts::quoted;
 
 const HOSTS: &str = "turnstile_dev_hostnames";
 const ADDRESSES: &str = "exempt_ips";
-const STALE: ApiError = ApiError::Refused(
-    StatusCode::CONFLICT,
-    "The settings changed after this page was loaded. Reload it to see them, then make your change again.",
-);
+const STALE: &str = "The settings changed after you opened the page. It now shows the current ones: make your change again.";
 const CONFIRMATION: &str = "email_confirmation_enabled";
 
 pub fn routes() -> [Route; 2] {
     [page("/admin/settings", read), form("/admin/settings", save)]
 }
 
-/// The stored settings, as the page shows them.
+/// The settings, as the page shows them.
+#[derive(Clone)]
 struct Stored(StoredSettings);
 
 /// A number that the form asks for.
@@ -59,17 +57,21 @@ impl Stored {
         self.0.get(name).and_then(Value::as_bool).unwrap_or(false)
     }
 
-    fn number(&self, name: &'static str) -> NumberField {
-        let (least, most) = bounds(name);
-        let value = self.0.get(name).and_then(Value::as_i64).unwrap_or(least);
-        // A browser sends no form with a number below its least, however old that number is.
-        let least = least.min(value);
-        NumberField {
-            name,
-            value,
-            least,
-            most,
+    fn number(&self, name: &str) -> Option<i64> {
+        self.0.get(name).and_then(Value::as_i64)
+    }
+
+    /// These with what somebody typed in their place. A list is typed as one text.
+    fn with(&self, typed: Vec<(&'static str, Value)>) -> Self {
+        let mut shown = self.0.clone();
+        for (name, value) in typed {
+            let value = match value.as_str() {
+                Some(text) if [HOSTS, ADDRESSES].contains(&name) => entries(text).collect(),
+                _ => value,
+            };
+            shown.insert(name.to_owned(), value);
         }
+        Self(shown)
     }
 
     fn text(&self, name: &str) -> &str {
@@ -90,13 +92,54 @@ fn listed<'a>(settings: &'a StoredSettings, name: &str) -> impl Iterator<Item = 
 #[template(path = "site/settings.html")]
 struct SettingsPage<'a> {
     frame: Frame<'a>,
+    /// What is stored.
     site: Stored,
-    /// The [`fingerprint`] of what is shown.
+    /// What the form has: the same, or what was typed when that was refused.
+    shown: Stored,
+    /// The [`fingerprint`] of what is stored.
     loaded: String,
     is_saved: bool,
+    /// Why nothing was saved.
+    refusal: Option<String>,
     has_turnstile_keys: bool,
     has_mail_key: bool,
     about: About,
+}
+
+impl<'a> SettingsPage<'a> {
+    fn of(visit: &'a Visit, stored: StoredSettings) -> Self {
+        let settings = &visit.app.settings;
+        let keys = &settings.turnstile;
+        let loaded = fingerprint(&stored);
+        let site = Stored(stored);
+        Self {
+            frame: Frame {
+                root: visit.root(),
+                title: "Site Settings",
+                icon: "&#x2699;",
+            },
+            shown: site.clone(),
+            site,
+            loaded,
+            is_saved: false,
+            refusal: None,
+            has_turnstile_keys: !keys.site_key.is_empty() && !keys.secret_key.expose().is_empty(),
+            has_mail_key: !settings.brevo_api_key.expose().is_empty(),
+            about: About::of(visit.app.version),
+        }
+    }
+
+    fn number(&self, name: &'static str) -> NumberField {
+        let (least, most) = bounds(name);
+        // A browser sends no form with a number below its least, however old that number is.
+        let least = self.site.number(name).unwrap_or(least).min(least);
+        NumberField {
+            name,
+            value: self.shown.number(name).unwrap_or(least),
+            least,
+            most,
+        }
+    }
 }
 
 /// The stored settings, held. A database without them gets them first.
@@ -119,22 +162,11 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
     let mut query = visit.call.query();
     let is_saved = query.or("saved", &Flag, false);
     query.finish()?;
-    let settings = &visit.app.settings;
     let (work, stored) = hold(&visit.app).await?;
     drop(work);
-    let keys = &settings.turnstile;
     show_ok(&SettingsPage {
-        frame: Frame {
-            root: visit.root(),
-            title: "Site Settings",
-            icon: "&#x2699;",
-        },
-        loaded: fingerprint(&stored),
-        site: Stored(stored),
         is_saved,
-        has_turnstile_keys: !keys.site_key.is_empty() && !keys.secret_key.expose().is_empty(),
-        has_mail_key: !settings.brevo_api_key.expose().is_empty(),
-        about: About::of(visit.app.version),
+        ..SettingsPage::of(&visit, stored)
     })
 }
 
@@ -167,14 +199,31 @@ async fn save(mut visit: Visit, admin: Admin) -> Shown {
     let loaded = form.or("loaded", &Text::any(), String::new());
     let submitted = Submitted::read(&mut form);
     Fields::finish(form)?;
-    let held = hold(&visit.app).await?;
+    let (work, stored) = hold(&visit.app).await?;
     // Compared while they are held, so of two pages saved at once one counts. The same page sent
     // twice changes nothing the second time.
-    if fingerprint(&held.1) != loaded && !changes(submitted.0.clone(), &held.1)?.is_empty() {
-        return Err(STALE.into());
+    let is_new = || !changes(submitted.0.clone(), &stored).is_ok_and(|changed| changed.is_empty());
+    if fingerprint(&stored) != loaded && is_new() {
+        drop(work);
+        // Without what was typed: sent again, the rest of it would undo the other change.
+        let page = SettingsPage {
+            refusal: Some(STALE.to_owned()),
+            ..SettingsPage::of(&visit, stored)
+        };
+        return show(StatusCode::CONFLICT, &page);
     }
-    visit.acting(&admin).store(held, submitted.0).await?;
-    Ok(visit.go_to("/settings?saved=1"))
+    let held = (work, stored.clone());
+    let saved = visit.acting(&admin).store(held, submitted.0.clone()).await;
+    let Err(Stop::Error(ApiError::Explained(status, why))) = saved else {
+        return saved.map(|()| visit.go_to("/settings?saved=1"));
+    };
+    let page = SettingsPage::of(&visit, stored);
+    let page = SettingsPage {
+        shown: page.site.with(submitted.0),
+        refusal: Some(why),
+        ..page
+    };
+    show(status, &page)
 }
 
 impl Acting<'_> {

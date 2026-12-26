@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:01.995686
-+ Revised: 	2026/12/25 20:06:22.480363
++ Revised: 	2026/12/26 20:20:29.669552
 */
 
 //! Invite codes.
@@ -118,6 +118,31 @@ async fn a_code_is_stopped_restored_and_renewed() {
     let kept = "SELECT concat_ws(' ', uses, revoked, expires_at IS NULL) FROM invite_codes";
     bench.has(kept, &["0 f t"]).await;
     bench.end().await;
+}
+
+/// About one in 64 codes made before began with a dash, and one in 4096 with two.
+#[tokio::test]
+async fn an_old_code_that_begins_with_a_dash_is_no_option() {
+    for code in ["-Ab_9-xYz01234", "--b_9-xYz01234"] {
+        let bench = Bench::new(nobody(), &ONE.replace("opensesame", code)).await;
+        for (line, now) in [
+            ("invite-revoke CODE", "revoked  uses 3/3"),
+            ("invite-restore CODE", "active  uses 3/3"),
+            ("invite-reset-uses CODE", "active  uses 0/3"),
+            ("invite-reset-uses -- CODE", "active  uses 0/3"),
+        ] {
+            let expected = format!("{code}  id 1  {now}  expires 2020-01-02 03:04 UTC");
+            let said = run(&bench, &line.replace("CODE", code)).await;
+            assert_eq!(said, done!(&expected), "{line}");
+        }
+        let renew = format!("invite-restore-expiry {code} --expires 2031-05-06");
+        let expected = format!("{code}  id 1  active  uses 0/3  expires 2031-05-06 00:00 UTC");
+        assert_eq!(run(&bench, &renew).await, done!(&expected));
+        misused(&bench, &["invite-revoke --yes", "invite-delete --sure"]).await;
+        let said = run(&bench, &format!("invite-delete {code} --yes")).await;
+        assert_eq!(said, done!("Deleted invite code id 1."));
+        bench.end().await;
+    }
 }
 
 #[tokio::test]

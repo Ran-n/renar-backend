@@ -71,10 +71,11 @@
     }
 
     // Turning e-mail confirmation off confirms every account at once and
-    // can't be undone: ask first.
+    // can't be undone: ask first. A refused save shows the box as it was
+    // left, so the page says that this is still to be asked.
     var confirmationToggle = document.getElementById('email_confirmation_enabled');
     document.getElementById('settings-form').addEventListener('submit', function (e) {
-      if (confirmationToggle.defaultChecked && !confirmationToggle.checked
+      if ((confirmationToggle.defaultChecked || this.dataset.confirming) && !confirmationToggle.checked
           && !confirm('Turn e-mail confirmation off? Every unconfirmed account becomes confirmed now, for good.')) {
         e.preventDefault();
       }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.209537
-+ Revised: 	2026/12/25 20:06:18.333091
++ Revised: 	2026/12/26 20:20:29.263008
 */
 
 //! `/admin/invites`: the codes that let someone sign up while the site is by invitation only.
@@ -151,6 +151,17 @@ async fn create(mut visit: Visit, admin: Admin) -> Shown {
     Ok(visit.go_to(&format!("/invites?shown={token}")))
 }
 
+/// A new code. It never begins with a dash, which a command would read as an option, nor with the
+/// other sign. Twelve random bytes, so that this leaves it no easier to guess.
+fn new_code() -> String {
+    loop {
+        let code = random_token::<12>();
+        if !code.starts_with(['-', '_']) {
+            return code;
+        }
+    }
+}
+
 impl Acting<'_> {
     /// Makes a code to sign up with, for so many uses and until then; nothing means for ever.
     ///
@@ -162,7 +173,7 @@ impl Acting<'_> {
         max_uses: Option<i32>,
         expires_at: Option<DateTime<Utc>>,
     ) -> Result<String, Stop> {
-        let (code, who) = (random_token::<10>(), self.who);
+        let (code, who) = (new_code(), self.who);
         let new = NewInvite {
             code: &code,
             admin: who,
@@ -240,6 +251,15 @@ async fn delete(mut visit: Visit, admin: Admin) -> Shown {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_code_begins_with_a_letter_or_a_digit() {
+        for _ in 0..5000 {
+            let code = new_code();
+            assert!(code.starts_with(|first: char| first.is_ascii_alphanumeric()));
+            assert_eq!(code.len(), 16);
+        }
+    }
 
     #[test]
     fn the_uses_are_a_number_from_one_or_nothing() {

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 20:08:05.667726
++ Revised: 	2026/12/26 20:53:00.038498
 -->
 
 # Changelog
@@ -85,6 +85,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - GitHub's update of the Rust server also meets a database with TLS and a password, a server on another port, an old `pg_restore` and an impostor on the server's port
 - What the Rust server's updater makes can't be opened by other accounts at any moment, also in a folder whose default ACL opens new files to everyone
 - A test shows on Linux that a file the Rust server's updater makes takes the place of any other and is only its owner's
+- `scripts/build_linux.sh` builds the Rust server's program for a release from a commit, inside WSL and without a network there, writes its `.b3`, and refuses a program that needs a glibc newer than 2.31. It replaces the recipe with zig in the development guide
 
 ### Changed
 - `current_season_total_episodes` and `next_season_total_episodes` count the episodes that have aired, not every announced one, and never fewer than there are up to the one watched last or next
@@ -96,6 +97,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What the Rust server lists of an app release can be read by its other parts, not only sent
 - `docs/rust-server.md` says what of its owner's an import moves between two titles of one series, and what the Python server leaves
 - `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
+- The user guide no longer says how long an invite code is: the Python and the Rust server make codes of different lengths
 
 ### Fixed
 - Of two requests for an export at the same moment, the Rust server takes one
@@ -118,6 +120,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's test of the time an upload may take sends one that trickles, so the rule for silent uploads can't answer first
 - The Rust server's tests of what it logs no longer miss a line that another test reached first
 - A TV Time import on the Rust server no longer lists a series twice that was in the list under its TheTVDB number alone
+- A refused save of the site settings in the Rust server's panel shows the page again with the reason above it, as the Python one does, instead of a bare error. What was typed stays in the form, unless somebody else changed the settings meanwhile
+- An invite code made by the Rust server never begins with `-` or `_`, and is two characters longer, so it is harder to guess. `invite-revoke` and the other `invite-*` commands took an older code that begins with `-` for an option; now they accept it
+- The Rust server deletes the episode rating totals of nobody's grades when an import moves an account's things to another title, as the Python server does, so the title left behind can be cleaned up. A grade written at the same moment is kept
 
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
@@ -145,6 +150,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TV Time file can no longer join two titles for everybody on the Rust server: when another title has the number already, only its owner's things move there, and that title gets no episodes, number or redirect from the file
 - The Rust server no longer stores a TV Time file's TheTVDB number on a title it found by the file's name alone; the same file finds the title again by its name when TMDB doesn't answer
 - Whoever adds a title by its name while an import on the Rust server gives that title a number gets a title of that name, not the series the import made of it
+- The Rust server's daily search for unmatched titles looks for a series with a TheTVDB number only by that number and by the names TheTVDB has for it. It used the stored name too, which can come from anybody's import file, so a made-up file could get a series joined to a famous one for everybody
 
 ## [0.32.2] - 2026-12-26
 

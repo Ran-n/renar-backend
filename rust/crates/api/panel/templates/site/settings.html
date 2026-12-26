@@ -8,15 +8,15 @@
       </div>{% endmacro %}
 {% macro toggle(name, label, about) %}
         <div class="toggle-row">
-          <label class="switch"><input type="checkbox" aria-label="{{ label }}" name="{{ name }}" id="{{ name }}" value="1" aria-describedby="{{ name }}_desc" {% if self.site.is_on(name) %}checked{% endif %}><span class="switch-slider"></span></label>
+          <label class="switch"><input type="checkbox" aria-label="{{ label }}" name="{{ name }}" id="{{ name }}" value="1" aria-describedby="{{ name }}_desc" {% if self.shown.is_on(name) %}checked{% endif %}><span class="switch-slider"></span></label>
           <div class="toggle-copy">
             <span class="toggle-label">{{ label }}</span>
             <span class="toggle-desc" id="{{ name }}_desc">{{ about }}</span>
           </div>
         </div>{% endmacro %}
-{% macro number(name, label) %}{% let field = self.site.number(name) %}
+{% macro number(name, label) %}{% let field = self.number(name) %}
           <div class="settings-field"><label for="{{ field.name }}">{{ label }}</label><input type="number" id="{{ field.name }}" name="{{ field.name }}" value="{{ field.value }}" min="{{ field.least }}" max="{{ field.most }}" required></div>{% endmacro %}
-{% macro tags(name, label, hint) %}{% let entries = self.site.list(name) %}
+{% macro tags(name, label, hint) %}{% let entries = self.shown.list(name) %}
         <div class="settings-grid" style="margin-top:.9rem">
           <div class="settings-field" style="grid-column: 1 / -1">
             <label for="{{ name }}_input">{{ label }}</label>
@@ -29,6 +29,7 @@
         </div>{% endmacro %}
 {% macro no_mail_key() %}{% if !self.has_mail_key %}<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server's .env &mdash; no e-mail is sent (confirmation codes included; the log only says so, never the code). Set it in .env and restart to send real e-mails.</p>{% endif %}{% endmacro %}
 {% block body %}{% if is_saved %}<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>{% endif %}
+    {%- if let Some(why) = refusal %}<div class="flash-banner refused" role="alert">&#x26A0; Nothing was saved. {{ why }}</div>{% endif %}
     <div class="status-row">
       {%- if site.is_on("registration_open") %}{% call chip("Registration", "--green", "Open") %}{% endcall %}{% else %}{% call chip("Registration", "--red", "Closed") %}{% endcall %}{% endif %}
       {%- if site.is_on("invite_only") %}{% call chip("Invite only", "--accent", "On") %}{% endcall %}{% else %}{% call chip("Invite only", "--off", "Off") %}{% endcall %}{% endif %}
@@ -36,7 +37,7 @@
       {%- if site.is_on("email_confirmation_enabled") %}{% call chip("Email confirmation", "--green", "On") %}{% endcall %}{% else %}{% call chip("Email confirmation", "--off", "Off") %}{% endcall %}{% endif %}
     </div>
 
-    <form method="post" action="{{ frame.root }}/settings" id="settings-form">
+    <form method="post" action="{{ frame.root }}/settings" id="settings-form"{% if site.is_on("email_confirmation_enabled") && !shown.is_on("email_confirmation_enabled") %} data-confirming="1"{% endif %}>
       <input type="hidden" name="loaded" value="{{ loaded }}">
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F6AA;</span>Registration</div>
@@ -120,12 +121,12 @@
           <div class="settings-field">
             <label for="email_sender_name">Sender name</label>
             <input type="text" id="email_sender_name" name="email_sender_name"
-                   value="{{ site.text("email_sender_name") }}" maxlength="100" required>
+                   value="{{ shown.text("email_sender_name") }}" maxlength="100" required>
           </div>
           <div class="settings-field">
             <label for="email_sender_address">Sender address</label>
             <input type="email" id="email_sender_address" name="email_sender_address"
-                   value="{{ site.text("email_sender_address") }}" maxlength="200" required>
+                   value="{{ shown.text("email_sender_address") }}" maxlength="200" required>
           </div>
           {%- call number("confirmation_code_ttl_minutes", "Confirmation code lifetime (minutes)") %}{% endcall %}
           {%- call number("email_confirmation_grace_days", "Login grace period (days)") %}{% endcall %}
