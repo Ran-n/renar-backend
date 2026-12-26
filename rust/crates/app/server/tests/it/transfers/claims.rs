@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.239567
-+ Revised: 	2026/12/26 18:38:37.012021
++ Revised: 	2026/12/26 19:38:57.396372
 */
 
 //! One import at a time for each account, and what is refused before a file is read.
@@ -51,14 +51,22 @@ async fn an_account_has_one_import_at_a_time_and_another_account_its_own() {
     server.stop().await.remove().await;
 }
 
-/// The route itself ends an upload that never does. The clock stands still only once the body is
-/// awaited, so nothing else runs out of time.
+/// Moves the clock on at once.
+async fn later(time: Duration) {
+    tokio::time::pause();
+    tokio::time::advance(time).await;
+    tokio::time::resume();
+}
+
+/// The route itself ends an upload that never does. A byte comes every 20 seconds, because one that
+/// goes silent is ended sooner, for that.
 #[tokio::test]
-async fn an_upload_that_stops_halfway_is_let_go() {
+async fn an_upload_that_never_ends_is_let_go() {
     let server = server("").await;
     let file = renar(&json!({}));
-    let request = upload(PLAIN, &file, &[]);
-    let mut stuck = server.connect(&request[..request.len() - 40]).await;
+    let request = upload(PLAIN, &[b'x'; 4096], &[]);
+    let (sent, rest) = request.split_at(request.len() - 200);
+    let mut slow_one = server.connect(sent).await;
     let coming = folder(&server.schema).join("media").join("transfers");
     let begins = async {
         while !coming.exists() {
@@ -67,20 +75,24 @@ async fn an_upload_that_stops_halfway_is_let_go() {
     };
     let begun = tokio::time::timeout(LONGEST_IMPORT, begins).await;
     begun.expect("it begins");
-    tokio::time::pause();
-    tokio::time::advance(Duration::from_mins(31)).await;
-    tokio::time::resume();
+    // 29 minutes, and then the last one: what is sent after the answer would lose it
+    for byte in rest.chunks(1).take(88) {
+        slow_one.write_all(byte).await.expect("it is still taken");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        later(Duration::from_secs(20)).await;
+    }
+    later(Duration::from_secs(70)).await;
     // The answer is there before the connection ends: the server waits a little for the rest.
     let mut answer = Vec::new();
     let read_out = async {
         while !answer.ends_with(b"}") {
-            let read = tokio::io::AsyncReadExt::read_buf(&mut stuck, &mut answer).await;
+            let read = tokio::io::AsyncReadExt::read_buf(&mut slow_one, &mut answer).await;
             assert_ne!(read.expect("an answer"), 0, "it hung up");
         }
     };
     let ended = tokio::time::timeout(Duration::from_secs(20), read_out).await;
     ended.expect("it is let go");
-    drop(stuck);
+    drop(slow_one);
     let slow =
         json!({"detail": "The upload took too long. Please try again on a faster connection."});
     assert_eq!(read(&Answer::read(&answer)), (408, slow));
