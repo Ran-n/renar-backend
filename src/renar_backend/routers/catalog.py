@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 20:38:09.074177
-Revised: 2026/12/15 10:31:36.659523
+Revised: 2026/12/26 03:30:40.483963
 
 The catalog (item 85): one ``/catalog`` router for films, series and books.
 Search, trending and popular name a kind (``type``); every other route names
@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
 from sqlalchemy.orm import Session
 
+from ..catalog.book_titles import named_as_stored
 from ..catalog.title_ids import CATALOG_TYPES, catalog_key, resolve_title
 from ..catalog.title_search import popular_local_titles, search_local_titles
 from ..database import get_db
@@ -163,7 +164,7 @@ def catalog_details(
             raw = openlibrary_api.work(key, language)
         except OpenLibraryNotFound:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found") from None
-        return details_answer(db, title, raw, user=user)
+        return details_answer(db, title, named_as_stored(db, title, raw), user=user)
     path = f"/{TMDB_KIND[title.media_type.value]}/{key}"
     data = cached_tmdb(db, title.media_type, key, fetch=TmdbFetch("details", path, language=language))
     with malformed_is_unavailable("details"):

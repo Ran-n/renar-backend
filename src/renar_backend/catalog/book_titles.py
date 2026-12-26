@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:58:09.812664
-Revised: 2026/12/26 01:09:50.472429
+Revised: 2026/12/26 03:30:40.007831
 
 A book's shared Title from Open Library's details (items 73, 75, 83): the
 one place that turns a work's details (openlibrary/mapping.py's shape) into
@@ -19,6 +19,7 @@ WARNING, so adding still works; the next add or details call completes it.
 
 import logging
 
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from ..models import MediaType, Title
@@ -44,11 +45,30 @@ def open_library_spec(details: dict) -> TitleSpec:
     )
 
 
+def _work_name(details: dict) -> str | None:
+    """Open Library's name for the work; None when it has none (the work id then stands in for it)."""
+    name = details["title"]
+    return name if name and name != details["openlibrary_work_id"] else None
+
+
+def named_as_stored(db: Session, title: Title, details: dict) -> dict:
+    """``details`` for the page of ``title``, whose stored name becomes Open Library's where it was
+    another: an import may have named the work while Open Library was down. A work Open Library has
+    no name for keeps the stored one. Commits when it writes."""
+    name = _work_name(details)
+    if name is None:
+        return details | {"title": title.title}
+    if name != title.title:
+        db.execute(update(Title).where(Title.id == title.id).values(title=name))
+        db.commit()
+    return details
+
+
 def fill_book_gaps(db: Session, title: Title, details: dict) -> None:
     """Give a book's Title what Open Library knows and it still lacks (one
     named first by a comment or a list has only its name), and Open Library's
     name for the work: the stored one may be what an import's file called it."""
-    title.title = details["title"] or title.title
+    title.title = _work_name(details) or title.title
     for field in ("year", "poster_url", "page_count", "overview"):
         if getattr(title, field) is None and details.get(field) is not None:
             setattr(title, field, details[field])
