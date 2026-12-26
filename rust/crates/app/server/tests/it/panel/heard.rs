@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:24:23.094882
-+ Revised: 	2026/12/25 20:06:20.755644
++ Revised: 	2026/12/26 01:26:07.028421
 */
 
 //! What the server says to its log while a test runs, and what it must never say.
@@ -66,11 +66,12 @@ async fn every_changed_setting_leaves_a_line_with_who_changed_it() {
     let browser = Browser::admin(&server).await;
     let page = "/admin/settings";
     let on = "&email_confirmation_enabled=1";
-    browser.post(page, &form(on)).await;
+    browser.post(page, &form(&browser, on).await).await;
     let (heard, _guard) = Heard::listen();
-    let changed = form("&trust_proxy_headers=1&exempt_ips=192.0.2.7");
-    browser.post(page, &changed).await;
-    browser.post(page, &changed).await;
+    let changed = "&trust_proxy_headers=1&exempt_ips=192.0.2.7";
+    for _ in 0..2 {
+        browser.post(page, &form(&browser, changed).await).await;
+    }
     let lines = [
         "admin=seed_code disabled email confirmation: bulk-confirmed 2 accounts",
         "admin=seed_code changed site setting email_confirmation_enabled: true -> false",

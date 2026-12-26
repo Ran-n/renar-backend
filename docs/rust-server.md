@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/25 22:13:11.629262
++ Revised: 	2026/12/26 01:26:04.791373
 -->
 
 # The Rust server
@@ -106,7 +106,8 @@ certificate, it doesn't start. They are read once: after a renewal it has to be 
 Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
 a minute. The service manager must allow at least as many open files (`LimitNOFILE` of systemd). A connection ends after
 30 seconds without a request or with an unfinished head, and after 2 minutes in which nothing of a body comes or nothing
-of an answer is taken; a slow one, or a quiet `/events`, stays.
+of an answer is taken; a slow one, or a quiet `/events`, stays. Only the upload of an import has a limit in all, half an
+hour, which the largest file meets at 1 Mbit/s.
 
 **Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
 table `periodic_task_runs` says how the last run of each went.
@@ -298,7 +299,8 @@ On purpose, and only where no client can depend on it:
 - [Connections](#running-it) have limits: how many, and how long one may stay quiet.
 - An upload is refused for its sender (401, 403) before it is read, so a form that is also malformed isn't answered
   with 400. Its second upload is refused (409) as soon as it begins, and all uploads coming in at once may take
-  800 MB on the disk (429 past that).
+  800 MB on the disk (429 past that). One that isn't in after half an hour is ended (408), so that a few slow ones can't
+  keep that room for good.
 - A body sent to `/import` that isn't a form in parts, so has no file, may take 1 MB (413), and the start of a part
   1 MB (400). The Python server reads up to 210 MB of either.
 - A 7z archive packed with anything but LZMA, LZMA2, the x86 filter or nothing is damaged (422). Those are what
@@ -399,6 +401,10 @@ What other areas call, and what they should know:
   the folders that imports and exports of a killed server left in `<media>/transfers/`.
 - **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
   they are asked for, so nothing is called after one.
+- **A file speaks for its owner only.** Titles and authors are everybody's, so an import gives a title a catalogue's
+  number only when nobody else has an entry, a comment, a review or a list item on it. Otherwise what its owner has there
+  moves to the title with the number (`Work::move_own`), except a comment of theirs that others answered. Author ids in a
+  file aren't read, and a title takes its catalogue's name as soon as its details arrive.
 - **Exports** hold JSON and pictures, no table a spreadsheet would open, so no cell can be run as a formula.
 - How archives are read, and why in the server itself, is in
   [Design decisions](design-decisions.md#archives-are-read-in-the-server-itself-decided-2026-12-25).
@@ -420,6 +426,10 @@ What to know when changing it, and what other areas call:
   reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
   `reset_authenticator` and `create_account` are only the operator's: no page has them. A banned admin never counts
   as one that is left when another is banned, deleted or loses the role.
+- The least a setting may be is in `settings/fields.rs`. One stored from before it had that least may stay when the page is
+  saved. The page carries a fingerprint of the settings it was loaded with, and is refused (409) when they changed since.
+- A pairing code ends with the password, the role or the authenticator it was made under, also when a
+  [command](#commands) changed them.
 - `/admin/update` and `/admin/update/status` don't exist, because how a compiled server is updated
   [isn't decided](#what-is-left). Until it is, the first page has no "Server Update" tile, which the Python server shows
   between "App Releases" and "Security". Whoever writes the page puts it back in `TILES` (`dashboard.rs`), with its

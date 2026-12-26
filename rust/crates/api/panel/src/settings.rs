@@ -1,19 +1,20 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.384712
-+ Revised: 	2026/12/25 20:06:19.649162
++ Revised: 	2026/12/26 01:26:05.841005
 */
 
 //! `/admin/settings`: who may sign up, the guard's limits, the e-mail and the accounts' terms,
 //! with the card about this server below them.
 
 mod about;
+mod checks;
 mod fields;
 mod hosts;
 
 use askama::Template;
 use axum::http::StatusCode;
-use renar_api_shared::{ApiError, App, Fields, Flag, Problem, Route, load_site_settings};
+use renar_api_shared::{ApiError, App, Fields, Flag, Problem, Route, Text, load_site_settings};
 use renar_platform_database::Work;
 use renar_platform_database::panel::StoredSettings;
 use serde_json::Value;
@@ -24,6 +25,7 @@ use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
 use about::About;
+use checks::{check_limits, fingerprint};
 use fields::{NAMES, Submitted, bounds, checked};
 use hosts::{checked_addresses, checked_hosts};
 
@@ -31,6 +33,10 @@ pub use hosts::quoted;
 
 const HOSTS: &str = "turnstile_dev_hostnames";
 const ADDRESSES: &str = "exempt_ips";
+const STALE: ApiError = ApiError::Refused(
+    StatusCode::CONFLICT,
+    "The settings changed after this page was loaded. Reload it to see them, then make your change again.",
+);
 const CONFIRMATION: &str = "email_confirmation_enabled";
 
 pub fn routes() -> [Route; 2] {
@@ -56,6 +62,8 @@ impl Stored {
     fn number(&self, name: &'static str) -> NumberField {
         let (least, most) = bounds(name);
         let value = self.0.get(name).and_then(Value::as_i64).unwrap_or(least);
+        // A browser sends no form with a number below its least, however old that number is.
+        let least = least.min(value);
         NumberField {
             name,
             value,
@@ -83,6 +91,8 @@ fn listed<'a>(settings: &'a StoredSettings, name: &str) -> impl Iterator<Item = 
 struct SettingsPage<'a> {
     frame: Frame<'a>,
     site: Stored,
+    /// The [`fingerprint`] of what is shown.
+    loaded: String,
     is_saved: bool,
     has_turnstile_keys: bool,
     has_mail_key: bool,
@@ -119,6 +129,7 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
             title: "Site Settings",
             icon: "&#x2699;",
         },
+        loaded: fingerprint(&stored),
         site: Stored(stored),
         is_saved,
         has_turnstile_keys: !keys.site_key.is_empty() && !keys.secret_key.expose().is_empty(),
@@ -153,9 +164,16 @@ fn changes(
 async fn save(mut visit: Visit, admin: Admin) -> Shown {
     let form = std::mem::replace(&mut visit.form, Fields::none());
     let mut form = form.quoting_all();
+    let loaded = form.or("loaded", &Text::any(), String::new());
     let submitted = Submitted::read(&mut form);
     Fields::finish(form)?;
-    visit.acting(&admin).change_settings(submitted.0).await?;
+    let held = hold(&visit.app).await?;
+    // Compared while they are held, so of two pages saved at once one counts. The same page sent
+    // twice changes nothing the second time.
+    if fingerprint(&held.1) != loaded && !changes(submitted.0.clone(), &held.1)?.is_empty() {
+        return Err(STALE.into());
+    }
+    visit.acting(&admin).store(held, submitted.0).await?;
     Ok(visit.go_to("/settings?saved=1"))
 }
 
@@ -196,10 +214,19 @@ impl Acting<'_> {
     ///
     /// # Errors
     ///
-    /// When a list has an entry that can't be used.
+    /// When a list has an entry that can't be used, or a limit is too low.
     pub async fn change_settings(self, values: Vec<(&'static str, Value)>) -> Result<(), Stop> {
-        let (mut work, stored) = hold(self.app).await?;
+        let held = hold(self.app).await?;
+        self.store(held, values).await
+    }
+
+    async fn store(
+        self,
+        (mut work, stored): (Work, StoredSettings),
+        values: Vec<(&'static str, Value)>,
+    ) -> Result<(), Stop> {
         let changed = changes(values, &stored)?;
+        check_limits(&changed, &stored).map_err(explained)?;
         let is_confirmation_off = changed
             .iter()
             .any(|(name, value)| *name == CONFIRMATION && *value == Value::Bool(false));

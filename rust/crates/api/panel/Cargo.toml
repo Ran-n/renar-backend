@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:27:58.415941
-#+ Revised: 	2026/12/25 20:16:44.079973
+#+ Revised: 	2026/12/26 01:26:04.934638
 # ------------------------------------------------------------------------------
 
 [package]
@@ -16,6 +16,7 @@ publish.workspace = true
 [dependencies]
 askama.workspace = true
 axum.workspace = true
+blake3.workspace = true
 chrono.workspace = true
 data-encoding.workspace = true
 p256.workspace = true
