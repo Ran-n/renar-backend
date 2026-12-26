@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 03:16:36.867075
++ Revised: 	2026/12/26 03:36:44.231285
 -->
 
 # The Rust server
@@ -317,8 +317,9 @@ On purpose, and only where no client can depend on it:
   unusable, wherever it is. The Python server takes some of it.
 - A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
 - A series known only by its number at TheTVDB can't always be given its TMDB number: another title has that, or, for a
-  series of the export itself, other people use the title. Its owner's list then has the one with the TMDB number in its
-  place. The Python server leaves the old one in the list beside it, unless they follow the series.
+  series of the export itself, other people use the title. What the file's owner has on the old one (its place in a list,
+  a review, comments nobody answered) then moves to the one with the TMDB number. The Python server leaves it there,
+  so a list can have both, unless they follow the series.
 - An import that fails names at most 20 titles nobody knew, as one that ends well does.
 - An export's pictures aren't packed again, because a JPEG gets no smaller, and each file is a block of its own, so
   that an import unpacks only what it wants. Either server reads the other's exports.

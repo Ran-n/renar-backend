@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 03:17:13.141625
++ Revised: 	2026/12/26 03:36:44.270668
 -->
 
 # Changelog
@@ -73,6 +73,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's parts can answer with an account exactly as `GET /auth/me` stores it
 - The Rust server doesn't keep a season's episodes in memory once they are in the database
 - What the Rust server lists of an app release can be read by its other parts, not only sent
+- `docs/rust-server.md` says what of its owner's an import moves between two titles of one series, and what the Python server leaves
 - `docs/rust-server.md` says how the Rust server does HTTPS, periodic tasks, commands and a stop, and which commands wait for the panel
 
 ### Fixed
