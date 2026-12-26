@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.146587
-Revised: 2026/12/26 00:47:27.720139
+Revised: 2026/12/26 01:09:50.959637
 
 Import a TV Time GDPR export zip: shows, episode history, movies, favorites.
 One of several importers registered in routers/imports.py's dispatch table
@@ -61,11 +61,9 @@ from sqlalchemy.orm import Session, object_session
 from ..catalog.entry_snapshot import take_add_snapshot
 from ..catalog.progress import caught_up_status, regular_episode_count
 from ..catalog.status_history import date_latest_status
+from ..catalog.title_claims import numbered_for_importer, spec_for_importer
 from ..catalog.titles import (
-    TitleFill,
     TitleSpec,
-    backfill_title_tmdb_id,
-    backfill_title_tvdb_id,
     find_or_create_title,
     find_title,
     title_key_of,
@@ -740,10 +738,8 @@ def _existing_item_id(req: _EntryRequest) -> int | None:
 
 
 def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bool, bool, bool]:
-    db_title = find_or_create_title(
-        db,
-        TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta),
-    )
+    spec = TitleSpec(req.media_type, tmdb_id=req.tmdb_id, title=req.title, tvdb_id=req.tvdb_id, **req.title_meta)
+    db_title = find_or_create_title(db, spec_for_importer(db, spec, req.user_id))
     entry = LibraryEntry(
         user_id=req.user_id, title_id=db_title.id, **req.entry_fields, **take_add_snapshot(db, db_title, req.user_id)
     )
@@ -757,8 +753,7 @@ def _insert_entry(db: Session, req: _EntryRequest) -> tuple[int | None, bool, bo
             raise
         return _recover_from_race(db, req)
     db.refresh(entry)
-    if req.tvdb_episodes and db_title.tmdb_id is None:
-        sync_tvdb_episodes(db, db_title, req.tvdb_episodes)
+    if _store_tvdb_facts(db, req, db_title):
         db.commit()
     return entry.id, True, False, False, False
 
@@ -800,22 +795,23 @@ def _surviving_entry(db: Session, req: _EntryRequest) -> LibraryEntry | None:
 
 
 def _backfill(db: Session, req: _EntryRequest, title_row: Title) -> None:
-    fill = TitleFill(
-        title=req.title,
-        poster_url=req.title_meta.get("poster_url"),
-        runtime_minutes=req.title_meta.get("runtime_minutes"),
-        total_episodes=req.title_meta.get("total_episodes"),
-    )
-    if req.tmdb_id is not None:
-        backfill_title_tmdb_id(db, title_row, req.tmdb_id, fill=fill)
-    elif req.tvdb_id is not None:
-        backfill_title_tvdb_id(db, title_row, req.tvdb_id, fill=fill)
-    if inspect(title_row).deleted:
-        # tmdb_id/tvdb_id was already claimed by another Title: merged
-        # into it and this row no longer exists — nothing left to sync.
-        return
-    if req.tvdb_episodes and title_row.tmdb_id is None:
-        sync_tvdb_episodes(db, title_row, req.tvdb_episodes)
+    """Give the title of the user's entry the number its row resolved to, or, when other accounts use
+    that title too, move the user's own things to the numbered one (catalog/title_claims.py). Either
+    can move the entry, or drop it for the one the user already has on the numbered title."""
+    number = {"tmdb_id": req.tmdb_id} if req.tmdb_id is not None else {"tvdb_id": req.tvdb_id}
+    spec = TitleSpec(req.media_type, title=req.title, **number, **req.title_meta)
+    _store_tvdb_facts(db, req, numbered_for_importer(db, title_row, spec, user_id=req.user_id))
+
+
+def _store_tvdb_facts(db: Session, req: _EntryRequest, title_row: Title) -> bool:
+    """Store TheTVDB's name and episodes on the title of the series the row names, while TMDB has no
+    match for it; its name replaces the one a file gave when TheTVDB didn't answer. False when the
+    row brought none, or the title is another series: its name alone led there. No commit."""
+    if req.tvdb_episodes is None or title_row.tmdb_id is not None or title_row.tvdb_id != req.tvdb_id:
+        return False
+    title_row.title = req.title or title_row.title
+    sync_tvdb_episodes(db, title_row, req.tvdb_episodes)
+    return True
 
 
 def _show_rating(row: dict | None) -> int | None:

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 00:42:09.015364
++ Revised: 	2026/12/26 01:09:50.433431
 -->
 
 # Design decisions
@@ -451,6 +451,33 @@ key, so a show with another TVDB id is another show even when the name matches.
 
 **Consequence:** a tracked, unwatched film that has a TMDB id is searched
 again on each re-import, since the skip for unwatched films needs a name key.
+
+### A file numbers a shared title only while nobody else uses it (decided 2026-12-26)
+
+A title without a TMDB or TVDB id is shared by its name. A TV Time row pairs a
+name with a series id, both written by whoever made the file, so it could give
+everybody's title the id of another series, or merge the title into that series.
+Now `catalog/title_claims.py` lets an import number a title, or merge it, only
+when no other account has an entry, comment (replies included), review or list
+item on it. Otherwise the title stays as it is and only the importer's own entry,
+review, badges, list items and comment threads move to the numbered title
+(`title_merge.move_own_rows`). A thread somebody else replied in stays where it
+is, because the replies aren't the importer's. The same rule holds for a title
+known by its TVDB id alone, since TMDB's match may have come from the row's name.
+
+**Consequence:** a shared title without a number is no longer completed for
+everybody by one person's re-import. The daily `unmatched_title_retry`, which
+asks TMDB itself, still does that, and everyone who imports the series lands on
+the same numbered title anyway.
+
+### The catalogue names a title, not the first file that numbered it (decided 2026-12-26)
+
+An import that names a title by its number creates it with the file's name when
+the catalogue doesn't answer, and that name used to stay for everybody. The first
+details that arrive now replace it: TMDB's English name (`tmdb_store._sync_text`),
+Open Library's for a book (`book_titles.fill_book_gaps`), TheTVDB's for a series
+only it knows (`tvtime_import._store_tvdb_facts`). `title_key` isn't touched: a
+numbered title has none, so a new name can't collide with another title.
 
 ### TV Time special episodes and rewatch counters (decided 2026-12-15)
 
@@ -2586,7 +2613,8 @@ import made the `Title`) takes that `Title` over in `find_or_create_title`
 (`_adopt_tvdb_only_title`, `catalog/titles.py`): its `tvdb_id` is the one the
 insert collided on, so the TMDB id is attached to it as `backfill_title_tmdb_id`
 does. A `Title` that already has a different `tmdb_id` is no match, and the
-collision stands: the row is an error, not a merge.
+collision stands: the row is an error, not a merge. A show row of a TV Time file
+does this only while nobody else uses the `Title` (`title_claims.spec_for_importer`).
 
 **Why no unique index:** two `Title` rows legitimately sharing an
 `imdb_id`/`wikidata_id` isn't a data-integrity problem the way it would be
