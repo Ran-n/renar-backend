@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:55.727707
-+ Revised: 	2026/12/25 20:36:56.776039
++ Revised: 	2026/12/26 21:55:55.512350
 */
 
 //! The port: takes connections while there is a place for them.
@@ -11,7 +11,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::serve::Listener;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 use tokio::time::Instant;
 
 use crate::places::Places;
@@ -53,6 +53,14 @@ impl Port {
     }
 }
 
+/// Lets every piece of an answer leave at once. Otherwise the last one waits up to 40 ms for the
+/// caller to confirm the one before.
+fn hurry(caller: &TcpStream, from: SocketAddr) {
+    if let Err(error) = caller.set_nodelay(true) {
+        tracing::debug!("{from} may get its answers late: {error}");
+    }
+}
+
 impl Listener for Port {
     type Io = Steady;
     type Addr = SocketAddr;
@@ -61,7 +69,10 @@ impl Listener for Port {
         loop {
             let (caller, from) = Listener::accept(&mut self.listener).await;
             match self.places.take(from.ip()) {
-                Some(place) => return (Steady::new(caller, place), from),
+                Some(place) => {
+                    hurry(&caller, from);
+                    return (Steady::new(caller, place), from);
+                }
                 None => self.say_refused(from),
             }
         }
@@ -69,5 +80,22 @@ impl Listener for Port {
 
     fn local_addr(&self) -> io::Result<SocketAddr> {
         self.local_addr()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn what_is_sent_leaves_at_once() {
+        let port = Port::open((Ipv4Addr::LOCALHOST, 0).into()).await;
+        let mut port = port.expect("a port");
+        let address = port.local_addr().expect("an address");
+        let (caller, (taken, _)) = tokio::join!(TcpStream::connect(address), port.accept());
+        assert!(caller.is_ok());
+        assert!(taken.caller().nodelay().expect("a setting"));
     }
 }

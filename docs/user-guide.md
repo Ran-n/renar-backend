@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 21:14:43.191328
++ Revised: 	2026/12/26 21:38:57.142290
 -->
 
 # User guide
@@ -343,12 +343,12 @@ right):
 ```bash
 sudo -u postgres createdb renar_restore
 sudo -u postgres pg_restore --no-owner --no-privileges -d renar_restore /var/backups/renar/renar-<date>.dump
-# compare, e.g. SELECT count(*) FROM users; in both, then stop renar-backend,
+# compare, e.g. SELECT count(*) FROM users; in both, then stop renar-server,
 # rename the databases, reassign ownership to the renar role and start it again
 ```
 
 For a dump from the PC, `scp` it to the VPS first; restore the images with
-`scp -r` of the matching `media/` folders into `/opt/renar-backend/media`
+`scp -r` of the matching `media/` folders into `/var/lib/renar/media`
 (owner `renar`).
 
 ## The admin panel

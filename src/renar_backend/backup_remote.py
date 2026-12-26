@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.162516
-Revised: 2026/12/14 03:00:17.640250
+Revised: 2026/12/26 21:38:57.218657
 
 The prod VPS as seen by ``backup-pull``: what it offers (``Remote``) and the
 real thing reached with the system ``ssh``/``scp`` (``SshRemote``). Kept apart
@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 REMOTE_DUMP_DIR = "/var/backups/renar"
-REMOTE_MEDIA_DIR = "/opt/renar-backend/media"
+REMOTE_MEDIA_DIR = "/var/lib/renar/media"
 DUMP_NAME = re.compile(r"^renar-(\d{4}-\d{2}-\d{2})\.dump$")
 # A link that goes silent ends after a minute (4 unanswered probes) instead
 # of hanging the daily task forever; a slow transfer answers the probes.

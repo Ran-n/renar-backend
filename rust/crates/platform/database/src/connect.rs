@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/26 03:14:42.491773
++ Revised: 	2026/12/26 21:46:09.819977
 */
 
 //! Connections, and the transactions requests work in.
@@ -65,6 +65,14 @@ impl Database {
         let pool = PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
             .acquire_timeout(CONNECT_LIMIT)
+            .after_connect(|connection, _| {
+                // It guesses that some statements take long, and then compiles them for 50 ms to
+                // save less than one.
+                Box::pin(async move {
+                    sqlx::query("SET jit = off").execute(connection).await?;
+                    Ok(())
+                })
+            })
             .before_acquire(move |_, connection| {
                 let usable = !is_stale(&shared, connection.age);
                 Box::pin(async move { Ok(usable) })
@@ -119,5 +127,29 @@ impl Database {
     /// Closes every connection.
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use renar_test_database::TestSchema;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn no_statement_is_compiled_before_it_runs() {
+        let schema = TestSchema::new().await;
+        let limits = DatabaseLimits {
+            statement_s: 5,
+            idle_transaction_s: 5,
+        };
+        let database = Database::new(&schema.address(), limits).expect("an address");
+        let jit: String = sqlx::query_scalar("SHOW jit")
+            .fetch_one(&database.pool)
+            .await
+            .expect("a setting");
+        assert_eq!(jit, "off");
+        database.close().await;
+        schema.remove().await;
     }
 }

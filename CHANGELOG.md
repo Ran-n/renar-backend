@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 21:14:43.260471
++ Revised: 	2026/12/26 21:46:40.268528
 -->
 
 # Changelog
@@ -11,6 +11,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Changed
+- `backup-pull` fetches the pictures from the Rust server's folder, `/var/lib/renar/media`, where the real server keeps them now
+
+### Fixed
+- The Rust server sends the end of an answer at once: a picture took 40 ms longer than it had to
+- The Rust server no longer lets PostgreSQL compile statements before they run, which took 50 ms on profiles, followers, following, blocked people and the search for people
 
 ## [0.33.0] - 2026-12-26
 

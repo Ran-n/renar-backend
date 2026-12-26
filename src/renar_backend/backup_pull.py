@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:47.874960
-Revised: 2026/12/07 15:39:08.930568
+Revised: 2026/12/26 21:38:57.181169
 
 Pull prod's nightly backups onto this PC: ``uv run backup-pull``.
 
@@ -10,7 +10,7 @@ The prod VPS dumps its database every night (``scripts/backup/renar-backup``,
 run by ``renar-backup.timer``) into ``/var/backups/renar``. This command,
 run daily by a scheduled task on the build PC, copies over SSH every dump it
 doesn't have yet (checked against the BLAKE3 ``.b3`` written next to it) and
-mirrors the uploaded images (``/opt/renar-backend/media``), so a lost VPS
+mirrors the uploaded images (``/var/lib/renar/media``), so a lost VPS
 loses at most a day. Images deleted on prod are moved to
 ``media-deleted/<date>/`` here and kept as long as the dumps, so a dump
 restored from that window still finds its files. A prod that stops dumping,

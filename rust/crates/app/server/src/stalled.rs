@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:55.766342
-+ Revised: 	2026/12/25 20:36:56.931573
++ Revised: 	2026/12/26 21:46:09.752156
 */
 
 //! Gives up on callers who stop: one who no longer reads the answer, or no longer sends the body
@@ -56,6 +56,11 @@ impl<S> Steady<S> {
             _place: place.into(),
             patience: Patience::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn caller(&self) -> &S {
+        &self.caller
     }
 }
 

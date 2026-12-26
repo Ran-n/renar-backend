@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.261688
-Revised: 2026/12/13 21:58:59.070628
+Revised: 2026/12/26 21:38:57.256850
 
 ``backup-pull``: copying prod's nightly dumps (BLAKE3-verified) and
 mirroring its images onto the PC, pruning old copies, and the SSH transport's
@@ -369,7 +369,7 @@ def test_ssh_remote_fetch_media_unpacks_the_tar_stream(monkeypatch, tmp_path):
     SshRemote("h").fetch_media(["p/x.webp"], tmp_path)
     assert (tmp_path / "p" / "x.webp").read_bytes() == b"x"
     assert popen.stdin.getvalue() == b"p/x.webp\0"
-    assert "tar -C /opt/renar-backend/media" in popen.cmd[-1]
+    assert "tar -C /var/lib/renar/media" in popen.cmd[-1]
 
 
 def test_ssh_remote_fetch_media_failure_raises(monkeypatch, tmp_path):
