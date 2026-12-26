@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 19:42:25.392689
++ Revised: 	2026/12/26 20:30:04.438183
 -->
 
 # Changelog
@@ -144,6 +144,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TV Time file can no longer join two titles for everybody on the Rust server: when another title has the number already, only its owner's things move there, and that title gets no episodes, number or redirect from the file
 - The Rust server no longer stores a TV Time file's TheTVDB number on a title it found by the file's name alone; the same file finds the title again by its name when TMDB doesn't answer
 - Whoever adds a title by its name while an import on the Rust server gives that title a number gets a title of that name, not the series the import made of it
+- The Rust server's daily search for unmatched titles looks for a series with a TheTVDB number only by that number and by the names TheTVDB has for it. It used the stored name too, which can come from anybody's import file, so a made-up file could get a series joined to a famous one for everybody
 
 ## [0.32.2] - 2026-12-26
 

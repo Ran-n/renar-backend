@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:28.147368
-+ Revised: 	2026/12/25 18:37:28.147368
++ Revised: 	2026/12/26 20:20:29.862298
 */
 
 //! Trying again to find the films and series that nobody could match with the film catalogue. A
@@ -17,17 +17,31 @@ use renar_platform_database::{Fill, Identity, Title};
 use crate::refresh::{PACE, details, passed};
 use crate::run::Done;
 
+/// The series with a number at `TheTVDB`: by that, or by the names it has there. The name of the
+/// title isn't searched for, because it may be what somebody's file says. The match is everybody's,
+/// so a file could join any series to a famous one.
+async fn numbered(app: &App, number: i32) -> Option<Match> {
+    let found = series_of_tvdb(app, &number.to_string()).await;
+    if found.is_some() {
+        return found;
+    }
+    for name in app.catalogues.tvdb.series(number).await?.names {
+        let found = series_named(app, &name).await;
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
 /// What the catalogue has for a title. A film that turns out to be a series is left for its
 /// owner to relink: what someone wrote down about it can't be made to fit alone.
 async fn found(app: &App, title: &Title) -> Option<Match> {
     if title.kind == Kind::Series {
-        if let Some(number) = title.tvdb_id.filter(|number| *number != 0) {
-            let found = series_of_tvdb(app, &number.to_string()).await;
-            if found.is_some() {
-                return found;
-            }
-        }
-        return series_named(app, &title.title).await;
+        return match title.tvdb_id.filter(|number| *number != 0) {
+            Some(number) => numbered(app, number).await,
+            None => series_named(app, &title.title).await,
+        };
     }
     let year = title.year.filter(|year| *year != 0);
     let year = year.map(|year| year.to_string());

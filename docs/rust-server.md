@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 18:21:32.061933
++ Revised: 	2026/12/26 20:30:04.474538
 -->
 
 # The Rust server
@@ -348,6 +348,8 @@ On purpose, and only where no client can depend on it:
   is always "signed release", and `log_path` in the answer of `POST /admin/update` is the command that shows the log. An
   update that found nothing newer, or refused a release, says so with banners of their own.
 - With no updater installed, the page says so and asks no forge.
+- The daily search for unmatched titles looks for a series with a number at TheTVDB by that number and by its names
+  there. The Python server also uses the name it is stored under, which may be what somebody's file says.
 
 ## Changing it
 
