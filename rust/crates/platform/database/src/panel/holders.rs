@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:50:53.972502
-+ Revised: 	2026/12/26 01:26:08.214118
++ Revised: 	2026/12/26 02:34:27.987075
 */
 
 //! Accounts with a role in the panel.
@@ -104,23 +104,6 @@ impl Work {
         let found = find.fetch_all(&mut *self.0).await?;
         let known = |(id, name): (i32, String)| Some((id, PanelRole::named(&name)?));
         Ok(found.into_iter().filter_map(known).collect())
-    }
-
-    /// Those of these comments beneath which, at any depth, somebody with a role wrote, other than
-    /// this account.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn answered_by_holders(&mut self, comments: &[i32], but: i32) -> Result<Vec<i32>> {
-        let find = "WITH RECURSIVE beneath AS (
-                SELECT parent_id AS top, id, user_id FROM comments WHERE parent_id = ANY($1)
-                UNION ALL SELECT top, reply.id, reply.user_id
-                FROM beneath JOIN comments AS reply ON reply.parent_id = beneath.id)
-            SELECT DISTINCT top FROM beneath JOIN admin_accounts USING (user_id)
-            WHERE user_id <> $2";
-        let find = sqlx::query_scalar(find).bind(comments).bind(but);
-        Ok(find.fetch_all(&mut *self.0).await?)
     }
 
     /// Whether this is an account with a role, or belongs to one. What isn't there doesn't.
