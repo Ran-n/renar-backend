@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.248752
-+ Revised: 	2026/12/25 19:30:17.548282
++ Revised: 	2026/12/26 01:26:07.226526
 */
 
 //! Paired phones, from the QR code to a session.
+
+use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
 use p256::ecdsa::signature::Signer;
@@ -15,6 +17,7 @@ use serde_json::{Value, json};
 
 use super::browser::{fresh_code, header, text};
 use super::{Browser, server};
+use crate::held::beside;
 use crate::running::{Answer, Running};
 
 const HOST: &str = "renar.test:8443";
@@ -230,5 +233,67 @@ async fn an_account_has_five_phones_at_most() {
     assert_eq!(Phone::new(8).pair(&server, &codes[1]).await, 401);
     let page = text(&browser.get("/admin/devices").await);
     assert!(page.contains("the most one account can pair") && page.contains("5 of 5"));
+    server.stop().await.remove().await;
+}
+
+/// What a pairing code was made under is what it opens: whoever stole one loses it when the owner
+/// changes the password, or loses the authenticator or the role.
+#[tokio::test]
+async fn a_pairing_code_ends_with_what_it_was_made_under() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let codes = [
+        pairing_code(&browser).await,
+        pairing_code(&browser).await,
+        pairing_code(&browser).await,
+    ];
+    let changes = [
+        "UPDATE users SET password_hash = 'another' WHERE id = 9",
+        "UPDATE user_authenticators SET version = version + 1 WHERE user_id = 9",
+        "UPDATE admin_accounts SET role = 'moderator' WHERE user_id = 9",
+    ];
+    for (code, (at, change)) in codes.iter().zip(changes.iter().enumerate()) {
+        let before = "SELECT concat_ws('|', password_hash, version, role) FROM users
+            JOIN user_authenticators ON user_authenticators.user_id = users.id
+            JOIN admin_accounts ON admin_accounts.user_id = users.id WHERE users.id = 9";
+        let before = server.schema.lines(before).await.remove(0);
+        server.schema.run(change).await;
+        let status = Phone::new(7).pair(&server, code).await;
+        assert_eq!(status, 401, "change {at}");
+        let parts: Vec<&str> = before.split('|').collect();
+        let back = format!(
+            "UPDATE users SET password_hash = '{}' WHERE id = 9;
+            UPDATE user_authenticators SET version = {} WHERE user_id = 9;
+            UPDATE admin_accounts SET role = '{}' WHERE user_id = 9",
+            parts[0], parts[1], parts[2]
+        );
+        server.schema.run(&back).await;
+    }
+    let code = pairing_code(&browser).await;
+    assert_eq!(Phone::new(7).pair(&server, &code).await, 200);
+    server.stop().await.remove().await;
+}
+
+/// A phone that is paired while the password changes: either its code is no longer good, or the
+/// change finds the phone and removes it.
+#[tokio::test]
+async fn a_phone_paired_while_the_password_changes_opens_nothing() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let code = pairing_code(&browser).await;
+    let database = beside(&server.schema);
+    let mut change = database.begin().await.expect("a connection");
+    let changed = change.change_password(9, "another").await;
+    changed.expect("a new password");
+    let mut phone = Phone::new(7);
+    let commit = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        change.commit().await.expect("the change is made");
+    };
+    let (status, ()) = tokio::join!(phone.pair(&server, &code), commit);
+    assert_eq!(status, 401);
+    let phones = "SELECT id::text FROM admin_devices";
+    assert!(server.schema.lines(phones).await.is_empty());
+    database.close().await;
     server.stop().await.remove().await;
 }

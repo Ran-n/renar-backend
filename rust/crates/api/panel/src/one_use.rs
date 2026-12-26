@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.791674
-+ Revised: 	2026/12/25 20:06:19.289270
++ Revised: 	2026/12/26 01:26:05.261369
 */
 
 //! Random tokens that are good once, for a while.
@@ -16,15 +16,20 @@ use data_encoding::BASE64URL_NOPAD;
 /// The most held at once, so a flood can't fill the memory.
 const MOST: usize = 1000;
 
-struct Held {
+struct Held<O> {
     token: String,
-    owner: i32,
+    owner: O,
     until: Instant,
 }
 
 /// Tokens and whose they are, the oldest first.
-#[derive(Default)]
-pub struct OneUse(Mutex<Vec<Held>>);
+pub struct OneUse<O = i32>(Mutex<Vec<Held<O>>>);
+
+impl<O> Default for OneUse<O> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
 
 /// How the tokens of one kind are kept.
 #[derive(Debug, Clone, Copy)]
@@ -41,13 +46,13 @@ pub fn random_token<const BYTES: usize>() -> String {
     BASE64URL_NOPAD.encode(&rand::random::<[u8; BYTES]>())
 }
 
-impl OneUse {
-    fn held(&self) -> MutexGuard<'_, Vec<Held>> {
+impl<O: PartialEq> OneUse<O> {
+    fn held(&self) -> MutexGuard<'_, Vec<Held<O>>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Holds a token for its owner; false when there is no room.
-    pub fn hold(&self, (token, owner): (&str, i32), terms: Terms, now: Instant) -> bool {
+    pub fn hold(&self, (token, owner): (&str, O), terms: Terms, now: Instant) -> bool {
         let mut held = self.held();
         held.retain(|one| one.until > now);
         let own = held.iter().filter(|one| one.owner == owner).count();
@@ -69,7 +74,7 @@ impl OneUse {
     }
 
     /// Whose a token is, if it is still good. It isn't any more after this.
-    pub fn take(&self, token: &str, now: Instant) -> Option<i32> {
+    pub fn take(&self, token: &str, now: Instant) -> Option<O> {
         let mut held = self.held();
         let place = held.iter().position(|one| one.token == token)?;
         let one = held.remove(place);
@@ -88,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_token_is_good_once_and_for_a_while() {
-        let (tokens, start) = (OneUse::default(), Instant::now());
+        let (tokens, start) = (OneUse::<i32>::default(), Instant::now());
         assert!(tokens.hold(("a", 1), TERMS, start) && tokens.hold(("b", 2), TERMS, start));
         assert_eq!(tokens.take("a", start), Some(1));
         assert_eq!(tokens.take("a", start), None);
@@ -98,7 +103,7 @@ mod tests {
 
     #[test]
     fn an_owner_keeps_the_newest_ones() {
-        let (tokens, start) = (OneUse::default(), Instant::now());
+        let (tokens, start) = (OneUse::<i32>::default(), Instant::now());
         for token in ["a", "b", "c"] {
             assert!(tokens.hold((token, 1), TERMS, start));
         }
@@ -109,7 +114,7 @@ mod tests {
 
     #[test]
     fn a_flood_leaves_no_room_until_it_is_over() {
-        let (tokens, start) = (OneUse::default(), Instant::now());
+        let (tokens, start) = (OneUse::<i32>::default(), Instant::now());
         for owner in (0..).take(MOST) {
             assert!(tokens.hold((&owner.to_string(), owner), TERMS, start));
         }

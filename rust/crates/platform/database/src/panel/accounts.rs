@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.059889
-+ Revised: 	2026/12/25 18:01:51.059889
++ Revised: 	2026/12/26 01:26:08.130366
 */
 
 //! What an admin changes in an account.
@@ -73,9 +73,7 @@ impl Work {
         let suspend = "UPDATE users SET banned = true, ban_reason = $2 WHERE id = $1";
         let suspend = sqlx::query(suspend).bind(id).bind(reason);
         suspend.execute(&mut *self.0).await?;
-        let forget = "DELETE FROM admin_devices WHERE user_id = $1";
-        let forget = sqlx::query(forget).bind(id);
-        forget.execute(&mut *self.0).await?;
+        self.forget_phones(id).await?;
         Ok(())
     }
 
