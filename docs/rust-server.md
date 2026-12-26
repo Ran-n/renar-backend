@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 20:30:04.474538
++ Revised: 	2026/12/26 20:30:10.246060
 -->
 
 # The Rust server
@@ -348,6 +348,8 @@ On purpose, and only where no client can depend on it:
   is always "signed release", and `log_path` in the answer of `POST /admin/update` is the command that shows the log. An
   update that found nothing newer, or refused a release, says so with banners of their own.
 - With no updater installed, the page says so and asks no forge.
+- When the site settings are refused, the page still has what was typed, unless somebody else changed them meanwhile. The
+  Python server's shows the stored ones. A value that no form would send is a JSON error in both.
 - The daily search for unmatched titles looks for a series with a number at TheTVDB by that number and by its names
   there. The Python server also uses the name it is stored under, which may be what somebody's file says.
 
@@ -473,6 +475,7 @@ What to know when changing it, and what other areas call:
   as one that is left when another is banned, deleted or loses the role.
 - The least a setting may be is in `settings/fields.rs`. One stored from before it had that least may stay when the page is
   saved. The page carries a fingerprint of the settings it was loaded with, and is refused (409) when they changed since.
+  A refused save (409, or 422 for a value that can't be) answers with the page and the reason above it.
 - A pairing code ends with the password, the role or the authenticator it was made under, also when a
   [command](#commands) changed them.
 - `/admin/update` only asks: the button writes `asked/now` in the updater's folder (`UPDATE_DIR`), and the page reads

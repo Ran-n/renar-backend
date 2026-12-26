@@ -4,6 +4,7 @@
       border-radius: 10px; padding: .65rem 1rem; margin-bottom: 1.25rem;
       font-size: .82rem; font-weight: 500;
     }
+    .flash-banner.refused { background: var(--red-bg); border-color: var(--red-line); color: var(--red); }
     .status-row { display: flex; gap: .75rem; margin-bottom: 1.5rem; flex-wrap: wrap; }
     .status-chip {
       display: flex; align-items: center; gap: .55rem;
