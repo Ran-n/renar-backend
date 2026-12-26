@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 20:38:10.804999
++ Revised: 	2026/12/26 20:47:23.508842
 -->
 
 # Changelog
@@ -85,6 +85,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - GitHub's update of the Rust server also meets a database with TLS and a password, a server on another port, an old `pg_restore` and an impostor on the server's port
 - What the Rust server's updater makes can't be opened by other accounts at any moment, also in a folder whose default ACL opens new files to everyone
 - A test shows on Linux that a file the Rust server's updater makes takes the place of any other and is only its owner's
+- `scripts/build_linux.sh` builds the Rust server's program for a release from a commit, inside WSL and without a network there, writes its `.b3`, and refuses a program that needs a glibc newer than 2.31. It replaces the recipe with zig in the development guide
 
 ### Changed
 - `current_season_total_episodes` and `next_season_total_episodes` count the episodes that have aired, not every announced one, and never fewer than there are up to the one watched last or next
