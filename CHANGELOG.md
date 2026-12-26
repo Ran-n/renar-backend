@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 00:42:46.628218
++ Revised: 	2026/12/26 01:26:09.356056
 -->
 
 # Changelog
@@ -102,6 +102,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server doesn't start when one of the two certificate files is missing or can't be found
 - The Rust server limits open connections to 2,000, and to 200 from one address that is no known proxy; it closes those idle for 30 seconds, and those where nothing moves for 2 minutes
 - While Cloudflare Access's keys couldn't be fetched, the Rust server asked for them for each request to the panel in turn, up to 10 seconds each; now it remembers a failure for 10 seconds, still lets nobody in unchecked, and goes on checking with the keys it has
+- An import of the Rust server no longer reads the author ids of a Renar export: one could rename any known author for everybody
 
 ## [0.32.1] - 2026-12-25
 

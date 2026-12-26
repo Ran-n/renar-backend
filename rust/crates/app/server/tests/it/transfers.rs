@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:34.902523
-+ Revised: 	2026/12/25 19:45:11.365556
++ Revised: 	2026/12/26 01:26:07.425864
 */
 
 //! What the recorded contract doesn't show of this area: what an import makes of a file's rows,
@@ -29,6 +29,7 @@ mod places;
 mod renar_library;
 mod renar_people;
 mod renar_titles;
+mod shared;
 mod tv_time;
 mod tv_time_lists;
 mod whole;
