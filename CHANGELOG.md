@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused
 - A refused save on the Site Settings page shows the page with the reason above it instead of raw JSON
 - A fresh checkout on Windows keeps the served copy of the publisher's logo byte for byte, as it did the original, so its test passes there
+- The test that a self-update step takes its child processes with it no longer depends on how fast a busy computer kills them
 
 ## [0.32.1] - 2026-12-25
 
