@@ -56,11 +56,11 @@ certificate, and run it as a service that starts with the machine (under systemd
 The [Rust server](rust-server.md) is one program, with nothing else to install but PostgreSQL. No release carries it
 yet, and it doesn't answer every request; until one does, [install the Python server](#install).
 
-You need an x86_64 Linux with systemd and glibc 2.31 or newer (Debian 11, Ubuntu 20.04 or later), PostgreSQL (it is
-tested with 17) with its client programs (`pg_dump`, `pg_restore`, `psql`) of the same version or a later one, and a
+You need an x86_64 Linux with systemd and glibc 2.31 or newer (Debian 11, Ubuntu 20.04 or later), PostgreSQL 15 or
+newer (it is tested with 17) with its client programs (`pg_dump`, `pg_restore`, `psql`) of the same version or a later one, and a
 name that points at the computer, for HTTPS.
 
-The client programs must be 17.6, 16.10, 15.14, 14.19, 13.22 or a later release of these versions, or any 18. Older ones
+The client programs must be 17.6, 16.10, 15.14 or a later release of these versions, or any 18. Older ones
 can be made to run commands by what is in the database when it is restored
 ([CVE-2025-8714](https://www.postgresql.org/support/security/CVE-2025-8714/),
 [CVE-2025-8715](https://www.postgresql.org/support/security/CVE-2025-8715/)), so the updater refuses an update that would

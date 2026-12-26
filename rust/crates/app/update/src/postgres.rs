@@ -37,7 +37,7 @@ const RESTRICT: &str = "\\restrict ";
 /// Does nothing, in a `psql` that knows the command.
 const PROBE: &str = "\\restrict renar\nSELECT 1;\n\\unrestrict renar\n";
 const TOO_OLD: &str = "is too old to restore a database safely (CVE-2025-8714): install \
-    PostgreSQL's client programs in version 17.6, 16.10, 15.14, 14.19, 13.22 or a later one";
+    PostgreSQL's client programs in version 17.6, 16.10, 15.14 or a later one";
 
 /// The server's database.
 #[derive(Clone)]

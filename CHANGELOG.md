@@ -108,6 +108,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's updater stops the server for a held schema only when a lock is what failed, not for any failure of the database
 - The Rust server's updater ends every other session of the server's role in the database once the server is stopped, not only those that hold a lock at that moment
 - The Rust server's panel names the dump of what a taken-back version left until the next update, with the 14 days it is kept, not only to the first admin who looks
+- The user guide asks for PostgreSQL 15 or newer for the Rust server, and says who must be able to read the files `DATABASE_URL` names
 
 ### Security
 - The Rust server limits ordinary request bodies to 1 MB and 100,000 JSON values; the profile and the custom pictures of an entry take 20 MB, an import and an app package 210 MB, from someone who may send them. A route can set a larger limit of its own (`Route::long_bodies`)
