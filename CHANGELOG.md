@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 19:40:29.519944
++ Revised: 	2026/12/26 19:42:25.392689
 -->
 
 # Changelog
@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - Library entries and the feed tell how many regular episodes of a show have aired (`episodes_aired`) and how many of those are left to watch (`episodes_left`), both null when its episodes aren't known
 - `GET /media/keys` also gives each entry's id, status, episode counts and, for a book, pages read and in all
+- The Rust server tells how many episodes of a show have aired and how many are left to watch, in every entry, the feed and `GET /media/keys`, which also has each entry's id, status and pages; the season totals count aired episodes only. The recorded answers of the entries, the feed and the keys, and of the panel's settings page (its `loaded` field), are the Python server's of today
 - The start of the Rust server that will replace this one (`rust/`, `docs/rust-server.md`): settings, logging, the database and its schema, the guard, and the routes for health and version, signing in (password and authenticator code) and the current account. Tokens, challenges and password hashes work on either server, and its tests repeat 291 requests recorded from the Python server and compare every answer. Nothing uses it yet
 - The Rust server has every route of `/auth` (signing up, confirming an address, the authenticator, the profile, the password, deleting an account) and serves uploaded pictures; the 158 recorded cases of accounts get the same answers
 - The Rust server has every route of `/catalog` and `/streaming`: it searches TMDB, Open Library and Wikidata, fills in episodes from TheTVDB, keeps their answers as the Python server does, and gives the same answer to the 97 recorded cases

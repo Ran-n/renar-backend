@@ -48,6 +48,8 @@
       },
       "edition_pages": null,
       "edition_source": "isbn",
+      "episodes_aired": null,
+      "episodes_left": null,
       "episodes_watched": 0,
       "genres": [
         "Fiction"

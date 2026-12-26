@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.566161
-+ Revised: 	2026/12/25 17:44:04.800862
++ Revised: 	2026/12/26 19:24:45.296143
 */
 
 //! The library in the cases the recorded contract can't show: at the same moment, someone else's
 //! things, and with the catalogue away.
 
 mod away;
+mod counts;
 mod others;
 mod rules;
 mod twice;

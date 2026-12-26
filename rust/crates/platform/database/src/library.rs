@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/25 17:55:30.063882
++ Revised: 	2026/12/26 19:24:45.467282
 */
 
 //! What people have in their libraries.
 
 mod changes;
 mod collections;
+mod counts;
 mod dates;
 mod diary;
 mod entries;

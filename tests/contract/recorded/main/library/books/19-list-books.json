@@ -39,6 +39,8 @@
         "edition": null,
         "edition_pages": 512,
         "edition_source": null,
+        "episodes_aired": null,
+        "episodes_left": null,
         "episodes_watched": 0,
         "genres": [
           "Fiction",
@@ -95,6 +97,8 @@
         "edition": null,
         "edition_pages": null,
         "edition_source": null,
+        "episodes_aired": null,
+        "episodes_left": null,
         "episodes_watched": 0,
         "genres": [],
         "id": 3,
@@ -157,6 +161,8 @@
         },
         "edition_pages": null,
         "edition_source": "isbn",
+        "episodes_aired": null,
+        "episodes_left": null,
         "episodes_watched": 0,
         "genres": [
           "Fiction"

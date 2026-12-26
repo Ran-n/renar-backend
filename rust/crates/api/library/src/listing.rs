@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.444117
-+ Revised: 	2026/12/25 17:09:57.444117
++ Revised: 	2026/12/26 19:24:45.136107
 */
 
 //! Looking through a library.
@@ -12,9 +12,9 @@ use renar_api_shared::{
     Answer, ApiError, Call, Choice, Fields, Flag, Text, Whole, json, some_moment,
 };
 use renar_api_titles::EntryOut;
-use renar_model_library::Status;
+use renar_model_library::{EpisodeCounts, Status};
 use renar_model_titles::Kind;
-use renar_platform_database::library::Listed;
+use renar_platform_database::library::{LibraryKey, Listed};
 use renar_platform_database::{Account, Entry, Title, Work};
 use serde::Serialize;
 
@@ -103,26 +103,50 @@ pub async fn list(call: Call) -> Answer {
     Ok(response)
 }
 
-/// What tells whether a title is in the library.
+/// What tells whether a title is in the library, and how far its reader is.
 #[derive(Serialize)]
 struct Key {
     media_type: &'static str,
     title_id: i32,
     title: String,
     url: Option<String>,
+    entry_id: i32,
+    status: &'static str,
+    episodes_aired: Option<i32>,
+    episodes_left: Option<i32>,
+    pages_read: Option<i32>,
+    pages_total: Option<i32>,
+}
+
+impl Key {
+    fn of(key: LibraryKey, counts: EpisodeCounts) -> Self {
+        let is_book = key.kind == Kind::Book;
+        Self {
+            media_type: key.kind.stored(),
+            title_id: key.title_id,
+            title: key.title,
+            url: key.url,
+            entry_id: key.entry_id,
+            status: key.status.name(),
+            episodes_aired: counts.aired,
+            episodes_left: counts.left,
+            pages_read: is_book.then_some(key.pages_read),
+            pages_total: key.pages_total.filter(|_| is_book),
+        }
+    }
 }
 
 /// `GET /media/keys`
 pub async fn keys(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in(&call.asked).await?;
     let keys = work.library_keys(account.id).await?;
+    let ids: Vec<i32> = keys.iter().map(|key| key.entry_id).collect();
+    let counts = work.episode_counts(&ids).await?;
     let out: Vec<Key> = keys
         .into_iter()
-        .map(|key| Key {
-            media_type: key.kind.stored(),
-            title_id: key.title_id,
-            title: key.title,
-            url: key.url,
+        .map(|key| {
+            let counts = counts.get(&key.entry_id).copied().unwrap_or_default();
+            Key::of(key, counts)
         })
         .collect();
     json(StatusCode::OK, &out)

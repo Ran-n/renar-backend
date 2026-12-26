@@ -31,6 +31,8 @@
         "edition": null,
         "edition_pages": null,
         "edition_source": null,
+        "episodes_aired": 18,
+        "episodes_left": 15,
         "episodes_watched": 3,
         "genres": [
           "Mystery"
@@ -81,6 +83,8 @@
         "edition": null,
         "edition_pages": null,
         "edition_source": null,
+        "episodes_aired": null,
+        "episodes_left": null,
         "episodes_watched": 0,
         "genres": [
           "Adventure"

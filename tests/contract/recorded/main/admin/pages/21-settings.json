@@ -36,6 +36,7 @@
             "exempt_ips",
             "flood_ban_per_minute",
             "invite_only",
+            "loaded",
             "login_backoff_account_threshold",
             "login_backoff_minutes",
             "login_backoff_threshold",

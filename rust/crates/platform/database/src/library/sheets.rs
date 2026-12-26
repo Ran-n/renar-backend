@@ -1,14 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.041492
-+ Revised: 	2026/12/25 16:38:48.619719
++ Revised: 	2026/12/26 19:24:45.541505
 */
 
 //! What an answer about entries needs beside them, asked for all of them at once.
 
 use std::collections::HashMap;
 
-use renar_model_library::Episode;
+use chrono::NaiveDate;
+use renar_model_library::{Episode, EpisodeCounts};
 
 use super::Entry;
 use crate::titles::StoredEdition;
@@ -25,9 +26,14 @@ pub struct EntrySheet {
     pub authors: Vec<(i32, String)>,
     /// The episodes of a series, in their order.
     pub episodes: Vec<Episode>,
+    /// How many of them were shown and how many its owner has left.
+    pub counts: EpisodeCounts,
     /// Its owner's edition of a book.
     pub edition: Option<StoredEdition>,
 }
+
+/// An episode's title, season, number, name and day.
+type EpisodeRow = (i32, i32, i32, Option<String>, Option<NaiveDate>);
 
 /// Rows by the title they belong to, in the order they came.
 fn by_title<T>(rows: impl IntoIterator<Item = (i32, T)>) -> HashMap<i32, Vec<T>> {
@@ -64,15 +70,16 @@ impl Work {
     ///
     /// When the database fails; so do all of this file.
     pub async fn episodes_of(&mut self, titles: &[i32]) -> Result<HashMap<i32, Vec<Episode>>> {
-        let list = "SELECT title_id, season, episode_number, name FROM episodes
+        let list = "SELECT title_id, season, episode_number, name, air_date FROM episodes
             WHERE title_id = ANY($1) ORDER BY season, episode_number";
         let list = sqlx::query_as(list).bind(titles);
-        let rows: Vec<(i32, i32, i32, Option<String>)> = list.fetch_all(&mut *self.0).await?;
-        let episode = |(title, season, number, name)| {
+        let rows: Vec<EpisodeRow> = list.fetch_all(&mut *self.0).await?;
+        let episode = |(title, season, number, name, air_date)| {
             let episode = Episode {
                 season,
                 number,
                 name,
+                air_date,
             };
             (title, episode)
         };
@@ -91,6 +98,8 @@ impl Work {
         let authors = self.authors_of(&titles).await?;
         let episodes = self.episodes_of(&titles).await?;
         let editions = self.editions(&editions).await?;
+        let ids: Vec<i32> = entries.iter().map(|entry| entry.id).collect();
+        let counts = self.episode_counts(&ids).await?;
         // Several of these entries may be of one title, when they are of several people.
         let sheet = |entry: Entry| {
             let title = entry.title.id;
@@ -98,6 +107,7 @@ impl Work {
                 genres: genres.get(&title).cloned().unwrap_or_default(),
                 authors: authors.get(&title).cloned().unwrap_or_default(),
                 episodes: episodes.get(&title).cloned().unwrap_or_default(),
+                counts: counts.get(&entry.id).copied().unwrap_or_default(),
                 edition: editions
                     .iter()
                     .find(|edition| Some(edition.id) == entry.edition_id)
