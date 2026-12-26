@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.419974
-Revised: 2026/12/26 03:30:40.398801
+Revised: 2026/12/26 18:39:45.412561
 """
 
 # File-size reason: one domain per model; splitting by domain is tracked as B28.
@@ -10,6 +10,7 @@ Revised: 2026/12/26 03:30:40.398801
 import enum
 from collections.abc import Iterable
 from datetime import UTC, date, datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     DDL,
@@ -46,6 +47,9 @@ from .db_triggers import (
 )
 from .image_urls import BACKDROP_SIZE, artwork_id_of_source, title_image_url
 from .users.username_key import username_key
+
+if TYPE_CHECKING:
+    from .catalog.progress import EpisodeCounts
 
 
 def utcnow() -> datetime:
@@ -1571,15 +1575,44 @@ class LibraryEntry(Base):
         ep = self._next_episode_row
         return ep.name if ep else None
 
+    def _season_total(self, season: int, number: int | None) -> int | None:
+        """How many episodes of the season have aired, but never fewer than
+        there are up to ``number``, the episode the total is shown beside: it
+        can be one still to air, or one watched before its date."""
+        episodes = [ep for ep in self._episodes if ep.season == season]
+        today = utc_today()
+        aired = sum(1 for ep in episodes if ep.air_date is not None and ep.air_date <= today)
+        reached = sum(1 for ep in episodes if number is not None and ep.episode_number <= number)
+        return max(aired, reached) or None
+
     @property
     def next_season_total_episodes(self) -> int | None:
-        """Episode count of the season the next episode is in, for a
-        season-scoped progress bar next to the next-episode label."""
-        season = self.next_season
-        if season is None:
-            return None
-        count = sum(1 for ep in self._episodes if ep.season == season)
-        return count or None
+        """Aired episodes of the season the next episode is in (_season_total),
+        for a season-scoped progress bar next to the next-episode label."""
+        ep = self._next_episode_row
+        return self._season_total(ep.season, ep.episode_number) if ep else None
+
+    @property
+    def _episode_counts(self) -> EpisodeCounts:
+        """Its counts by the rules of catalog/progress.py: the ones
+        prefetch_episode_counts kept for a whole page, else counted now."""
+        from .catalog.progress import EpisodeCounts, episode_counts  # progress.py imports the models
+
+        session = object_session(self)
+        if session is None:
+            return EpisodeCounts()
+        kept = session.info.get("episode_counts_by_entry", {})
+        if self.id in kept:
+            return kept[self.id]
+        return episode_counts(session, LibraryEntry.id == self.id).get(self.id, EpisodeCounts())
+
+    @property
+    def episodes_aired(self) -> int | None:
+        return self._episode_counts.aired
+
+    @property
+    def episodes_left(self) -> int | None:
+        return self._episode_counts.left
 
     @property
     def runtime_minutes(self) -> int | None:
@@ -1595,12 +1628,12 @@ class LibraryEntry(Base):
 
     @property
     def current_season_total_episodes(self) -> int | None:
-        """Episode count of the season the user is currently on, for a
-        season-scoped progress bar (distinct from the whole-show total)."""
+        """Aired episodes of the season the user is currently on
+        (_season_total), for a season-scoped progress bar (distinct from the
+        whole-show total)."""
         if self.current_season is None:
             return None
-        count = sum(1 for ep in self._episodes if ep.season == self.current_season)
-        return count or None
+        return self._season_total(self.current_season, self.current_episode)
 
     @property
     def overview(self) -> str | None:

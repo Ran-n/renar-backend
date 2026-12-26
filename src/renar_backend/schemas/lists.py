@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.254130
-Revised: 2026/12/23 13:11:12.530284
+Revised: 2026/12/26 18:39:45.566913
 
 User list and social feed schemas.
 """
@@ -130,6 +130,8 @@ class FeedEntryOut(BaseModel):
     rating: int | None = None
     episodes_watched: int = 0  # a show's only
     total_episodes: int | None = None
+    episodes_aired: int | None = None  # as in LibraryEntryOut
+    episodes_left: int | None = None
     # a book's (item 74): pages read and the page total of the
     # reader's copy (their own count, else the book's)
     pages_read: int = 0

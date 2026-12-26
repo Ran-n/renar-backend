@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.286403
-Revised: 2026/12/25 19:50:20.689093
+Revised: 2026/12/26 18:39:45.459436
 """
 
 # File-size reason: one cohesive unit for now; splitting it is tracked as B29.
@@ -18,7 +18,14 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..badges.hooks import after_watch
 from ..catalog.entry_snapshot import take_add_snapshot
-from ..catalog.progress import completed_seasons, resolve_status, season_is_complete
+from ..catalog.progress import (
+    EpisodeCounts,
+    completed_seasons,
+    episode_counts,
+    prefetch_episode_counts,
+    resolve_status,
+    season_is_complete,
+)
 from ..catalog.status_history import history_newest_first
 from ..catalog.title_ids import resolve_title, surviving_title_ids
 from ..catalog.titles import (
@@ -65,6 +72,7 @@ from ..media.image_service import gc_image, image_row_for
 from ..media.image_utils import BACKDROP_MAX, POSTER_MAX, decode_b64_image, normalize_jpeg
 from ..models import (
     DateOrigin,
+    Edition,
     Episode,
     EpisodeCustomStill,
     EpisodeRatingAggregate,
@@ -277,29 +285,56 @@ def list_media(
     response.headers[PAGE_SIZE_HEADER] = str(limit)
     entries = _ordered_page(_filtered_media_query(db, user.id, params), params, limit)
     prefetch_episode_cache(db, (e.title_id for e in entries))
+    prefetch_episode_counts(db, entries)
     _localize_entries(db, background_tasks, entries, lang=params.lang)
     return entries
 
 
+def _media_key(row, counts: EpisodeCounts) -> dict:
+    """One row of GET /media/keys, from the columns list_media_keys selects."""
+    is_book = row.media_type == MediaType.book
+    return {
+        "media_type": row.media_type.value,
+        "title_id": row.title_id,
+        "title": row.title,
+        "url": row.url,
+        "entry_id": row.entry_id,
+        "status": row.status,
+        "episodes_aired": counts.aired,
+        "episodes_left": counts.left,
+        "pages_read": row.pages_read if is_book else None,
+        "pages_total": row.pages_total if is_book else None,
+    }
+
+
 @router.get("/keys", response_model=list[MediaKeyOut])
 def list_media_keys(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    """Lightweight identifiers for every entry in the user's library — just
-    enough (media_type, title_id, url, title) to build the "already in my
-    library" membership check Explore needs. Deliberately unbounded (no
+    """Lightweight rows for every entry in the user's library — just enough
+    (what names the title, and how far its reader is) for the "already in my
+    library" marks and bars Explore needs. Deliberately unbounded (no
     `limit`/`offset`, unlike list_media): that check needs the whole library
     in one shot, but skips the WITH_TITLE_GENRES joins and full LibraryEntryOut
     shape list_media carries per row, so it stays cheap even for a large
     library."""
     rows = (
-        db.query(Title.id, Title.media_type, Title.title, LibraryEntry.url)
-        .join(LibraryEntry, LibraryEntry.title_id == Title.id)
+        db.query(
+            LibraryEntry.id.label("entry_id"),
+            LibraryEntry.status,
+            LibraryEntry.url,
+            LibraryEntry.pages_read,
+            Title.id.label("title_id"),
+            Title.media_type,
+            Title.title,
+            # LibraryEntry.pages_total, read without loading the entries
+            func.coalesce(LibraryEntry.edition_pages, Edition.page_count, Title.page_count).label("pages_total"),
+        )
+        .join(Title, LibraryEntry.title_id == Title.id)
+        .outerjoin(Edition, LibraryEntry.edition_id == Edition.id)
         .filter(LibraryEntry.user_id == user.id)
         .all()
     )
-    return [
-        {"title_id": title_id, "media_type": kind.value, "title": title, "url": url}
-        for title_id, kind, title, url in rows
-    ]
+    counts = episode_counts(db, LibraryEntry.user_id == user.id)
+    return [_media_key(row, counts.get(row.entry_id, EpisodeCounts())) for row in rows]
 
 
 @router.get("/by-title/{title_id}", response_model=LibraryEntryOut)

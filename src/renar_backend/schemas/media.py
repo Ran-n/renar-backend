@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:52.883043
-Revised: 2026/12/23 13:25:45.416617
+Revised: 2026/12/26 18:39:45.629165
 
 Media, library entry, episode and rating schemas.
 """
@@ -242,6 +242,9 @@ class LibraryEntryOut(BaseModel):
     next_episode_name: str | None = None
     next_season_total_episodes: int | None = None
     episodes_watched: int
+    # regular episodes only; null for a film, a book and a show whose episodes aren't known
+    episodes_aired: int | None = None
+    episodes_left: int | None = None  # aired and not watched; 0 once completed
     # a book's progress (item 72): pages_total is edition_pages, else page_count
     page_count: int | None = None
     authors: list[AuthorOut] = []
@@ -281,14 +284,20 @@ def redact_for(viewer_id: int, entry) -> LibraryEntryOut:
 
 
 class MediaKeyOut(BaseModel):
-    """One row of GET /media/keys — the minimal identity of a library entry,
-    just enough for Explore's "already in my library" membership check.
+    """One row of GET /media/keys — a library entry's identity and progress,
+    just enough for Explore's "already in my library" marks and their bars.
     Mirrors the dict literal in routers/media.py's list_media_keys()."""
 
     media_type: MediaType
     title_id: int | None = None
     title: str
     url: str | None = None
+    entry_id: int
+    status: WatchStatus
+    episodes_aired: int | None = None  # as in LibraryEntryOut
+    episodes_left: int | None = None
+    pages_read: int | None = None  # a book's only
+    pages_total: int | None = None
 
 
 class TitleRatingOut(BaseModel):

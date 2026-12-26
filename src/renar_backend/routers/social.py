@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:15.566899
-Revised: 2026/12/23 13:09:28.569170
+Revised: 2026/12/26 18:39:45.509520
 
 Social graph: user search, profiles, follow/unfollow, activity feed.
 """
@@ -15,6 +15,7 @@ from sqlalchemy import BigInteger, case, cast, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from ..catalog.progress import prefetch_episode_counts
 from ..catalog.titles import WITH_TITLE_GENRES, escape_like
 from ..catalog.watch_corrections import corrections_expr
 from ..constants import DEFAULT_EPISODE_RUNTIME, DEFAULT_FILM_RUNTIME
@@ -353,6 +354,7 @@ def user_media(
     )
     entries = page.of(newest_first).all()
     prefetch_episode_cache(db, (e.title_id for e in entries))
+    prefetch_episode_counts(db, entries)
     return [redact_for(me.id, e) for e in entries]
 
 
@@ -373,6 +375,7 @@ def activity_feed(
     query = query.filter(hidden_filter(db, me.id, LibraryEntry.user_id))
     entries = page.of(query.order_by(LibraryEntry.updated_at.desc(), LibraryEntry.id.desc())).all()
     rev_ids = reviewer_ids(db, {owner.id for _, owner in entries})
+    prefetch_episode_counts(db, [item for item, _ in entries])
     return [
         {
             "user_id": item.user_id,
@@ -388,6 +391,8 @@ def activity_feed(
             "title_id": item.title_id,
             "episodes_watched": item.episodes_watched,
             "total_episodes": item.total_episodes,
+            "episodes_aired": item.episodes_aired,
+            "episodes_left": item.episodes_left,
             "pages_read": item.pages_read,
             "page_count": item.pages_total,
             "updated_at": item.updated_at,

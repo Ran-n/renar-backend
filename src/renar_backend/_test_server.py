@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 14:33:20.294880
-Revised: 2026/12/24 11:36:01.253004
+Revised: 2026/12/26 18:39:45.293926
 
 Opt-in server for integration tests that need the real app reachable over
 real HTTP, not the in-process ASGI transport TestClient uses: this repo's
@@ -58,6 +58,7 @@ def _exit_cleanly(signum: int, frame: object) -> None:
 # The signing key of a throwaway test server: not a real secret. Its name avoids
 # "secret"/"key" so bandit's B105 doesn't flag it (see _SWITCHED_OFF).
 _ITEST_SIGNING_VALUE = "integration-test-secret-key-0123456789abcdef"
+_LONG_AGO = datetime.date(2020, 1, 1)  # the air date of _write_episodes' catalog
 # The key a fake-TMDB test server carries: not a real key, and the fake never sends it anywhere.
 _FAKE_TMDB_KEY = "itest-fake-tmdb-key-0123456789"
 
@@ -224,7 +225,7 @@ def _write_next_episode(item_id: int, q: _NextEpisode) -> bool:
 
 
 def _write_episodes(item_id: int, seasons: list[int]) -> bool:
-    """Give the entry's title a catalog of episodes, ``seasons`` holding each season's size; False when the entry
+    """Give the entry's title a catalog of aired episodes, ``seasons`` holding each season's size; False when the entry
     doesn't exist. The title must have none yet."""
     from renar_backend.database import SessionLocal
     from renar_backend.models import Episode, LibraryEntry
@@ -235,7 +236,7 @@ def _write_episodes(item_id: int, seasons: list[int]) -> bool:
         if entry is None:
             return False
         db.add_all(
-            Episode(title_id=entry.title_id, season=season, episode_number=number)
+            Episode(title_id=entry.title_id, season=season, episode_number=number, air_date=_LONG_AGO)
             for season, size in enumerate(seasons, 1)
             for number in range(1, size + 1)
         )

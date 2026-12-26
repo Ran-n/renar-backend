@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 18:21:55.772177
++ Revised: 	2026/12/26 19:40:29.551421
 -->
 
 # Design decisions
@@ -78,6 +78,20 @@ finishing a show neither needs them nor may use them in place of a regular
 episode: TMDB's episode total leaves them out, so three specials used to
 complete a show with three regular episodes left (`regular_episode_count`,
 `aired_episode_total`).
+
+### Only aired episodes count as left to watch
+
+An entry answers `episodes_aired` and `episodes_left`, counted in `catalog/progress.py` by the rules above, beside
+`total_episodes`, which stays every announced episode. The season totals count aired episodes too, but never fewer than
+there are up to the episode they are shown beside, which can be one still to air.
+
+**Why:** the apps divided by TMDB's total, which holds announced episodes, so a reader who was up to date still saw
+episodes "not seen" and a bar that never filled. The status can't tell them either: an airing show stays `watching`
+when caught up. The server answers the counts, not a ready-made "up to date", so that a bar and a number come from
+the same two fields.
+
+**Speed:** a page's entries are counted in one query (`prefetch_episode_counts`), and `GET /media/keys` counts the
+whole library in one. Only single entries are counted on their own.
 
 ### Rating scale: 1-100
 

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 15:59:25.836736
-Revised: 2026/12/15 02:51:12.126806
+Revised: 2026/12/26 18:42:28.121071
 
 Watch-status rules shared by every path that recomputes a library entry's
 progress: per-episode toggles, imports, and a show's production status
@@ -15,9 +15,10 @@ has ended (or a film) can be completed.
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
+from typing import NamedTuple
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import ColumnElement, Select, exists, func, select
 from sqlalchemy.orm import Session
 
 from ..constants import ENDED_STATUSES
@@ -61,17 +62,31 @@ def regular_episode_count(watches: Iterable[EpisodeWatch]) -> int:
     return sum(1 for watch in watches if watch.season > SPECIALS_SEASON)
 
 
+def _specials_counts(entry_ids: Collection[int] | Select) -> Select:
+    """(entry id, how many of its watch rows are specials); no row for an entry with none."""
+    return (
+        select(EpisodeWatch.media_item_id, func.count(EpisodeWatch.id).label("specials"))
+        .where(EpisodeWatch.media_item_id.in_(entry_ids), EpisodeWatch.season <= SPECIALS_SEASON)
+        .group_by(EpisodeWatch.media_item_id)
+    )
+
+
+def _aired_counts(title_ids: Collection[int] | Select) -> Select:
+    """(title id, how many of its regular episodes have aired); no row for a
+    title none is known of. An undated episode counts as not aired."""
+    return (
+        select(Episode.title_id, func.count(Episode.id).filter(Episode.air_date <= utc_today()).label("aired"))
+        .where(Episode.title_id.in_(title_ids), Episode.season > SPECIALS_SEASON)
+        .group_by(Episode.title_id)
+    )
+
+
 def specials_watched(db: Session, entry_ids: list[int]) -> dict[int, int]:
     """Entry id -> how many of its watch rows are specials, for all the entries
     in one query. An entry with no specials is absent (count 0)."""
     if not entry_ids:
         return {}
-    rows = (
-        db.query(EpisodeWatch.media_item_id, func.count(EpisodeWatch.id))
-        .filter(EpisodeWatch.media_item_id.in_(entry_ids), EpisodeWatch.season <= SPECIALS_SEASON)
-        .group_by(EpisodeWatch.media_item_id)
-    )
-    return dict(rows.all())
+    return {entry_id: specials for entry_id, specials in db.execute(_specials_counts(entry_ids))}
 
 
 def aired_episode_total(title_id: int, db: Session) -> int | None:
@@ -81,10 +96,59 @@ def aired_episode_total(title_id: int, db: Session) -> int | None:
 
     Title.total_episodes comes straight from TMDB's number_of_episodes,
     which can already include an announced episode that hasn't aired."""
-    known = db.query(func.count(Episode.id)).filter(Episode.title_id == title_id, Episode.season > SPECIALS_SEASON)
-    if not known.scalar():
-        return None
-    return known.filter(Episode.air_date.isnot(None), Episode.air_date <= utc_today()).scalar()
+    row = db.execute(_aired_counts([title_id])).one_or_none()
+    return row.aired if row is not None else None
+
+
+class EpisodeCounts(NamedTuple):
+    """An entry's regular episodes: aired by today, and aired but not watched.
+    Both None for a film, a book and a show whose episode catalog is unknown."""
+
+    aired: int | None = None
+    left: int | None = None
+
+
+def episodes_left(status: WatchStatus, aired: int, regular_watched: int) -> int:
+    """How many aired regular episodes are still to watch. None are left of a
+    completed entry, whose episodes may not have been ticked one by one. A
+    watch counter set by hand can be lower than the entry's specials, or higher
+    than what has aired: neither goes past the ends."""
+    if status == WatchStatus.completed:
+        return 0
+    return max(0, aired - max(0, regular_watched))
+
+
+def episode_counts(db: Session, which: ColumnElement[bool]) -> dict[int, EpisodeCounts]:
+    """Entry id -> its EpisodeCounts, for the shows among the entries ``which``
+    selects, in one query. An entry without counts is absent."""
+    chosen = (
+        select(LibraryEntry.id, LibraryEntry.title_id, LibraryEntry.status, LibraryEntry.episodes_watched)
+        .join(Title, Title.id == LibraryEntry.title_id)
+        .where(which, Title.media_type == MediaType.tv_show)
+        .cte("chosen")
+    )
+    aired = _aired_counts(select(chosen.c.title_id)).subquery()
+    specials = _specials_counts(select(chosen.c.id)).subquery()
+    regular_watched = chosen.c.episodes_watched - func.coalesce(specials.c.specials, 0)
+    rows = db.execute(
+        select(chosen.c.id, chosen.c.status, aired.c.aired, regular_watched)
+        .join(aired, aired.c.title_id == chosen.c.title_id)
+        .outerjoin(specials, specials.c.media_item_id == chosen.c.id)
+    )
+    return {
+        entry_id: EpisodeCounts(aired_total, episodes_left(status, aired_total, watched))
+        for entry_id, status, aired_total, watched in rows
+    }
+
+
+def prefetch_episode_counts(db: Session, entries: Collection[LibraryEntry]) -> None:
+    """Counts the episodes of all ``entries`` in one query and keeps the result
+    on the session, where LibraryEntry's episodes_aired and episodes_left look
+    first. For an answer that only reads: the counts don't follow a later change."""
+    ids = [entry.id for entry in entries]
+    if ids:
+        counts = episode_counts(db, LibraryEntry.id.in_(ids))
+        db.info["episode_counts_by_entry"] = {entry_id: counts.get(entry_id, EpisodeCounts()) for entry_id in ids}
 
 
 def completed_seasons(db: Session, item: LibraryEntry, season: int | None = None) -> list[int]:
