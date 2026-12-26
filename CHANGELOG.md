@@ -12,6 +12,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.33.0] - 2026-12-26
+
 ### Added
 - Library entries and the feed tell how many regular episodes of a show have aired (`episodes_aired`) and how many of those are left to watch (`episodes_left`), both null when its episodes aren't known
 - `GET /media/keys` also gives each entry's id, status, episode counts and, for a book, pages read and in all
