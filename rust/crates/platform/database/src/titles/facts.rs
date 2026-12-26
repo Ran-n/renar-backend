@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.325042
-+ Revised: 	2026/12/26 01:26:08.666313
++ Revised: 	2026/12/26 03:16:38.230572
 */
 
 //! Writing down what the film catalogue says of a title.
@@ -64,13 +64,15 @@ impl Work {
         }
     }
 
-    /// Gives a title the name its catalogue has for it. An empty one changes nothing.
+    /// Gives a title the name its catalogue has for it. An empty one, the same, or a book's id,
+    /// which stands for a name the catalogue lacks, writes nothing.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn name_title(&mut self, title: i32, name: &str) -> Result<()> {
-        let store = "UPDATE titles SET title = $2, updated_at = $3 WHERE id = $1 AND $2 <> ''";
+        let store = "UPDATE titles SET title = $2, updated_at = $3 WHERE id = $1
+            AND $2 NOT IN ('', title, coalesce(openlibrary_work_id, ''))";
         let store = sqlx::query(store).bind(title).bind(name);
         store.bind(Utc::now()).execute(&mut *self.0).await?;
         Ok(())

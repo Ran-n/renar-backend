@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 02:34:25.193760
++ Revised: 	2026/12/26 03:16:38.723191
 -->
 
 # Changelog
@@ -109,6 +109,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `admin-reset-totp` of the Rust server also removes the account's paired phones, even without an authenticator, and a pairing code ends when the account's password, role or authenticator changes, also from a command
 - The Rust server ends the upload of an import that isn't in after half an hour (408), so a few slow ones can't keep everybody else from importing
 - The Rust server's site settings have minimums that keep everybody from being locked out, and the flood ban must be above the soft limit; a lower value that is stored already stays until it is changed. A settings page loaded before somebody else's change is refused (409) instead of undoing it
+- Opening a book's page on the Rust server stores the name Open Library has for it, in place of what an imported file called it while Open Library was down; a book Open Library has no name for keeps its own instead of showing its id
 
 ## [0.32.1] - 2026-12-25
 
