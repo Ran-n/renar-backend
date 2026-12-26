@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:34.954178
-+ Revised: 	2026/12/26 00:47:28.159980
++ Revised: 	2026/12/26 01:58:44.770387
 */
 
 //! The part of an update during which the server is away.
@@ -25,6 +25,9 @@ impl<M: Machine> Updater<M> {
     }
 
     async fn migrate(&self, journal: &mut Journal) -> Result<(), Failed> {
+        // A session the server left behind would keep the dump and the change waiting.
+        let ended = self.postgres.database.end_leftovers().await;
+        ended.at("backup")?;
         let name = dump_name(journal);
         let file = self.places.backups().join(&name);
         self.postgres.dump(&file).await.at("backup")?;

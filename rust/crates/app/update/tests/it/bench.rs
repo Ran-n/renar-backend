@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.288056
-+ Revised: 	2026/12/26 00:47:28.447909
++ Revised: 	2026/12/26 01:58:45.167342
 */
 
 //! An installed server of the test's own, and a computer on which things go wrong when told to.
@@ -9,15 +9,16 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use renar_fake_service::{Canned, FakeService, Received};
 use renar_outside_forges::{Forges, Keys, NoRelease, Release, program_name};
 use renar_platform_database::{BASELINE, Database, History, Migration};
 use renar_platform_settings::DatabaseLimits;
 use renar_platform_updates::{Status, Updates};
-use renar_test_database::TestSchema;
+use renar_test_database::{Session, TestSchema};
 use renar_test_release::{public_key, signature, statement, sum_file};
-use renar_update::{Done, Machine, Needs, NotBegun, Places, Postgres, Trouble, Updater};
+use renar_update::{Account, Done, Machine, Needs, NotBegun, Places, Postgres, Trouble, Updater};
 use tokio::sync::Notify;
 
 pub const OLD: &str = "1.0.0";
@@ -86,6 +87,12 @@ pub struct Computer {
     /// A version that starts and never answers.
     pub broken: Option<&'static str>,
     pub free: u64,
+    /// Whether the server that runs isn't where the updater looks for it.
+    pub is_elsewhere: bool,
+    /// What a version of the server holds in the database when it begins to answer, and keeps
+    /// after its end.
+    pub leftover: Option<(&'static str, &'static str)>,
+    left: Mutex<Vec<Session>>,
     is_up: Mutex<bool>,
     did: Mutex<Vec<String>>,
     /// Told when the updater would have died.
@@ -160,8 +167,17 @@ impl Machine for Computer {
         self.step("start", starting).await
     }
 
+    async fn is_found(&self, _version: &str) -> Done {
+        let why = || Trouble("nobody answers there".to_owned());
+        (!self.is_elsewhere).then_some(()).ok_or_else(why)
+    }
+
     async fn answers(&self, version: &str) -> Done {
         let answering = async {
+            if let Some((_, holding)) = self.leftover.filter(|(of, _)| *of == version) {
+                let session = self.schema.stay(holding).await;
+                held(&self.left).push(session);
+            }
             let serves = self.serves();
             let is_well = serves.as_deref() == Some(version) && self.broken != Some(version);
             let why = || Trouble(format!("{version} doesn't answer"));
@@ -259,18 +275,26 @@ fn installed(folder: &Path) -> Places {
     places
 }
 
+/// Makes the old version's database, with a person in it.
+async fn filled(schema: &TestSchema) -> Database {
+    let database = Database::new(&schema.address(), LIMITS).expect("an address");
+    let made = database.prepare(History::OURS).await;
+    made.expect("an empty schema");
+    schema.run(PERSON).await;
+    database
+}
+
 impl Bench {
     /// A server of the old version, whose next one makes these changes to the database.
     pub async fn new(changes: &'static [Migration]) -> Self {
         let schema = TestSchema::new().await;
         let folder = std::env::temp_dir().join(schema.name());
         let places = installed(&folder);
-        let database = Database::new(&schema.address(), LIMITS).expect("an address");
-        let made = database.prepare(History::OURS).await;
-        made.expect("an empty schema");
-        schema.run(PERSON).await;
+        let database = filled(&schema).await;
         let shape = schema.lines(SHAPE).await;
-        let postgres = Postgres::new(&schema.address(), database.clone());
+        let postgres = Postgres::new(&schema.address(), database.clone(), Account::Own);
+        let mut postgres = postgres.expect("an address");
+        postgres.patience = Duration::from_secs(5);
         let machine = Computer {
             schema,
             program: places.program.clone(),
@@ -279,6 +303,9 @@ impl Bench {
             trouble: None,
             broken: None,
             free: u64::MAX,
+            is_elsewhere: false,
+            leftover: None,
+            left: Mutex::default(),
             is_up: Mutex::new(true),
             did: Mutex::default(),
             died: Notify::new(),
@@ -286,7 +313,7 @@ impl Bench {
         let updater = Updater {
             running: OLD,
             places,
-            postgres: postgres.expect("an address"),
+            postgres,
             machine,
             forges: Forges::default(),
             keys: Keys::read(&public_key()),

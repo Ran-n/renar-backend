@@ -77,6 +77,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tests show that the Rust server's updater refuses to work where another account may write
 - The Rust server listens at `SERVER_HOST` and `SERVER_PORT`, which its updater reads too
 - The Rust server can use a database that takes only TLS connections (`sslmode=require`)
+- The Rust server's updater runs PostgreSQL's programs as an account of their own (`renar-postgres`) that may write nowhere, and refuses client programs old enough to be made to run commands by a dump (CVE-2025-8714, CVE-2025-8715)
+- The Rust server's updater refuses to start when it can't find the running server, puts nothing back before what the new version saved is kept, names that dump in the panel, believes only the service's own answer, and ends sessions that would hold it up
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

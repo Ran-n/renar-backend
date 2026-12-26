@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.168631
-+ Revised: 	2026/12/26 01:02:49.944751
++ Revised: 	2026/12/26 01:58:45.030024
 */
 
 //! Where the updater's files are, and whether nobody else can change them.
@@ -68,6 +68,12 @@ impl Places {
     #[must_use]
     pub fn journal(&self) -> PathBuf {
         self.updates.folder().join("journal.json")
+    }
+
+    /// The list of what a restore wants, for the account that runs it.
+    #[must_use]
+    pub fn list(&self) -> PathBuf {
+        self.updates.folder().join("restore.list")
     }
 
     /// Where the database is kept as it was before each update.

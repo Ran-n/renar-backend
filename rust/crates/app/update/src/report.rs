@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.249123
-+ Revised: 	2026/12/26 00:47:28.420120
++ Revised: 	2026/12/26 01:58:45.124375
 */
 
 //! Saying how the update goes, for the panel and for the log.
@@ -99,6 +99,11 @@ impl Report {
     pub fn brings(&mut self, version: &str) {
         version.clone_into(&mut self.status.to_version);
         self.write();
+    }
+
+    /// Says which dump has what the new version left in the database.
+    pub fn kept(&mut self, name: Option<String>) {
+        self.status.kept = name;
     }
 
     fn write(&self) {

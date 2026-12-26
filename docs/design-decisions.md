@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 00:35:38.638858
++ Revised: 	2026/12/26 01:58:43.845282
 -->
 
 # Design decisions
@@ -5360,11 +5360,11 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
 
 **What each side may do**
 
-| | The server (`renar`) | The updater (root, without capabilities) |
-|---|---|---|
-| Answers the internet | yes | no, it only asks the forges |
-| May write | its own folder, and `asked/` | the program and `/var/lib/renar-update` |
-| May start and stop services | no | yes |
+| | The server (`renar`) | The updater (root) | PostgreSQL's programs (`renar-postgres`) |
+|---|---|---|---|
+| Answers the internet | yes | no, it only asks the forges | no |
+| May write | its own folder, and `asked/` | the program and `/var/lib/renar-update` | nothing |
+| May start and stop services | no | yes | no |
 
 **What an attacker could try**
 
@@ -5375,6 +5375,19 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
 - **From inside the server, reach the updater's files.** The program, the environment file, the journal and the dumps
   are root's, and the updater refuses to begin when the program, its own folder or any folder above them can be written
   by another account. The dumps can't be read by the server either.
+- **From inside the server, through the database.** The updater dumps and restores what the server's role wrote, and
+  that role can name a function as it likes. In older versions of `pg_dump`, such a name could become a command of `psql`
+  and run as whoever restores (CVE-2025-8714, CVE-2025-8715). Two things stand against it, because the next hole of the
+  kind isn't known yet: `pg_dump`, `pg_restore` and `psql` run as `renar-postgres`, an account that owns nothing, may
+  write nowhere, and gets neither the server's keys nor a file but the open one it needs; and a script that doesn't begin
+  with `\restrict`, which forbids `psql` every further command, isn't played. That is tried before the server is
+  stopped, so an old client means that nothing happens.
+- **From inside the server, hold on to the database.** Its role can take any lock on its own tables. The updater waits a
+  minute, and once the server is stopped it ends every session of that role that still holds something.
+- **On the same computer, answer for the new version.** While the server is away, any account can take its port and say
+  what the updater hopes for, so a version that doesn't work would stay. An answer counts only when the service is
+  active, has the same process before and after it, and every socket that listens there belongs to that process's
+  account. The last is what holds: a service that runs but hasn't opened its port yet leaves it to others.
 - **With a forge, or on the way to it.** The version, the name and the BLAKE3 hash of the program are signed with the
   release key, and the signature is checked against the keys inside the installed program before the program is
   downloaded, and against its bytes afterwards. No setting adds a key. Two forges must agree on the newest version
@@ -5388,7 +5401,7 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
   program that is signed is built on the maintainer's PC, not by a forge's machine, whose work the key would only
   vouch for blindly.
 - **On the same computer, by looking.** The database's password reaches `pg_dump` and `psql` in the environment, never
-  as an argument, and the status, which everyone may read, never quotes what these programs or the database say. That goes to the
+  as an argument, also when `DATABASE_URL` has it as `?password=`, and the status, which everyone may read, never quotes what these programs or the database say. That goes to the
   journal of the service.
 
 **What can go wrong**
@@ -5403,16 +5416,24 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
   transaction that is still being undone, or that was committed after all, isn't mistaken.
 - **A new version that doesn't work.** It has two minutes to answer `GET /` with its version. Then the old program and,
   if it was changed, the database come back. The dump is made after the server has stopped, so nothing written before
-  the update is lost. What the new version accepted before it was given up is kept in a second dump beside the first.
+  the update is lost. What the new version accepted before it was given up is kept in a second dump beside the first,
+  whose name the panel shows. When that one can't be written, nothing is put back: a person has to make room first.
+- **A server that listens somewhere else.** A good new version would be looked for in the wrong place and taken back, and
+  so would the old one. So the running server has to be found first, as the version it is. Where it listens is said once,
+  in `SERVER_HOST` and `SERVER_PORT`, which both read.
 - **Two at once.** The kernel's lock on a file, which goes with whoever holds it. The Python server's went by the age of
   a file, because its helper had no process to hold one.
 - **No room.** What the program and the dumps need is looked at first, and running out all the same is a failed step
   like any other.
 
 **Why root.** It has to write a program the server can't, and to stop a service. An account of its own would need rules
-for polkit, which many servers don't have, and would be root in all but name: it chooses what the service runs. Without
-capabilities, with a file system that is read-only but for two folders and without new privileges, root is only the
-owner of its files.
+for polkit, which many servers don't have, and would be root in all but name: it chooses what the service runs. Its file
+system is read-only but for two folders, it can get no new privileges, and of root's capabilities it keeps the three that
+let it start a program as another account and end it (`CAP_SETUID`, `CAP_SETGID`, `CAP_KILL`). That gives it nothing it
+didn't have: who may start services may start one as anybody.
+
+**Why an account of its own for PostgreSQL's programs, and not `DynamicUser=`:** systemd would have to start each of them
+as a service, and a password given to a service can be read by every account of the computer (`systemctl show`).
 
 **Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
 says the version, which is what shows that the new program answers and not the old one. A server that answers it has

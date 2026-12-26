@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 01:02:50.035638
++ Revised: 	2026/12/26 01:58:44.073782
 -->
 
 # User guide
@@ -60,6 +60,12 @@ You need an x86_64 Linux with systemd and glibc 2.31 or newer (Debian 11, Ubuntu
 tested with 17) with its client programs (`pg_dump`, `pg_restore`, `psql`) of the same version or a later one, and a
 name that points at the computer, for HTTPS.
 
+The client programs must be 17.6, 16.10, 15.14, 14.19, 13.22 or a later release of these versions, or any 18. Older ones
+can be made to run commands by what is in the database when it is restored
+([CVE-2025-8714](https://www.postgresql.org/support/security/CVE-2025-8714/),
+[CVE-2025-8715](https://www.postgresql.org/support/security/CVE-2025-8715/)), so the updater refuses an update that would
+need them. `pg_restore --version` says which one you have.
+
 1. Create the database and a role that owns it, with `sudo -u postgres psql`:
 
    ```sql
@@ -70,10 +76,9 @@ name that points at the computer, for HTTPS.
 2. From the [newest release](https://github.com/Ran-n/renar-backend/releases/latest), download
    `renar-server-<version>-linux-x86_64` with its `.minisig`, and
    [check that it is genuine](../README.md#check-a-download). Later versions are checked for you.
-3. Make the account the server runs as, and put the program where only root can change it:
+3. Put the program where only root can change it:
 
    ```sh
-   sudo useradd --system --home-dir /var/lib/renar --shell /usr/sbin/nologin renar
    sudo install -D -m 0755 renar-server-<version>-linux-x86_64 /opt/renar/renar-server
    ```
 
@@ -99,13 +104,15 @@ name that points at the computer, for HTTPS.
 
    ```sh
    sudo /opt/renar/renar-server units
+   sudo systemd-sysusers renar-accounts.conf
    sudo systemd-tmpfiles --create renar-update.conf
    sudo systemctl daemon-reload
    sudo systemctl enable --now renar-server.service renar-update.path
    sudo systemctl enable renar-update-recover.service
    ```
 
-   The first start makes the tables. `curl http://127.0.0.1:8000/` answers with the version.
+   The second line makes the account the server runs as, `renar`, and `renar-postgres`, which runs PostgreSQL's
+   programs for the updater. The first start makes the tables. `curl http://127.0.0.1:8000/` answers with the version.
 6. Make your account and give it the panel:
 
    ```sh
@@ -135,6 +142,10 @@ name that points at the computer, for HTTPS.
 | `/var/lib/renar/` | The uploaded pictures, `admin.key` and the logs. Back it up with the database |
 | `/var/lib/renar-update/backups/` | The database as it was before each update, for 14 days |
 
+**Another port or address:** put `SERVER_PORT=8100` or `SERVER_HOST=192.0.2.10` in `/etc/renar/renar.env` and restart the
+server. The updater reads them there too, to see whether a new version answers. Don't put `--port` or `--host` in the
+service: the updater wouldn't know, and refuses to update a server it can't find.
+
 To change a service, use `sudo systemctl edit renar-server`, which keeps your lines apart from ours. Any
 [server command](#server-commands) runs as `sudo renar <command>`.
 
@@ -154,19 +165,23 @@ as it was. After a power cut in the middle, the computer finishes or undoes the 
 | What the page or `journalctl -u renar-update` says | What to do |
 |---|---|
 | "This server has no updater installed" | Do step 5 above |
-| "the updater didn't start" | `systemctl status renar-update.path`; after many attempts in a short time, `sudo systemctl reset-failed renar-update.service renar-update.path`, then `sudo systemctl start renar-update.path` |
+| "the updater didn't start" | `journalctl -u renar-update -u renar-update.path` says why; after many attempts in a short time, `sudo systemctl reset-failed renar-update.service renar-update.path`, then `sudo systemctl start renar-update.path` |
 | "nothing was changed: space" | Make room; the dump, the old and the new program need it |
 | "nothing was changed: database" | The database isn't as this version left it, or `renar` doesn't own all of it; the message says which |
+| "the server that runs isn't found" | It listens somewhere else than `SERVER_HOST` and `SERVER_PORT` say; see "Another port or address" above |
+| "is too old to restore a database safely" | Install newer client programs of PostgreSQL, see the start of this section |
+| "there is no account renar-postgres" | `sudo /opt/renar/renar-server units`, then `sudo systemd-sysusers renar-accounts.conf` |
+| "What … left in the database is kept" | The new version ran for a moment and may have saved something. It isn't in the database any more, but in the dump of that name in `/var/lib/renar-update/backups/` |
 | "server version mismatch" | `pg_dump` is older than the database: install the client programs of its version |
 | "must belong to the account that updates" | Another account may write in the folder it names: `sudo chown root:root` it, and `sudo chmod go-w` |
-| "going back failed" | The message says at which step. Mend that, then `sudo systemctl start renar-update-recover` |
+| "going back failed" | The message says at which step; at `keep`, there was no room to keep what the new version saved, so nothing was put back yet. Mend that, then `sudo systemctl start renar-update-recover` |
 
 A release sometimes brings newer unit files. `sudo /opt/renar/renar-server units` names those that differ from
 yours, and with `--replace` writes over them.
 
 **Without systemd**, or with other places: start the server with whatever you use, make `/var/lib/renar-update/asked`
-(another folder with `UPDATE_DIR`), and run `renar-server update --control <program>` as an account that owns the
-program and that folder. Your program is called with `stop` or `start` and has to wait until that is done. Whenever
+(another folder with `UPDATE_DIR`), and run `renar-server update --control <program>` as root, who has to
+own the program and that folder. It also needs an account `renar-postgres`, which may own nothing. Your program is called with `stop` or `start` and has to wait until that is done. Whenever
 `asked/now` changes, somebody pressed the button. `renar-server update --help` lists the rest.
 
 ## Connect the app

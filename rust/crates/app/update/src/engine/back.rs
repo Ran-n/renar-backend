@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:34.923664
-+ Revised: 	2026/12/26 00:47:28.131444
++ Revised: 	2026/12/26 01:58:44.729410
 */
 
 //! Going back, and finishing what was cut off.
@@ -36,14 +36,33 @@ impl Now {
     }
 }
 
+/// The second dump of an update: what the new version left, when it was given up.
+fn since(dump: &str) -> String {
+    format!("{dump}.after")
+}
+
 impl<M: Machine> Updater<M> {
     async fn now(&self) -> Result<Now, Failed> {
+        let database = &self.postgres.database;
         // Waits for a migration whose program was killed, until the database has undone it.
-        let revision = self.postgres.database.settled_revision().await;
+        let mut revision = database.settled_revision(self.postgres.patience).await;
+        if let Err(why) = &revision {
+            tracing::warn!("the database's schema is held ({why}): ending whoever holds it");
+            // The server first: it could take it again.
+            self.machine.stop().await.at("stop")?;
+            database.end_leftovers().await.at("look")?;
+            revision = database.settled_revision(self.postgres.patience).await;
+        }
         Ok(Now {
             program: hash(&self.places.program).at("look")?,
             revision: revision.at("look")?,
         })
+    }
+
+    /// The dump of what the new version left, if there is one.
+    pub(super) fn kept(&self, journal: &Journal) -> Option<String> {
+        let name = since(journal.dump.as_deref()?);
+        self.places.backups().join(&name).is_file().then_some(name)
     }
 
     /// Finishes an update that was cut off when only the check was missing, and undoes any other.
@@ -89,7 +108,7 @@ impl<M: Machine> Updater<M> {
             self.machine.stop().await.at("stop")?;
         }
         if !now.is_unchanged(journal) {
-            self.restore(journal).await?;
+            self.restore(journal, &now).await?;
         }
         if now.program != journal.from_program {
             self.put_old_back(journal)?;
@@ -101,7 +120,7 @@ impl<M: Machine> Updater<M> {
             .at("verify")
     }
 
-    async fn restore(&self, journal: &Journal) -> Result<(), Failed> {
+    async fn restore(&self, journal: &Journal, now: &Now) -> Result<(), Failed> {
         let Some(name) = &journal.dump else {
             let why = "the database changed, and there is no dump of this update";
             let why = Trouble(why.to_owned());
@@ -110,16 +129,20 @@ impl<M: Machine> Updater<M> {
                 why,
             });
         };
-        let file = self.places.backups().join(name);
+        let (postgres, backups) = (&self.postgres, self.places.backups());
+        postgres.database.end_leftovers().await.at("restore")?;
         // Somebody may have written something between the new version's start and its end. It
-        // can't stay, but it isn't lost.
-        let since = file.with_added_extension("after");
-        if let Err(why) = self.postgres.dump(&since).await {
-            tracing::warn!("what was written since the update can't be kept: {why}");
+        // can't stay, but it mustn't be lost either.
+        let kept = postgres.dump(&backups.join(since(name))).await;
+        if now.revision.as_deref() == Some(&journal.to_revision) {
+            kept.at("keep")?;
+        } else if let Err(why) = kept {
+            tracing::warn!("the database, which is neither old nor new, can't be kept: {why}");
         }
         tracing::warn!("restoring the database from {name}");
-        self.postgres.restore(&file).await.at("restore")?;
-        let revision = self.postgres.database.settled_revision().await;
+        let (dump, list) = (backups.join(name), self.places.list());
+        postgres.restore(&dump, &list).await.at("restore")?;
+        let revision = postgres.database.settled_revision(postgres.patience).await;
         let revision = revision.at("restore")?;
         if revision.as_deref() == Some(&journal.from_revision) {
             return Ok(());

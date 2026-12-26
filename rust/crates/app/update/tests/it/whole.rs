@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.440682
-+ Revised: 	2026/12/26 00:47:28.635442
++ Revised: 	2026/12/26 01:58:45.293042
 */
 
 //! Updates that go well, and those that fail on the way and are undone.
@@ -58,8 +58,8 @@ async fn a_new_version_that_doesnt_answer_is_taken_back_with_its_database() {
         assert_eq!(status.outcome, Outcome::RolledBack);
         assert_eq!(status.failed_step.as_deref(), Some("verify"));
         bench.assert_as_before(1).await;
-        let kept_since = bench.dumps().iter().any(|name| name.contains(".after"));
-        assert_eq!(kept_since, !changes.is_empty());
+        let kept = status.kept.filter(|name| bench.dumps().contains(name));
+        assert_eq!(kept.is_some(), !changes.is_empty());
         bench.updater.machine.broken = None;
         assert_eq!(bench.update().await.outcome, Outcome::Ok, "a second try");
         bench.done().await;
@@ -127,5 +127,44 @@ async fn two_at_once_are_one() {
         .await
         .expect("the first one is gone");
     assert_eq!(status.expect("its rest").outcome, Outcome::RolledBack);
+    bench.done().await;
+}
+
+/// The updater gives up the new version's data only when it has a copy.
+#[tokio::test]
+async fn what_the_new_version_left_is_kept_or_nothing_is_put_back() {
+    let mut bench = Bench::new(CHANGES).await;
+    bench.updater.machine.broken = Some(NEW);
+    bench.die_at("answers", 1, When::Before).await;
+    let journal = bench.updater.places.unfinished().expect("readable");
+    let dump = journal.expect("a journal").dump.expect("a dump");
+    let in_the_way = bench.updater.places.backups().join(format!("{dump}.after"));
+    std::fs::create_dir(&in_the_way).expect("a folder where the file would go");
+    let status = bench.updater.recover().await.expect("it begins");
+    let status = status.expect("there is something to undo");
+    assert_eq!(status.outcome, Outcome::Failed);
+    let why = status.error.expect("a reason");
+    assert!(why.contains("going back failed at keep"), "{why}");
+    assert_eq!(bench.revision().await, "0001_test", "it wasn't put back");
+    std::fs::remove_dir(&in_the_way).expect("it goes");
+    let status = bench.updater.recover().await.expect("it begins");
+    let status = status.expect("it is still to be undone");
+    assert_eq!(status.outcome, Outcome::RolledBack);
+    assert!(status.kept.is_some() && in_the_way.is_file());
+    bench.assert_as_before(1).await;
+    bench.done().await;
+}
+
+/// A killed server's session, or one its role left on purpose, holds what a restore needs.
+#[tokio::test]
+async fn a_session_left_behind_cant_keep_the_updater_from_going_back() {
+    let mut bench = Bench::new(CHANGES).await;
+    bench.updater.machine.broken = Some(NEW);
+    let holding = "BEGIN; LOCK TABLE users;
+        SELECT pg_advisory_xact_lock(hashtextextended(current_schema()::text, 491328004466))";
+    bench.updater.machine.leftover = Some((NEW, holding));
+    let status = bench.update().await;
+    assert_eq!(status.outcome, Outcome::RolledBack, "{status:?}");
+    bench.assert_as_before(1).await;
     bench.done().await;
 }

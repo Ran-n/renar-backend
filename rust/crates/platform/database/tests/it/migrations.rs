@@ -1,17 +1,22 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.950279
-+ Revised: 	2026/12/26 00:27:25.950279
++ Revised: 	2026/12/26 01:58:45.374072
 */
 
 //! Bringing an older database up to date: all of it or nothing.
 
-use renar_platform_database::{BASELINE, Database, History, Migration, Prepared, SchemaError};
+use std::time::Duration;
+
+use renar_platform_database::{
+    BASELINE, Database, History, Migration, Prepared, SCHEMA_LOCK, SchemaError,
+};
 use renar_platform_settings::Secret;
 use renar_test_database::TestSchema;
 
 use crate::{LIMITS, done, made, open};
 
+const PATIENCE: Duration = Duration::from_secs(20);
 const REVISION: &str = "SELECT version_num FROM alembic_version";
 const NOTES: &str = "SELECT text FROM test_notes ORDER BY 1";
 const TWO: &[Migration] = &[
@@ -52,7 +57,10 @@ async fn a_database_is_brought_up_to_date_and_then_left_alone() {
     let older = database.prepare(History::OURS).await;
     let older = older.expect_err("an older server doesn't know it");
     assert!(matches!(older, SchemaError::OtherRevision { .. }));
-    let settled = database.settled_revision().await.expect("a revision");
+    let settled = database
+        .settled_revision(PATIENCE)
+        .await
+        .expect("a revision");
     assert_eq!(settled.as_deref(), Some("0002_more"));
     done((schema, database)).await;
 }
@@ -62,7 +70,7 @@ async fn an_empty_database_gets_every_change() {
     for is_server in [true, false] {
         let schema = TestSchema::new().await;
         let database = open(&schema);
-        assert_eq!(database.settled_revision().await, Ok(None));
+        assert_eq!(database.settled_revision(PATIENCE).await, Ok(None));
         if is_server {
             let prepared = database.prepare(History::of(TWO)).await;
             assert_eq!(prepared.expect("an empty one"), Prepared::Created);
@@ -122,4 +130,29 @@ async fn nothing_is_changed_that_belongs_to_another_account() {
     own.check_ownership().await.expect("all of it is ours");
     assert!(own.size().await.expect("a size") > 1_000_000);
     done((schema, own)).await;
+}
+
+/// The server's role can hold the lock for as long as it likes, and a killed server's session may
+/// stay: neither may keep an updater from going back.
+#[tokio::test]
+async fn whoever_holds_the_schema_is_waited_for_only_so_long_and_can_be_ended() {
+    let (schema, database) = made().await;
+    let hold = format!(
+        "BEGIN; SELECT pg_advisory_xact_lock(hashtextextended(current_schema()::text, {SCHEMA_LOCK}))"
+    );
+    let mut holder = schema.stay(&hold).await;
+    let mut writer = schema.stay("BEGIN; LOCK TABLE users").await;
+    let mut other = schema.stay("SELECT 1").await;
+    let short = Duration::from_millis(200);
+    let failed = database.settled_revision(short).await;
+    let failed = failed.expect_err("somebody holds it").to_string();
+    assert!(failed.contains("55P03"), "{failed}");
+    assert_eq!(database.end_leftovers().await, Ok(2));
+    assert!(!holder.is_alive().await && !writer.is_alive().await);
+    assert!(other.is_alive().await, "it holds nothing");
+    let settled = database.settled_revision(PATIENCE).await;
+    assert_eq!(settled.expect("a revision").as_deref(), Some(BASELINE));
+    assert_eq!(database.end_leftovers().await, Ok(0));
+    drop(other);
+    done((schema, database)).await;
 }

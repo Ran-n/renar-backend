@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.502840
-+ Revised: 	2026/12/26 00:47:29.134708
++ Revised: 	2026/12/26 01:58:44.508855
 */
 
 //! `renar-server update`: the updater, on the computer it runs on. What it does and why is in
@@ -14,18 +14,19 @@ use renar_platform_database::Database;
 use renar_platform_settings::Settings;
 use renar_platform_updates::{Outcome, Status, Updates};
 use renar_server::version;
-use renar_update::{Control, Host, PATIENCE, Places, Postgres, Updater};
+use renar_update::{Account, Control, Host, PATIENCE, Places, Postgres, Updater};
 
 use crate::own::{Ended, with_settings};
 
-const USAGE: &str = "usage: renar-server update [--recover] [--service NAME | --control PROGRAM] \
-    [--port NUMBER]\n\n\
+const USAGE: &str = "usage: renar-server update [--recover] [--service NAME | --control PROGRAM]\n\n\
     Installs the newest release, and puts everything back when that fails. An update that was cut\n\
     off is finished or undone first; --recover does only that.\n\n\
     --service  the server's name for systemd (renar-server)\n\
     --control  without systemd: a program that stops or starts the server when it is called with\n\
-    \x20          `stop` or `start`, and waits until that is done\n\
-    --port     where the server answers on this computer (8000)";
+    \x20          `stop` or `start`, and waits until that is done\n\n\
+    Where the server listens is in SERVER_HOST and SERVER_PORT, for it and for this.";
+/// Who runs `PostgreSQL`'s programs, see `renar-accounts.conf`.
+const POSTGRES: &str = "renar-postgres";
 
 /// What the updater was started for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,17 +42,13 @@ enum Task {
 #[derive(Debug)]
 struct Wanted {
     task: Task,
-    host: Host,
+    control: Control,
 }
 
 fn read(given: &[String]) -> Result<Wanted, String> {
     let mut wanted = Wanted {
         task: Task::Newest,
-        host: Host {
-            control: Control::Service("renar-server".to_owned()),
-            port: 8000,
-            patience: PATIENCE,
-        },
+        control: Control::Service("renar-server".to_owned()),
     };
     let mut given = given.iter();
     while let Some(name) = given.next() {
@@ -68,12 +65,8 @@ fn read(given: &[String]) -> Result<Wanted, String> {
         }
         let value = given.next().ok_or_else(|| format!("{name}?\n{USAGE}"))?;
         match name.as_str() {
-            "--service" => wanted.host.control = Control::Service(value.clone()),
-            "--control" => wanted.host.control = Control::Program(value.into()),
-            "--port" => {
-                let port = value.parse();
-                wanted.host.port = port.map_err(|_| format!("--port can't be {value}"))?;
-            }
+            "--service" => wanted.control = Control::Service(value.clone()),
+            "--control" => wanted.control = Control::Program(value.into()),
             _ => return Err(format!("{name}?\n{USAGE}")),
         }
     }
@@ -103,10 +96,15 @@ const fn ignore_interruptions() -> std::io::Result<()> {
     Ok(())
 }
 
-fn updater(settings: &Settings, host: Host) -> Result<Updater<Host>, String> {
+fn updater(settings: &Settings, control: Control) -> Result<Updater<Host>, String> {
     let database = Database::new(&settings.database_url, settings.database_limits);
     let database = database.map_err(|error| error.to_string())?;
-    let postgres = Postgres::new(&settings.database_url, database);
+    let account = if cfg!(unix) {
+        Account::Named(POSTGRES.to_owned())
+    } else {
+        Account::Own
+    };
+    let postgres = Postgres::new(&settings.database_url, database, account);
     let program = std::env::current_exe().and_then(std::fs::canonicalize);
     let program = program.map_err(|error| format!("the installed program: {error}"))?;
     Ok(Updater {
@@ -116,7 +114,11 @@ fn updater(settings: &Settings, host: Host) -> Result<Updater<Host>, String> {
             updates: Updates::new(settings.update_dir.clone()),
         },
         postgres: postgres.map_err(|error| error.to_string())?,
-        machine: host,
+        machine: Host {
+            control,
+            listen: settings.listen,
+            patience: PATIENCE,
+        },
         forges: Forges::default(),
         keys: Keys::built_in(),
     })
@@ -127,23 +129,26 @@ fn told(status: &Status) -> Ended {
     let (from, to) = (&status.from_version, &status.to_version);
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
+    let kept = status.kept.as_ref().map_or_else(String::new, |name| {
+        format!("; what {to} left in the database is kept as {name}")
+    });
     match status.outcome {
         Outcome::Ok => Ok(format!("updated from {from} to {to}")),
         Outcome::Current => Ok(format!("{from} is the newest version")),
         Outcome::RolledBack => Err(format!(
-            "the update to {to} failed at {step} ({why}); {from} runs again"
+            "the update to {to} failed at {step} ({why}); {from} runs again{kept}"
         )),
         Outcome::Refused => Err(format!("nothing was changed: {step}: {why}")),
         Outcome::Failed | Outcome::Running => Err(format!(
             "the update to {to} failed at {step} ({why}); see to the server, then run \
-             `renar-server update --recover`"
+             `renar-server update --recover`{kept}"
         )),
     }
 }
 
 async fn work(settings: Settings, wanted: Wanted) -> Ended {
     ignore_interruptions().map_err(|error| error.to_string())?;
-    let updater = updater(&settings, wanted.host)?;
+    let updater = updater(&settings, wanted.control)?;
     if wanted.task == Task::Rest {
         let rest = updater.recover().await.map_err(|error| error.to_string())?;
         return rest.map_or_else(
@@ -179,15 +184,14 @@ mod tests {
     }
 
     #[test]
-    fn it_is_told_what_to_start_and_where_it_answers() {
+    fn it_is_told_what_to_start() {
         let usual = asked("").expect("nothing is needed");
         let service = Control::Service("renar-server".to_owned());
-        assert_eq!((usual.task, usual.host.port), (Task::Newest, 8000));
-        assert_eq!(usual.host.control, service);
-        let other = asked("--recover --control /opt/control --port 81").expect("options");
-        assert_eq!((other.task, other.host.port), (Task::Rest, 81));
-        assert_eq!(other.host.control, Control::Program("/opt/control".into()));
-        for wrong in ["--port", "--port x", "--version 1.2.3", "1.2.3 x"] {
+        assert_eq!((usual.task, usual.control), (Task::Newest, service));
+        let other = asked("--recover --control /opt/control").expect("options");
+        let program = Control::Program("/opt/control".into());
+        assert_eq!((other.task, other.control), (Task::Rest, program));
+        for wrong in ["--service", "--port 81", "--version 1.2.3", "1.2.3 x"] {
             assert!(asked(wrong).is_err(), "{wrong}");
         }
     }

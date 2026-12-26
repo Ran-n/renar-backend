@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.585367
-+ Revised: 	2026/12/26 00:47:28.074066
++ Revised: 	2026/12/26 01:58:45.333824
 */
 
 //! The schema: made from the baseline and the changes since in an empty database, recognised in
@@ -15,6 +15,8 @@
 mod history;
 mod ownership;
 
+use std::time::Duration;
+
 use sqlx::{Executor, PgConnection};
 
 pub use history::{History, Migration};
@@ -25,7 +27,8 @@ use crate::{Database, Failure};
 pub const BASELINE: &str = "6c1e8a3b5d92";
 const STATEMENTS: &str = include_str!("../migrations/baseline.sql");
 /// The advisory lock held while the schema is looked at and changed, so that two programs never do
-/// it at once.
+/// it at once. Its key is `hashtextextended(current_schema()::text, SCHEMA_LOCK)`: another schema
+/// of the same database has its own.
 pub const SCHEMA_LOCK: i64 = 0x0072_656e_6172;
 
 /// What was done about the schema.
@@ -85,6 +88,18 @@ impl From<sqlx::Error> for SchemaError {
     }
 }
 
+/// Ends whoever holds the advisory lock of [`hold`] or a lock on a table of the schema, and waits
+/// up to 10 seconds for each.
+const LEFTOVERS: &str = "
+    SELECT pg_terminate_backend(holder.pid, 10000) FROM (
+        SELECT DISTINCT l.pid FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+        WHERE l.granted AND l.pid <> pg_backend_pid() AND a.datname = current_database()
+            AND a.usename = current_user AND a.backend_type = 'client backend'
+            AND ((l.locktype = 'advisory' AND l.objsubid = 1 AND (l.classid::bigint << 32) | l.objid::bigint
+                    = hashtextextended(current_schema()::text, $1))
+                OR l.relation IN (SELECT oid FROM pg_class WHERE relnamespace = quote_ident(current_schema())::regnamespace))
+    ) holder";
+
 /// How the schema of a database compares with a history.
 enum Found<'a> {
     Empty,
@@ -94,7 +109,8 @@ enum Found<'a> {
 
 /// Waits for whoever is changing the schema, and keeps others from it until the transaction ends.
 async fn hold(work: &mut PgConnection) -> Result<(), sqlx::Error> {
-    let lock = sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(SCHEMA_LOCK);
+    let lock = "SELECT pg_advisory_xact_lock(hashtextextended(current_schema()::text, $1))";
+    let lock = sqlx::query(lock).bind(SCHEMA_LOCK);
     lock.execute(work).await.map(drop)
 }
 
@@ -198,11 +214,27 @@ impl Database {
     ///
     /// # Errors
     ///
-    /// When the database fails.
-    pub async fn settled_revision(&self) -> Result<Option<String>, Failure> {
+    /// When the database fails, or somebody holds the schema for longer than `patience`.
+    pub async fn settled_revision(&self, patience: Duration) -> Result<Option<String>, Failure> {
         let mut work = self.begin_chore().await?;
+        let limit = sqlx::query("SELECT set_config('lock_timeout', $1, true)");
+        let limit = limit.bind(patience.as_millis().to_string());
+        limit.execute(&mut *work).await?;
         hold(&mut work).await?;
         Ok(revision(&mut work).await?)
+    }
+
+    /// Ends the sessions that hold the schema or anything in it, and gives how many there were. For
+    /// when the server is stopped: what it left behind would keep others waiting. Only sessions of
+    /// the same role can be ended; what they hadn't committed is undone.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn end_leftovers(&self) -> Result<usize, Failure> {
+        let mut work = self.begin_chore().await?;
+        let ended = sqlx::query_scalar::<_, bool>(LEFTOVERS).bind(SCHEMA_LOCK);
+        Ok(ended.fetch_all(&mut *work).await?.len())
     }
 
     /// The name of the schema the server works in, `public` on most.

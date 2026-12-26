@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.383920
-+ Revised: 	2026/12/25 14:42:39.611549
++ Revised: 	2026/12/26 01:58:45.597815
 */
 
 //! A throwaway schema for a test, in the same local database the Python tests use.
@@ -15,6 +15,16 @@ use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, Row};
 
 const LOCAL: &str = "postgresql+psycopg://reska:reska@127.0.0.1:5432/reska";
 static MADE: AtomicU32 = AtomicU32::new(0);
+
+/// A connection somebody left open.
+pub struct Session(PgConnection);
+
+impl Session {
+    /// Whether the database still knows it.
+    pub async fn is_alive(&mut self) -> bool {
+        self.0.ping().await.is_ok()
+    }
+}
 
 /// A schema of the test's own. [`TestSchema::remove`] takes it away again.
 pub struct TestSchema {
@@ -86,6 +96,20 @@ impl TestSchema {
             self.name
         );
         self.plain(&format!("{place}\n{statements}")).await;
+    }
+
+    /// Runs statements in the schema and keeps the connection, with whatever they hold, until it is
+    /// dropped.
+    ///
+    /// # Panics
+    ///
+    /// When the database refuses one.
+    pub async fn stay(&self, statements: &str) -> Session {
+        let mut connection = self.connection().await;
+        let run = format!("SET search_path = {}; {statements}", self.name);
+        let run = sqlx::raw_sql(AssertSqlSafe(run));
+        connection.execute(run).await.expect("the statements run");
+        Session(connection)
     }
 
     /// The first column of every row of a query, as text; an empty one for a null.

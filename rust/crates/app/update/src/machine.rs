@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.133842
-+ Revised: 	2026/12/26 00:47:28.336125
++ Revised: 	2026/12/26 01:58:44.988466
 */
 
 //! What the updater needs of the computer. The tests have a computer of their own, on which
@@ -47,6 +47,9 @@ pub trait Machine {
     fn stop(&self) -> impl Future<Output = Done>;
     /// Starts the installed program as the server. One that runs already is left alone.
     fn start(&self) -> impl Future<Output = Done>;
+    /// Makes sure that a server that runs answers as this version, where the updater will look for
+    /// the new one. One that doesn't run isn't asked.
+    fn is_found(&self, version: &str) -> impl Future<Output = Done>;
     /// Waits until the server answers as this version.
     fn answers(&self, version: &str) -> impl Future<Output = Done>;
     /// Asks a program what it needs, which also shows that it runs on this computer.

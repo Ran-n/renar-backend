@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.355515
-+ Revised: 	2026/12/26 00:47:28.551276
++ Revised: 	2026/12/26 01:58:45.209034
 */
 
 //! The real computer, as far as it goes without systemd.
@@ -13,10 +13,10 @@ use renar_update::{Control, Host, Machine};
 use serde_json::json;
 
 fn host(server: &FakeService) -> Host {
-    let port = server.address().rsplit(':').next();
+    let (_, place) = server.address().split_once("//").expect("an address");
     Host {
         control: Control::Program("no-such-program-of-the-tests".into()),
-        port: port.and_then(|port| port.parse().ok()).expect("a port"),
+        listen: place.parse().expect("an address and a port"),
         patience: Duration::from_secs(1),
     }
 }
@@ -36,6 +36,20 @@ async fn a_server_is_well_when_it_says_the_right_version() {
     host.answers("1.1.0").await.expect("it does");
     let other = host.answers("1.2.0").await.expect_err("another version");
     assert!(other.0.contains("version 1.1.0 answers instead of 1.2.0"));
+}
+
+#[tokio::test]
+async fn a_server_that_runs_must_be_where_it_is_looked_for() {
+    let answer = Canned::json(200, &json!({"status": "ok", "version": "1.0.0"}));
+    let server = FakeService::start(move |_| answer.clone()).await;
+    let server = server.expect("a port");
+    let mut host = host(&server);
+    host.is_found("1.0.0").await.expect("it is there");
+    let why = host.is_found("0.9.0").await.expect_err("another one").0;
+    assert!(why.contains("SERVER_PORT"), "{why}");
+    // On every interface: this computer itself is asked.
+    host.listen.set_ip(std::net::Ipv4Addr::UNSPECIFIED.into());
+    host.is_found("1.0.0").await.expect("it is there");
 }
 
 #[tokio::test]

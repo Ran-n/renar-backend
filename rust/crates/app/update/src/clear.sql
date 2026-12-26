@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:34.855100
-+ Revised: 	2026/12/26 00:39:34.855100
++ Revised: 	2026/12/26 01:58:44.601924
 */
 
 -- Empties the schema, inside the transaction that fills it again from a dump. Everything in it is the server's:
 -- the updater looked before (Database::check_ownership). What came with an extension stays.
-SELECT pg_advisory_xact_lock(:schema_lock);
 -- A forgotten session may hold a table; the server is stopped and mustn't wait for ever.
 SET LOCAL lock_timeout = '60s';
+SELECT pg_advisory_xact_lock(hashtextextended(current_schema()::text, :schema_lock));
 
 DO $clear$
 DECLARE

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.015424
-+ Revised: 	2026/12/26 00:47:28.219334
++ Revised: 	2026/12/26 01:58:44.685660
 */
 
 //! The order of an update.
@@ -15,7 +15,8 @@
 //! 4. Put the new program in the place of the old, which is one step for the disk.
 //! 5. Start it and wait until it says its version. Then the journal goes.
 //!
-//! Going back looks at what is there instead of at what was done: it restores the dump if the
+//! Going back first keeps what the new version left in the database, and stops when it can't. It
+//! looks at what is there instead of at what was done: it restores the dump if the
 //! database isn't at its old revision, puts the old program back if another is installed, and
 //! starts it. So it may itself be cut off anywhere and begun again.
 
@@ -109,10 +110,13 @@ impl<M: Machine> Updater<M> {
     }
 
     async fn go_back(&self, (report, journal): (Report, &Journal), failed: Failed) -> Status {
+        let mut report = report;
         let Failed { step, why } = &failed;
         let from = &journal.from_version;
         tracing::error!("the update failed at {step} ({why}): going back to {from}");
-        match self.undo(journal).await {
+        let undone = self.undo(journal).await;
+        report.kept(self.kept(journal));
+        match undone {
             Ok(()) => {
                 let status = report.end(Outcome::RolledBack, Some(failed));
                 remove(&self.places.journal());

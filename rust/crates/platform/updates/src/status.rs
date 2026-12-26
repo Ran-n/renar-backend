@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.236939
-+ Revised: 	2026/12/26 00:29:27.236939
++ Revised: 	2026/12/26 01:58:45.558501
 */
 
 //! How an update goes, as the updater writes it and the panel reads it.
@@ -67,6 +67,9 @@ pub struct Status {
     pub failed_step: Option<String>,
     /// Why.
     pub error: Option<String>,
+    /// The dump with what the new version left in the database, when that was put back.
+    #[serde(default)]
+    pub kept: Option<String>,
 }
 
 /// The last update.
@@ -102,6 +105,7 @@ impl Status {
             to_version: String::new(),
             failed_step: None,
             error: None,
+            kept: None,
         }
     }
 

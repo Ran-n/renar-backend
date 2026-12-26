@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:38:30.568359
-+ Revised: 	2026/12/26 00:38:30.568359
++ Revised: 	2026/12/26 01:58:44.227678
 */
 
 //! What the page of server updates says.
@@ -46,6 +46,9 @@ fn ended(status: &Status) -> Banner<'_> {
     let (from, to) = (&status.from_version, &status.to_version);
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
+    let kept = status.kept.as_ref().map_or_else(String::new, |name| {
+        format!(" What {to} left in the database is kept in backups/{name}.")
+    });
     match status.outcome {
         Outcome::Ok => Banner::plain("banner-ok", format!("Updated {from} \u{2192} {to}.")),
         Outcome::Current => Banner::plain(
@@ -59,13 +62,13 @@ fn ended(status: &Status) -> Banner<'_> {
         Outcome::RolledBack => Banner {
             before: "Update failed at ".to_owned(),
             step,
-            after: format!("; rolled back to {from}."),
+            after: format!("; rolled back to {from}.{kept}"),
             ..Banner::plain("banner-warn", "")
         },
         Outcome::Failed | Outcome::Running => Banner {
             before: "Update failed and the rollback failed too (at ".to_owned(),
             step,
-            after: "); check the server.".to_owned(),
+            after: format!("); check the server.{kept}"),
             ..Banner::plain("banner-bad", "")
         },
     }
@@ -77,8 +80,8 @@ pub fn banner<'a>(phase: Phase, last: &Last, news: Option<&'a Status>) -> Option
     match (phase, last) {
         (Phase::Running, _) => None,
         (Phase::Unheard, _) => bad(
-            "An update was asked for and the updater didn't start; look at `systemctl status \
-             renar-update.path` on the server.",
+            "An update was asked for and the updater didn't start; `journalctl -u renar-update \
+             -u renar-update.path` on the server says why.",
         ),
         (Phase::Stopped, _) => bad("The last update stopped without finishing."),
         (Phase::Idle, Last::Unreadable(_)) => bad("The last update's result file is unreadable."),

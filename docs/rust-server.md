@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 00:47:27.748268
++ Revised: 	2026/12/26 01:58:43.961834
 -->
 
 # The Rust server
@@ -96,7 +96,7 @@ cd rust
 cargo run --bin renar-server -- --host 127.0.0.1 --port 8001
 ```
 
-Without options it listens on every interface, port 8000. It reads the
+Without options it listens at `SERVER_HOST` and `SERVER_PORT`, or on every interface, port 8000. It reads the
 [settings](environment-variables.md) from the environment only: a `.env` file
 is for whatever starts it to load. The log files, and relative paths in the
 settings, are in the folder it is started from.
@@ -464,7 +464,11 @@ changing it:
   one that was cut off, either may be the one that finishes it. So the names in `schema`'s answer, in `journal.json`
   and in `status.json` are only ever added to, and `migrate` keeps its meaning.
 - The files for systemd are in `scripts/deploy/server/` and travel in the program (`units`).
-- Its tests run `pg_dump`, `pg_restore` and `psql` from the `PATH`, which have to be as new as the database.
+- `PostgreSQL`'s programs run as the account `renar-postgres`, which can't open the updater's files: it gets them open,
+  as standard input and output (`postgres.rs`). A new use of one of them goes through `Postgres::program`, never through
+  a `Command` of its own.
+- Its tests run `pg_dump`, `pg_restore` and `psql` from the `PATH`, which have to be as new as the database, and new
+  enough for `\restrict`. They run them as themselves; only the job on GitHub changes the account.
 - A real update under systemd runs in the job `update` of `.github/workflows/rust-server.yml`, with
   `rust/scripts/update_check.sh`: no test on Windows can tell whether the units allow what the updater needs.
 
@@ -501,6 +505,6 @@ can't install, such as one that needs a new setting in the same restart:
 **The first move of prod** is by hand: install as the user guide says beside the Python server, copy the settings,
 `admin.key` and `media/`, stop `renar-backend`, start `renar-server` on the same database. It is taken over at alembic's
 newest revision, and the Python server still works on it until this server's first own migration. Prod speaks HTTPS
-itself on every interface, so there `systemctl edit renar-server` changes `ExecStart=` to one without `--host`, `certs/`
+itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0`, `certs/`
 goes to `/var/lib/renar`, and `certbot-renar.service` gets the new places and the new service name.
 

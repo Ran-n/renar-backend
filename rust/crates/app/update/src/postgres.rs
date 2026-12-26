@@ -1,56 +1,95 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.211240
-+ Revised: 	2026/12/26 00:57:37.203127
++ Revised: 	2026/12/26 01:58:45.072124
 */
 
 //! Keeping the database as it is, and putting it back, with `PostgreSQL`'s own programs.
+//!
+//! They run as an [`Account`] that can't open the updater's files, so they get them open, as what
+//! they read and write.
 
 use std::fs::File;
-use std::path::Path;
+use std::io::{BufRead, BufReader, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
 use std::time::Duration;
 
-use percent_encoding::percent_decode_str;
 use renar_platform_database::{Database, SCHEMA_LOCK};
 use renar_platform_settings::Secret;
-use renar_platform_updates::put_in_place;
+use renar_platform_updates::{Readers, put_in_place, replace};
 use tokio::process::Command;
-use url::Url;
 
-use crate::commands::run;
+use crate::account::Account;
+use crate::address::parted;
+use crate::commands::{Streams, run_between};
 use crate::machine::{Done, Trouble};
 use crate::places::remove;
+
+pub use crate::address::NotAnAddress;
 
 /// How long one of the programs may take.
 const LIMIT: Duration = Duration::from_hours(1);
 const CLEAR: &str = include_str!("clear.sql");
-
-/// `DATABASE_URL` can't be used here. It holds a password, so it isn't shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-#[error("DATABASE_URL isn't an address that PostgreSQL's own programs understand")]
-pub struct NotAnAddress;
+/// What `psql` must understand and `pg_restore` must write: from here on, no name in the database
+/// can become a command of `psql` (CVE-2025-8714 and CVE-2025-8715).
+const RESTRICT: &str = "\\restrict ";
+/// Does nothing, in a `psql` that knows the command.
+const PROBE: &str = "\\restrict renar\nSELECT 1;\n\\unrestrict renar\n";
+const TOO_OLD: &str = "is too old to restore a database safely (CVE-2025-8714): install \
+    PostgreSQL's client programs in version 17.6, 16.10, 15.14, 14.19, 13.22 or a later one";
 
 /// The server's database.
 #[derive(Clone)]
 pub struct Postgres {
     /// The same one, for statements.
     pub database: Database,
+    /// Who runs its programs.
+    pub account: Account,
+    /// How long somebody else may hold the schema.
+    pub patience: Duration,
     address: String,
     password: Option<Secret>,
 }
 
-/// The address without its password: other accounts of the computer see the arguments of a
-/// program, but not its environment.
-fn parted(address: &Secret) -> Option<(String, Option<Secret>)> {
-    let (_, rest) = address.expose().split_once("://")?;
-    let mut url = Url::parse(&format!("postgresql://{rest}")).ok()?;
-    let Some(password) = url.password() else {
-        return Some((url.into(), None));
-    };
-    let password = percent_decode_str(password).decode_utf8().ok()?;
-    let password = Secret::new(password.into_owned());
-    url.set_password(None).ok()?;
-    Some((url.into(), Some(password)))
+/// The files a restore needs besides the dump.
+struct Workings {
+    /// What of the dump is wanted. Whoever runs `pg_restore` opens it by its name, so everyone may
+    /// read it; it names tables, and holds nothing of them.
+    list: PathBuf,
+    /// The statements.
+    script: PathBuf,
+}
+
+impl Drop for Workings {
+    fn drop(&mut self) {
+        remove(&self.list);
+        remove(&self.script);
+    }
+}
+
+/// Whether a program needs this variable of the updater's: its own settings, but nothing of the
+/// server's, whose keys are in there too.
+fn is_passed_on(name: &str) -> bool {
+    let name = name.to_ascii_uppercase();
+    name.starts_with("PG") || ["PATH", "SYSTEMROOT", "TEMP"].contains(&name.as_str())
+}
+
+/// Whether nothing but comments comes before `psql` is told to take no commands from the script.
+fn is_restricted(script: impl BufRead) -> std::io::Result<bool> {
+    for line in script.lines() {
+        let line = line?;
+        if !line.is_empty() && !line.starts_with("--") {
+            return Ok(line.starts_with(RESTRICT));
+        }
+    }
+    Ok(false)
+}
+
+fn is_file_restricted(script: &Path) -> std::io::Result<bool> {
+    let mut script = File::open(script)?;
+    script.seek(SeekFrom::Start(CLEAR.len() as u64))?;
+    is_restricted(BufReader::new(script))
 }
 
 /// Whether a line of a dump's list of contents is something the updater neither deletes nor owns:
@@ -71,49 +110,83 @@ fn is_left_alone(line: &str) -> bool {
 }
 
 impl Postgres {
-    /// The database at the address of the settings.
+    /// The database at the address of the settings, whose programs this account runs.
     ///
     /// # Errors
     ///
     /// When it can't be given to `PostgreSQL`'s programs.
-    pub fn new(address: &Secret, database: Database) -> Result<Self, NotAnAddress> {
-        let (address, password) = parted(address).ok_or(NotAnAddress)?;
+    pub fn new(
+        address: &Secret,
+        database: Database,
+        account: Account,
+    ) -> Result<Self, NotAnAddress> {
+        let (address, password) = parted(address)?;
         Ok(Self {
             database,
+            account,
+            patience: Duration::from_mins(1),
             address,
             password,
         })
     }
 
-    fn program(&self, name: &str) -> Command {
+    fn program(&self, name: &str) -> Done<Command> {
         let mut program = Command::new(name);
-        program.env("PGCONNECT_TIMEOUT", "10");
-        if let Some(password) = &self.password {
-            program.env("PGPASSWORD", password.expose());
-        }
-        program.arg("--no-password");
-        program.arg(format!("--dbname={}", self.address));
-        program
+        self.account.hand(&mut program)?;
+        program.env_clear();
+        let kept = std::env::vars_os().filter(|(name, _)| name.to_str().is_some_and(is_passed_on));
+        program.envs(kept);
+        Ok(program)
     }
 
-    /// `pg_dump` of the server's schema. Another one in the same database isn't the updater's.
-    async fn dumping(&self) -> Done<Command> {
+    /// One that speaks with the database.
+    fn client(&self, name: &str) -> Done<Command> {
+        let mut client = self.program(name)?;
+        client.env("PGCONNECT_TIMEOUT", "10");
+        if let Some(password) = &self.password {
+            client.env("PGPASSWORD", password.expose());
+        }
+        client.arg("--no-password");
+        client.arg(format!("--dbname={}", self.address));
+        Ok(client)
+    }
+
+    /// `pg_dump` of the server's schema to a file. Another schema in the same database isn't the
+    /// updater's.
+    async fn dump_to(&self, to: &Path, more: &[&str]) -> Done {
         let schema = self.database.schema_name().await.map_err(Trouble::of)?;
-        let mut dumping = self.program("pg_dump");
+        let mut dumping = self.client("pg_dump")?;
         let quoted = schema.replace('"', "\"\"");
         dumping.arg(format!("--schema=\"{quoted}\""));
-        Ok(dumping)
+        dumping.args(["--format=custom", "--lock-wait-timeout=60s"]);
+        dumping.args(more);
+        let file = File::create(to).map_err(Trouble::of)?;
+        let output = file.try_clone().map_err(Trouble::of)?.into();
+        let input = Stdio::null();
+        run_between(dumping, Streams { input, output }, LIMIT).await?;
+        self.contents(to).await?;
+        file.sync_all().map_err(Trouble::of)
     }
 
-    /// Finds out whether a dump would work, while the server still runs.
+    /// Finds out whether a dump and a restore would work, while the server still runs. `beside` is
+    /// where the dump would be, and `list` as for [`Postgres::restore`].
     ///
     /// # Errors
     ///
-    /// When it wouldn't, such as with a `pg_dump` older than the database.
-    pub async fn try_dump(&self) -> Done {
-        let mut dumping = self.dumping().await?;
-        dumping.arg("--schema-only");
-        run(dumping, LIMIT).await.map(drop)
+    /// When they wouldn't, such as with a `pg_dump` older than the database, or with programs that
+    /// can be made to run commands by what is in the dump.
+    pub async fn rehearse(&self, beside: &Path, list: &Path) -> Done {
+        let dump = beside.with_added_extension("rehearsal");
+        let rehearsed = async {
+            self.dump_to(&dump, &["--schema-only"]).await?;
+            let workings = self.script(&dump, list).await?;
+            std::fs::write(&workings.script, PROBE).map_err(Trouble::of)?;
+            let tried = self.play(&workings.script).await;
+            tried.map_err(|why| Trouble(format!("{why}: maybe it {TOO_OLD}")))
+        };
+        let rehearsed = rehearsed.await;
+        remove(&dump);
+        rehearsed
     }
 
     /// Writes the database to a file, which is only there once it is whole and can be read.
@@ -123,7 +196,7 @@ impl Postgres {
     /// When it can't.
     pub async fn dump(&self, to: &Path) -> Done {
         let part = to.with_added_extension("part");
-        let dumped = self.dump_to(&part).await;
+        let dumped = self.dump_to(&part, &[]).await;
         if dumped.is_err() {
             remove(&part);
         }
@@ -131,68 +204,68 @@ impl Postgres {
         put_in_place(&part, to).map_err(Trouble::of)
     }
 
-    async fn dump_to(&self, part: &Path) -> Done {
-        let mut dumping = self.dumping().await?;
-        dumping.arg("--format=custom").arg("--file").arg(part);
-        run(dumping, LIMIT).await?;
-        contents(part).await?;
-        let written = File::options().write(true).open(part);
-        let kept = written.and_then(|file| file.sync_all());
-        kept.map_err(Trouble::of)
-    }
-
     /// Makes the database what it was when this file was written: everything in the schema goes,
-    /// and what the file holds comes, both or neither.
+    /// and what the file holds comes, both or neither. `list` is a place in a folder that everyone
+    /// may read and only the updater may write.
     ///
     /// # Errors
     ///
     /// When it can't; the database is as it was then.
-    pub async fn restore(&self, from: &Path) -> Done {
-        let beside = |end: &str| from.with_added_extension(end);
-        let (list, script, clear) = (beside("list"), beside("sql"), beside("clear"));
-        let restored = async {
-            let wanted = contents(from).await?;
-            let wanted = wanted.lines().filter(|line| !is_left_alone(line));
-            let wanted: Vec<&str> = wanted.collect();
-            std::fs::write(&list, wanted.join("\n")).map_err(Trouble::of)?;
-            std::fs::write(&clear, CLEAR).map_err(Trouble::of)?;
-            // To a file first: cut off in the middle, a pipe would look like the end of it.
-            let mut writing = Command::new("pg_restore");
-            writing.arg("--no-owner").arg("--use-list").arg(&list);
-            writing.arg("--file").arg(&script).arg(from);
-            run(writing, LIMIT).await?;
-            self.replace((&clear, &script)).await
+    pub async fn restore(&self, from: &Path, list: &Path) -> Done {
+        let workings = self.script(from, list).await?;
+        self.play(&workings.script).await
+    }
+
+    /// Writes the statements that restore a dump. To a file first: cut off in the middle, a pipe
+    /// would look like the end of it.
+    async fn script(&self, dump: &Path, list: &Path) -> Done<Workings> {
+        let workings = Workings {
+            list: list.to_owned(),
+            script: dump.with_added_extension("sql"),
         };
-        let restored = restored.await;
-        for file in [&list, &script, &clear] {
-            remove(file);
+        let wanted = self.contents(dump).await?;
+        let wanted = wanted.lines().filter(|line| !is_left_alone(line));
+        let wanted: Vec<&str> = wanted.collect();
+        let wanted = wanted.join("\n");
+        replace(list, wanted.as_bytes(), Readers::Everyone).map_err(Trouble::of)?;
+        let mut script = File::create(&workings.script).map_err(Trouble::of)?;
+        script.write_all(CLEAR.as_bytes()).map_err(Trouble::of)?;
+        let mut writing = self.program("pg_restore")?;
+        writing.args(["--format=custom", "--no-owner", "--file=-", "--use-list"]);
+        writing.arg(list);
+        let input = File::open(dump).map_err(Trouble::of)?.into();
+        let output = script.into();
+        run_between(writing, Streams { input, output }, LIMIT).await?;
+        if is_file_restricted(&workings.script).map_err(Trouble::of)? {
+            return Ok(workings);
         }
-        restored
+        Err(Trouble(format!("pg_restore {TOO_OLD}")))
     }
 
-    async fn replace(&self, (clear, script): (&Path, &Path)) -> Done {
-        let mut replacing = self.program("psql");
-        replacing.args(["--no-psqlrc", "--quiet", "--single-transaction"]);
+    /// Has the database do what a script says, all of it or nothing.
+    async fn play(&self, script: &Path) -> Done {
+        let mut playing = self.client("psql")?;
+        playing.args(["--no-psqlrc", "--quiet", "--single-transaction"]);
         // The rest of a message can quote a row.
-        replacing.args(["--set=ON_ERROR_STOP=1", "--set=VERBOSITY=terse"]);
-        replacing.arg(format!("--set=schema_lock={SCHEMA_LOCK}"));
-        replacing.arg("--output").arg(nothing());
-        replacing.arg("--file").arg(clear).arg("--file").arg(script);
-        run(replacing, LIMIT).await.map(drop)
+        playing.args(["--set=ON_ERROR_STOP=1", "--set=VERBOSITY=terse"]);
+        playing.arg(format!("--set=schema_lock={SCHEMA_LOCK}"));
+        playing.arg("--file=-");
+        let input = File::open(script).map_err(Trouble::of)?.into();
+        let output = Stdio::null();
+        run_between(playing, Streams { input, output }, LIMIT)
+            .await
+            .map(drop)
     }
-}
 
-/// Where what nobody reads goes.
-const fn nothing() -> &'static str {
-    if cfg!(windows) { "NUL" } else { "/dev/null" }
-}
-
-/// A dump's list of contents. Whoever can give it can read the dump.
-async fn contents(dump: &Path) -> Done<String> {
-    let mut listing = Command::new("pg_restore");
-    listing.arg("--list").arg(dump);
-    let listed = run(listing, LIMIT).await?;
-    Ok(String::from_utf8_lossy(&listed).into_owned())
+    /// A dump's list of contents. Whoever can give it can read the dump.
+    async fn contents(&self, dump: &Path) -> Done<String> {
+        let mut listing = self.program("pg_restore")?;
+        listing.args(["--format=custom", "--list"]);
+        let input = File::open(dump).map_err(Trouble::of)?.into();
+        let output = Stdio::piped();
+        let listed = run_between(listing, Streams { input, output }, LIMIT).await?;
+        Ok(String::from_utf8_lossy(&listed).into_owned())
+    }
 }
 
 #[cfg(test)]
@@ -200,18 +273,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_password_leaves_the_address() {
-        let place = "127.0.0.1:5432/renar?options=-cx%3Dy";
-        let address = format!("postgresql+psycopg://renar:{}@{place}", "a%2Fb%40c");
-        let (address, password) = parted(&Secret::new(address)).expect("an address");
-        let expected = "postgresql://renar@127.0.0.1:5432/renar?options=-cx%3Dy";
-        assert_eq!(address, expected);
-        assert_eq!(password.expect("a password").expose(), "a/b@c");
-        let socket = Secret::new("postgresql:///renar?host=/run/postgresql".to_owned());
-        let (address, password) = parted(&socket).expect("an address");
-        assert_eq!(address, "postgresql:///renar?host=/run/postgresql");
-        assert!(password.is_none());
-        assert!(parted(&Secret::new("renar".to_owned())).is_none());
+    fn a_script_counts_only_when_it_is_restricted_from_the_start() {
+        let good = "--\n-- PostgreSQL database dump\n--\n\n\\restrict aB3\n\nSELECT 1;\n";
+        assert!(is_restricted(good.as_bytes()).expect("a text"));
+        for bad in [
+            "",
+            "--\n-- Name: x\n\nSELECT 1;\n\\restrict aB3\n",
+            "-- Name: x\n\\! id\n\\restrict aB3\n",
+            " \\restrict aB3\n",
+            "\\restricted aB3\n",
+        ] {
+            assert!(!is_restricted(bad.as_bytes()).expect("a text"), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_servers_secrets_arent_passed_on() {
+        for name in ["PATH", "Path", "PGSSLMODE", "SystemRoot"] {
+            assert!(is_passed_on(name), "{name}");
+        }
+        for name in ["SECRET_KEY", "DATABASE_URL", "ADMIN_API_TOKEN"] {
+            assert!(!is_passed_on(name), "{name}");
+        }
     }
 
     #[test]

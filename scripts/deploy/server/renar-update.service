@@ -1,13 +1,14 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:03.060063
-#+ Revised: 	2026/12/26 00:37:03.060063
+#+ Revised: 	2026/12/26 01:58:45.804733
 # ------------------------------------------------------------------------------
 
 # Updates Renar's server to the newest signed release, and puts everything back when that fails. Started by
 # renar-update.path, or by hand: `sudo systemctl start renar-update`. What it did: `journalctl -u renar-update`.
-# It is root, because it replaces a program the server can't change and restarts a service, but has no capability and
-# may write in two folders only. Why, and what it guards against: docs/design-decisions.md.
+# It is root, because it replaces a program the server can't change and restarts a service, but may write in two folders
+# only, and hands PostgreSQL's programs to an account that may write nowhere. Why, and what it guards against:
+# docs/design-decisions.md.
 [Unit]
 Description=Update Renar's server
 Wants=network-online.target
@@ -28,7 +29,8 @@ UMask=0077
 
 ReadWritePaths=/opt/renar /var/lib/renar-update
 ProtectSystem=strict
-ProtectHome=yes
+# Empty instead of forbidden: programs that look for their settings there take a refusal for a failure.
+ProtectHome=tmpfs
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectClock=yes
@@ -37,7 +39,8 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-CapabilityBoundingSet=
+# To hand PostgreSQL's programs to the account renar-postgres, and to end them. It has no other right, and they none.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes

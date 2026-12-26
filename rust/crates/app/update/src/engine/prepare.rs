@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:34.985893
-+ Revised: 	2026/12/26 00:47:28.188158
++ Revised: 	2026/12/26 01:58:44.816861
 */
 
 //! Everything that can go wrong without the server noticing.
@@ -16,9 +16,9 @@ use crate::report::{At, Failed, Report};
 
 /// Room to spare, beside what is counted.
 const SPARE: u64 = 64_000_000;
-/// How often the database must fit on the disk when it has to change: its dump, the script that
-/// puts it back, and what `PostgreSQL` holds twice meanwhile.
-const DATABASES: u64 = 3;
+/// How often the database must fit on the disk when it has to change: its dump, the one of what was
+/// written since, the script that puts it back, and what `PostgreSQL` holds twice meanwhile.
+const DATABASES: u64 = 4;
 
 fn refused<T>(step: &'static str, why: impl Into<String>) -> Result<T, Failed> {
     let why = Trouble(why.into());
@@ -36,6 +36,7 @@ impl<M: Machine> Updater<M> {
             return Ok(None);
         };
         report.brings(&program.version);
+        self.machine.is_found(self.running).await.at("server")?;
         let installed = std::fs::metadata(&self.places.program).at("space")?.len();
         // The new program and a copy of the old one.
         self.need_room(self.places.program_folder(), installed * 2)?;
@@ -109,7 +110,10 @@ impl<M: Machine> Updater<M> {
     /// Makes sure that the new program can work with the database, and gives its revision.
     async fn look_at_database(&self, needs: &Needs) -> Result<String, Failed> {
         let database = &self.postgres.database;
-        let revision = database.settled_revision().await.at("database")?;
+        let revision = database
+            .settled_revision(self.postgres.patience)
+            .await
+            .at("database")?;
         let revision = revision.filter(|revision| needs.from.contains(revision));
         let Some(revision) = revision else {
             return refused("database", "the new version doesn't know its revision");
@@ -120,7 +124,9 @@ impl<M: Machine> Updater<M> {
         self.need_room(&self.places.backups(), size.saturating_mul(times))?;
         if is_changed {
             database.check_ownership().await.at("database")?;
-            self.postgres.try_dump().await.at("backup")?;
+            let beside = self.places.backups().join("renar");
+            let rehearsed = self.postgres.rehearse(&beside, &self.places.list()).await;
+            rehearsed.at("backup")?;
         }
         Ok(revision)
     }

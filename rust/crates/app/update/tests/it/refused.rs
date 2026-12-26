@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.411689
-+ Revised: 	2026/12/26 00:47:28.607482
++ Revised: 	2026/12/26 01:58:45.252216
 */
 
 //! Releases that aren't installed. The server never notices.
@@ -9,6 +9,7 @@
 use renar_outside_forges::program_name;
 use renar_platform_updates::{Outcome, Status};
 use renar_test_release::{forged_signature, statement};
+use renar_update::Account;
 
 use crate::bench::{Bench, CHANGES, NEW, OLD, Served};
 
@@ -86,6 +87,42 @@ async fn one_without_room_on_the_disk() {
         refused(&bench, &status, "space").await;
         assert!(status.error.expect("a reason").contains("MB free"));
     }
+    bench.done().await;
+}
+
+/// Room for one dump isn't enough: going back writes another.
+#[tokio::test]
+async fn one_without_room_for_what_is_written_since() {
+    let mut bench = Bench::new(CHANGES).await;
+    let size = bench
+        .updater
+        .postgres
+        .database
+        .size()
+        .await
+        .expect("a size");
+    bench.updater.machine.free = size * 7 / 2 + 64_000_000;
+    let status = bench.update().await;
+    refused(&bench, &status, "space").await;
+    bench.done().await;
+}
+
+/// The new version would be looked for at the same place, and taken back whatever it does.
+#[tokio::test]
+async fn one_for_a_server_that_is_somewhere_else() {
+    let mut bench = Bench::new(CHANGES).await;
+    bench.updater.machine.is_elsewhere = true;
+    let status = bench.update().await;
+    refused(&bench, &status, "server").await;
+    bench.done().await;
+}
+
+#[tokio::test]
+async fn one_whose_programs_of_the_database_have_no_account() {
+    let mut bench = Bench::new(CHANGES).await;
+    bench.updater.postgres.account = Account::Named("no-such-account".to_owned());
+    let status = bench.update().await;
+    refused(&bench, &status, "backup").await;
     bench.done().await;
 }
 

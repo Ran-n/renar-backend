@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:41:21.358311
-+ Revised: 	2026/12/26 00:47:29.104782
++ Revised: 	2026/12/26 01:58:44.403643
 */
 
 //! `renar-server units`: puts what runs the server on Linux where systemd looks for it. The files
@@ -64,6 +64,7 @@ const PARTS: &[Part] = &[
         Kind::Settings
     ),
     part!("etc/tmpfiles.d/", "renar-update.conf", Kind::Settings),
+    part!("etc/sysusers.d/", "renar-accounts.conf", Kind::Settings),
     part!("usr/local/bin/", "renar", Kind::Command),
 ];
 
@@ -206,18 +207,17 @@ mod tests {
         let update = unit("/renar-update.service");
         let recover = unit("/renar-update-recover.service");
         for unit in [&server, &update, &recover] {
-            for line in [
-                "ProtectSystem=strict",
-                "CapabilityBoundingSet=",
-                "NoNewPrivileges=yes",
-            ] {
+            for line in ["ProtectSystem=strict", "NoNewPrivileges=yes"] {
                 assert!(unit.contains(&line), "{line}");
             }
         }
         assert!(server.contains(&"User=renar"));
+        assert!(server.contains(&"CapabilityBoundingSet="));
         assert!(server.contains(&"ReadWritePaths=-/var/lib/renar-update/asked"));
         for unit in [&update, &recover] {
             assert!(unit.contains(&"ReadWritePaths=/opt/renar /var/lib/renar-update"));
+            let handing_over = "CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL";
+            assert!(unit.contains(&handing_over));
         }
         assert!(update.contains(&"OnFailure=renar-update-recover.service"));
         let path = unit("/renar-update.path");

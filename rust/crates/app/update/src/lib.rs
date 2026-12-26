@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.102523
-+ Revised: 	2026/12/26 00:47:28.306876
++ Revised: 	2026/12/26 01:58:44.926784
 */
 
 //! `renar-server update`: replaces the installed program with the newest release, and puts
@@ -13,15 +13,20 @@
 //! the computer besides its files in [`Machine`]. Why it is made this way is in
 //! `docs/design-decisions.md`.
 
+mod account;
+mod address;
 mod commands;
 mod engine;
 mod host;
 mod journal;
+mod listeners;
 mod machine;
 mod places;
 mod postgres;
 mod report;
+mod service;
 
+pub use account::Account;
 pub use engine::Updater;
 pub use host::{Control, Host, PATIENCE};
 pub use journal::Journal;

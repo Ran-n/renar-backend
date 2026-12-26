@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:02.953810
-#+ Revised: 	2026/12/26 00:37:02.953810
+#+ Revised: 	2026/12/26 01:58:45.722944
 # ------------------------------------------------------------------------------
 
 # Ends an update of Renar's server that was cut off, by a power cut or because the updater was killed: finishes it when
@@ -26,7 +26,8 @@ UMask=0077
 
 ReadWritePaths=/opt/renar /var/lib/renar-update
 ProtectSystem=strict
-ProtectHome=yes
+# Empty instead of forbidden: programs that look for their settings there take a refusal for a failure.
+ProtectHome=tmpfs
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectClock=yes
@@ -35,7 +36,8 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectControlGroups=yes
-CapabilityBoundingSet=
+# To hand PostgreSQL's programs to the account renar-postgres, and to end them. It has no other right, and they none.
+CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_KILL
 NoNewPrivileges=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes
