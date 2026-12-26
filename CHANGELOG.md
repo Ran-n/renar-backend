@@ -75,6 +75,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The user guide says how to install the Rust server on Linux with systemd, update it, and mend an update that failed
 - GitHub installs the Rust server with systemd and updates it for real on pull requests: a good release, a tampered one, one that breaks the database, and one during which the updater is killed
 - Tests show that the Rust server's updater refuses to work where another account may write
+- The Rust server listens at `SERVER_HOST` and `SERVER_PORT`, which its updater reads too
+- The Rust server can use a database that takes only TLS connections (`sslmode=require`)
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

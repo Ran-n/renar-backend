@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.596247
-+ Revised: 	2026/12/26 00:47:28.748363
++ Revised: 	2026/12/26 01:58:44.308710
 */
 
-//! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything else is set in the
-//! environment, see `docs/environment-variables.md`. With the name of a command first, it does
+//! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything is set in the
+//! environment, these two also here; see `docs/environment-variables.md`. With the name of a command first, it does
 //! that instead: `renar-server site-task title_gc off`.
 
 mod command;
@@ -14,7 +14,7 @@ mod units;
 mod update;
 
 use std::error::Error;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -24,12 +24,9 @@ use renar_server::{Certificate, listen, prepare, serve};
 use renar_upkeep::tasks;
 use tracing::level_filters::LevelFilter;
 
-/// Every interface: phones on the same network reach the server too.
-const HOST: IpAddr = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
-const PORT: u16 = 8000;
-
-fn address(mut given: impl Iterator<Item = String>) -> Result<SocketAddr, String> {
-    let mut address = SocketAddr::new(HOST, PORT);
+/// Where to listen: as set, unless it is said here.
+fn address(mut given: impl Iterator<Item = String>, set: SocketAddr) -> Result<SocketAddr, String> {
+    let mut address = set;
     while let Some(name) = given.next() {
         let value = given
             .next()
@@ -102,8 +99,8 @@ async fn run(
 }
 
 fn begin(given: Vec<String>, root: &Path) -> Result<(), Box<dyn Error>> {
-    let address = address(given.into_iter())?;
     let settings = Settings::read(Env::of_process(), root)?;
+    let address = address(given.into_iter(), settings.listen)?;
     start(level(settings.log_level), &root.join(Path::new("logs")))?;
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()

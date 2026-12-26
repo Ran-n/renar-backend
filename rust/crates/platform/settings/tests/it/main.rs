@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.166544
-+ Revised: 	2026/12/25 18:40:37.326593
++ Revised: 	2026/12/26 01:58:45.516660
 */
 
 //! The settings against what the Python server makes of the same environments (`contract/vectors/settings.json`).
@@ -143,4 +143,18 @@ fn a_relative_folder_is_beside_the_server() {
             .root(),
         "/admin"
     );
+}
+
+#[test]
+fn the_server_listens_where_it_is_told() {
+    let listen = |given: &[(&str, &str)]| {
+        let given = [&[("DATABASE_URL", "x")], given].concat();
+        read(&given).map(|settings| settings.listen.to_string())
+    };
+    assert_eq!(listen(&[]).expect("defaults"), "0.0.0.0:8000");
+    let set = [("SERVER_HOST", "::1"), ("SERVER_PORT", "81")];
+    assert_eq!(listen(&set).expect("both are fine"), "[::1]:81");
+    for wrong in [("SERVER_HOST", "localhost"), ("SERVER_PORT", "0")] {
+        assert_eq!(listen(&[wrong]).expect_err("it can't be"), [wrong.0]);
+    }
 }

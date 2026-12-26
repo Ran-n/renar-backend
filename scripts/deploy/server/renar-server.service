@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:02.919064
-#+ Revised: 	2026/12/26 00:37:02.919064
+#+ Revised: 	2026/12/26 01:58:45.680203
 # ------------------------------------------------------------------------------
 
 # Renar's server. `renar-server units` puts this file at /etc/systemd/system/renar-server.service; to change
@@ -15,13 +15,15 @@ After=network-online.target postgresql.service
 [Service]
 User=renar
 Group=renar
+# Only programs on this computer reach it; a reverse proxy brings the others, over HTTPS. SERVER_HOST and SERVER_PORT in
+# renar.env change that, for the server and for its updater at once: don't put it in ExecStart=.
+Environment=SERVER_HOST=127.0.0.1
 # The settings, passwords among them: root's, mode 0600. systemd reads it, so the server needs no right to the file.
 EnvironmentFile=/etc/renar/renar.env
 StateDirectory=renar
 StateDirectoryMode=0750
 WorkingDirectory=/var/lib/renar
-# Only programs on this computer reach it; a reverse proxy brings the others, over HTTPS.
-ExecStart=/opt/renar/renar-server --host 127.0.0.1 --port 8000
+ExecStart=/opt/renar/renar-server
 Restart=on-failure
 RestartSec=5
 # It ends by itself in 20 seconds at most.

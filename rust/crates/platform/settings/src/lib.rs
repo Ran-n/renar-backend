@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.931609
-+ Revised: 	2026/12/26 00:29:27.462433
++ Revised: 	2026/12/26 01:58:45.461919
 */
 
 //! The server's settings, read once from the environment: the names, defaults and refusals of the Python server.
@@ -14,6 +14,7 @@ mod env;
 mod secret;
 mod seeds;
 
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
 pub use admin::{Admin, SealingKeyError};
@@ -95,6 +96,8 @@ pub struct Settings {
     pub update_feeds: Vec<String>,
     /// The folder through which the server and its updater speak.
     pub update_dir: PathBuf,
+    /// Where the server listens, and the updater asks whether it is well.
+    pub listen: SocketAddr,
     /// Whether requests are counted, throttled and banned at all.
     pub abuse_guard_enabled: bool,
     /// Whether the API's description is served.
@@ -135,6 +138,7 @@ impl Settings {
             update_release_url: env.text("UPDATE_RELEASE_URL", ""),
             update_feeds: update_feeds(&mut env),
             update_dir: root.join(env.text("UPDATE_DIR", "/var/lib/renar-update")),
+            listen: listen(&mut env),
             abuse_guard_enabled: env.on_by_default("ABUSE_GUARD_ENABLED"),
             enable_docs: env.off_by_default("ENABLE_DOCS"),
             seeds: Seeds::read(&mut env),
@@ -156,6 +160,16 @@ impl Settings {
             )
         })
     }
+}
+
+/// Every interface unless told otherwise: phones on the same network reach the server too.
+fn listen(env: &mut Env) -> SocketAddr {
+    let everywhere = IpAddr::V4(Ipv4Addr::UNSPECIFIED);
+    let read = |text: &str| text.trim().parse().ok();
+    let host = env.parsed("SERVER_HOST", everywhere, (read, "must be an IP address"));
+    let read = |text: &str| text.trim().parse().ok().filter(|port| *port != 0);
+    let port = env.parsed("SERVER_PORT", 8000, (read, "must be a port, 1 to 65535"));
+    SocketAddr::new(host, port)
 }
 
 fn log_level(env: &mut Env) -> LogLevel {

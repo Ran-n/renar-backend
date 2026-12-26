@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.860332
-+ Revised: 	2026/12/25 14:35:55.860332
++ Revised: 	2026/12/26 01:58:45.414796
 */
 
 //! Reading the environment: every value that can't be used is noted by its name, and all are told at once.
@@ -91,7 +91,7 @@ impl Env {
     }
 
     /// The setting read by `parse`, or its default when it isn't set or can't be read.
-    fn parsed<T>(
+    pub(crate) fn parsed<T>(
         &mut self,
         name: &str,
         default: T,

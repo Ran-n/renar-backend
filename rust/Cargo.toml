@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/26 00:47:27.936665
+#+ Revised: 	2026/12/26 01:58:44.156666
 # ------------------------------------------------------------------------------
 
 # Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
@@ -94,7 +94,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "
 sevenz-rust2 = { version = "0.30", default-features = false, features = ["compress"] }
 sha1 = "0.11"
 sha2 = "0.11"
-sqlx = { version = "0.9", default-features = false, features = ["chrono", "derive", "json", "postgres", "runtime-tokio"] }
+sqlx = { version = "0.9", default-features = false, features = ["chrono", "derive", "json", "postgres", "runtime-tokio", "tls-rustls-ring-native-roots"] }
 subtle = "2.6"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "fs", "signal", "sync", "time"] }
