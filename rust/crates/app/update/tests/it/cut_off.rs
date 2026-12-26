@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.327368
-+ Revised: 	2026/12/26 00:47:28.476532
++ Revised: 	2026/12/26 03:14:42.193187
 */
 
 //! The updater dies, as when the power goes or it is killed, and another one comes after it.
 
 use renar_platform_updates::{Outcome, Phase};
 
-use crate::bench::{Bench, CHANGES, NEW, When};
+use crate::bench::{Bench, CHANGES, NEW, OLD, When};
 
 /// How the next one ends what the first left.
 async fn after(bench: &Bench) -> Outcome {
@@ -90,5 +90,24 @@ async fn a_program_put_there_by_hand_since_is_left_alone() {
     std::fs::write(&bench.updater.places.program, "by hand").expect("written");
     assert_eq!(after(&bench).await, Outcome::Failed);
     assert_eq!(bench.updater.machine.installed(), "by hand");
+    bench.done().await;
+}
+
+/// Only a schema that is held is a reason to take the server away.
+#[tokio::test]
+async fn a_database_that_fails_in_another_way_doesnt_cost_the_server() {
+    let mut bench = Bench::new(CHANGES).await;
+    bench.die_at("stop", 1, When::Before).await;
+    let machine = &bench.updater.machine;
+    machine.did();
+    let rename = "ALTER TABLE alembic_version RENAME version_num TO";
+    machine.schema.run(&format!("{rename} other")).await;
+    assert_eq!(after(&bench).await, Outcome::Failed);
+    assert_eq!(machine.did(), Vec::<String>::new());
+    assert_eq!(machine.serves().as_deref(), Some(OLD));
+    let back = "ALTER TABLE alembic_version RENAME other TO version_num";
+    machine.schema.run(back).await;
+    assert_eq!(after(&bench).await, Outcome::RolledBack);
+    bench.assert_as_before(0).await;
     bench.done().await;
 }

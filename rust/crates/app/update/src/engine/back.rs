@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:34.923664
-+ Revised: 	2026/12/26 01:58:44.729410
++ Revised: 	2026/12/26 03:14:41.799912
 */
 
 //! Going back, and finishing what was cut off.
@@ -46,7 +46,10 @@ impl<M: Machine> Updater<M> {
         let database = &self.postgres.database;
         // Waits for a migration whose program was killed, until the database has undone it.
         let mut revision = database.settled_revision(self.postgres.patience).await;
-        if let Err(why) = &revision {
+        // Any other failure isn't mended by taking the server away.
+        if let Err(why) = &revision
+            && why.is_lock_timeout()
+        {
             tracing::warn!("the database's schema is held ({why}): ending whoever holds it");
             // The server first: it could take it again.
             self.machine.stop().await.at("stop")?;
