@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.663664
-+ Revised: 	2026/12/25 20:06:23.285458
++ Revised: 	2026/12/26 01:26:07.931008
 */
 
 //! `comment-delete`, `comment-dismiss`, `review-delete`, `review-dismiss`, `profile-dismiss` and
 //! `decision-resend`: what somebody reported, and the letters about it.
 
 use chrono::{TimeDelta, Utc};
-use renar_api_panel::{Judge, Ruling, quoted};
+use renar_api_panel::{Acting, Judge, Ruling, quoted};
 use renar_platform_database::panel::{Decision, Outcome, Reason};
 
 use super::arguments::{Given, Options};
@@ -88,13 +88,22 @@ async fn find_review(called: &Called, id: i64) -> Result<(), Refusal> {
     found.ok_or_else(|| refused(format!("no review has id {id}")))
 }
 
+/// The operator, who may take down what anybody wrote.
+const fn operator<'a>(by: Acting<'a>, ruling: &'a Ruling) -> Judge<'a> {
+    Judge {
+        by,
+        ruling,
+        moderator: None,
+    }
+}
+
 async fn delete_comment(called: Called) -> Said {
     let given = called.read(MEASURE)?;
     let (id, ruling) = (id_of(&given)?, breach(&given)?);
     let by = called.acting().await?;
     find_comment(&called, id).await?;
     let ruling = &ruling;
-    let author = Judge { by, ruling }.remove_comment(id).await?;
+    let author = operator(by, ruling).remove_comment(id).await?;
     Ok(format!("Removed comment {id} (author id {author})."))
 }
 
@@ -103,7 +112,7 @@ async fn dismiss_comment(called: Called) -> Said {
     let (id, ruling) = (id_of(&given)?, &no_breach(&given));
     let by = called.acting().await?;
     find_comment(&called, id).await?;
-    let told = Judge { by, ruling }.clear_comment(id).await?;
+    let told = operator(by, ruling).clear_comment(id).await?;
     Ok(format!("Dismissed {told} report(s) on comment {id}."))
 }
 
@@ -113,7 +122,7 @@ async fn delete_review(called: Called) -> Said {
     let by = called.acting().await?;
     find_review(&called, id).await?;
     let ruling = &ruling;
-    let author = Judge { by, ruling }.remove_review(id).await?;
+    let author = operator(by, ruling).remove_review(id).await?;
     Ok(format!("Removed review {id} (author id {author})."))
 }
 
@@ -122,7 +131,7 @@ async fn dismiss_review(called: Called) -> Said {
     let (id, ruling) = (id_of(&given)?, &no_breach(&given));
     let by = called.acting().await?;
     find_review(&called, id).await?;
-    let told = Judge { by, ruling }.clear_review(id).await?;
+    let told = operator(by, ruling).clear_review(id).await?;
     Ok(format!("Dismissed {told} report(s) on review {id}."))
 }
 
@@ -131,7 +140,7 @@ async fn dismiss_profile(called: Called) -> Said {
     let (username, ruling) = (given.only("username")?, &no_breach(&given));
     let by = called.acting().await?;
     let user = by.account_named(username).await?;
-    let told = Judge { by, ruling }.clear_profile(user.id.into()).await?;
+    let told = operator(by, ruling).clear_profile(user.id.into()).await?;
     let (name, id) = (quoted(&user.username), user.id);
     Ok(format!(
         "Dismissed {told} report(s) on the profile of {name} (id {id})."

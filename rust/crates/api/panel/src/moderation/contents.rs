@@ -1,17 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.531656
-+ Revised: 	2026/12/25 19:30:16.296547
++ Revised: 	2026/12/26 01:26:05.172939
 */
 
 //! Decisions on comments, reviews and profiles that somebody reported, or that a moderator found.
 
 use renar_platform_database::Work;
-use renar_platform_database::panel::{Action, Held, Person, Reason, Reported};
+use renar_platform_database::panel::{Action, Held, PanelRole, Person, Reason, Reported};
 
 use super::ledger::Due;
 use super::{Measure, Ruling, close, record};
 use crate::acting::Acting;
+use crate::pages::admins_only;
 use crate::route::Visit;
 use crate::session::Admin;
 use crate::stop::Stop;
@@ -23,6 +24,9 @@ pub struct Judge<'a> {
     pub by: Acting<'a>,
     /// Why, and the facts.
     pub ruling: &'a Ruling,
+    /// The account of a moderator, who does nothing to what somebody else with a role wrote. None
+    /// for an admin and for the operator.
+    pub moderator: Option<i32>,
 }
 
 /// The admin of a request, with what they decided there.
@@ -30,6 +34,7 @@ pub fn judge<'a>(visit: &'a Visit, admin: &'a Admin, ruling: &'a Ruling) -> Judg
     Judge {
         by: visit.acting(admin),
         ruling,
+        moderator: (admin.role != PanelRole::Admin).then_some(admin.user_id),
     }
 }
 
@@ -57,12 +62,30 @@ impl Judge<'_> {
         Ok((due, reporters))
     }
 
+    /// Refuses a moderator what would take down something of somebody else with a role, with the
+    /// answer they get when they try that directly.
+    async fn spare_role_holders(&self, work: &mut Work, fallen: &[Held]) -> Result<(), Stop> {
+        let Some(moderator) = self.moderator else {
+            return Ok(());
+        };
+        let authors = fallen.iter().filter_map(|held| held.user_id);
+        let others: Vec<i32> = authors.filter(|author| *author != moderator).collect();
+        if work.roles_of(&others).await?.is_empty() {
+            return Ok(());
+        }
+        let who = self.by.who;
+        tracing::warn!("admin {who} refused: somebody with a role answered that comment");
+        let root = self.by.app.settings.admin.root();
+        Err(admins_only(root).map_or_else(|stop| stop, Stop::from))
+    }
+
     /// Removes a comment and every reply beneath it; the author of each is told. Gives the id of
     /// the comment's author.
     ///
     /// # Errors
     ///
-    /// When there is none, or the reason doesn't fit.
+    /// When there is none, the reason doesn't fit, or a moderator would take down a reply of
+    /// somebody else with a role.
     pub async fn remove_comment(&self, id: i64) -> Result<i32, Stop> {
         let mut work = self.by.app.database.begin().await?;
         let gone = || not_there(NO_COMMENT);
@@ -72,6 +95,7 @@ impl Judge<'_> {
         let action = Action::CommentRemoved;
         let reason = self.ruling.reason(action)?;
         let replies = work.hold_replies(comment.id).await?;
+        self.spare_role_holders(&mut work, &replies).await?;
         let mut due = Vec::new();
         let judged = std::iter::once((&comment, reason));
         let fallen = replies.iter().map(|reply| (reply, Reason::ParentRemoved));

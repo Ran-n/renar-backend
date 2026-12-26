@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.840854
-+ Revised: 	2026/12/25 19:06:54.139217
++ Revised: 	2026/12/26 01:26:07.122169
 */
 
 //! What a moderator decides about accounts and comments, and the letters that tell people.
@@ -125,6 +125,41 @@ async fn a_moderator_does_nothing_to_what_somebody_with_a_role_wrote() {
         &admin.post("/admin/comments/15/delete", "reason=spam").await,
         "/admin/comments",
     );
+    server.stop().await.remove().await;
+}
+
+/// Whoever deletes a comment deletes what is beneath it: a moderator, only when nobody else with a
+/// role wrote any of that.
+#[tokio::test]
+async fn a_moderator_deletes_no_thread_with_an_answer_of_somebody_with_a_role() {
+    let deep = "INSERT INTO comments (id, user_id, title_id, parent_id, text, created_at)
+        VALUES (16, 9, NULL, 13, 'the admin, deep down', now()),
+            (17, 10, NULL, 14, 'the moderator', now());";
+    let server = server(&format!("{TALK} {deep}")).await;
+    let moderator = Browser::moderator(&server).await;
+    let reason = "reason=spam";
+    let direct = moderator.post("/admin/comments/16/delete", reason).await;
+    for page in ["/admin/comments/11/delete", "/admin/comments/13/delete"] {
+        let answer = moderator.post(page, reason).await;
+        assert_eq!((answer.status, text(&answer)), (403, text(&direct)));
+    }
+    assert!(server.schema.lines(DECISIONS).await.is_empty());
+    let page = text(&moderator.get("/admin/comments").await);
+    let offered = [11, 12, 13, 14].map(|id| page.contains(&format!("/comments/{id}/delete")));
+    assert_eq!(offered, [false, false, false, true]);
+    assert!(page.contains("/comments/11/dismiss-reports"));
+    // Their own answer is theirs to delete, and reports are no reason to refuse.
+    let own = moderator.post("/admin/comments/14/delete", reason).await;
+    went_to(&own, "/admin/comments");
+    let kept = moderator
+        .post("/admin/comments/11/dismiss-reports", "reason=no_breach")
+        .await;
+    went_to(&kept, "/admin/comments");
+    let admin = Browser::admin(&server).await;
+    let gone = admin.post("/admin/comments/11/delete", reason).await;
+    went_to(&gone, "/admin/comments");
+    let left = "SELECT id::text FROM comments ORDER BY id";
+    assert_eq!(server.schema.lines(left).await, ["15"]);
     server.stop().await.remove().await;
 }
 

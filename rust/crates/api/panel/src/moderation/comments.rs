@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.443287
-+ Revised: 	2026/12/25 19:30:16.237719
++ Revised: 	2026/12/26 01:26:05.062491
 */
 
 //! `GET /admin/comments`: every comment, the most reported first, and what a moderator does with
@@ -29,6 +29,9 @@ struct CommentsPage<'a> {
     author: Option<Person>,
     /// Whether nothing is done to what somebody with a role wrote.
     is_moderator: bool,
+    /// The comments that a moderator can't delete, because somebody else with a role wrote beneath
+    /// them.
+    kept: Vec<i32>,
 }
 
 impl CommentsPage<'_> {
@@ -64,6 +67,13 @@ async fn read(visit: Visit, admin: Admin) -> Shown {
     };
     let only = author.as_ref().map(|author| author.id);
     let (comments, total) = work.flagged_comments(only).await?;
+    let is_moderator = admin.role != PanelRole::Admin;
+    let kept = if is_moderator {
+        let shown: Vec<i32> = comments.iter().map(|comment| comment.id).collect();
+        work.answered_by_holders(&shown, admin.user_id).await?
+    } else {
+        Vec::new()
+    };
     show_ok(&CommentsPage {
         frame: Frame {
             root: visit.root(),
@@ -73,7 +83,8 @@ async fn read(visit: Visit, admin: Admin) -> Shown {
         comments,
         total,
         author,
-        is_moderator: admin.role != PanelRole::Admin,
+        is_moderator,
+        kept,
     })
 }
 

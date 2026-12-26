@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 01:26:45.358697
++ Revised: 	2026/12/26 01:26:52.058767
 -->
 
 # Changelog
@@ -107,6 +107,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TV Time file can't turn a title others use into another series on the Rust server: it numbers or merges a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only its owner's things to the numbered title. A series only TheTVDB knows gets its name and episodes from there by its number, never by the name in the file
 - On the Rust server, the name an imported file gave a film, series or book known by its number lasts only until the details of TMDB or Open Library arrive: their name then replaces it for everybody
 - `admin-reset-totp` of the Rust server also removes the account's paired phones, even without an authenticator, and a pairing code ends when the account's password, role or authenticator changes, also from a command
+- A moderator of the Rust server's panel can't delete a comment while a reply beneath it is of somebody else with a role: the list has no Delete button for it and the request answers 403
 
 ## [0.32.1] - 2026-12-25
 
