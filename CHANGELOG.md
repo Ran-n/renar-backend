@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 03:41:44.839144
++ Revised: 	2026/12/26 18:39:45.098984
 -->
 
 # Changelog
@@ -11,6 +11,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- Library entries and the feed tell how many regular episodes of a show have aired (`episodes_aired`) and how many of those are left to watch (`episodes_left`), both null when its episodes aren't known
+- `GET /media/keys` also gives each entry's id, status, episode counts and, for a book, pages read and in all
+
+### Changed
+- `current_season_total_episodes` and `next_season_total_episodes` count the episodes that have aired, not every announced one, and never fewer than there are up to the one watched last or next
 
 ### Fixed
 - The last admin who can sign in keeps the role and the account: a banned admin no longer counts as another one

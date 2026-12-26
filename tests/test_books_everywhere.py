@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 05:51:35.335771
-Revised: 2026/12/26 01:09:51.124672
+Revised: 2026/12/26 18:39:45.675795
 
 Books wherever a title shows up (items 74, 85): stats count books read, books
 being read and pages read without adding watch time; a finished book is an
@@ -144,7 +144,8 @@ def test_the_tmdb_writers_refuse_a_book(client, alice):
 def test_keys_and_the_by_title_lookup_name_a_book_by_its_title_id(client, alice):
     book = _book(client, alice[1], "OL8W")
     keys = client.get("/media/keys", headers=alice[1]).json()
-    assert keys == [{"media_type": "book", "title_id": book["title_id"], "title": "Book OL8W", "url": None}]
+    names = {"media_type": "book", "title_id": book["title_id"], "title": "Book OL8W", "url": None}
+    assert [{field: key[field] for field in names} for key in keys] == [names]
     found = client.get(f"/media/by-title/{book['title_id']}", headers=alice[1])
     assert found.status_code == 200 and found.json()["id"] == book["id"]
     missing = client.get(f"/media/by-title/{book_title_id('OL9W')}", headers=alice[1])

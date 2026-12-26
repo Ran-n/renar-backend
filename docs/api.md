@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/23 21:54:52.520905
++ Revised: 	2026/12/26 18:39:45.147469
 -->
 
 # API reference
@@ -71,14 +71,20 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   `search`, `favorites_only`; [paged](#paging), at most 60 a page for free
   accounts and 240 for premium ones; optional `lang` (`en`, `gl`, `pt`, `es` or `eo`, 422 otherwise)
   returns localized title display names from cached TMDB translations,
-  warming missing translations in the background)
+  warming missing translations in the background).
+  Every answer with an entry, `GET /feed` too, counts a show's regular episodes (no specials): `total_episodes`, every
+  one announced; `episodes_aired`, those out by today (UTC); `episodes_left`, those out and not watched, 0 for a
+  completed entry. The last two are null for films and books, and while the show's episodes aren't known.
+  `current_season_total_episodes` and `next_season_total_episodes` count the season's aired episodes, and never
+  fewer than there are up to the episode watched last or next
 - `POST /media` — save a film, series or book (`media_type` `film`, `tv_show` or `book`): a catalog title by its
   `title_id`, or `media_type` and `title` for one the catalog doesn't know. A show saved as `completed` gets its
   aired episodes marked watched, as a later `PATCH` to `completed` does. Private `notes` hold at most 10,000
   characters (422 past that, on `PATCH` too)
 - `GET /media/{id}` / `PATCH /media/{id}` / `DELETE /media/{id}`
-- `GET /media/keys` — `media_type`, `title_id`, `url` and `title` of every library entry, unpaged, for
-  the "already in my library" marks
+- `GET /media/keys` — `media_type`, `title_id`, `url`, `title`, `entry_id`, `status`, `episodes_aired`,
+  `episodes_left`, `pages_read` and `pages_total` of every library entry, unpaged, for the "already in my library"
+  marks and their progress bars; the episode counts are as in `GET /media`, the pages null for what isn't a book
 - `GET /media/ratings?title_id=...` (or `media_type` and `title` for a title the catalog doesn't know) — community average rating for a title
 - `POST /media/ratings/batch` — community average rating for up to 100 `title_ids` at once
   (Explore's result grid, one request per page instead of one per card)

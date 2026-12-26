@@ -14,6 +14,8 @@
   "edition",
   "edition_pages",
   "edition_source",
+  "episodes_aired",
+  "episodes_left",
   "episodes_watched",
   "genres",
   "id",
