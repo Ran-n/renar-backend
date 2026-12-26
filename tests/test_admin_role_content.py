@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/19 22:51:49.738984
-Revised: 2026/12/26 00:42:09.623083
+Revised: 2026/12/26 02:34:23.234097
 
 What a moderator may do to the content of an account that holds a role
 (routers/admin/_guard.py): nothing. Its comments, reviews, profile reports and
@@ -159,65 +159,3 @@ def test_a_content_id_that_isnt_a_number_is_refused_not_a_crash(client, moderato
 def test_content_that_is_gone_gets_the_routes_own_404(client, moderator):  # noqa: F811 the imported fixture
     r = client.post("/admin/comments/999999/delete", data={"reason": ModerationReason.spam}, follow_redirects=False)
     assert r.status_code == 404
-
-
-def _thread(*authors: int) -> list[int]:
-    """A comment and a chain of replies, each answering the one before; their ids."""
-    title_id = catalog_title_id("film", 949, "Heat")
-    ids: list[int] = []
-    with SessionLocal() as db:
-        for author in authors:
-            place = {"parent_id": ids[-1]} if ids else {"title_id": title_id}
-            comment = Comment(user_id=author, text="words", **place)
-            db.add(comment)
-            db.flush()
-            ids.append(comment.id)
-        db.commit()
-    return ids
-
-
-def _delete(client, comment_id: int) -> int:
-    path = f"/admin/comments/{comment_id}/delete"
-    return client.post(path, data={"reason": ModerationReason.spam}, follow_redirects=False).status_code
-
-
-@pytest.mark.parametrize("role", [AdminRole.admin, AdminRole.moderator])
-def test_a_moderator_cannot_delete_a_comment_a_role_holder_replied_beneath(
-    client,
-    moderator,  # noqa: F811 the imported fixture
-    make_user,
-    reporter,
-    role,
-):
-    boss = make_user("boss")[0]["id"]
-    grant("boss", role)
-    root, reply, _boss_reply = _thread(moderator["id"], reporter, boss)
-
-    assert (_delete(client, root), _delete(client, reply)) == (403, 403)
-
-    with SessionLocal() as db:
-        assert db.query(Comment).count() == 3
-    text = client.get("/admin/comments").text
-    assert f'action="/admin/comments/{root}/delete"' not in text
-    assert f'action="/admin/comments/{reply}/delete"' not in text
-
-
-def test_a_moderator_deletes_a_comment_over_their_own_and_ordinary_replies(client, moderator, reporter):  # noqa: F811 the imported fixture
-    with SessionLocal() as db:
-        mia = db.query(User).filter_by(username="mia").one().id
-    root, *_replies = _thread(moderator["id"], reporter, mia)
-    assert f'action="/admin/comments/{root}/delete"' in client.get("/admin/comments").text
-
-    assert _delete(client, root) == 303
-
-    with SessionLocal() as db:
-        assert db.query(Comment).count() == 0
-
-
-def test_an_admin_deletes_a_comment_a_moderator_replied_to(client, ada, clock, make_user, reporter):
-    other = make_user("mod")[0]["id"]
-    grant("mod", AdminRole.moderator)
-    root, _reply = _thread(reporter, other)
-    enrol(client, clock)
-    assert f'action="/admin/comments/{root}/delete"' in client.get("/admin/comments").text
-    assert _delete(client, root) == 303

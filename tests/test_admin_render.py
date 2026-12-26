@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/13 15:35:10.880370
-Revised: 2026/12/26 02:23:52.541183
+Revised: 2026/12/26 02:34:22.978071
 
 Admin panel rendering and handler corners: timestamp/chart helpers, invite
 states, the per-endpoint usage breakdown with anonymous traffic, comment
@@ -151,7 +151,7 @@ def test_comment_moderation_labels_episode_scope_replies_and_avatars(db):
     assert targets[root.id] == '<span class="type-pill">tv show</span> Dark <span class="td-count">S1E3</span>'
     assert targets[reply.id].endswith('<span class="td-count">&#x21B3; reply</span>')
     page = moderation._render_comments(
-        moderation._CommentPage([root, reply], 2, None, targets, {}, {}, {}, frozenset(), frozenset())
+        moderation._CommentPage([root, reply], 2, None, targets, {}, {}, {}, frozenset())
     )
     assert f'<img class="avatar" src="/images/{avatar.hash}"' in page
 
@@ -172,9 +172,7 @@ def test_comment_deleted_while_the_page_is_built_is_left_out(db):
 
     targets = moderation._comment_targets(db, comments)
     assert set(targets) == {kept.id}
-    page = moderation._render_comments(
-        moderation._CommentPage(comments, 2, None, targets, {}, {}, {}, frozenset(), frozenset())
-    )
+    page = moderation._render_comments(moderation._CommentPage(comments, 2, None, targets, {}, {}, {}, frozenset()))
     assert "still here" in page and "deleted meanwhile" not in page
 
 

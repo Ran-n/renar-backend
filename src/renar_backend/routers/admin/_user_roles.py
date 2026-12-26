@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/07 14:32:04.483190
-Revised: 2026/12/26 00:42:09.168625
+Revised: 2026/12/26 02:34:22.608697
 
 Which accounts have a panel role, for the Users pages: one query for a page
 of ids, and the pill each role shows beside the username (styled by
@@ -13,10 +13,9 @@ act on, so the moderation lists show it no button that would only answer 403.
 import html
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session
 
-from ...models import AdminAccount, AdminRole, Comment
-from ...users.admin_session import AdminUser
+from ...models import AdminAccount, AdminRole
 
 
 def roles_of(db: Session, user_ids: list[int]) -> dict[int, str]:
@@ -32,25 +31,6 @@ def out_of_reach(db: Session, viewer_role: str, user_ids: list[int]) -> frozense
     ``viewer_role`` may not act on (enforced by _guard.py): for a moderator,
     everyone with a role."""
     return frozenset() if viewer_role == AdminRole.admin else frozenset(roles_of(db, user_ids))
-
-
-def undeletable_comments(db: Session, viewer: AdminUser, comment_ids: list[int]) -> frozenset[int]:
-    """The ids among ``comment_ids`` ``viewer`` may not delete although their author has no role
-    (enforced by _guard.py): for a moderator, those with a reply beneath, at any depth, by
-    somebody else with a role, which would go with them."""
-    if viewer.role == AdminRole.admin:
-        return frozenset()
-    beneath = (
-        select(Comment.parent_id.label("top_id"), Comment.id, Comment.user_id)
-        .where(Comment.parent_id.in_(comment_ids))
-        .cte(name="beneath", recursive=True)
-    )
-    reply = aliased(Comment)
-    beneath = beneath.union_all(
-        select(beneath.c.top_id, reply.id, reply.user_id).where(reply.parent_id == beneath.c.id)
-    )
-    stmt = select(beneath.c.top_id).join(AdminAccount, AdminAccount.user_id == beneath.c.user_id)
-    return frozenset(db.scalars(stmt.where(AdminAccount.user_id != viewer.user_id)))
 
 
 def role_pill(role: str | None) -> str:

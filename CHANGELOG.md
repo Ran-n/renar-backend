@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 02:33:16.205990
++ Revised: 	2026/12/26 02:34:21.942599
 -->
 
 # Changelog
@@ -17,7 +17,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Importing a Renar export no longer renames an author other readers' books share: the author ids in the file are ignored
 - `admin-reset-totp` also removes the account's paired phones, even when it has no authenticator, so a lost phone can't open the panel any more
 - A pairing code stops working when the account's password, role or authenticator changes, also when a command on the server changes it
-- A moderator can't delete a comment while a reply beneath it belongs to somebody else with a panel role, since the reply would go with it: the list shows no Delete button and the request answers 403
 - While Cloudflare Access's keys can't be fetched, panel requests are refused at once instead of waiting in line for one more failed fetch each: a failure is remembered for 10 seconds
 - Imported comments dated in the future get the time of the import, so they no longer stay above everybody else's (Renar and TV Time)
 - A TV Time file can't turn a title other accounts use into another series: it numbers or merges a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only the importer's own things to the numbered title
@@ -27,7 +26,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Site Settings page warns that turning `X-Forwarded-For` off behind a proxy makes every visitor count as one address
 - Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused with a message to reload
 - A fresh checkout on Windows keeps the served copy of the publisher's logo byte for byte, as it did the original, so its test passes there
-- The two tests that build the comment page by hand pass it the comments a moderator can't delete, which the page now needs
 
 ## [0.32.1] - 2026-12-25
 

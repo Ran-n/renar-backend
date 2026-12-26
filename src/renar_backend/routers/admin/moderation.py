@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/26 00:42:09.224209
+Revised: 2026/12/26 02:34:22.807599
 
 Admin moderation: comment review/deletion and banned-IP management. The
 decisions themselves are in moderation/content_measures.py and the unban in
@@ -27,7 +27,7 @@ from ...users.auth import require_admin as _require_admin
 from ._html import _P, _fmt_ts, admin_document, avatar_letter, confirm_attr
 from ._moderation_form import DecisionForm, decision_form, dismissal_fields, measure_fields
 from ._refusal import http_refusals
-from ._user_roles import out_of_reach, undeletable_comments
+from ._user_roles import out_of_reach
 from .reports import count_cell, latest_reasons, reasons_cell
 
 router = APIRouter()
@@ -39,8 +39,7 @@ _PAGE_LIMIT = 500
 @dataclass(frozen=True)
 class _CommentPage:
     """What the Comment Manager shows; the maps are keyed by comment id,
-    ``locked`` holds the authors the viewer can't act on, ``kept`` the comments it
-    can't delete for a role holder's reply beneath them."""
+    ``locked`` holds the authors the viewer can't act on."""
 
     comments: list[Comment]
     total: int
@@ -50,7 +49,6 @@ class _CommentPage:
     reports: dict[int, int]
     reasons: dict[int, list[str]]
     locked: frozenset[int]
-    kept: frozenset[int]
 
     @property
     def query(self) -> str:
@@ -91,10 +89,8 @@ def _dismiss_form(comment_id: int, q: str) -> str:
 def _comment_actions(c: Comment, page: _CommentPage) -> str:
     if c.user_id in page.locked:
         return ""
-    dismiss = _dismiss_form(c.id, page.query) if page.reports.get(c.id) else ""
-    if c.id in page.kept:
-        return dismiss
     message = f"Delete this comment by [{c.author.username}]? They get an e-mail with the reason."
+    dismiss = _dismiss_form(c.id, page.query) if page.reports.get(c.id) else ""
     return (
         f'<form method="post" action="{_P}/comments/{c.id}/delete{page.query}" {confirm_attr(message)}'
         f' style="display:contents">{measure_fields()}'
@@ -245,7 +241,6 @@ def list_comments(
         .all()
     )
     shown_ids = [c.id for c in comments]
-    admin = request.state.admin
     return _render_comments(
         _CommentPage(
             comments=comments,
@@ -255,8 +250,7 @@ def list_comments(
             likes=_counts(db, CommentLike.comment_id, shown_ids),
             reports=_counts(db, CommentReport.comment_id, shown_ids),
             reasons=latest_reasons(db, CommentReport, CommentReport.comment_id, target_ids=shown_ids),
-            locked=out_of_reach(db, admin.role, [c.user_id for c in comments]),
-            kept=undeletable_comments(db, admin, shown_ids),
+            locked=out_of_reach(db, request.state.admin.role, [c.user_id for c in comments]),
         )
     )
 
