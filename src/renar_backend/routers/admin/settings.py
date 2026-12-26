@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/17 00:00:00.000000
-Revised: 2026/12/25 19:50:20.542637
+Revised: 2026/12/26 01:09:50.692107
 
 Admin site-settings page: view and save registration mode, rate limits, and
 abuse thresholds. Periodic-task toggles/intervals live on their own page
@@ -39,7 +39,7 @@ from ._html import (
     toggle_switch,
 )
 from ._refusal import http_refusals
-from ._settings_form import BOUNDS, SENDER_ADDRESS_MAX, SENDER_NAME_MAX, SiteSettingsForm, log_changes
+from ._settings_form import BOUNDS, SENDER_ADDRESS_MAX, SENDER_NAME_MAX, SettingsPageForm, log_changes
 
 router = APIRouter()
 _log = logging.getLogger(__name__)
@@ -143,6 +143,7 @@ _SETTINGS_CSS = """
 
 def _number_field(ss: SiteSettings, name: str, label: str) -> str:
     low, high = BOUNDS[name]
+    low = min(low, getattr(ss, name))  # a stored value below the minimum must not stop the browser's submit
     return (
         f'<div class="settings-field"><label for="{name}">{label}</label>'
         f'<input type="number" id="{name}" name="{name}" value="{getattr(ss, name)}"'
@@ -408,6 +409,9 @@ def _rate_limit_section(ss: SiteSettings) -> str:
           {_number_field(ss, "register_per_hour_per_ip", "New accounts / IP / hour")}
           {_number_field(ss, "username_check_per_minute", "Username checks / IP / min (signup, as typed)")}
         </div>
+        <p class="settings-hint">
+          The flood ban must be above the soft throttle, or it would ban whoever the throttle should only slow down.
+        </p>
       </div>"""
 
 
@@ -450,9 +454,11 @@ def _network_section(ss: SiteSettings) -> str:
         )
     }
         <p class="settings-warning">
-          &#x26A0; Without a real proxy, that header is entirely client-supplied &mdash;
+          &#x26A0; Without a real proxy, that header is entirely client-supplied:
           turning this on lets anyone spoof their IP to dodge every limit above,
-          or get an innocent IP (the proxy's own) banned.
+          or get an innocent IP (the proxy's own) banned. Behind a proxy, turning
+          this off makes every visitor count as the proxy's one IP: everybody shares
+          the limits above, and one visitor's ban locks out all of them, you included.
         </p>
         <div class="settings-grid" style="margin-top:.9rem">
           <div class="settings-field" style="grid-column: 1 / -1">
@@ -573,6 +579,7 @@ def _render_site_settings(ss: SiteSettings, flash: str = "") -> str:
 {_status_row(ss)}
 
     <form method="post" action="{_P}/settings" id="settings-form">
+      <input type="hidden" name="loaded" value="{site_settings_edit.fingerprint(ss)}">
 {_registration_section(ss)}
 {_rate_limit_section(ss)}
 {_login_backoff_section(ss)}
@@ -604,12 +611,12 @@ def admin_settings(
 
 @router.post("/settings", include_in_schema=False)
 def save_settings(
-    form: Annotated[SiteSettingsForm, Form()],
+    form: Annotated[SettingsPageForm, Form()],
     admin_user: str = Depends(_require_admin),
     db: Session = Depends(get_db),
 ):
     with http_refusals():
-        saved = site_settings_edit.save(db, form)
+        saved = site_settings_edit.save(db, form, form.loaded)
     if saved.confirmed:
         _log.info("admin=%s disabled email confirmation: bulk-confirmed %d accounts", admin_user, saved.confirmed)
     log_changes(saved, admin_user)

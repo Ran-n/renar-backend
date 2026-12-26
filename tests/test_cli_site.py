@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:48:56.598499
-Revised: 2026/12/10 02:48:56.598499
+Revised: 2026/12/26 01:09:51.191135
 
 The server's site-wide commands (site_cli.py) on the real Postgres test
 schema: each changes what the admin panel's page changes, with the page's
@@ -46,6 +46,17 @@ def test_setting_lists_shows_and_changes(capsys, caplog):
     assert _out(capsys) == "ban_minutes = 37\n"
     assert site_cli.setting_main(["ban_minutes", "37"]) == 0
     assert "(unchanged)" in _out(capsys)
+
+
+def test_setting_a_limit_has_the_pages_minimum_but_an_old_low_one_stays(capsys):
+    assert site_cli.setting_main([]) == 0
+    with SessionLocal() as db:
+        db.get(SiteSettings, 1).probe_ban_threshold = 1
+        db.commit()
+    assert site_cli.setting_main(["ban_minutes", "37"]) == 0
+    assert site_cli.setting_main(["probe_ban_threshold", "4"]) == 1
+    assert refusal(capsys, "site-setting") == "probe_ban_threshold: the lowest value is 5"
+    assert (_stored().ban_minutes, _stored().probe_ban_threshold) == (37, 1)
 
 
 def test_setting_lists_are_comma_separated_and_ips_canonical(capsys):

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/20 13:10:00.000000
-Revised: 2026/12/25 20:51:45.132927
+Revised: 2026/12/26 01:09:51.259938
 
 Registration/email-change confirmation codes (users/email_confirmation.py,
 routers/auth.py's /auth/confirm-email + /auth/resend-confirmation) and the
@@ -21,6 +21,7 @@ from datetime import timedelta
 
 import pytest
 from _race_helpers import integrity_error
+from _settings_helpers import loaded_now
 from conftest import PASSWORD, admin_headers, hard_delete
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
@@ -724,7 +725,9 @@ def test_cleanup_keeps_recent_unconfirmed_accounts(client):
 
 def _save_settings(client, **overrides) -> None:
     payload = dict(_BASE_SETTINGS_PAYLOAD) | overrides
-    r = client.post("/admin/settings", data=payload, headers=admin_headers(), follow_redirects=False)
+    r = client.post(
+        "/admin/settings", data={**payload, **loaded_now()}, headers=admin_headers(), follow_redirects=False
+    )
     assert r.status_code == 303, r.text
 
 

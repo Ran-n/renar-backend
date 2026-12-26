@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/14 03:01:03.175434
-Revised: 2026/12/24 20:21:42.111597
+Revised: 2026/12/26 01:09:51.420644
 
 Saving the site settings holds the settings row's lock for the whole save, so
 two admins saving at once take turns (src/renar_backend/site_settings_edit.py)."""
@@ -24,6 +24,7 @@ def test_a_second_save_waits_while_another_holds_the_settings_row():
         form = site_settings_edit.SiteSettingsForm(
             **site_settings_edit.stored_form(site_settings.get_site_settings(db))
         )
+        loaded = site_settings_edit.fingerprint(site_settings.get_site_settings(db))
         db.commit()
     holder = SessionLocal()
     holder.get(SiteSettings, 1, with_for_update=True)  # the first admin's save, still running
@@ -31,7 +32,7 @@ def test_a_second_save_waits_while_another_holds_the_settings_row():
 
     def second_save():
         with SessionLocal() as db:
-            site_settings_edit.save(db, form)
+            site_settings_edit.save(db, form, loaded)
         finished.set()
 
     worker = threading.Thread(target=second_save, daemon=True)

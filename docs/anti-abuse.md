@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/25 19:50:20.149757
++ Revised: 	2026/12/26 01:09:50.359905
 -->
 
 # Anti-abuse system
@@ -378,6 +378,15 @@ The anti-abuse tunables — twelve numeric limits, `trust_proxy_headers`,
 same pattern as `app_counters`) so they can be changed from the admin panel at
 `<ADMIN_PATH>/settings` without a server restart. `abuse_guard_enabled` is the
 one deliberate exception — see "Operating it" above.
+
+A changed limit has a minimum (`BOUNDS` in `site_settings_edit.py`), and the
+flood ban must be above the soft limit, so no save can lock everybody out of the
+panel that would undo it. A value already stored below its minimum keeps working
+and doesn't stop the page from saving the rest. Turning `trust_proxy_headers` off
+behind a proxy is still possible, with a warning beside it: every visitor then
+counts as the proxy's one address. The page's form carries a fingerprint of the
+settings it was loaded with, and a save over settings somebody changed meanwhile
+is refused (409): the form holds every setting, so it would undo their change.
 
 The same row also owns email confirmation's tunables:
 `email_sender_address`/`email_sender_name` (the `From` header on Brevo

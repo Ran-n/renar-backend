@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/08/18 17:42:31.539562
-Revised: 2026/12/24 16:10:02.816722
+Revised: 2026/12/26 01:09:51.345466
 
 Fuzz tests (hypothesis): throw a wide range of malformed/random input at a
 few request-parsing endpoints and assert the server never 500s — a 4xx
@@ -23,6 +23,7 @@ from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
+from _settings_helpers import loaded_now
 from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
@@ -1390,7 +1391,7 @@ _pg_boundary_int = st.one_of(
 )
 def test_admin_save_settings_never_500s_on_arbitrary_form(client, admin_enabled, int_overrides, text_overrides):
     payload = {**_ADMIN_SETTINGS_FORM, **{k: str(v) for k, v in int_overrides.items()}, **text_overrides}
-    r = client.post("/admin/settings", data=payload, headers=admin_enabled, follow_redirects=False)
+    r = client.post("/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled, follow_redirects=False)
     assert r.status_code < 500, f"500 on ints={int_overrides!r} text={text_overrides!r}:\n{r.text[:400]}"
 
 
@@ -1553,7 +1554,9 @@ def test_admin_settings_integer_overflow_returns_422_not_500(client, admin_enabl
     2026-09-03 RewatchCreate one, on the surface that pass never audited."""
     for field in ("rate_limit_per_minute", "ban_minutes", "deletion_grace_days"):
         payload = {**_ADMIN_SETTINGS_FORM, field: str(2**31)}
-        r = client.post("/admin/settings", data=payload, headers=admin_enabled, follow_redirects=False)
+        r = client.post(
+            "/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled, follow_redirects=False
+        )
         assert r.status_code == 422, f"{field}: expected 422, got {r.status_code}"
 
 
@@ -1563,7 +1566,9 @@ def test_admin_settings_nul_byte_in_text_field_returns_422_not_500(client, admin
     2026-09-03 pass — a NUL reached Postgres and 500'd."""
     for field in ("email_sender_name", "email_sender_address", "turnstile_dev_hostnames", "exempt_ips"):
         payload = {**_ADMIN_SETTINGS_FORM, field: "bad\x00value"}
-        r = client.post("/admin/settings", data=payload, headers=admin_enabled, follow_redirects=False)
+        r = client.post(
+            "/admin/settings", data={**payload, **loaded_now()}, headers=admin_enabled, follow_redirects=False
+        )
         assert r.status_code == 422, f"{field}: expected 422, got {r.status_code}"
 
 

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/26 01:16:04.506602
++ Revised: 	2026/12/26 01:16:11.359107
 -->
 
 # Changelog
@@ -23,6 +23,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A TV Time file can't turn a title other accounts use into another series: it numbers or merges a title only when nobody else has an entry, comment, review or list item on it, and otherwise moves only the importer's own things to the numbered title
 - A TV Time row that reaches an entry by its name no longer stores its episodes on that entry's title when TheTVDB knows the title as another series
 - The name an imported file gave a film, series or book known by its number lasts only until the catalogue's details arrive: TMDB's, TheTVDB's or Open Library's name then replaces it for everybody
+- A changed site setting can no longer lock everybody out: the limits have sensible minimums (requests 60 and flood ban 120 a minute, sign-in requests 5 a minute, sign-in failures 3 per address and 5 per account, unknown paths 5, offenses 3) and the flood ban must be above the soft limit; a lower value already stored keeps working
+- The Site Settings page warns that turning `X-Forwarded-For` off behind a proxy makes every visitor count as one address
+- Two admins on the Site Settings page no longer undo each other's change: a save over settings changed since the page was loaded is refused with a message to reload
 
 ## [0.32.1] - 2026-12-25
 

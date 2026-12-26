@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/10 02:51:24.128814
-Revised: 2026/12/10 02:51:24.128814
+Revised: 2026/12/26 01:09:50.815737
 
 Site-wide switches, run on the server host (over SSH on prod): the same
 functions as the admin panel's Site Settings, Periodic Tasks, Premium
@@ -52,8 +52,9 @@ def _change_setting(db: Session, name: str, value: str) -> str:
     from . import site_settings, site_settings_edit
 
     ss = site_settings.get_site_settings(db)
+    loaded = site_settings_edit.fingerprint(ss)
     form = _validated({**site_settings_edit.stored_form(ss), name: value}, name)
-    saved = site_settings_edit.save(db, form)
+    saved = site_settings_edit.save(db, form, loaded)
     if saved.confirmed:
         _log.info("admin=%s disabled email confirmation: bulk-confirmed %d accounts", cli.SHELL, saved.confirmed)
     for changed, old, new in saved.changes:
