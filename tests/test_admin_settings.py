@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 09:29:08.413462
-Revised: 2026/12/26 01:09:51.058240
+Revised: 2026/12/26 03:30:40.601085
 
 The admin Site Settings form: bounds enforced on the server and shown on the
 page, exempt IPs checked without refusing what is already stored, an audit
@@ -67,13 +67,14 @@ def test_a_value_stored_below_its_minimum_stops_neither_the_page_nor_a_save(clie
     assert (_stored().ban_minutes, _stored().probe_ban_threshold) == (61, 1)
 
     r = _save(client, admin_enabled, **{**stored, "probe_ban_threshold": "2"})
-    assert (r.status_code, r.json()["detail"]) == (422, "probe_ban_threshold: the lowest value is 5")
+    assert r.status_code == 422 and "Nothing was saved. probe_ban_threshold: the lowest value is 5" in r.text
+    assert 'name="probe_ban_threshold" value="1"' in r.text  # the page itself, as the settings are stored
 
 
 @pytest.mark.parametrize("change", [{"flood_ban_per_minute": "600"}, {"rate_limit_per_minute": "2000"}])
 def test_the_flood_ban_must_be_above_the_soft_limit(client, admin_enabled, change):
     r = _save(client, admin_enabled, **change)
-    assert r.status_code == 422 and "must be above rate_limit_per_minute" in r.json()["detail"]
+    assert r.status_code == 422 and "must be above rate_limit_per_minute" in r.text
 
 
 def test_two_admins_do_not_undo_each_others_change(client, admin_enabled):
@@ -85,7 +86,8 @@ def test_two_admins_do_not_undo_each_others_change(client, admin_enabled):
 
     r = _save(client, admin_enabled, **first, strike_ban_threshold="7")
 
-    assert r.status_code == 409 and "Reload it" in r.json()["detail"]
+    assert r.status_code == 409 and "Nothing was saved. The settings changed after you opened the page." in r.text
+    assert f'name="loaded" value="{loaded_now()["loaded"]}"' in r.text  # what it shows now can be changed and saved
     assert (_stored().ban_minutes, _stored().strike_ban_threshold) == (45, 5)
     assert _save(client, admin_enabled, loaded="", strike_ban_threshold="7").status_code == 409
 
@@ -111,7 +113,7 @@ def test_sender_address_must_be_an_address(client, admin_enabled, address):
 
 def test_new_exempt_ips_must_be_addresses(client, admin_enabled):
     r = _save(client, admin_enabled, exempt_ips="127.0.0.1, router.local")
-    assert r.status_code == 422 and "router.local" in r.json()["detail"]
+    assert r.status_code == 422 and "router.local" in r.text
 
 
 @pytest.mark.parametrize("host", ["localhost:8000", "dev.renar.app/x", "bad host", "x" * 254])
