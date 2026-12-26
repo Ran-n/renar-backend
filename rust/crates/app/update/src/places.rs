@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.168631
-+ Revised: 	2026/12/26 00:47:28.363522
++ Revised: 	2026/12/26 01:02:49.944751
 */
 
 //! Where the updater's files are, and whether nobody else can change them.
@@ -208,14 +208,33 @@ const fn close_to_others(_file: &File) -> io::Result<()> {
     Ok(())
 }
 
+/// Which of the places the updater relies on is looked at.
+#[cfg(any(unix, test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Part {
+    /// The place itself.
+    Itself,
+    /// A folder above it.
+    Above,
+}
+
+/// Whether an account besides root and the updater's (`me`) could change what is there, by its
+/// `owner` and `mode`. In a shared folder such as `/tmp`, only owners may delete, so what is ours
+/// in it stays.
+#[cfg(any(unix, test))]
+const fn is_exposed(part: Part, me: u32, (owner, mode): (u32, u32)) -> bool {
+    /// Whether the group or everyone may write, and whether only owners may delete.
+    const WRITABLE: u32 = 0o022;
+    const STICKY: u32 = 0o1000;
+    let is_shared = matches!(part, Part::Above) && mode & STICKY != 0;
+    (owner != 0 && owner != me) || (mode & WRITABLE != 0 && !is_shared)
+}
+
 /// Refuses a place that another account could change: itself, or any folder above it. An updater
 /// that is root would otherwise install, or write over, whatever that account likes.
 #[cfg(unix)]
 fn only_ours(place: &Path) -> Result<(), NotBegun> {
     use std::os::unix::fs::MetadataExt;
-    /// Whether the group or everyone may write, and whether only owners may delete.
-    const WRITABLE: u32 = 0o022;
-    const STICKY: u32 = 0o1000;
     let disk = |path: &Path| {
         let path = path.to_owned();
         |error| NotBegun::Disk(path, error)
@@ -223,12 +242,15 @@ fn only_ours(place: &Path) -> Result<(), NotBegun> {
     let me = Path::new("/proc/self");
     let me = fs::metadata(me).map_err(disk(me))?.uid();
     let real = fs::canonicalize(place).map_err(disk(place))?;
-    for part in real.ancestors() {
-        let about = fs::metadata(part).map_err(disk(part))?;
-        let is_open = about.mode() & WRITABLE != 0;
-        let is_shared = part != real && about.mode() & STICKY != 0;
-        if ![0, me].contains(&about.uid()) || (is_open && !is_shared) {
-            return Err(NotBegun::Exposed(part.to_owned()));
+    for path in real.ancestors() {
+        let about = fs::metadata(path).map_err(disk(path))?;
+        let part = if path == real {
+            Part::Itself
+        } else {
+            Part::Above
+        };
+        if is_exposed(part, me, (about.uid(), about.mode())) {
+            return Err(NotBegun::Exposed(path.to_owned()));
         }
     }
     Ok(())
@@ -239,4 +261,24 @@ fn only_ours(place: &Path) -> Result<(), NotBegun> {
 #[expect(clippy::unnecessary_wraps, reason = "it can fail on the other systems")]
 const fn only_ours(_place: &Path) -> Result<(), NotBegun> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_root_and_the_updater_may_be_able_to_change_a_place() {
+        const SERVER: u32 = 998;
+        for part in [Part::Itself, Part::Above] {
+            assert!(!is_exposed(part, 0, (0, 0o755)), "root's own");
+            assert!(!is_exposed(part, 1000, (1000, 0o700)), "the updater's");
+            assert!(is_exposed(part, 0, (SERVER, 0o700)), "the server's");
+            assert!(is_exposed(part, 0, (0, 0o775)), "its group may write");
+            assert!(is_exposed(part, 0, (0, 0o757)), "everyone may write");
+        }
+        assert!(!is_exposed(Part::Above, 0, (0, 0o1777)), "as /tmp");
+        assert!(is_exposed(Part::Itself, 0, (0, 0o1777)));
+        assert!(is_exposed(Part::Above, 0, (SERVER, 0o1777)));
+    }
 }

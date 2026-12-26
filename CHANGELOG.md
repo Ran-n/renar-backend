@@ -74,6 +74,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's panel has the page of server updates (`/admin/update`): what runs, what is newest, how the last update went, and a button that asks the updater for the newest release
 - The user guide says how to install the Rust server on Linux with systemd, update it, and mend an update that failed
 - GitHub installs the Rust server with systemd and updates it for real on pull requests: a good release, a tampered one, one that breaks the database, and one during which the updater is killed
+- Tests show that the Rust server's updater refuses to work where another account may write
 
 ### Changed
 - The contract check has no list of what the Rust server can't answer yet: it answers every recorded request

@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:46:09.984389
-#+ Revised: 	2026/12/26 00:46:30.534103
+#+ Revised: 	2026/12/26 01:02:49.986642
 # ------------------------------------------------------------------------------
 
 # Installs the server with systemd as the user guide says, and updates it with the units, from a forge on this
@@ -149,8 +149,17 @@ until_is 120 refused outcome
 [[ "$(systemctl show --property MainPID --value renar-server)" == "$process" ]]
 [[ "$(version)" == "$old" ]]
 
-echo "== a good release"
+echo "== nothing is installed where another account may write"
 publish 999.0.0 "$builds/new"
+sudo chmod o+w /opt/renar
+if sudo renar update; then
+    echo "it updated all the same" >&2
+    exit 1
+fi
+[[ "$(version)" == "$old" && "$(outcome)" == refused ]]
+sudo chmod o-w /opt/renar
+
+echo "== a good release"
 press
 until_is 180 ok outcome
 [[ "$(version)" == 999.0.0 ]]
