@@ -1,13 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/26 03:16:38.411866
++ Revised: 	2026/12/26 20:29:51.559170
 */
 
 //! Titles: found, made, seen and joined.
 
+use std::time::Duration;
+
 use renar_model_titles::{Author, Closeness, Kind};
-use renar_platform_database::{Adopts, Identity, NewEpisode, Seen, Title, TitleSpec, Work};
+use renar_platform_database::{Adopts, Identity, NewEpisode, Scope, Seen, Title, TitleSpec, Work};
+use renar_test_database::TestSchema;
 
 use crate::{done, made};
 
@@ -156,6 +159,71 @@ async fn joined_titles_keep_one_entry_a_person_and_the_old_number_leads_on() {
         FROM episodes ORDER BY episode_number";
     assert_eq!(schema.lines(episodes).await, ["2 1 44", "2 2 0"]);
     done((schema, database)).await;
+}
+
+/// Waits until somebody waits for the totals of a title's grades.
+async fn until_one_waits_for_totals(schema: &TestSchema) {
+    // Who waits for a row that is being deleted waits for the transaction, not for the row.
+    let waiting = "SELECT count(*)::text FROM pg_locks AS at JOIN pg_locks AS wanted USING (pid)
+        WHERE at.relation = 'episode_rating_aggregates'::regclass AND NOT wanted.granted";
+    for _ in 0..1000 {
+        if schema.lines(waiting).await != ["0"] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nobody waits for the totals");
+}
+
+/// Entry 11 alone is graded. Its episode 1 was graded once, so that has totals, of nobody.
+const GRADED: &str = "DELETE FROM episode_watches WHERE media_item_id = 12;
+    DELETE FROM media_items WHERE id = 12;
+    UPDATE episode_watches SET rating = 80 WHERE media_item_id = 11;
+    UPDATE episode_watches SET rating = NULL WHERE media_item_id = 11 AND episode = 1;";
+
+/// The totals of a title whose grades moved away go, but not those that somebody writes to at the
+/// same moment, whoever of the two is first. Entry 11 is moved, and episode 1 of entry 22 graded.
+#[tokio::test]
+async fn a_grade_written_while_others_move_away_is_counted() {
+    let known = TitleSpec {
+        tmdb_id: Some(5),
+        ..series("Larkhollow")
+    };
+    for is_move_first in [true, false] {
+        let (schema, database) = made().await;
+        let mut work = database.begin().await.expect("a transaction");
+        let from = make(&mut work, &series("Larkhollow")).await;
+        make(&mut work, &known).await;
+        work.commit().await.expect("a commit");
+        schema.run(LIBRARY).await;
+        schema.run(GRADED).await;
+
+        let mut moving = database.begin().await.expect("a transaction");
+        let mut grading = database.begin().await.expect("a transaction");
+        let grade = (22, Scope::Episode(1, 1));
+        if is_move_first {
+            let moved = moving.move_own((1, &from), &known).await;
+            moved.expect("it moves");
+            let (graded, ()) = tokio::join!(grading.copy_grade(grade, Some(60)), async {
+                until_one_waits_for_totals(&schema).await;
+                moving.commit().await.expect("a commit");
+            });
+            graded.expect("it is graded");
+            grading.commit().await.expect("a commit");
+        } else {
+            let graded = grading.copy_grade(grade, Some(60)).await;
+            graded.expect("it is graded");
+            let moved = moving.move_own((1, &from), &known);
+            let moved = tokio::time::timeout(Duration::from_secs(30), moved).await;
+            moved.expect("it waits for nobody").expect("it moves");
+            moving.commit().await.expect("a commit");
+            grading.commit().await.expect("a commit");
+        }
+        let totals = "SELECT concat_ws(' ', title_id, episode, rating_sum, rating_count)
+            FROM episode_rating_aggregates ORDER BY 1";
+        assert_eq!(schema.lines(totals).await, ["1 1 60 1", "2 2 80 1"]);
+        done((schema, database)).await;
+    }
 }
 
 #[tokio::test]
