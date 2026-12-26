@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.564716
-+ Revised: 	2026/12/25 19:45:12.339520
++ Revised: 	2026/12/26 01:26:06.557723
 */
 
 //! The comments, those that start a thread first and then the answers beneath them. An answer to
@@ -24,7 +24,7 @@ use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
 use crate::threads::{Fate, Settled, Threads, Written};
-use crate::values::{LONGEST_COMMENT, Row, episode, is_given, moment, season, text, title_name};
+use crate::values::{LONGEST_COMMENT, Row, episode, is_given, past, season, text, title_name};
 
 /// A comment that starts a thread.
 struct Root {
@@ -88,10 +88,11 @@ impl Comments<'_, '_> {
         self.skip(reason, 1);
     }
 
-    /// When it was written. One without a date that can be read is kept with the import's own.
+    /// When it was written. One without a date that can be read is kept with the import's own, and
+    /// so is one still to come, which would stay above everybody's until then.
     fn written_at(&mut self, at: Option<DateTime<Utc>>) -> DateTime<Utc> {
         at.unwrap_or_else(|| {
-            let reason = "comments with an unreadable date, kept with the import time";
+            let reason = "comments with an unreadable or future date, kept with the import time";
             self.dropped.drop_one(reason);
             Utc::now()
         })
@@ -134,7 +135,7 @@ impl Comments<'_, '_> {
             title,
             episode,
             text,
-            at: self.written_at(moment(row.get("created_at"))),
+            at: self.written_at(past(row.get("created_at"))),
         }))
     }
 
@@ -154,7 +155,7 @@ impl Comments<'_, '_> {
             let reply = Reply {
                 id: own,
                 text: text(row.get("text"), LONGEST_COMMENT),
-                at: moment(row.get("created_at")),
+                at: past(row.get("created_at")),
             };
             self.threads.wait(parent, reply);
         }
