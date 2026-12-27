@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/26 21:14:43.224452
++ Revised: 	2026/12/27 18:04:50.440872
 -->
 
 # Development guide
@@ -77,10 +77,8 @@ applies the new version. `tests/test_migrations.py` replays every
 migration on an empty schema and fails if the result differs from the
 models or from the triggers `create_all()` installs.
 
-The Rust server makes the same schema from one file. After adding a migration,
-write that file again (`uv run python rust/scripts/baseline.py`, then
-`metadata -m` on it) and put the new revision in `BASELINE`
-(`rust/crates/platform/database/src/schema.rs`); a test fails until both are done.
+The Rust server's schema has gone on without alembic since 2026-12-27: its changes are SQL files of its own
+([`rust-server.md`](rust-server.md), "To change the schema"). A migration added here would never reach it.
 
 ## Tests
 

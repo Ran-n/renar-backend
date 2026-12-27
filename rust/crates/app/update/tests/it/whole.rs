@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.440682
-+ Revised: 	2026/12/26 01:58:45.293042
++ Revised: 	2026/12/27 18:04:51.936735
 */
 
 //! Updates that go well, and those that fail on the way and are undone.
 
+use renar_platform_database::History;
 use renar_platform_updates::{Last, Outcome};
 use renar_update::NotBegun;
 
@@ -166,5 +167,19 @@ async fn a_session_left_behind_cant_keep_the_updater_from_going_back() {
     let status = bench.update().await;
     assert_eq!(status.outcome, Outcome::RolledBack, "{status:?}");
     bench.assert_as_before(1).await;
+    bench.done().await;
+}
+
+/// The extension that one of them adds isn't in the dump, and is still there when it comes back.
+#[tokio::test]
+async fn the_changes_of_this_program_are_taken_back_and_made_again() {
+    let mut bench = Bench::new(History::OURS.changes()).await;
+    bench.updater.machine.broken = Some(NEW);
+    let status = bench.update().await;
+    assert_eq!(status.failed_step.as_deref(), Some("verify"), "{status:?}");
+    bench.assert_as_before(1).await;
+    bench.updater.machine.broken = None;
+    let status = bench.update().await;
+    assert_eq!(status.outcome, Outcome::Ok, "{status:?}");
     bench.done().await;
 }

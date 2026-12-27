@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:02.260196
-+ Revised: 	2026/12/25 17:25:00.385593
++ Revised: 	2026/12/27 18:04:53.008796
 */
 
 //! What the statistics page reads of one account: its entries, watches and place in the ranking.
@@ -116,11 +116,13 @@ const CORRECTIONS: &str = "SELECT media_item_id,
     WHERE user_id = $1 AND episodes.runtime_minutes IS NOT NULL
     GROUP BY media_item_id";
 
+/// `ix_users_ranking` alone answers the count: it holds the accounts that count, and its scan starts at
+/// the first of those with the same minutes.
 const PLACE: &str = "SELECT mine.total_watch_minutes AS value,
         (SELECT count(*) FROM users WHERE email_confirmed AND NOT banned
+            AND total_watch_minutes >= mine.total_watch_minutes
             AND (total_watch_minutes > mine.total_watch_minutes
-                OR (total_watch_minutes = mine.total_watch_minutes
-                    AND created_at < mine.created_at))) AS ahead,
+                OR created_at < mine.created_at)) AS ahead,
         coalesce((SELECT total_users FROM app_counters WHERE id = 1), 0) AS total
     FROM users mine WHERE mine.id = $1";
 

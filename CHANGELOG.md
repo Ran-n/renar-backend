@@ -14,6 +14,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - The Rust server gives a badge for a whole year, `year` (All year round): a watch tapped in every one of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
+- The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
+
+### Changed
+- The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
+- The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
+
+### Removed
+- `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's
 
 ## [0.34.0] - 2026-12-27
 

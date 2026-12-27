@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/26 03:14:43.097078
++ Revised: 	2026/12/27 18:04:53.332309
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -42,6 +42,18 @@ async fn made() -> (TestSchema, Database) {
 /// The same in a database of its own, for what ends every session in it.
 async fn made_alone() -> (TestSchema, Database) {
     filled(TestSchema::alone().await).await
+}
+
+/// A schema as it was before the first change made here.
+async fn made_at_baseline() -> (TestSchema, Database) {
+    at_baseline(TestSchema::new().await).await
+}
+
+async fn at_baseline(schema: TestSchema) -> (TestSchema, Database) {
+    let database = open(&schema);
+    let made = database.prepare(History::of(&[])).await;
+    made.expect("an empty schema");
+    (schema, database)
 }
 
 async fn filled(schema: TestSchema) -> (TestSchema, Database) {

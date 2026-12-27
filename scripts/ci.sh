@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/26 22:32:32.171159
+#+ Revised: 	2026/12/27 18:04:54.606764
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -81,7 +81,6 @@ if [[ "$mode" == quick ]]; then
     # Left out is the slowest group. tests/test_migrations.py stays: it replays every migration and compares the result with the models.
     check tests uv run --no-sync pytest -q -x --maxschedchunk 4 -n "$workers" --ignore-glob='*/test_migration_*.py'
 else
-    check "Rust baseline schema" uv run --no-sync python rust/scripts/baseline.py check
     check "tests with coverage" uv run --no-sync pytest -q -m "not security and not timing" --cov -n "$workers"
     check timing uv run --no-sync pytest -q -m timing -n 0
     check security uv run --no-sync pytest -q -m security

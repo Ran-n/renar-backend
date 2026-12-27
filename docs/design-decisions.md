@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 05:44:20.042883
++ Revised: 	2026/12/27 18:04:50.307564
 -->
 
 # Design decisions
@@ -858,7 +858,9 @@ read is just an indexed `COUNT`. The index on that column is a **two-column
 composite** `(total_watch_minutes, created_at)` — the second column serves
 as the tiebreaker for the ranking query (`total_watch_minutes > :own OR
 (total_watch_minutes = :own AND created_at < :own_ts)`), resolving ties
-with a stable secondary key via a single index scan. `models.py` declares
+with a stable secondary key via a single index scan. (Since 2026-12-27 it is
+`ix_users_ranking`, of the same two columns but only of the accounts that count,
+confirmed and not banned: see "Ranking at large scale".) `models.py` declares
 this explicitly in `User.__table_args__` so `alembic check` stays clean and
 autogenerate cannot silently drop the second column.
 
@@ -1055,6 +1057,12 @@ before this migration start with a correct total instead of silently
 reading as unrated until their next rating change.
 
 ### Ranking at large scale: what's built, what's deferred, and why
+
+**Since 2026-12-27 the rank is counted in `ix_users_ranking` alone**: the index holds only the accounts that count, and the
+statement says `total_watch_minutes >= mine` first, so the scan starts there. The two conditions joined by OR made PostgreSQL
+read every account: 1.3 to 2.9 s with a million of them, now 47 to 140 ms. It is still linear in how many are ahead. Keeping a
+count for each range of minutes would make it constant, at the price of a write to a shared row for every mark; it isn't
+worth that until the ranking is seen to be slow.
 
 The trigger-maintained columns above make `/stats/ranking` O(1) for the
 value itself and O(k) (k = users ahead of the viewer, via an index-only
@@ -5302,9 +5310,9 @@ both servers over HTTP, would keep the Python server needed for every test run.
 ### One baseline schema, and alembic's version table (decided 2026-12-25)
 
 An empty database gets `baseline.sql`, a dump of what the migrations make, and alembic's own version table with
-the head's revision. A database at that revision is recognised and nothing in it is touched; any other is refused with
-both revisions named. Until the Rust server has a change of its own, either server can be stopped and the other started
-on the same database.
+the head's revision, and then the Rust server's own changes. Since the first of those (2026-12-27) the Python server can't be
+started on the database any more, and `baseline.sql` stays as it is for good: what wrote it and compared it with alembic
+(`baseline.py`, `cross_check.py`) is gone.
 
 ### The Rust server carries its database's changes, in alembic's table (decided 2026-12-26)
 
@@ -5323,6 +5331,13 @@ else.
   would skip the backup.
 - **There is no way back in SQL.** A `downgrade` is written for every change and tried almost never, and one that drops
   a column can't bring its values back. The updater restores the dump it made a moment before, which works for all.
+
+- **An index of a change is built with the server stopped**, inside the transaction, so not `CONCURRENTLY`. The first
+  six changes take 18 s with a million accounts. On a larger database the operator can build the indexes before
+  (`docs/rust-server.md`, "To change the schema").
+- **The search for names needs `pg_trgm`.** It finds a part of a name by its groups of three letters; reading a million names
+  took a second, now 2 to 85 ms. It is planned for each text, because one that nobody has and one that everybody has need
+  different ways. Two letters that no name has still read all names (0.6 s).
 
 ### No repository traits (decided 2026-12-25)
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.950279
-+ Revised: 	2026/12/26 03:33:37.052849
++ Revised: 	2026/12/27 18:04:53.402682
 */
 
 //! Bringing an older database up to date: all of it or nothing.
@@ -14,7 +14,7 @@ use renar_platform_database::{
 use renar_platform_settings::Secret;
 use renar_test_database::TestSchema;
 
-use crate::{LIMITS, done, made, made_alone, open};
+use crate::{LIMITS, done, made_alone, made_at_baseline, open};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 const REVISION: &str = "SELECT version_num FROM alembic_version";
@@ -41,7 +41,7 @@ const BROKEN: &[Migration] = &[
 
 #[tokio::test]
 async fn a_database_is_brought_up_to_date_and_then_left_alone() {
-    let (schema, database) = made().await;
+    let (schema, database) = made_at_baseline().await;
     let behind = database.prepare(History::of(TWO)).await;
     let behind = behind.expect_err("it lacks two changes");
     assert!(matches!(&behind, SchemaError::Behind { found, .. } if found == BASELINE));
@@ -85,7 +85,7 @@ async fn an_empty_database_gets_every_change() {
 
 #[tokio::test]
 async fn a_change_that_fails_takes_the_others_with_it() {
-    let (schema, database) = made().await;
+    let (schema, database) = made_at_baseline().await;
     let failed = database.migrate(History::of(BROKEN)).await;
     let failed = failed.expect_err("it divides by zero");
     assert!(matches!(failed, SchemaError::Migration("0002_broken", _)));
@@ -98,7 +98,7 @@ async fn a_change_that_fails_takes_the_others_with_it() {
 
 #[tokio::test]
 async fn two_at_once_make_each_change_once() {
-    let (schema, database) = made().await;
+    let (schema, database) = made_at_baseline().await;
     let other = open(&schema);
     let migrate = |database: Database| async move { database.migrate(History::of(TWO)).await };
     let (one, two) = tokio::join!(migrate(database.clone()), migrate(other.clone()));
@@ -152,7 +152,8 @@ async fn whoever_holds_the_schema_is_waited_for_only_so_long_and_can_be_ended() 
     assert!(!holder.is_alive().await && !writer.is_alive().await);
     assert!(!other.is_alive().await, "it could take the lock next");
     let settled = database.settled_revision(PATIENCE).await;
-    assert_eq!(settled.expect("a revision").as_deref(), Some(BASELINE));
+    let newest = Some(History::OURS.newest());
+    assert_eq!(settled.expect("a revision").as_deref(), newest);
     done((schema, database)).await;
 }
 
@@ -166,7 +167,8 @@ async fn ending_the_others_leaves_the_caller_able_to_work() {
     database.end_leftovers().await.expect("they end");
     let ask = || database.settled_revision(PATIENCE);
     for revision in <[_; 3]>::from(tokio::join!(ask(), ask(), ask())) {
-        assert_eq!(revision.expect("a revision").as_deref(), Some(BASELINE));
+        let newest = Some(History::OURS.newest());
+        assert_eq!(revision.expect("a revision").as_deref(), newest);
     }
     done((schema, database)).await;
 }
