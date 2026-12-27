@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.166544
-+ Revised: 	2026/12/26 01:58:45.516660
++ Revised: 	2026/12/27 18:12:54.329787
 */
 
 //! The settings against what the Python server makes of the same environments (`contract/vectors/settings.json`).
@@ -156,5 +156,27 @@ fn the_server_listens_where_it_is_told() {
     assert_eq!(listen(&set).expect("both are fine"), "[::1]:81");
     for wrong in [("SERVER_HOST", "localhost"), ("SERVER_PORT", "0")] {
         assert_eq!(listen(&[wrong]).expect_err("it can't be"), [wrong.0]);
+    }
+}
+
+#[test]
+fn how_many_connect_at_once_can_be_set() {
+    let most = |given: &[(&str, &str)]| {
+        let given = [&[("DATABASE_URL", "x")], given].concat();
+        read(&given).map(|settings| {
+            let database = settings.database_limits.connections;
+            (settings.max_connections, database)
+        })
+    };
+    assert_eq!(most(&[]).expect("defaults"), (2000, 15));
+    let set = [
+        ("SERVER_MAX_CONNECTIONS", "50000"),
+        ("DB_MAX_CONNECTIONS", "1"),
+    ];
+    assert_eq!(most(&set).expect("both are fine"), (50_000, 1));
+    for (name, _) in set {
+        for wrong in ["0", "-1", "many", "4294967296"] {
+            assert_eq!(most(&[(name, wrong)]).expect_err("it can't be"), [name]);
+        }
     }
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.473940
-+ Revised: 	2026/12/25 18:50:36.193128
++ Revised: 	2026/12/27 18:12:53.533692
 */
 
 //! New episodes, and what the catalogue changed.
@@ -85,7 +85,7 @@ async fn an_episode_is_told_once_to_who_follows_and_hasnt_seen_it() {
         "2 New episode: Larkhollow | S01E02 · Tides",
     ];
     bench.has(NEWS, &expected).await;
-    assert_eq!(told.try_recv().ok(), Some("notification_changed"));
+    assert_eq!(told.recv().await, Some("notification_changed"));
     let bea = "SELECT status::text FROM media_items WHERE id = 2";
     bench.has(bea, &["watching"]).await;
     bench

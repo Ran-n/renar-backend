@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:24.344833
-+ Revised: 	2026/12/25 16:38:28.269712
++ Revised: 	2026/12/27 18:12:54.359809
 */
 
 //! The Rust server as the contract's checker needs it (`tests/contract/check.py`): on an emptied
@@ -91,7 +91,7 @@ async fn run() -> Result<(), Box<dyn Error>> {
     let wanted = wanted(std::env::args().skip(1))?;
     let place = Place::take().await?;
     let name = place.schema().to_owned();
-    renar_platform_logging::start(LevelFilter::INFO, place.folder())?;
+    let _writing = renar_platform_logging::start(LevelFilter::INFO, place.folder())?;
     tracing::info!(
         "on the throwaway schema {name}, {:?} profile",
         wanted.profile

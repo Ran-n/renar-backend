@@ -1,16 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.485280
-+ Revised: 	2026/12/25 18:51:24.934085
++ Revised: 	2026/12/27 18:12:54.174273
 */
 
 //! Takes what the server logs and writes it where it belongs.
 
 use std::fmt::{self, Write as _};
 use std::io::{self, Write as _};
-use std::sync::{Mutex, PoisonError};
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use tracing::field::{Field, Visit};
 use tracing::level_filters::LevelFilter;
 use tracing::{Event, Level, Metadata, Subscriber};
@@ -18,18 +17,20 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 
 use crate::access::{ACCESS, is_quiet, redacted};
+use crate::writer::{Files, Line, Queue, Shown, Writing, write_beside};
 use crate::{DailyFile, Entry, Paint};
 
 /// Writes every entry to the console and the files, if there are any.
 pub struct Lines {
     level: LevelFilter,
-    files: Option<Files>,
-    paint: Paint,
+    to: To,
 }
 
-struct Files {
-    everything: Mutex<DailyFile>,
-    warnings: Mutex<DailyFile>,
+enum To {
+    /// The thread that writes the files and the console.
+    Queue(Queue),
+    /// The console, before going on.
+    Console(Paint),
 }
 
 /// The text of an event: its message, then any other field as `name=value`.
@@ -47,52 +48,40 @@ impl Visit for Text {
     }
 }
 
-fn write_to(file: &Mutex<DailyFile>, line: &str, now: DateTime<Utc>) {
-    let written = file
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .write(line, now);
-    if let Err(error) = written {
-        to_console(&format!("a log file can't be written: {error}\n"));
-    }
-}
-
-fn to_console(line: &str) {
+pub fn to_console(line: &str) {
     // With standard error closed there is nowhere left to say so.
     drop(io::stderr().lock().write_all(line.as_bytes()));
 }
 
-impl Files {
-    fn write(&self, (level, line): (Level, &str), now: DateTime<Utc>) {
-        write_to(&self.everything, line, now);
-        if level <= Level::WARN {
-            write_to(&self.warnings, line, now);
-        }
-    }
-}
-
 impl Lines {
-    /// Writes `level` and up to `files`: the one for everything, and the one for warnings.
-    #[must_use]
-    pub fn new(level: LevelFilter, files: (DailyFile, DailyFile), paint: Paint) -> Self {
+    /// Writes `level` and up to the console and to `files`: the one for everything, and the one
+    /// for warnings. A thread of its own does so while what comes with this is kept.
+    ///
+    /// # Errors
+    ///
+    /// When the system has no thread to give.
+    pub fn new(
+        level: LevelFilter,
+        (everything, warnings): (DailyFile, DailyFile),
+        paint: Paint,
+    ) -> io::Result<(Self, Writing)> {
         let files = Files {
-            everything: Mutex::new(files.0),
-            warnings: Mutex::new(files.1),
-        };
-        Self {
-            level,
-            files: Some(files),
+            everything,
+            warnings,
             paint,
-        }
+        };
+        let (queue, writing) = write_beside(files)?;
+        let to = To::Queue(queue);
+        Ok((Self { level, to }, writing))
     }
 
-    /// Writes `level` and up to the console only.
+    /// Writes `level` and up to the console only, each line before the program goes on: a command
+    /// may end right after one.
     #[must_use]
     pub const fn on_console(level: LevelFilter, paint: Paint) -> Self {
         Self {
             level,
-            files: None,
-            paint,
+            to: To::Console(paint),
         }
     }
 }
@@ -110,12 +99,23 @@ impl<S: Subscriber> Layer<S> for Lines {
         event.record(&mut text);
         let is_access = target == ACCESS;
         let message = if is_access { redacted(&text.0) } else { text.0 };
-        let (entry, now) = (Entry::new(level, target, &message), Utc::now());
-        if let Some(files) = &self.files {
-            files.write((level, &entry.in_file(now)), now);
-        }
-        if !(is_access && is_quiet(&message)) {
-            to_console(&entry.on_console(now, self.paint));
+        let (entry, at) = (Entry::new(level, target, &message), Utc::now());
+        let shown = if is_access && is_quiet(&message) {
+            Shown::InFiles
+        } else {
+            Shown::Everywhere
+        };
+        match &self.to {
+            To::Queue(queue) => queue.leave(Line {
+                level,
+                entry,
+                at,
+                shown,
+            }),
+            To::Console(paint) if shown == Shown::Everywhere => {
+                to_console(&entry.on_console(at, *paint));
+            }
+            To::Console(_) => {}
         }
     }
 }

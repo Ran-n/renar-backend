@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.383920
-+ Revised: 	2026/12/26 03:22:23.868934
++ Revised: 	2026/12/27 19:34:07.385504
 */
 
 //! A throwaway schema for a test, in the same local database the Python tests use.
@@ -23,6 +23,30 @@ impl Session {
     /// Whether the database still knows it.
     pub async fn is_alive(&mut self) -> bool {
         self.0.ping().await.is_ok()
+    }
+
+    /// As [`TestSchema::run`], over this connection: for a test of so many statements that Windows
+    /// would run out of ports.
+    ///
+    /// # Panics
+    ///
+    /// When the database refuses one.
+    pub async fn run(&mut self, statements: &str) {
+        let run = sqlx::raw_sql(AssertSqlSafe(statements.to_owned()));
+        self.0.execute(run).await.expect("the statements run");
+    }
+
+    /// As [`TestSchema::lines`], over this connection.
+    ///
+    /// # Panics
+    ///
+    /// When the database refuses it, or the column isn't text.
+    pub async fn lines(&mut self, query: &str) -> Vec<String> {
+        let query = sqlx::query(AssertSqlSafe(query.to_owned()));
+        let rows = self.0.fetch_all(query).await.expect("the query runs");
+        rows.iter()
+            .map(|row| row.get::<Option<String>, _>(0).unwrap_or_default())
+            .collect()
     }
 }
 
@@ -149,18 +173,10 @@ impl TestSchema {
     ///
     /// When the database refuses it, or the column isn't text.
     pub async fn lines(&self, query: &str) -> Vec<String> {
-        let mut connection = self.connection().await;
-        let place = AssertSqlSafe(format!("SET search_path = {}", self.name));
-        connection
-            .execute(sqlx::raw_sql(place))
-            .await
-            .expect("the schema is there");
-        let query = sqlx::query(AssertSqlSafe(query.to_owned()));
-        let rows = connection.fetch_all(query).await.expect("the query runs");
-        connection.close().await.expect("the connection closes");
-        rows.iter()
-            .map(|row| row.get::<Option<String>, _>(0).unwrap_or_default())
-            .collect()
+        let mut session = self.stay("").await;
+        let lines = session.lines(query).await;
+        session.0.close().await.expect("the connection closes");
+        lines
     }
 
     /// Takes the schema away.

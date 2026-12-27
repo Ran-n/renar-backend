@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.596247
-+ Revised: 	2026/12/26 01:58:44.308710
++ Revised: 	2026/12/27 18:12:53.311483
 */
 
 //! `renar-server [--host ADDRESS] [--port NUMBER]`: the server. Everything is set in the
@@ -88,7 +88,7 @@ async fn run(
     address: SocketAddr,
 ) -> Result<(), Box<dyn Error>> {
     let app = prepare(settings).await?;
-    let port = listen(address).await?;
+    let port = listen(address, app.settings.max_connections).await?;
     if let Some(certificate) = certificate {
         tracing::info!("listening on https://{address}");
         let port = certificate.guard(port);
@@ -101,7 +101,8 @@ async fn run(
 fn begin(given: Vec<String>, root: &Path) -> Result<(), Box<dyn Error>> {
     let settings = Settings::read(Env::of_process(), root)?;
     let address = address(given.into_iter(), settings.listen)?;
-    start(level(settings.log_level), &root.join(Path::new("logs")))?;
+    // Let go last, once nothing logs any more.
+    let _writing = start(level(settings.log_level), &root.join(Path::new("logs")))?;
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

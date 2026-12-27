@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/26 21:16:41.316087
++ Revised: 	2026/12/27 18:48:12.800736
 */
 
 //! Titles: found, made, seen and joined.
 
 use std::time::Duration;
 
-use renar_model_titles::{Author, Closeness, Kind};
+use renar_model_titles::{Author, Closeness, Credited, Kind};
 use renar_platform_database::{Adopts, Identity, NewEpisode, Scope, Seen, Title, TitleSpec, Work};
 use renar_test_database::TestSchema;
 
@@ -125,6 +125,89 @@ async fn what_an_answer_names_gets_a_number_once() {
         ("Larkhollow", Some(2019))
     );
     drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn showing_a_known_title_uses_up_no_number() {
+    let (schema, database) = made().await;
+    let seen = |key| Seen {
+        key,
+        title: "Larkhollow".to_owned(),
+        year: None,
+        poster_url: None,
+    };
+    let mut work = database.begin().await.expect("a transaction");
+    for _ in 0..3 {
+        let ids = work.see_screens(Kind::Series, &[seen(5)]).await;
+        assert_eq!(ids.expect("numbers"), [(5, 1)].into());
+    }
+    let ids = work.see_screens(Kind::Series, &[seen(5), seen(6)]).await;
+    assert_eq!(ids.expect("numbers"), [(5, 1), (6, 2)].into());
+    drop(work);
+    done((schema, database)).await;
+}
+
+/// The answer of a catalogue that names title 5, seen `ago` before, and whether that wrote it.
+async fn is_written_again(ago: &str, year: Option<i32>) -> bool {
+    let (schema, database) = made().await;
+    let title = format!(
+        "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at, last_seen_at)
+        VALUES (1, 'tv_show', 5, 'Larkhollow', now(), now(), now() - interval '{ago}')"
+    );
+    schema.run(&title).await;
+    let seen = Seen {
+        key: 5,
+        title: "Larkhollow".to_owned(),
+        year,
+        poster_url: None,
+    };
+    let version = "SELECT xmin::text FROM titles";
+    let before = schema.lines(version).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let ids = work.see_screens(Kind::Series, &[seen]).await;
+    assert_eq!(ids.expect("numbers"), [(5, 1)].into());
+    work.mark_seen(1).await.expect("it is marked");
+    work.commit().await.expect("a commit");
+    let after = schema.lines(version).await;
+    done((schema, database)).await;
+    before != after
+}
+
+#[tokio::test]
+async fn a_title_seen_today_is_only_read() {
+    assert!(!is_written_again("23 hours", None).await);
+}
+
+#[tokio::test]
+async fn a_title_not_seen_for_a_day_is_written_again() {
+    assert!(is_written_again("25 hours", None).await);
+}
+
+#[tokio::test]
+async fn a_title_seen_today_still_takes_the_year_it_lacks() {
+    assert!(is_written_again("1 minute", Some(2019)).await);
+}
+
+#[tokio::test]
+async fn a_person_seen_today_is_written_only_when_something_changed() {
+    let (schema, database) = made().await;
+    let mut versions = Vec::new();
+    for name in ["Ada", "Ada", "Ada B"] {
+        let person = Credited {
+            tmdb_id: 7,
+            name: name.to_owned(),
+            profile_path: None,
+            character: None,
+        };
+        let mut work = database.begin().await.expect("a transaction");
+        let ids = work.see_people(&[person]).await.expect("numbers");
+        assert_eq!(ids.len(), 1);
+        work.commit().await.expect("a commit");
+        versions.push(schema.lines("SELECT name || xmin FROM people").await);
+    }
+    assert_eq!(versions[0], versions[1]);
+    assert!(versions[2][0].starts_with("Ada B"));
     done((schema, database)).await;
 }
 

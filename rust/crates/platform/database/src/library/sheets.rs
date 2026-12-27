@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.041492
-+ Revised: 	2026/12/26 19:24:45.541505
++ Revised: 	2026/12/27 18:12:53.858378
 */
 
 //! What an answer about entries needs beside them, asked for all of them at once.
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use renar_model_library::{Episode, EpisodeCounts};
 
-use super::Entry;
+use super::{Entry, Position};
 use crate::titles::StoredEdition;
 use crate::{Result, Work};
 
@@ -24,8 +24,8 @@ pub struct EntrySheet {
     pub genres: Vec<String>,
     /// The authors of a book, in their order: their number and name.
     pub authors: Vec<(i32, String)>,
-    /// The episodes of a series, in their order.
-    pub episodes: Vec<Episode>,
+    /// Where its owner is in a series.
+    pub position: Position,
     /// How many of them were shown and how many its owner has left.
     pub counts: EpisodeCounts,
     /// Its owner's edition of a book.
@@ -96,7 +96,7 @@ impl Work {
         let editions: Vec<i32> = entries.iter().filter_map(|one| one.edition_id).collect();
         let genres = self.genres_of(&titles).await?;
         let authors = self.authors_of(&titles).await?;
-        let episodes = self.episodes_of(&titles).await?;
+        let mut positions = self.positions(&entries).await?;
         let editions = self.editions(&editions).await?;
         let ids: Vec<i32> = entries.iter().map(|entry| entry.id).collect();
         let counts = self.episode_counts(&ids).await?;
@@ -106,7 +106,7 @@ impl Work {
             EntrySheet {
                 genres: genres.get(&title).cloned().unwrap_or_default(),
                 authors: authors.get(&title).cloned().unwrap_or_default(),
-                episodes: episodes.get(&title).cloned().unwrap_or_default(),
+                position: positions.remove(&entry.id).unwrap_or_default(),
                 counts: counts.get(&entry.id).copied().unwrap_or_default(),
                 edition: editions
                     .iter()

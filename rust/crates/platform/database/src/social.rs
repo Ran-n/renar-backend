@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:31.936721
-+ Revised: 	2026/12/25 17:08:54.109628
++ Revised: 	2026/12/27 18:12:53.890370
 */
 
 //! The statements of this area: who may see whom, following and blocking, profiles, reviews,
@@ -89,6 +89,7 @@ pub use people::{Author, Profile, Standing};
 pub use reactions::Reactable;
 pub use reports::Reported;
 pub use reviews::{ReviewRow, ReviewText};
+pub use timelines::FeedRow;
 
 /// The part of a long list a request asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

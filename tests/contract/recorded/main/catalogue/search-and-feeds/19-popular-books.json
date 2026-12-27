@@ -23,10 +23,10 @@
             "name": "Fixture Author One"
           }
         ],
-        "id": 8,
+        "id": 6,
         "overview": null,
         "page_count": 320,
-        "poster_url": "/images/titles/8/poster?size=w342",
+        "poster_url": "/images/titles/6/poster?size=w342",
         "title": "The Amber Tide",
         "type": "book",
         "vote_average": null,
@@ -55,10 +55,10 @@
             "name": "Fixture Author Three"
           }
         ],
-        "id": 10,
+        "id": 7,
         "overview": null,
         "page_count": 455,
-        "poster_url": "/images/titles/10/poster?size=w342",
+        "poster_url": "/images/titles/7/poster?size=w342",
         "title": "Hollow Signal",
         "type": "book",
         "vote_average": null,

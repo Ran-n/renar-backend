@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/24 11:34:40.275755
++ Revised: 	2026/12/27 18:48:41.312559
 -->
 
 # Backlog
@@ -14,9 +14,9 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **34** |
+| **19** | **37** |
 
-Next backlog number: 41
+Next backlog number: 44
 
 ## Index
 
@@ -54,6 +54,9 @@ Next backlog number: 41
 - [B38. Run lint and the suite in CI on GitHub and GitLab](#b38-run-lint-and-the-suite-in-ci-on-github-and-gitlab)
 - [B39. Split the test files still over 500 lines](#b39-split-the-test-files-still-over-500-lines)
 - [B40. Tighten what the backend takes from its catalog suppliers](#b40-tighten-what-the-backend-takes-from-its-catalog-suppliers)
+- [B41. Let the server run as several copies](#b41-let-the-server-run-as-several-copies)
+- [B42. Finish making each request cost what its answer costs](#b42-finish-making-each-request-cost-what-its-answer-costs)
+- [B43. Delete old notifications that were read](#b43-delete-old-notifications-that-were-read)
 
 ## Using the backlog
 
@@ -1139,3 +1142,41 @@ owner decisions open:
 - `GET /upcoming` and `/upcoming/history` use the UTC day, where diary and stats take the caller's `utc_offset`.
 - `_backfill_episodes` queues one background task per over-budget show, with no cap on how many.
 **Goal:** each point decided, and the chosen ones built with tests.
+
+## B41. Let the server run as several copies
+
+**Added:** 2026-12-27 · Area: server, scale
+**Why:** one copy serves a limited number of people, whatever the machine. The server keeps some things in its own memory or on its own disk, so with a second copy they fail for part of the requests: live events (`api/shared/src/events.rs`), address bans (`api/shared/src/door.rs`), pictures people upload (`platform/pictures/src/store.rs`), exports and imports (`api/transfers/src`), app downloads (`api/statistics/src/releases/store.rs`) and the panel's one-use codes. Sign-in budgets and request limits would allow as many tries as there are copies. Every copy would also run every background task (`app/upkeep/src/run.rs`).
+**Goal:** two copies behind a load balancer, with nothing above failing whichever one answers.
+
+### Notes
+- Needs a shared store such as Redis for events, bans, budgets and codes, and object storage for files. `docs/anti-abuse.md` names Redis as the next step after one process.
+- Background tasks: claim each in the database, or run them in a process of their own, asking the catalogue several things at once within its limit: 100,000 airing series one at a time take about 7 hours.
+- The guard's one lock (`model/guard/src/door.rs`) is taken twice a request and its sweep walks every address; split it by address when this is built.
+- `model/guard/src/proxy.rs` trusts only Cloudflare and this machine: behind a private balancer everyone would share one address.
+- Worth doing when one machine isn't enough. Until then a larger machine and the settings `SERVER_MAX_CONNECTIONS` and `DB_MAX_CONNECTIONS` do.
+
+## B42. Finish making each request cost what its answer costs
+
+**Added:** 2026-12-27 · Area: server, scale
+**Why:** the growth audit of 2026-12-27 found work that grows with someone's history or a title's popularity. The worst was fixed that week; these are left.
+**Goal:** each point below reads or writes about as much as it answers.
+
+### Notes
+- Transactions: three round trips before the first query, and a mark opens several transactions (`platform/database/src/connect.rs`). Set the limits on the database role and join the mark's transactions. With PgBouncer, `jit = off` also belongs on the role.
+- Library order, diary, statistics and past premieres read the whole library or history on every visit (`library/order.rs`, `library/diary.rs`, `api/statistics/src/stats.rs`, `api/library/src/upcoming/history.rs`), and so does `GET /badges/progress`.
+- `OFFSET` paging reads all the pages before. An optional "before this one" beside `limit` and `offset`, as `GET /upcoming/history` has, breaks no app.
+- Followers and following are counted each time a profile is shown; reactions are counted for each comment of a page (`social/comments.rs`). Stored counts need a migration.
+- The ranking still counts everybody ahead, though in an index of its own: 47 to 140 ms with a million accounts.
+- Pictures ask the database and then the disk, with no `ETag` and an hour of cache (`api/catalogue/src/images.rs`). Sending people to the address named after the content lets a CDN keep them for good.
+- No JSON answer has an `ETag`, so a library that didn't change is sent whole again.
+
+## B43. Delete old notifications that were read
+
+**Added:** 2026-12-27 · Area: server, scale
+**Why:** notifications are never deleted by age. Each new episode adds a row for everyone who follows the series, so 100 popular episodes with a million followers are 100 million rows.
+**Goal:** read notifications go after a time the owner picks, in small batches, and unread ones stay.
+
+### Notes
+- Open: how long. Three months is the suggestion.
+- The insert is in `platform/database/src/upkeep/scans.rs`.

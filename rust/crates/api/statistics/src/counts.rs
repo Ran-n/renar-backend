@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:02.026021
-+ Revised: 	2026/12/25 17:24:59.073803
++ Revised: 	2026/12/27 18:12:53.044760
 */
 
 //! Counting by name, remembering which name came first: ties are broken that way.
@@ -9,8 +9,14 @@
 use serde::{Serialize, Serializer};
 
 /// See the module.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Counts<K>(Vec<(K, i64)>);
+
+impl<K> Default for Counts<K> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
 
 impl<K: PartialEq + Clone> Counts<K> {
     /// Adds to the count of a name.
@@ -19,6 +25,17 @@ impl<K: PartialEq + Clone> Counts<K> {
             Some((_, total)) => *total += count,
             None => self.0.push((name.clone(), count)),
         }
+    }
+
+    /// Counts a name that isn't here yet, which nothing checks: the caller names each once.
+    pub fn push(&mut self, name: K, count: i64) {
+        self.0.push((name, count));
+    }
+
+    /// The same counts under other names.
+    pub fn named<N>(self, name: impl Fn(K) -> N) -> Counts<N> {
+        let counts = self.0.into_iter();
+        Counts(counts.map(|(known, count)| (name(known), count)).collect())
     }
 
     /// The `most` largest, the first seen first among equals.

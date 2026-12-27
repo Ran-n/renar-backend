@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/26 03:14:40.716902
++ Revised: 	2026/12/27 18:12:52.769948
 -->
 
 # Environment variables
@@ -22,6 +22,7 @@ into that file, so `.env` only needs to override what you care about;
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `DB_STATEMENT_TIMEOUT_S` | `30` (at least 1) | Longest a request handler's database statement may run; Postgres cancels it after that and the request answers 503 "The server is busy, please try again" (logged at ERROR). Background jobs (imports, exports, the account purge and the other periodic tasks) have no limit. |
 | `DB_IDLE_TRANSACTION_TIMEOUT_S` | `600` (10 minutes; at least 1) | Longest a request handler's transaction may sit idle (open, no statement running); Postgres then ends it, so a transaction a bug left open can't hold a connection and its locks. Higher than the slowest chain of TMDB calls a request makes between two statements. |
+| `DB_MAX_CONNECTIONS` | `15` (at least 1) | **Rust server only.** The most connections it keeps to the database. A request holds one while it reads or writes, and waits up to 5 seconds for a free one, so this bounds how many are worked on at once. Raise it with the database's cores and memory, and keep the sum over every copy of the server, plus some for commands and backups, below PostgreSQL's `max_connections`. |
 | `CORS_ORIGINS` | `["http://localhost:8550", "http://127.0.0.1:8550"]` | Browser origins allowed to call the API (JSON list). Add your deployed frontend's URL here; the mobile/desktop app isn't a browser so it isn't affected by CORS. |
 | `LOG_LEVEL` | `INFO` | Lowest level that reaches the console and the log files: `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` (any case; anything else stops the server). `DEBUG` is verbose only: confirmation codes are never logged, even while `BREVO_API_KEY` is empty. **Stays in `.env`**. |
 
@@ -89,6 +90,7 @@ onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
 | `UPDATE_FEEDS` | GitHub's and GitLab's latest-release URLs for renar-backend | JSON list of "latest release" URLs the admin panel's Server Update page reads, in both update modes, and the Rust server's updater: GitHub's `/repos/<owner>/<repo>/releases/latest` (a Forgejo server's `/api/v1/repos/<owner>/<repo>/releases/latest` has the same shape) and GitLab's `/api/v4/projects/<owner>%2F<repo>/releases/permalink/latest`. Every feed is asked; one that fails is left out with a WARNING, and when two name different newest tags nothing is offered. The first answering feed's release is used. An empty list stops the server at start-up. Point it at a fork's releases to follow that fork. |
 | `SERVER_HOST` | `0.0.0.0` | **Rust server only.** The address it listens on: an IP address, `0.0.0.0` for every interface. The systemd unit sets `127.0.0.1` unless this is set. Its updater asks there whether a new version answers, so set it here and not with `--host`. |
 | `SERVER_PORT` | `8000` | **Rust server only.** The port it listens on, for its updater too, as `SERVER_HOST`. |
+| `SERVER_MAX_CONNECTIONS` | `2000` (at least 1) | **Rust server only.** The most callers connected at once; more are refused. An open app holds one or two, for its live events and what it asks. Size it by the server's memory, and let the service open more files than this: the systemd unit allows 8,192 (`LimitNOFILE`). One address still gets 200. |
 | `UPDATE_DIR` | `/var/lib/renar-update` | **Rust server only.** The folder where its panel leaves a request to update and `renar-server update` says how it went. Without an `asked` folder in it, the panel says that the server has no updater. The systemd units name this place too: change both or neither. |
 | `UPDATE_RELEASE_URL` | *(empty)* | Replaced by `UPDATE_FEEDS`. Still accepted so an old `.env` starts, but ignored: the update check logs a WARNING while it is set. Remove it. |
 | `INTERNAL_SERVICE_SECRET` | empty | Shared secret for `/svc/bans` (see [anti-abuse.md](anti-abuse.md#sharing-bans-with-the-frontend)), which lets the renar-frontend web server's own anti-abuse guard read and add to this server's `banned_ips` table. Empty means the endpoints stay 404 to everyone, same posture as an unset admin panel. Put the same value in the frontend's `.env` as `RENAR_INTERNAL_SECRET` (the name the frontend reads). |

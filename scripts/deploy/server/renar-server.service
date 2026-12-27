@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:02.919064
-#+ Revised: 	2026/12/26 01:58:45.680203
+#+ Revised: 	2026/12/27 18:12:54.388918
 # ------------------------------------------------------------------------------
 
 # Renar's server. `renar-server units` puts this file at /etc/systemd/system/renar-server.service; to change
@@ -28,7 +28,7 @@ Restart=on-failure
 RestartSec=5
 # It ends by itself in 20 seconds at most.
 TimeoutStopSec=30
-# It takes 2,000 connections, and each request may open files.
+# It takes 2,000 connections unless SERVER_MAX_CONNECTIONS says otherwise, and each request may open files.
 LimitNOFILE=8192
 UMask=0077
 

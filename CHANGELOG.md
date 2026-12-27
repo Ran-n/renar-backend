@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:04:50.119461
++ Revised: 	2026/12/27 18:48:12.858019
 -->
 
 # Changelog
@@ -28,6 +28,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - What somebody watched in some days is found by the day (indexes on `media_item_id, watched_at`): a month of a year ago took 48 ms for someone with 15,000 watches and takes 1.2 ms, and a mark costs the same as before
 - Request counts are written every 5 seconds while few wait and otherwise every minute, with at most 5,000 rows of accounts at once; the totals of each route stay exact
 - The count of episodes within 24 hours, for the badge Binge, takes time in proportion to the watches of the show, not to their square
+- The Rust server's limits of open connections are settings: `SERVER_MAX_CONNECTIONS` for callers and `DB_MAX_CONNECTIONS` for the database, still 2,000 and 15 unless set
+- The Rust server looks up only the account an event is for: telling one no longer goes through every open session, and a session leaves nothing behind when it closes
+- The Rust server no longer writes to a title or a person each time an answer shows them, only when they are new, changed or weren't seen for a day: people who open the same list or credits don't wait for each other
+- Showing a title Renar already knows no longer uses up one of its numbers, which are 2,100 million in all: only new titles take one, and known ones at most one a day
+- Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
+- The Rust server's lists of entries read the current and next episode of each series and the size of their seasons, instead of every episode, and count the episodes shown and left series by series, never over the whole table: 90 ms became 4 on a page of 60 when PostgreSQL misjudged it
+- The Rust server's search in a library looks at the translated names of that library's titles only, not of every title it has stored: over 1.5 s became 25 ms with 20,000 titles
+- The Rust server's feed reads the newest entries of each account followed, as many as the page needs, instead of all their libraries, and only the fields it shows: 0.7 s became 50 ms for 500 accounts of 300 entries
+- The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
+- A request of the Rust server never waits for the log: a thread of its own writes the lines. When they come faster than the disk takes them, some are lost and the log says how many
+- The Rust server's statistics count weekdays without writing out the name of each watch's day, which took most of the time, and add up shows without looking through the ones before: 3.2 ms became 1.0 for 5,000 watches
 
 ### Removed
 - `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's: `baseline.sql` never changes again

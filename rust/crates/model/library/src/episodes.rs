@@ -1,10 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.814256
-+ Revised: 	2026/12/26 19:24:45.341898
++ Revised: 	2026/12/27 18:12:53.652700
 */
 
-//! Where someone is among the episodes of a series, what comes next and how many are left.
+//! The episodes of a series, and how many of them are left to someone.
 
 use chrono::NaiveDate;
 
@@ -46,50 +46,6 @@ impl EpisodeCounts {
         Self {
             aired: Some(aired),
             left: Some(left),
-        }
-    }
-}
-
-/// See the module.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Position<'a> {
-    /// The episode they saw last, if it is known.
-    pub current: Option<&'a Episode>,
-    /// How many episodes of its season were shown, and never fewer than there are up to it: it may
-    /// have been seen before its day.
-    pub current_total: Option<usize>,
-    /// The next one to see.
-    pub next: Option<&'a Episode>,
-    /// The same of its season: it may be still to come.
-    pub next_total: Option<usize>,
-}
-
-impl<'a> Position<'a> {
-    /// The position of someone who saw this season and episode last, among the episodes in their
-    /// order. Whoever is nowhere, or at an episode nobody knows, has the first one next.
-    #[must_use]
-    pub fn among(
-        episodes: &'a [Episode],
-        (season, number): (Option<i32>, Option<i32>),
-        today: NaiveDate,
-    ) -> Self {
-        let total = |season: i32, number: Option<i32>| {
-            let count = |is_counted: &dyn Fn(&Episode) -> bool| {
-                let of_season = episodes.iter().filter(|one| one.season == season);
-                of_season.filter(|one| is_counted(one)).count()
-            };
-            let aired = count(&|one| one.air_date.is_some_and(|day| day <= today));
-            let reached = count(&|one| number.is_some_and(|number| one.number <= number));
-            Some(aired.max(reached)).filter(|count| *count > 0)
-        };
-        let is_last_seen = |one: &Episode| Some(one.season) == season && Some(one.number) == number;
-        let place = episodes.iter().position(is_last_seen);
-        let next = episodes.get(place.map_or(0, |place| place + 1));
-        Self {
-            current: place.and_then(|place| episodes.get(place)),
-            current_total: season.and_then(|season| total(season, number)),
-            next,
-            next_total: next.and_then(|next| total(next.season, Some(next.number))),
         }
     }
 }

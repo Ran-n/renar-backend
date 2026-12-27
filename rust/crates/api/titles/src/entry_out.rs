@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.574179
-+ Revised: 	2026/12/26 19:24:45.244856
++ Revised: 	2026/12/27 18:12:53.280765
 */
 
 //! An entry of someone's library, as every answer has it.
@@ -10,7 +10,8 @@ mod pictured;
 
 use chrono::{DateTime, NaiveDate, Utc};
 use renar_api_shared::{moment, some_moment};
-use renar_model_library::{EpisodeCounts, Position, percent};
+use renar_model_library::{EpisodeCounts, percent};
+use renar_platform_database::library::Position;
 use renar_platform_database::{Entry, EntrySheet};
 use serde::Serialize;
 
@@ -68,11 +69,11 @@ struct Place {
     current_season: Option<i32>,
     current_episode: Option<i32>,
     current_episode_name: Option<String>,
-    current_season_total_episodes: Option<usize>,
+    current_season_total_episodes: Option<i64>,
     next_season: Option<i32>,
     next_episode: Option<i32>,
     next_episode_name: Option<String>,
-    next_season_total_episodes: Option<usize>,
+    next_season_total_episodes: Option<i64>,
     episodes_watched: i32,
     episodes_aired: Option<i32>,
     episodes_left: Option<i32>,
@@ -112,8 +113,7 @@ fn about(entry: &Entry, genres: Vec<String>) -> About {
     }
 }
 
-fn place(entry: &Entry, position: &Position<'_>, counts: EpisodeCounts) -> Place {
-    let next = position.next;
+fn place(entry: &Entry, position: Position, counts: EpisodeCounts) -> Place {
     Place {
         url: entry.url.clone(),
         status: entry.status.name(),
@@ -121,11 +121,11 @@ fn place(entry: &Entry, position: &Position<'_>, counts: EpisodeCounts) -> Place
         notes: entry.notes.clone(),
         current_season: entry.current_season,
         current_episode: entry.current_episode,
-        current_episode_name: position.current.and_then(|one| one.name.clone()),
+        current_episode_name: position.current_name,
         current_season_total_episodes: position.current_total,
-        next_season: next.map(|next| next.season),
-        next_episode: next.map(|next| next.number),
-        next_episode_name: next.and_then(|next| next.name.clone()),
+        next_season: position.next_season,
+        next_episode: position.next_episode,
+        next_episode_name: position.next_name,
         next_season_total_episodes: position.next_total,
         episodes_watched: entry.episodes_watched,
         episodes_aired: counts.aired,
@@ -140,8 +140,6 @@ impl EntryOut {
     pub fn of(sheet: EntrySheet, premium_until: Option<DateTime<Utc>>) -> Self {
         let is_premium = IsPremium(premium_until.is_some_and(|until| until > Utc::now()));
         let entry = &sheet.entry;
-        let at = (entry.current_season, entry.current_episode);
-        let position = Position::among(&sheet.episodes, at, Utc::now().date_naive());
         let edition_pages = sheet
             .edition
             .as_ref()
@@ -151,7 +149,7 @@ impl EntryOut {
         Self {
             pictured: pictured(entry, is_premium),
             about: about(entry, sheet.genres),
-            place: place(entry, &position, sheet.counts),
+            place: place(entry, sheet.position, sheet.counts),
             book: BookPlace {
                 page_count: entry.title.page_count,
                 authors: sheet.authors.into_iter().map(author).collect(),

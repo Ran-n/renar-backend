@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 18:36:25.401368
-+ Revised: 	2026/12/26 19:24:45.618246
++ Revised: 	2026/12/27 18:12:53.798337
 */
 
 //! How many episodes of their series entries have, and how many are left to see.
@@ -31,20 +31,14 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn episode_counts(&mut self, entries: &[i32]) -> Result<HashMap<i32, EpisodeCounts>> {
-        let list = "WITH chosen AS (
-                SELECT media_items.id, title_id, status, episodes_watched
-                FROM media_items JOIN titles ON titles.id = title_id
-                WHERE media_items.id = ANY($1) AND media_type = 'tv_show')
-            SELECT id, status::text AS status, aired,
-                episodes_watched - coalesce(specials, 0) AS watched
-            FROM chosen JOIN (
-                SELECT title_id, (count(*) FILTER (WHERE air_date <= $2))::int AS aired
-                FROM episodes WHERE season > 0 AND title_id IN (SELECT title_id FROM chosen)
-                GROUP BY title_id) AS shown USING (title_id)
-            LEFT JOIN (
-                SELECT media_item_id, count(*)::int AS specials FROM episode_watches
-                WHERE season <= 0 AND media_item_id IN (SELECT id FROM chosen)
-                GROUP BY media_item_id) AS seen ON media_item_id = id";
+        let list = "SELECT media_items.id, status::text AS status, aired, episodes_watched
+                - (SELECT count(*)::int FROM episode_watches
+                    WHERE media_item_id = media_items.id AND season <= 0) AS watched
+            FROM media_items JOIN titles ON titles.id = title_id
+            CROSS JOIN LATERAL (SELECT count(*) AS known,
+                    (count(*) FILTER (WHERE air_date <= $2))::int AS aired
+                FROM episodes WHERE title_id = titles.id AND season > 0) AS shown
+            WHERE media_items.id = ANY($1) AND media_type = 'tv_show' AND known > 0";
         let list = sqlx::query_as(list)
             .bind(entries)
             .bind(Utc::now().date_naive());

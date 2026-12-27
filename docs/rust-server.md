@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 18:04:50.512075
++ Revised: 	2026/12/27 18:12:52.801769
 -->
 
 # The Rust server
@@ -105,7 +105,7 @@ settings, are in the folder it is started from.
 HTTPS only, TLS 1.2 or newer, on the same port; with neither, plain HTTP. With only one of them, or files that don't make a
 certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
 
-**Connections:** at most 2,000 are open at once, and 200 from one address (an IPv6 one counts by its first 64 bits);
+**Connections:** at most 2,000 are open at once (`SERVER_MAX_CONNECTIONS`), and 200 from one address (an IPv6 one counts by its first 64 bits);
 Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
 a minute. The service manager must allow at least as many open files (`LimitNOFILE` of systemd). A connection ends after
 30 seconds without a request or with an unfinished head, and after 2 minutes in which nothing of a body comes or nothing

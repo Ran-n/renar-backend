@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/26 21:46:09.819977
++ Revised: 	2026/12/27 18:12:53.740042
 */
 
 //! Connections, and the transactions requests work in.
@@ -16,7 +16,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 use crate::address::{ConnectError, options, sslmode};
 use crate::{Failure, Kind, Result};
 
-const MAX_CONNECTIONS: u32 = 15;
 /// How long a request waits for a connection, a new one or another request's.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 
@@ -63,7 +62,7 @@ impl Database {
         let stale_before = Arc::<Mutex<Option<Instant>>>::default();
         let shared = Arc::clone(&stale_before);
         let pool = PgPoolOptions::new()
-            .max_connections(MAX_CONNECTIONS)
+            .max_connections(limits.connections)
             .acquire_timeout(CONNECT_LIMIT)
             .after_connect(|connection, _| {
                 // It guesses that some statements take long, and then compiles them for 50 ms to
@@ -136,14 +135,29 @@ mod tests {
 
     use super::*;
 
+    const LIMITS: DatabaseLimits = DatabaseLimits {
+        connections: 2,
+        statement_s: 5,
+        idle_transaction_s: 5,
+    };
+
+    #[tokio::test]
+    async fn no_more_connections_are_opened_than_allowed() {
+        let schema = TestSchema::new().await;
+        let database = Database::new(&schema.address(), LIMITS).expect("an address");
+        let held = [database.begin().await, database.begin().await];
+        assert!(held.iter().all(Result::is_ok));
+        assert!(database.pool.try_begin().await.expect("a look").is_none());
+        assert_eq!(database.pool.size(), LIMITS.connections);
+        drop(held);
+        database.close().await;
+        schema.remove().await;
+    }
+
     #[tokio::test]
     async fn no_statement_is_compiled_before_it_runs() {
         let schema = TestSchema::new().await;
-        let limits = DatabaseLimits {
-            statement_s: 5,
-            idle_transaction_s: 5,
-        };
-        let database = Database::new(&schema.address(), limits).expect("an address");
+        let database = Database::new(&schema.address(), LIMITS).expect("an address");
         let jit: String = sqlx::query_scalar("SHOW jit")
             .fetch_one(&database.pool)
             .await

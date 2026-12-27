@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/27 18:04:51.793238
++ Revised: 	2026/12/27 18:12:53.474556
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -138,9 +138,12 @@ impl Running {
     }
 
     async fn on(ground: Ground, app: App) -> Self {
-        let port = listen((Ipv4Addr::LOCALHOST, 0).into())
-            .await
-            .expect("a free port");
+        let port = listen(
+            (Ipv4Addr::LOCALHOST, 0).into(),
+            app.settings.max_connections,
+        )
+        .await
+        .expect("a free port");
         let address = port.local_addr().expect("its address");
         let (stop, stopped) = oneshot::channel();
         let stopped = async { drop(stopped.await) };

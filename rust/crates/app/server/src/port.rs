@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:55.727707
-+ Revised: 	2026/12/26 21:55:55.512350
++ Revised: 	2026/12/27 18:12:53.411181
 */
 
 //! The port: takes connections while there is a place for them.
@@ -28,10 +28,10 @@ pub struct Port {
 }
 
 impl Port {
-    pub(crate) async fn open(address: SocketAddr) -> io::Result<Self> {
+    pub(crate) async fn open(address: SocketAddr, most: u32) -> io::Result<Self> {
         Ok(Self {
             listener: TcpListener::bind(address).await?,
-            places: Places::default(),
+            places: Places::new(most),
             said: None,
         })
     }
@@ -91,7 +91,7 @@ mod tests {
 
     #[tokio::test]
     async fn what_is_sent_leaves_at_once() {
-        let port = Port::open((Ipv4Addr::LOCALHOST, 0).into()).await;
+        let port = Port::open((Ipv4Addr::LOCALHOST, 0).into(), 1).await;
         let mut port = port.expect("a port");
         let address = port.local_addr().expect("an address");
         let (caller, (taken, _)) = tokio::join!(TcpStream::connect(address), port.accept());

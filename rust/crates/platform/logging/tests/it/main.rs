@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.672140
-+ Revised: 	2026/12/25 14:42:39.552427
++ Revised: 	2026/12/27 18:12:54.238197
 */
 
 //! What ends up in the log files, and how it reads.
@@ -127,7 +127,7 @@ fn a_new_day_starts_a_new_file_and_thirty_are_kept() {
 fn each_file_gets_its_own_levels_and_other_crates_only_warn() {
     let folder = Folder::new("levels");
     let files = (folder.file("all.log"), folder.file("errors.log"));
-    let lines = Lines::new(LevelFilter::INFO, files, Paint::Plain);
+    let (lines, writing) = Lines::new(LevelFilter::INFO, files, Paint::Plain).expect("a thread");
     tracing::subscriber::with_default(tracing_subscriber::registry().with(lines), || {
         tracing::debug!(target: "renar_x", "too low");
         tracing::info!(target: "renar_x", id = 7, "done");
@@ -136,6 +136,7 @@ fn each_file_gets_its_own_levels_and_other_crates_only_warn() {
         tracing::warn!(target: "sqlx", "slow");
         tracing::info!(target: ACCESS, "\"GET /auth/me?token=SECRET HTTP/1.1\" 200");
     });
+    drop(writing);
     let ends =
         |text: &str| -> Vec<String> { text.lines().map(|line| line[20..].to_owned()).collect() };
     let all = [

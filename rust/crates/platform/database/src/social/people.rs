@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:33.424615
-+ Revised: 	2026/12/27 18:04:52.819821
++ Revised: 	2026/12/27 18:12:53.920866
 */
 
 //! Accounts as others see them.
@@ -81,8 +81,8 @@ macro_rules! author_columns {
     };
 }
 
-/// The profiles of the accounts bound as `$2`, as the reader bound as `$1` sees them. A watched
-/// episode counts its own runtime where it is known, else its series's.
+/// The profiles of the accounts bound as `$2`, as the reader bound as `$1` sees them. The
+/// database's triggers keep the minutes watched.
 macro_rules! select_profiles {
     () => {
         concat!(
@@ -94,26 +94,7 @@ macro_rules! select_profiles {
             (SELECT count(*) FROM follows AS f JOIN users AS other ON other.id = f.followed_id
                 WHERE f.follower_id = u.id AND NOT other.banned) AS following,
             (SELECT count(*) FROM media_items WHERE user_id = u.id) AS items,
-            (SELECT coalesce(sum(
-                    CASE
-                        WHEN t.media_type = 'film' AND m.status = 'completed'
-                            THEN coalesce(t.runtime_minutes, 110)::bigint
-                        WHEN t.media_type = 'tv_show'
-                            THEN (CASE
-                                    WHEN m.status = 'completed' AND m.episodes_watched = 0
-                                        AND t.total_episodes IS NOT NULL THEN t.total_episodes
-                                    ELSE m.episodes_watched
-                                END)::bigint * coalesce(t.runtime_minutes, 40)
-                        ELSE 0
-                    END
-                    + (SELECT coalesce(sum(e.runtime_minutes - coalesce(t.runtime_minutes, 40)), 0)
-                        FROM episode_watches AS w
-                        JOIN episodes AS e ON e.title_id = m.title_id AND e.season = w.season
-                            AND e.episode_number = w.episode
-                        WHERE w.media_item_id = m.id AND e.runtime_minutes IS NOT NULL)
-                ), 0)::bigint
-                FROM media_items AS m JOIN titles AS t ON t.id = m.title_id
-                WHERE m.user_id = u.id) AS total_watch_minutes,
+            u.total_watch_minutes,
             EXISTS (SELECT FROM follows WHERE follower_id = $1 AND followed_id = u.id)
                 AS is_following,
             EXISTS (SELECT FROM user_reports WHERE reporter_id = $1 AND reported_user_id = u.id)

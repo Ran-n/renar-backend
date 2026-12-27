@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:04:50.307564
++ Revised: 	2026/12/27 18:18:22.746721
 -->
 
 # Design decisions
@@ -120,7 +120,7 @@ shows therefore has a `titles` row and a stable Renar id from the first answer t
   supplier id, so concurrent answers for one title make one row. It never renames an existing row, only fills a
   missing year or poster, and commits. Details of a title no answer showed first create the stub after the fetch,
   so that first payload is not cached; the next details call caches it.
-- **Seen, not kept.** Each answer sets `titles.last_seen_at`. A stub is not a library title: the search fallback
+- **Seen, not kept.** Each answer sets `titles.last_seen_at`; in the Rust server only when that is over a day old. A stub is not a library title: the search fallback
   (`search_local_titles`, used while TMDB is down) lists only titles someone has in a library.
 - **Filling on add.** An add onto a stub (or a title first named by a comment) takes the caller's runtime, episode
   count, poster, year and genres wherever the row lacks them (`catalog/titles.py` `fill_from_spec`). A book is filled
@@ -5591,3 +5591,43 @@ counts (`hostaddr` before the host), and `PGSSLMODE` counts as naming a mode, be
 **Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
 says the version, which is what shows that the new program answers and not the old one. A server that answers it has
 read its settings and found its database at the right revision, or it wouldn't have started.
+
+### A request's work follows its answer, not anyone's history (decided 2026-12-27)
+
+Many people at once should need more computers, not other code. So a request reads as much as it answers, however long
+someone's history or however popular a title is. What was measured is in the changelog.
+
+- **How many connect** is a setting, `SERVER_MAX_CONNECTIONS` and `DB_MAX_CONNECTIONS`, because it follows from the
+  computer's memory and the database's cores. The defaults are what fits today's small server. The limit of one address
+  stays fixed: it is about how many people share one, not about the computer.
+- **Live events** are found by account in one map. A session takes itself out when it closes, so nothing ever walks over
+  the others. The map isn't split into parts with a lock each: a lock held for less than a microsecond is no queue, even
+  with a few hundred thousand sessions, which is more than one copy of the server can hold.
+- **What an answer shows is read, and written once a day.** The date a title or a person was last seen is for the
+  cleanup, which counts in weeks. Writing it each time made everybody who opened the same list wait for the others' rows.
+  One statement finds the known ones and writes the rest, so two answers that show a new title at once still give it
+  one number. A title that lacks a year or a poster takes it at once, and so does a person a new name or photo. What is
+  only read isn't locked any more: whoever then points at the title takes it with `lock_title`. Each title
+  named still spends a number of `titles.id`, known or not, as the recorded answers count on those numbers.
+- **A list doesn't load episodes.** For each entry the database looks up the last episode seen, the next one and the
+  size of their seasons (`library/positions.rs`), and the counts of episodes shown and left are worked out per entry too. The rule
+  of what comes next is in that statement and nowhere else. Counting with one join over all series was as fast when
+  PostgreSQL guessed right, but it reads the whole table of episodes when it takes the page for larger than it is.
+  Storing the next episode per entry would save little more and need care at every change of an episode.
+- **A search in a library** asks for each of its titles whether a stored name fits. It takes time by the size of that
+  library, which one person fills, and not by the number of titles stored. A table of names with an index would only
+  pay for libraries of many thousands.
+- **The feed** takes the newest entries of each account followed, no more than the page and those before it, and merges
+  them. Each account's come from an index in order, so the size of a library doesn't count, but the number of accounts
+  followed and how far down the page is do. A feed written in advance for each reader would cost a write per follower at
+  every change. It has a row of its own with the fields it shows; before, it made the whole answer of an entry, with
+  genres, authors and episodes, to pick fifteen of its fields.
+- **Profiles show the stored watch time** (`users.total_watch_minutes`), which the triggers keep. They used to add it up
+  from the library at each view, a second way to say the same.
+- **The log has a thread of its own**, with room for 10,000 lines. A full queue loses lines, and says how many, because
+  a slow disk must not hold up answers; waiting would stop all of them at once. At the end the server gives the last lines
+  5 seconds. A line is dated when it is made, not when it is written. Commands still write to the console directly: they have
+  nobody to hold up and may end right after a line.
+- **Statistics are worked out where the request is answered.** Moving them to a thread of their own was considered: once
+  the weekday of each watch was no longer written out as text, five thousand watches take 1 ms, less than
+  what a small server gains by moving them. What still grows with someone's history is reading it from the database.

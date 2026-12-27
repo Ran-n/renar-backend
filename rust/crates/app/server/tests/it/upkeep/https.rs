@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.393983
-+ Revised: 	2026/12/25 20:36:57.864198
++ Revised: 	2026/12/27 18:12:53.503982
 */
 
 //! HTTPS with a certificate made for the test.
@@ -82,7 +82,7 @@ async fn it_speaks_https_only_and_a_silent_caller_holds_nobody_up() {
     root.write("fullchain.pem", &made.cert.pem());
     root.write("privkey.pem", &made.signing_key.serialize_pem());
     let bench = Bench::new(nobody(), "").await;
-    let port = listen((Ipv4Addr::LOCALHOST, 0).into())
+    let port = listen((Ipv4Addr::LOCALHOST, 0).into(), 100)
         .await
         .expect("a port");
     let address = port.local_addr().expect("its address");

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:56:43.277797
-+ Revised: 	2026/12/27 18:04:51.639028
++ Revised: 	2026/12/27 19:24:50.731160
 */
 
 //! Looking only at what is new gives what the whole history gives.
@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_platform_database::{Database, History};
 use renar_platform_settings::DatabaseLimits;
-use renar_test_database::TestSchema;
+use renar_test_database::{Session, TestSchema};
 
 use super::{Look, look};
 use crate::badges::award::{Reading, Telling, evaluate_at};
@@ -26,6 +26,7 @@ const BY_ALL: i32 = 2;
 const LIMITS: DatabaseLimits = DatabaseLimits {
     statement_s: 30,
     idle_transaction_s: 30,
+    connections: 15,
 };
 const LIVES: u64 = 8;
 const STEPS: usize = 120;
@@ -64,6 +65,16 @@ const DIFFERENT: &str = "WITH has AS (
     SELECT string_agg(user_id::text, ',') || ' has ' || what FROM has
     GROUP BY what HAVING count(*) <> 2 ORDER BY 1";
 
+/// What only one of the two lived: a fault of the story and not of the badges.
+const LIVED_APART: &str = "WITH lived AS (
+        SELECT user_id, concat_ws('|', title_id, coalesce(season::text, '-'),
+            coalesce(episode::text, '-'), watched_at, coalesce(utc_offset_minutes::text, '-'),
+            date_origin, coalesce(w.rating::text, '-')) AS what
+        FROM watch_events w JOIN media_items m ON m.id = media_item_id
+        UNION ALL SELECT user_id, 'entry ' || title_id FROM media_items)
+    SELECT string_agg(user_id::text, ',') || ' lived ' || what FROM lived GROUP BY what
+    HAVING count(*) FILTER (WHERE user_id = 1) <> count(*) FILTER (WHERE user_id = 2) ORDER BY 1";
+
 /// Numbers that look random and are the same in every run (`SplitMix64`).
 struct Chance(u64);
 
@@ -101,6 +112,8 @@ struct Life {
     /// How long the longest pauses are, in hours.
     pause: i64,
     schema: TestSchema,
+    /// Where the story is written and read.
+    session: Session,
     database: Database,
     looks: Looks,
 }
@@ -120,12 +133,14 @@ impl Life {
         let now: DateTime<Utc> = start.parse().expect("a moment");
         let world = WORLD.replace("{day}", &now.date_naive().to_string());
         schema.run(&world).await;
+        let session = schema.stay("").await;
         Self {
             chance: Chance(seed),
             now,
             looked_at: now,
             pause,
             schema,
+            session,
             database,
             looks: Looks::default(),
         }
@@ -277,7 +292,7 @@ impl Life {
             now.date_naive(),
             self.looked_at
         );
-        self.schema.run(&run).await;
+        self.session.run(&run).await;
     }
 
     fn rest(&mut self) {
@@ -288,24 +303,27 @@ impl Life {
         };
     }
 
-    /// Whether the news would do now, without changing anything.
+    /// Whether the news would do now, without changing anything. It ends its transaction itself: a
+    /// dropped one is undone a moment later, and until then the next look finds what is due held and
+    /// passes over it.
     async fn count(&mut self) {
         let mut work = self.database.begin().await.expect("a transaction");
         let due = work.badge_due(BY_NEWS).await.expect("a look");
-        let Some(last) = work.last_evaluation(BY_NEWS).await.expect("a look") else {
-            return;
-        };
-        match look(&mut work, (BY_NEWS, due, last), self.now)
-            .await
-            .expect("a look")
-        {
-            Look::Nothing => {}
-            Look::Enough(..) => self.looks.enough += 1,
-            Look::TooLittle => self.looks.too_little += 1,
+        let last = work.last_evaluation(BY_NEWS).await.expect("a look");
+        if let Some(last) = last {
+            let seen = look(&mut work, (BY_NEWS, due, last), self.now).await;
+            match seen.expect("a look") {
+                Look::Nothing => {}
+                Look::Enough(..) => self.looks.enough += 1,
+                Look::TooLittle => self.looks.too_little += 1,
+            }
         }
+        work.commit().await.expect("the end of the look");
     }
 
     async fn compare(&mut self, step: usize) {
+        let apart = self.session.lines(LIVED_APART).await;
+        assert!(apart.is_empty(), "step {step}, the story: {apart:?}");
         self.count().await;
         for (user, reading) in [(BY_NEWS, Reading::News), (BY_ALL, Reading::Whole)] {
             let asked = (user, Telling::News, reading);
@@ -313,7 +331,7 @@ impl Life {
             given.expect("worked out");
         }
         self.looked_at = self.now;
-        let different = self.schema.lines(DIFFERENT).await;
+        let different = self.session.lines(DIFFERENT).await;
         assert!(
             different.is_empty(),
             "step {step}, {}: {different:?}",
@@ -335,7 +353,7 @@ async fn lived(seed: u64) -> (Looks, Vec<String>) {
     }
     life.compare(STEPS).await;
     let earned = "SELECT DISTINCT badge_code FROM user_badges";
-    let earned = life.schema.lines(earned).await;
+    let earned = life.session.lines(earned).await;
     life.database.close().await;
     life.schema.remove().await;
     (life.looks, earned)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.262493
-+ Revised: 	2026/12/25 17:01:23.262493
++ Revised: 	2026/12/27 18:12:53.827933
 */
 
 //! Which of someone's entries a list shows.
@@ -36,7 +36,7 @@ macro_rules! listed_entries {
             AND (NOT $4 OR media_items.is_favorite)
             AND ($5::text IS NULL OR titles.title ILIKE $5 ESCAPE '\\'
                 OR titles.original_title ILIKE $5 ESCAPE '\\'
-                OR titles.id IN (SELECT title_id FROM tmdb_cache WHERE kind = 'details'
+                OR EXISTS (SELECT FROM tmdb_cache WHERE title_id = titles.id AND kind = 'details'
                     AND (payload ->> 'title' ILIKE $5 ESCAPE '\\'
                         OR payload ->> 'name' ILIKE $5 ESCAPE '\\')))"
     };
