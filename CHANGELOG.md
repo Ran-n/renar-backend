@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:13:47.185214
++ Revised: 	2026/12/27 18:16:31.743322
 -->
 
 # Changelog
@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - The Rust server's limits of open connections are settings: `SERVER_MAX_CONNECTIONS` for callers and `DB_MAX_CONNECTIONS` for the database, still 2,000 and 15 unless set
 - The Rust server looks up only the account an event is for: telling one no longer goes through every open session, and a session leaves nothing behind when it closes
+- The Rust server no longer writes to a title or a person each time an answer shows them, only when they are new, changed or weren't seen for a day: people who open the same list or credits don't wait for each other
+- Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
 
 ## [0.34.0] - 2026-12-27
 

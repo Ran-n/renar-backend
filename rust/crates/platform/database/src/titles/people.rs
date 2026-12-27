@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.838429
-+ Revised: 	2026/12/25 16:38:50.087565
++ Revised: 	2026/12/27 18:12:53.980218
 */
 
 //! The people behind films and series.
@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use chrono::Utc;
 use renar_model_titles::Credited;
 
+use super::seen::SEEN_AGAIN;
 use crate::{Result, Work};
 
 /// What someone did for a title.
@@ -37,7 +38,7 @@ impl Role {
 impl Work {
     /// The numbers of people by theirs at the film catalogue. New ones are made, and known ones
     /// take the name and the photo the catalogue has now. The cleanup keeps whoever was seen
-    /// lately. Nobody may be named twice.
+    /// lately; who was today and hasn't changed is only read. Nobody may be named twice.
     ///
     /// # Errors
     ///
@@ -49,17 +50,24 @@ impl Work {
             .iter()
             .map(|one| one.profile_path.as_deref())
             .collect();
-        let see = "INSERT INTO people (tmdb_id, name, profile_path, last_seen_at)
-            SELECT id, name, photo, $4
-            FROM unnest($1::int[], $2::text[], $3::text[]) AS given (id, name, photo)
+        let now = Utc::now();
+        let see = "WITH given AS (
+                SELECT * FROM unnest($1::int[], $2::text[], $3::text[]) AS given (key, name, photo)),
+            known AS (SELECT key, id FROM given JOIN people ON tmdb_id = key
+                WHERE last_seen_at >= $5 AND people.name = given.name
+                    AND profile_path IS NOT DISTINCT FROM photo),
+            written AS (INSERT INTO people (tmdb_id, name, profile_path, last_seen_at)
+            SELECT key, name, photo, $4 FROM given WHERE key NOT IN (SELECT key FROM known)
             ON CONFLICT (tmdb_id) DO UPDATE SET name = excluded.name,
                 profile_path = excluded.profile_path, last_seen_at = excluded.last_seen_at
-            RETURNING tmdb_id, id";
+            RETURNING tmdb_id, id)
+            SELECT key, id FROM known UNION ALL SELECT * FROM written";
         let see = sqlx::query_as(see)
             .bind(ids)
             .bind(names)
             .bind(photos)
-            .bind(Utc::now());
+            .bind(now)
+            .bind(now - SEEN_AGAIN);
         let rows: Vec<(i32, i32)> = see.fetch_all(&mut *self.0).await?;
         Ok(rows.into_iter().collect())
     }

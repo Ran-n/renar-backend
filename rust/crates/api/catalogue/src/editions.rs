@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:56.942488
-+ Revised: 	2026/12/25 16:38:29.081017
++ Revised: 	2026/12/27 18:12:52.832668
 */
 
 //! The editions of books, and the book an ISBN names.
@@ -80,7 +80,8 @@ async fn keep(
     let mut work = app.database.begin().await?;
     let seen = see(&mut work, (Kind::Book, std::slice::from_ref(&listed))).await?;
     let title = match seen.get(&listed.key) {
-        Some(id) => work.title(*id).await?,
+        // Held, for the edition that will point at it.
+        Some(id) => work.lock_title(*id).await?,
         None => None,
     };
     let title = title.ok_or(NOT_FOUND)?;

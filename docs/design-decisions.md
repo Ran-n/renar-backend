@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:13:47.218515
++ Revised: 	2026/12/27 18:16:31.784251
 -->
 
 # Design decisions
@@ -120,7 +120,7 @@ shows therefore has a `titles` row and a stable Renar id from the first answer t
   supplier id, so concurrent answers for one title make one row. It never renames an existing row, only fills a
   missing year or poster, and commits. Details of a title no answer showed first create the stub after the fetch,
   so that first payload is not cached; the next details call caches it.
-- **Seen, not kept.** Each answer sets `titles.last_seen_at`. A stub is not a library title: the search fallback
+- **Seen, not kept.** Each answer sets `titles.last_seen_at`; in the Rust server only when that is over a day old. A stub is not a library title: the search fallback
   (`search_local_titles`, used while TMDB is down) lists only titles someone has in a library.
 - **Filling on add.** An add onto a stub (or a title first named by a comment) takes the caller's runtime, episode
   count, poster, year and genres wherever the row lacks them (`catalog/titles.py` `fill_from_spec`). A book is filled
@@ -5539,3 +5539,9 @@ someone's history or however popular a title is. What was measured is in the cha
 - **Live events** are found by account in one map. A session takes itself out when it closes, so nothing ever walks over
   the others. The map isn't split into parts with a lock each: a lock held for less than a microsecond is no queue, even
   with a few hundred thousand sessions, which is more than one copy of the server can hold.
+- **What an answer shows is read, and written once a day.** The date a title or a person was last seen is for the
+  cleanup, which counts in weeks. Writing it each time made everybody who opened the same list wait for the others' rows.
+  One statement finds the known ones and writes the rest, so two answers that show a new title at once still give it
+  one number. A title that lacks a year or a poster takes it at once, and so does a person a new name or photo. What is
+  only read isn't locked any more: whoever then points at the title takes it with `lock_title`. Each title
+  named still spends a number of `titles.id`, known or not, as the recorded answers count on those numbers.

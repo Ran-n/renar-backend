@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.933663
-+ Revised: 	2026/12/25 16:38:50.164400
++ Revised: 	2026/12/27 18:12:54.011948
 */
 
 //! Titles that an answer names though nobody has them yet: each needs a number of Renar's.
 
 use std::collections::{BTreeMap, HashMap};
 
-use chrono::Utc;
+use chrono::{TimeDelta, Utc};
 use renar_model_titles::Kind;
 use renar_model_titles::fields::{cut, text_cut};
 use serde_json::Value;
@@ -17,6 +17,9 @@ use crate::{Result, Work};
 
 const LONGEST_TITLE: usize = 300;
 const LONGEST_POSTER: usize = 500;
+/// How old the date of a title may get before it is written again. The cleanup counts in weeks, and
+/// everyone who opens the same list would write to the same titles.
+pub(super) const SEEN_AGAIN: TimeDelta = TimeDelta::days(1);
 
 /// A title as an answer of a catalogue names it. `K` is its number or id there.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,17 +71,26 @@ fn batch<K: Ord + Clone>(seen: &[Seen<K>]) -> Batch<K> {
     batch
 }
 
-/// The statement for one of the two columns that hold a catalogue's key.
+/// The statement for one of the two columns that hold a catalogue's key. It writes only the titles
+/// that are new, were last seen before `$7`, or lack a year or a poster this answer has. The others
+/// are read, so nobody waits for them. Every title named takes a number, also one that has its own:
+/// the recorded answers count on which number a new one gets.
 macro_rules! see {
     ($column:literal, $type:literal) => {
         concat!(
-            "INSERT INTO titles (media_type, ",
+            "WITH given AS (SELECT *, nextval('titles_id_seq') AS number FROM unnest($2::",
+            $type,
+            "[], $3::text[], $4::int[], $5::text[]) AS given (key, title, year, poster)),
+            known AS (SELECT key, id FROM given JOIN titles ON media_type = $1::mediatype AND ",
+            $column,
+            " = key
+                WHERE last_seen_at >= $7 AND (titles.year IS NOT NULL OR given.year IS NULL)
+                    AND (poster_url IS NOT NULL OR poster IS NULL)),
+            written AS (INSERT INTO titles (id, media_type, ",
             $column,
             ", title, year, poster_url, last_seen_at, created_at, updated_at)
-            SELECT $1::mediatype, key, title, year, poster, $6, $6, $6
-            FROM unnest($2::",
-            $type,
-            "[], $3::text[], $4::int[], $5::text[]) AS given (key, title, year, poster)
+            SELECT number, $1::mediatype, key, title, year, poster, $6, $6, $6
+            FROM given WHERE key NOT IN (SELECT key FROM known)
             ON CONFLICT (media_type, ",
             $column,
             ") WHERE ",
@@ -88,7 +100,8 @@ macro_rules! see {
                 poster_url = coalesce(titles.poster_url, excluded.poster_url)
             RETURNING ",
             $column,
-            ", id"
+            ", id)
+            SELECT key, id FROM known UNION ALL SELECT * FROM written"
         )
     };
 }
@@ -105,14 +118,15 @@ impl Work {
         kind: Kind,
         seen: &[Seen<i32>],
     ) -> Result<HashMap<i32, i32>> {
-        let rows = batch(seen);
+        let (rows, now) = (batch(seen), Utc::now());
         let see = sqlx::query_as(see!("tmdb_id", "int"))
             .bind(kind.stored())
             .bind(rows.keys)
             .bind(rows.titles)
             .bind(rows.years)
             .bind(rows.posters)
-            .bind(Utc::now());
+            .bind(now)
+            .bind(now - SEEN_AGAIN);
         let ids: Vec<(i32, i32)> = see.fetch_all(&mut *self.0).await?;
         Ok(ids.into_iter().collect())
     }
@@ -123,14 +137,15 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn see_books(&mut self, seen: &[Seen<String>]) -> Result<HashMap<String, i32>> {
-        let rows = batch(seen);
+        let (rows, now) = (batch(seen), Utc::now());
         let see = sqlx::query_as(see!("openlibrary_work_id", "text"))
             .bind(Kind::Book.stored())
             .bind(rows.keys)
             .bind(rows.titles)
             .bind(rows.years)
             .bind(rows.posters)
-            .bind(Utc::now());
+            .bind(now)
+            .bind(now - SEEN_AGAIN);
         let ids: Vec<(String, i32)> = see.fetch_all(&mut *self.0).await?;
         Ok(ids.into_iter().collect())
     }
@@ -141,8 +156,12 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn mark_seen(&mut self, title: i32) -> Result<()> {
-        let mark = sqlx::query("UPDATE titles SET last_seen_at = $2 WHERE id = $1");
-        let mark = mark.bind(title).bind(Utc::now());
+        let mark = sqlx::query(
+            "UPDATE titles SET last_seen_at = $2
+            WHERE id = $1 AND (last_seen_at IS NULL OR last_seen_at < $3)",
+        );
+        let now = Utc::now();
+        let mark = mark.bind(title).bind(now).bind(now - SEEN_AGAIN);
         mark.execute(&mut *self.0).await?;
         Ok(())
     }
