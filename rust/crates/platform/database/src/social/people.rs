@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:33.424615
-+ Revised: 	2026/12/25 17:08:55.042211
++ Revised: 	2026/12/27 18:04:52.819821
 */
 
 //! Accounts as others see them.
@@ -165,7 +165,10 @@ impl Work {
             shown_to_reader!("users.id"),
             " ORDER BY length(username), username_key, id LIMIT 20"
         );
-        let find = sqlx::query_scalar(find).bind(reader).bind(pattern);
+        // Planned for each text: whether to look for its letters in an index or to go through the
+        // shortest names depends on how many names hold it.
+        let find = sqlx::query_scalar(find).persistent(false);
+        let find = find.bind(reader).bind(pattern);
         Ok(find.fetch_all(&mut *self.0).await?)
     }
 

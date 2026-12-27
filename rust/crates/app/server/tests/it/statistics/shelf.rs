@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:21:12.563321
-+ Revised: 	2026/12/25 17:25:00.005596
++ Revised: 	2026/12/27 18:04:51.863450
 */
 
 //! What is shown of the badges already held, and what an evaluation leaves of them.
@@ -64,9 +64,8 @@ async fn an_evaluation_without_watches_keeps_the_longest_run_and_the_badges() {
 
 /// Title 32 was watched twice in 2020 and title 31 once; 33 has no poster, and the film 34 only a guessed date. Just after
 /// midnight in Madrid it is already 2021.
-const A_YEAR: &str = "INSERT INTO user_badges (id, user_id, badge_code, tier, earned_at)
-        VALUES (1, 1, 'year', 2020, '2021-01-01T12:00Z');
-    INSERT INTO titles (id, media_type, title, poster_url, created_at, updated_at) VALUES
+const A_YEAR: &str =
+    "INSERT INTO titles (id, media_type, title, poster_url, created_at, updated_at) VALUES
         (31, 'tv_show', 'Larkhollow', 'a.jpg', now(), now()),
         (32, 'tv_show', 'Saltmarsh', 'b.jpg', now(), now()),
         (33, 'tv_show', 'Barefaced', NULL, now(), now()),
@@ -80,7 +79,9 @@ const A_YEAR: &str = "INSERT INTO user_badges (id, user_id, badge_code, tier, ea
                (32, 1, 1, '2020-03-01Z', NULL), (32, 1, 2, '2020-03-02Z', NULL),
                (33, 1, 1, '2020-04-01Z', NULL);
     INSERT INTO watch_events (media_item_id, watched_at, date_origin)
-        VALUES (34, '2020-05-01Z', 'assumed'), (35, '2020-05-02Z', 'marked');";
+        VALUES (34, '2020-05-01Z', 'assumed'), (35, '2020-05-02Z', 'marked');
+    INSERT INTO user_badges (id, user_id, badge_code, tier, earned_at)
+        VALUES (1, 1, 'year', 2020, '2021-01-01T12:00Z');";
 
 #[tokio::test]
 async fn the_badge_of_a_year_names_what_was_watched_most_in_it() {
@@ -88,7 +89,7 @@ async fn the_badge_of_a_year_names_what_was_watched_most_in_it() {
     for call in ["GET /badges/mine", "GET /users/1/badges"] {
         let shelf = asked(&server, (call, 1)).await;
         let year = &shelf["badges"][0];
-        assert_eq!((&year["tier"], &year["count"]), (&json!(2020), &json!(10)));
+        assert_eq!((&year["tier"], &year["count"]), (&json!(2020), &json!(12)));
         assert_eq!(year["most_watched"], json!([32, 31, 35]), "{call}");
     }
     server.stop().await.remove().await;

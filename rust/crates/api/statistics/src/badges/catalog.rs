@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.542932
-+ Revised: 	2026/12/25 17:24:58.804507
++ Revised: 	2026/12/27 18:04:51.506276
 */
 
 //! Every badge there is: its code, what it is about, and the count each of its tiers needs.
@@ -37,7 +37,7 @@ pub const BINGE: Badge = badge("binge", "title", &[5, 10, 20]);
 pub const PREMIERE_NIGHT: Badge = badge("premiere_night", "none", &[1, 5, 10]);
 pub const FINALE: Badge = badge("finale", "none", &[1, 5, 10]);
 pub const DAILY_STREAK: Badge = badge("daily_streak", "none", &[]);
-pub const YEAR: Badge = badge("year", "none", &[10]);
+pub const YEAR: Badge = badge("year", "none", &[12]);
 
 /// All of them, in the order they are told.
 pub const CATALOG: [Badge; 6] = [ON_AIR, BINGE, PREMIERE_NIGHT, FINALE, DAILY_STREAK, YEAR];
@@ -123,7 +123,7 @@ mod tests {
             [None, Some(5), Some(20), None]
         );
         assert_eq!([1, 2].map(|tier| BINGE.opens_card(tier)), [false, true]);
-        assert_eq!((YEAR.needed(2026), YEAR.steps().count()), (Some(10), 0));
+        assert_eq!((YEAR.needed(2026), YEAR.steps().count()), (Some(12), 0));
         assert!(YEAR.opens_card(2026));
     }
 }

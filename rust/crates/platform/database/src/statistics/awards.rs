@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.126383
-+ Revised: 	2026/12/25 17:25:00.235503
++ Revised: 	2026/12/27 18:04:52.893042
 */
 
 //! What the badges are worked out from, and the awards themselves.
@@ -54,13 +54,22 @@ pub struct NewBadge<'a> {
     pub seen_at: Option<DateTime<Utc>>,
 }
 
-const TAPPED: &str = "SELECT media_items.title_id, watch_events.season, watch_events.episode,
-        watched_at AS at, utc_offset_minutes AS offset, episodes.air_date
-    FROM watch_events JOIN media_items ON media_items.id = media_item_id
-        LEFT JOIN episodes ON episodes.title_id = media_items.title_id
-            AND episodes.season = watch_events.season AND episode_number = watch_events.episode
-    WHERE user_id = $1 AND date_origin = 'marked' AND watched_at BETWEEN $2 AND $3
-    ORDER BY watched_at, watch_events.id";
+/// The watches an account tapped, oldest first, with more conditions.
+macro_rules! tapped {
+    ($more:literal) => {
+        concat!(
+            "SELECT media_items.title_id, watch_events.season, watch_events.episode,
+                watched_at AS at, utc_offset_minutes AS offset, episodes.air_date
+            FROM watch_events JOIN media_items ON media_items.id = media_item_id
+                LEFT JOIN episodes ON episodes.title_id = media_items.title_id
+                    AND episodes.season = watch_events.season
+                    AND episode_number = watch_events.episode
+            WHERE user_id = $1 AND date_origin = 'marked' AND ",
+            $more,
+            " ORDER BY watched_at, watch_events.id"
+        )
+    };
+}
 
 const LAST_EPISODES: &str = "SELECT DISTINCT ON (title_id) title_id, season, episode_number
     FROM episodes JOIN titles ON titles.id = title_id
@@ -100,8 +109,53 @@ impl Work {
         user: i32,
         (from, until): (DateTime<Utc>, DateTime<Utc>),
     ) -> Result<Vec<Tapped>> {
-        let list = sqlx::query_as(TAPPED).bind(user).bind(from).bind(until);
+        let list = sqlx::query_as(tapped!("watched_at BETWEEN $2 AND $3"))
+            .bind(user)
+            .bind(from)
+            .bind(until);
         Ok(list.fetch_all(&mut *self.0).await?)
+    }
+
+    /// Those of them that are of some titles.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn tapped_of(
+        &mut self,
+        (user, titles): (i32, &[i32]),
+        (from, until): (DateTime<Utc>, DateTime<Utc>),
+    ) -> Result<Vec<Tapped>> {
+        let list = tapped!("watched_at BETWEEN $2 AND $3 AND media_items.title_id = ANY($4)");
+        let list = sqlx::query_as(list).bind(user).bind(from).bind(until);
+        Ok(list.bind(titles).fetch_all(&mut *self.0).await?)
+    }
+
+    /// The watches an account tapped from this event on, whatever their date.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn tapped_since(&mut self, user: i32, event: i32) -> Result<Vec<Tapped>> {
+        let list = sqlx::query_as(tapped!("watch_events.id >= $2"));
+        Ok(list.bind(user).bind(event).fetch_all(&mut *self.0).await?)
+    }
+
+    /// The first watch of an account that is dated after a moment.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn first_tapped_after(
+        &mut self,
+        user: i32,
+        moment: DateTime<Utc>,
+    ) -> Result<Option<DateTime<Utc>>> {
+        let find = "SELECT min(watched_at) FROM watch_events
+            JOIN media_items ON media_items.id = media_item_id
+            WHERE user_id = $1 AND date_origin = 'marked' AND watched_at > $2";
+        let find = sqlx::query_scalar(find).bind(user).bind(moment);
+        Ok(find.fetch_one(&mut *self.0).await?)
     }
 
     /// The last dated episode of each of these shows that are in one of these states, as title,

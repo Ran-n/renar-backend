@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.985118
-+ Revised: 	2026/12/25 18:37:27.985118
++ Revised: 	2026/12/27 18:04:51.976346
 */
 
 //! New episodes of the series people follow, and the episodes of before.
@@ -11,8 +11,8 @@ use renar_api_shared::{ApiError, App};
 use renar_api_titles::{sync_announced_seasons, sync_seasons};
 use renar_model_titles::fields::{count, day, object, text};
 use renar_outside_tmdb::Payload;
-use renar_platform_database::Title;
-use renar_platform_database::upkeep::{Aired, Scan, Tracked};
+use renar_platform_database::upkeep::{Aired, Announced, Scan, Tracked};
+use renar_platform_database::{Failure, Title};
 
 use crate::refresh::{passed, refresh};
 use crate::run::Done;
@@ -59,13 +59,23 @@ async fn check(app: &App, series: Tracked) -> Result<usize, ApiError> {
     let Some(aired) = recent(&title, &told) else {
         return Ok(0);
     };
-    let mut work = app.database.begin().await?;
-    let users = work.announce(title.id, &aired).await?;
-    work.commit().await?;
-    for user in &users {
-        app.events.publish(*user, "notification_changed");
+    Ok(announce(app, title.id, &aired).await?)
+}
+
+/// Tells whoever follows a series of an episode, a step at a time. How many it told.
+async fn announce(app: &App, title: i32, aired: &Aired) -> Result<usize, Failure> {
+    let (mut told, mut after) = (0, Some(0));
+    while let Some(from) = after {
+        let mut work = app.database.begin().await?;
+        let Announced { users, next } = work.announce((title, from), aired).await?;
+        work.commit().await?;
+        for user in &users {
+            app.events.publish(*user, "notification_changed");
+        }
+        told += users.len();
+        after = next;
     }
-    Ok(users.len())
+    Ok(told)
 }
 
 /// Looks for new episodes of every series that goes on.

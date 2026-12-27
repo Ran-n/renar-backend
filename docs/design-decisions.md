@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 16:49:22.888632
++ Revised: 	2026/12/27 18:04:50.307564
 -->
 
 # Design decisions
@@ -858,7 +858,9 @@ read is just an indexed `COUNT`. The index on that column is a **two-column
 composite** `(total_watch_minutes, created_at)` — the second column serves
 as the tiebreaker for the ranking query (`total_watch_minutes > :own OR
 (total_watch_minutes = :own AND created_at < :own_ts)`), resolving ties
-with a stable secondary key via a single index scan. `models.py` declares
+with a stable secondary key via a single index scan. (Since 2026-12-27 it is
+`ix_users_ranking`, of the same two columns but only of the accounts that count,
+confirmed and not banned: see "Ranking at large scale".) `models.py` declares
 this explicitly in `User.__table_args__` so `alembic check` stays clean and
 autogenerate cannot silently drop the second column.
 
@@ -876,6 +878,8 @@ user's total atomically, in the same transaction as the write. There is
 no "remember to call the recompute function" step for a future write
 path to omit — the column can't drift from `media_items`/`titles`
 because nothing can change those tables without the trigger running.
+(Since 2026-12-27 more than 1,000 people are not fanned out to in that same
+transaction: see "A change of a popular title is shared out in steps".)
 
 `title_id` was missing from that list until migration `c4f1a8d2e6b3`: the
 manual "Link to catalog" and a title merge repoint an entry at another
@@ -890,6 +894,26 @@ verify the trigger got it right, not called from request-time code).
 Adding a second ranking metric means writing its own trigger, not just a
 Python callable — more upfront cost than the derive-at-read-time default,
 justified here by how often `/stats` and `/stats/ranking` are hit.
+
+### A change of a popular title is shared out in steps (decided 2026-12-27)
+
+A catalogue that corrects the length of an episode changes the minutes of everyone who watched it, and a show that ends
+finishes the entries of everyone who saw it all. With 200,000 people that was one transaction of 14 to 100 seconds, which held
+all of their accounts: nobody of them could mark anything meanwhile.
+
+- **Up to 1,000 people have it at once**, in the transaction of the change, as before. That is every title of today.
+- **For more, what each is owed is written down** (`owed_watch_minutes`) in the transaction of the change, and
+  `keep_shared_out` adds it to the accounts, 250 at a time. The total and what is owed are always right together, so
+  nothing is lost when the server stops, and nothing is counted twice: a line is deleted in the transaction that adds it.
+  Until then a total is some seconds old. The profile and the ranking show it so; `/stats` counts from the library and is
+  right at once.
+- **`owed_watch_minutes` has no foreign key to the account**: a check of 200,000 accounts would hold each of them, which is what
+  this is for. What a deleted account was owed is dropped when its turn comes.
+- **The entries of a show that ends** are looked at a thousand at a time too, by number; `unsettled_titles` says up to which.
+  Each is written only if it is still as it was read, so what someone chooses meanwhile stands.
+- **The notices of a new episode** go out in transactions of a thousand entries, and a second scan finds what the first told.
+- **Measured** with a title of 200,000 people: a new length of the show took 101 s and takes 2.5 s, of a season's episodes 44 s and
+  1.9 s, the number of episodes 14 s and 1 s. What remains is writing down who is owed.
 
 ### `site_settings`: a singleton row for runtime-tunable settings
 
@@ -1055,6 +1079,12 @@ before this migration start with a correct total instead of silently
 reading as unrated until their next rating change.
 
 ### Ranking at large scale: what's built, what's deferred, and why
+
+**Since 2026-12-27 the rank is counted in `ix_users_ranking` alone**: the index holds only the accounts that count, and the
+statement says `total_watch_minutes >= mine` first, so the scan starts there. The two conditions joined by OR made PostgreSQL
+read every account: 1.3 to 2.9 s with a million of them, now 47 to 140 ms. It is still linear in how many are ahead. Keeping a
+count for each range of minutes would make it constant, at the price of a write to a shared row for every mark; it isn't
+worth that until the ranking is seen to be slow.
 
 The trigger-maintained columns above make `/stats/ranking` O(1) for the
 value itself and O(k) (k = users ahead of the viewer, via an index-only
@@ -3620,7 +3650,9 @@ first says who came early, the second keeps out titles already famous elsewhere.
 - **Stored, not worked out later:** TMDB keeps no history, and `created_at` can
   come from an imported file. An import stores the numbers of its own moment.
 - **The title is locked while they are counted**, so two people adding it at once
-  don't both count zero. Nothing is asked of TMDB under the lock: the votes are
+  don't both count zero. They are counted in `title_trackers`, a row a title that triggers of
+  `media_items` keep (since 2026-12-27): counting the entries of a title that 200,000 people
+  have took 64 to 128 ms, with that title locked, so its next adds queued. Nothing is asked of TMDB under the lock: the votes are
   read from `titles.tmdb_vote_count`, which every details sync refreshes.
 - **NULL is unknown, not zero:** entries from before 2026-12-23, books, and titles
   TMDB doesn't have or hasn't answered for. Nothing backfills entries; the
@@ -4160,14 +4192,24 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
   be anything, so it earns none of them.
 - **One computation per badge.** Each rule gives the moment every further step was reached (`Tally.reached`): its length
   is the progress, and entry n is the date of the tier that needs n. The tiers and the progress can't disagree.
-- **Every save works the badges out from the whole history** instead of keeping counters: one query per save, and no
-  counter that can drift. The user's row is locked meanwhile, so two saves at once take turns.
-- **The badge of a year needs a tapped watch in 10 of its 12 months**, on the watcher's own clock, and its tier is the year.
-  It is worked out with the others, at the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so
-  it needs no nightly job. `badge-backfill` gives it to whoever hasn't come back. It is separate from Wrapped, which can
-  come later.
+- **A save doesn't wait for the badges, and only what is new is looked at** (since 2026-12-27; before, every save read the
+  whole history before it answered). There are still no counters that can drift: `badges/news.rs` looks at the new watches
+  with the same rules, reads the other watches of their titles for On air and Binge, and goes on from the stored streak.
+  When that isn't enough to know what the whole history gives, the whole history is read: a premiere or a finale, a day
+  before the last one of the streak, a watch taken away or dated otherwise, a title whose show ended or whose episodes got
+  another day, a year that is over, an account never evaluated. A test lives random lives both ways and compares every badge.
+- **The database writes down whose badges are due** (`badge_dues`), by triggers, in the transaction of the watch. The server
+  is only woken: one evaluation at a time per person, four at once, at most 10,000 waiting. So a full queue or a server that
+  stops loses nothing: the next watch or, within two minutes, `keep_overdue` makes up for it. The live event
+  `badge_earned` tells the app, as it did.
+- **The badge of a year needs a tapped watch in every one of its 12 months**, on the watcher's own clock, and its tier is
+  the year (owner's decision, 2026-12-27; Wrapped, which isn't a badge, will need 10). It is worked out with the others, at
+  the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so it needs no nightly job.
+  `badge-backfill` gives it to whoever hasn't come back.
 - **A year's badge names the titles watched most in it** (up to 6 with a poster, by episodes and films), and the app
-  makes its picture of their posters. Whoever may see the profile sees them, as they see the titles of the other badges.
+  makes its picture of their posters. They are kept in `user_badge_titles` when the badge is given, by a trigger, so one given
+  by hand has them too; one given before its year is over gets them again when it is. Working them out at each look read
+  everything the person ever watched. Whoever may see the profile sees them, as they see the titles of the other badges.
 - **A badge is never revoked**, and the longest streak never goes down, when a watch is unmarked later. The current run
   does follow the watches.
 - **The local day is the watch's own clock.** A watch without one (the web app until frontend backlog B68) uses UTC.
@@ -4178,8 +4220,8 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
 - **What the backfill gives arrives already seen and without a notification**, and so does everything older than a day
   the first time an account's badges are worked out (a watch saved before the backfill reached it). Otherwise the first start after the
   update would open with a queue of cards for things done months ago.
-- **A failure while working badges out never refuses the watch.** It is logged at ERROR under `renar_backend.badges`,
-  and the next save or backfill makes up for it.
+- **A failure while working badges out never refuses the watch.** It is logged at ERROR, the account stays due, and
+  `keep_overdue` tries again.
 - **The statistics page has its own streak.** It counts edited and imported days too, through the same
   `badges/streak.py`, so the two numbers can differ. The app shows only the badge's since 2026-12-27; `/stats` keeps its
   own for the apps installed before.
@@ -4466,6 +4508,12 @@ the server restarted.
   two statements); it is there for the bug that never closes one.
 
 ### Request counts are kept in memory and written every 5 seconds (2026-12-10)
+
+**The Rust server since 2026-12-27** writes every 5 seconds only while fewer than 100 calls wait, and otherwise once a
+minute: with many people every write is a row for each of them and route. One write holds at most 5,000 rows of accounts;
+past that, the same part of the accounts is kept on every server for the whole day (by a hash of account and day), and the
+calls of the others count as nobody's. So the panel's totals of a route are always exact, and only on a very busy server its
+figures per person are of a sample. A crash loses up to a minute of counts then.
 
 `UsageTrackingMiddleware` used to open its own pooled session after every
 tracked response and upsert the `endpoint_stats` row (and, signed in, the
@@ -5311,9 +5359,9 @@ both servers over HTTP, would keep the Python server needed for every test run.
 ### One baseline schema, and alembic's version table (decided 2026-12-25)
 
 An empty database gets `baseline.sql`, a dump of what the migrations make, and alembic's own version table with
-the head's revision. A database at that revision is recognised and nothing in it is touched; any other is refused with
-both revisions named. Until the Rust server has a change of its own, either server can be stopped and the other started
-on the same database.
+the head's revision, and then the Rust server's own changes. Since the first of those (2026-12-27) the Python server can't be
+started on the database any more, and `baseline.sql` stays as it is for good: what wrote it and compared it with alembic
+(`baseline.py`, `cross_check.py`) is gone.
 
 ### The Rust server carries its database's changes, in alembic's table (decided 2026-12-26)
 
@@ -5332,6 +5380,13 @@ else.
   would skip the backup.
 - **There is no way back in SQL.** A `downgrade` is written for every change and tried almost never, and one that drops
   a column can't bring its values back. The updater restores the dump it made a moment before, which works for all.
+
+- **An index of a change is built with the server stopped**, inside the transaction, so not `CONCURRENTLY`. The first
+  six changes take 18 s with a million accounts. On a larger database the operator can build the indexes before
+  (`docs/rust-server.md`, "To change the schema").
+- **The search for names needs `pg_trgm`.** It finds a part of a name by its groups of three letters; reading a million names
+  took a second, now 2 to 85 ms. It is planned for each text, because one that nobody has and one that everybody has need
+  different ways. Two letters that no name has still read all names (0.6 s).
 
 ### No repository traits (decided 2026-12-25)
 

@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:52:27.710177
-+ Revised: 	2026/12/27 14:52:27.710177
++ Revised: 	2026/12/27 18:04:51.718420
 */
 
-//! The badge of a whole year: given once the year is over to whoever tapped a watch in most of its
-//! months. Its tier is the year itself. Nothing here reads anything.
+//! The badge of a whole year: given once the year is over to whoever tapped a watch in every one of
+//! its months. Its tier is the year itself. Nothing here reads anything.
 
 use std::collections::HashMap;
 
@@ -36,8 +36,14 @@ fn months(watches: &[Tapped]) -> HashMap<i32, Vec<DateTime<Utc>>> {
     years
 }
 
+/// The next moment a year is over everywhere: what the watches there are can earn changes then.
+pub fn next_end(now: DateTime<Utc>) -> Option<DateTime<Utc>> {
+    let ends = [now.year() - 1, now.year()].map(end_of);
+    ends.into_iter().flatten().find(|end| *end > now)
+}
+
 /// The moment `year` is over everywhere.
-fn end_of(year: i32) -> Option<DateTime<Utc>> {
+pub fn end_of(year: i32) -> Option<DateTime<Utc>> {
     let next = NaiveDate::from_ymd_opt(year.checked_add(1)?, 1, 1)?;
     Some(next.and_hms_opt(0, 0, 0)?.and_utc() + TimeDelta::hours(LAST_ZONE_HOURS))
 }
@@ -79,7 +85,7 @@ mod tests {
     use chrono::{DateTime, TimeDelta, Utc};
     use renar_platform_database::statistics::Tapped;
 
-    use super::{earned, so_far};
+    use super::{earned, next_end, so_far};
 
     fn moment(text: &str) -> DateTime<Utc> {
         text.parse().expect("a moment")
@@ -99,9 +105,9 @@ mod tests {
     }
 
     #[test]
-    fn ten_months_earn_the_year_once_it_is_over_everywhere() {
+    fn all_twelve_months_earn_the_year_once_it_is_over_everywhere() {
         let over = moment("2027-01-01T12:00:00Z");
-        let given = earned(&year(10), over);
+        let given = earned(&year(12), over);
         assert_eq!(
             given
                 .iter()
@@ -109,9 +115,20 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(2026, over)]
         );
-        assert!(earned(&year(9), over).is_empty(), "nine months");
+        assert!(earned(&year(11), over).is_empty(), "eleven months");
         let before = over - TimeDelta::seconds(1);
         assert!(earned(&year(12), before).is_empty(), "still 2026 somewhere");
+    }
+
+    #[test]
+    fn a_year_that_isnt_over_everywhere_is_the_next_to_end() {
+        for (now, end) in [
+            ("2026-12-27T12:00:00Z", "2027-01-01T12:00:00Z"),
+            ("2027-01-01T11:59:59Z", "2027-01-01T12:00:00Z"),
+            ("2027-01-01T12:00:00Z", "2028-01-01T12:00:00Z"),
+        ] {
+            assert_eq!(next_end(moment(now)), Some(moment(end)), "{now}");
+        }
     }
 
     #[test]

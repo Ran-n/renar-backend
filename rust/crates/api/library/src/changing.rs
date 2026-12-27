@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.346850
-+ Revised: 	2026/12/25 17:09:56.346850
++ Revised: 	2026/12/27 18:04:50.960834
 */
 
 //! Changing an entry, and taking it out of the library.
@@ -79,7 +79,7 @@ fn completes_a_series(entry: &Entry, changes: &Changes) -> bool {
 async fn finish(call: &Call, account: &Account, (id, status_changed): (i64, bool)) -> Answer {
     call.app.events.publish(account.id, "library_changed");
     if status_changed {
-        call.app.watched(account.id).await;
+        call.app.watched(account.id);
     }
     let mut work = call.app.database.begin().await?;
     let entry = owned(&mut work, account, id).await?;
@@ -98,6 +98,6 @@ pub async fn remove(call: Call) -> Answer {
     work.commit().await?;
     call.app.drop_pictures(pictures).await;
     call.app.events.publish(account.id, "library_changed");
-    call.app.watched(account.id).await;
+    call.app.watched(account.id);
     Ok(empty())
 }

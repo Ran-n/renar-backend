@@ -1,11 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:45.821517
-+ Revised: 	2026/12/25 17:24:59.895632
++ Revised: 	2026/12/27 18:04:51.826972
 */
 
 //! Badges: what the recorded contract can't show, since it has no watches that earn one. The
 //! awards are those the Python server gives for the same rows.
+
+use std::time::Duration;
 
 use renar_test_database::TestSchema;
 use serde_json::{Value, json};
@@ -40,13 +42,14 @@ const TOLD: [&str; 6] = [
     "badge_earned|Badge earned: Daily streak|7 days in a row",
 ];
 
-/// Saves a watch through the library, which is what has badges worked out.
+/// Saves a watch through the library, which is what has badges worked out once it is answered.
 async fn watch(server: &Running, title: &str) {
     let body = json!({"media_type": "film", "title": title, "status": "completed"});
     let added = server
         .ask("POST /media", &token(1), &body.to_string())
         .await;
     assert_eq!(added.status, 201, "{}", read(&added));
+    server.settled().await;
 }
 
 async fn ended(server: Running, expected: [(&str, &[&str]); 2]) -> TestSchema {
@@ -74,6 +77,23 @@ async fn what_was_earned_before_badges_is_put_on_the_shelf_in_silence() {
     let seen: Vec<String> = GIVEN.map(|line| line.replace("|t", "|f")).to_vec();
     let seen: Vec<&str> = seen.iter().map(String::as_str).collect();
     let schema = ended(server, [(AWARDS, &seen), (NOTICES, &[])]).await;
+    schema.remove().await;
+}
+
+/// The last server stopped before it looked at these watches; nobody watches anything on the new one.
+#[tokio::test]
+async fn what_a_stopped_server_left_is_worked_out_by_the_next() {
+    let left = "UPDATE badge_dues SET since = now() - interval '1 hour';";
+    let server = server(&format!("{TAPPED}{KNOWN}{left}")).await;
+    let waiting = "SELECT count(*)::text FROM badge_dues";
+    let looked_at = async {
+        while server.schema.lines(waiting).await != ["0"] {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let looked_at = tokio::time::timeout(Duration::from_secs(50), looked_at).await;
+    looked_at.expect("it looks at them by itself");
+    let schema = ended(server, [(AWARDS, &GIVEN), (NOTICES, &TOLD)]).await;
     schema.remove().await;
 }
 
@@ -106,7 +126,7 @@ async fn the_shelf_its_cards_and_how_far_the_next_tiers_are() {
         {"code": "premiere_night", "count": 1, "next_threshold": 5, "title": null},
         {"code": "finale", "count": 2, "next_threshold": 5, "title": null},
         {"code": "daily_streak", "count": 1, "next_threshold": 30, "title": null},
-        {"code": "year", "count": 1, "next_threshold": 10, "title": null}
+        {"code": "year", "count": 1, "next_threshold": 12, "title": null}
     ]);
     assert_eq!(progress, expected);
     server.stop().await.remove().await;

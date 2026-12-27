@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.759075
-+ Revised: 	2026/12/25 18:30:31.759075
++ Revised: 	2026/12/27 18:04:53.246377
 */
 
 //! The titles that the periodic tasks go through, and telling who follows a series of a new
@@ -13,6 +13,9 @@ use renar_model_titles::Kind;
 use sqlx::FromRow;
 
 use crate::{Result, Work};
+
+/// How many entries of a title are gone through in one transaction.
+const AT_ONCE: i64 = 1000;
 
 /// A film or series that someone has, and its number at the film catalogue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
@@ -84,6 +87,15 @@ pub struct Aired {
     pub body: String,
 }
 
+/// What one step of telling of an episode did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Announced {
+    /// Whom to tell once it is committed.
+    pub users: Vec<i32>,
+    /// The entry to go on after; none when nobody is left.
+    pub next: Option<i32>,
+}
+
 impl Work {
     /// The titles of a scan.
     ///
@@ -117,32 +129,63 @@ impl Work {
         Ok(())
     }
 
-    /// Adds a notification of an episode for everyone who follows its series, unless they watched
-    /// it or were told before. Whoever had finished the series goes on with it: once, so that
-    /// finishing it again afterwards isn't overruled. Gives whom to tell once this is committed.
+    /// Adds a notification of an episode for those who follow its series, unless they watched it or
+    /// were told before. Whoever had finished the series goes on with it: once, so that finishing
+    /// it again afterwards isn't overruled.
+    ///
+    /// It looks at the thousand entries after `after` and gives where to go on. Commit each time: a
+    /// series that very many people follow would hold them all at once and run into the time limit,
+    /// and the next check tells whoever a failure left out.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn announce(&mut self, title: i32, aired: &Aired) -> Result<Vec<i32>> {
-        let waiting = "SELECT id FROM media_items WHERE title_id = $1 AND status <> 'dropped'
+    pub async fn announce(
+        &mut self,
+        (title, after): (i32, i32),
+        aired: &Aired,
+    ) -> Result<Announced> {
+        let last = "SELECT max(id), count(*) FROM (SELECT id FROM media_items
+            WHERE title_id = $1 AND id > $2 ORDER BY id LIMIT $3) AS step";
+        let last = sqlx::query_as(last).bind(title).bind(after).bind(AT_ONCE);
+        let (last, count): (Option<i32>, i64) = last.fetch_one(&mut *self.0).await?;
+        let Some(last) = last else {
+            return Ok(Announced::default());
+        };
+        let waiting = self.waiting((title, after, last), aired).await?;
+        let users = if waiting.is_empty() {
+            Vec::new()
+        } else {
+            self.tell_of(&waiting, aired).await?
+        };
+        let next = (count >= AT_ONCE).then_some(last);
+        Ok(Announced { users, next })
+    }
+
+    /// The entries of a title after one and up to another whose owners don't know of an episode.
+    async fn waiting(
+        &mut self,
+        (title, after, last): (i32, i32, i32),
+        aired: &Aired,
+    ) -> Result<Vec<i32>> {
+        let waiting = "SELECT id FROM media_items
+            WHERE title_id = $1 AND id > $4 AND id <= $5 AND status <> 'dropped'
                 AND NOT EXISTS (SELECT FROM episode_watches
                     WHERE media_item_id = media_items.id AND season = $2 AND episode = $3)
                 AND NOT EXISTS (SELECT FROM notifications
                     WHERE media_item_id = media_items.id AND kind = 'new_episode'
                         AND season = $2 AND episode = $3)
             ORDER BY id FOR NO KEY UPDATE";
-        let waiting = sqlx::query_scalar(waiting)
-            .bind(title)
-            .bind(aired.season)
-            .bind(aired.number);
-        let waiting: Vec<i32> = waiting.fetch_all(&mut *self.0).await?;
-        if waiting.is_empty() {
-            return Ok(Vec::new());
-        }
+        let waiting = sqlx::query_scalar(waiting).bind(title);
+        let waiting = waiting.bind(aired.season).bind(aired.number);
+        let waiting = waiting.bind(after).bind(last);
+        Ok(waiting.fetch_all(&mut *self.0).await?)
+    }
+
+    async fn tell_of(&mut self, entries: &[i32], aired: &Aired) -> Result<Vec<i32>> {
         let resume = "UPDATE media_items SET status = 'watching', updated_at = $2
             WHERE id = ANY($1) AND status = 'completed'";
-        let resume = sqlx::query(resume).bind(&waiting).bind(Utc::now());
+        let resume = sqlx::query(resume).bind(entries).bind(Utc::now());
         resume.execute(&mut *self.0).await?;
         let add = "INSERT INTO notifications (user_id, media_item_id, kind, title, body, season,
                 episode, read, created_at)
@@ -150,7 +193,7 @@ impl Work {
             FROM media_items WHERE id = ANY($1) ORDER BY id
             ON CONFLICT ON CONSTRAINT uq_notification_event DO NOTHING RETURNING user_id";
         let add = sqlx::query_scalar(add)
-            .bind(&waiting)
+            .bind(entries)
             .bind(&aired.title)
             .bind(&aired.body)
             .bind(aired.season)

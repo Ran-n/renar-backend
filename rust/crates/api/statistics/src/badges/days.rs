@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:47:16.016667
-+ Revised: 	2026/12/27 16:49:16.895050
++ Revised: 	2026/12/27 18:47:13.290861
 */
 
 //! `GET /badges/streak/days`: the days behind the daily streak, a month at a time. The diary has neither the
@@ -16,7 +16,7 @@ use renar_platform_database::library::WatchedAt;
 use renar_platform_database::{Failure, Work};
 use serde::Serialize;
 
-use super::award::possible_taps;
+use super::award::window;
 use super::live::streak_day;
 
 /// Fourteen hours either way, in minutes.
@@ -95,7 +95,7 @@ async fn marked(work: &mut Work, (user, span): (i32, Span)) -> Result<Vec<Marked
     for line in work.logged_moments(user, (from, until)).await? {
         days.entry(span.day(line)).or_default().0 += 1;
     }
-    let (first, last) = possible_taps();
+    let (first, last) = window(Utc::now());
     let taps = (from.max(first), until.min(last));
     for tap in work.tapped_moments(user, taps).await? {
         days.entry(streak_day(tap.at, tap.offset)).or_default().1 = true;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:51.047761
-+ Revised: 	2026/12/25 18:43:03.584274
++ Revised: 	2026/12/27 18:04:54.344082
 */
 
 //! What the periodic tasks and the commands ask of the database.
@@ -11,7 +11,7 @@ use renar_platform_database::upkeep::{Aired, INTERVALS, TASKS, TaskSpec};
 
 use crate::{done, made};
 
-/// Titles nobody saw for 40 days. 1, 2, 3, 4, 6, 7 and 9 are each kept by something else;
+/// Titles nobody saw for 40 days. 1, 2, 3, 4, 6, 7, 9 and 14 are each kept by something else;
 /// 10 has only what the catalogue told, and 11 was seen yesterday. 12 is the book of 1, and 13 the book of 10.
 const TITLES: &str = "INSERT INTO users
         (id, username, username_key, email, password_hash, created_at)
@@ -21,7 +21,7 @@ const TITLES: &str = "INSERT INTO users
     SELECT n, 'film', 'T' || n, now() - interval '90 days', now(),
         CASE WHEN n = 11 THEN now() - interval '1 day' WHEN n % 2 = 0
             THEN now() - interval '40 days' END
-    FROM generate_series(1, 13) AS n;
+    FROM generate_series(1, 14) AS n;
     INSERT INTO media_items
         (id, user_id, title_id, status, episodes_watched, is_favorite, created_at, updated_at)
     VALUES (1, 1, 1, 'dropped', 0, false, now(), now());
@@ -32,6 +32,7 @@ const TITLES: &str = "INSERT INTO users
     INSERT INTO list_items (list_id, title_id, position, created_at) VALUES (1, 4, 1, now());
     INSERT INTO user_badges (user_id, badge_code, title_id, tier, earned_at)
         VALUES (1, 'b', 6, 1, now());
+    INSERT INTO user_badge_titles (badge_id, place, title_id) SELECT max(id), 1, 14 FROM user_badges;
     INSERT INTO episode_rating_aggregates (title_id, season, episode) VALUES (9, 1, 1);
     INSERT INTO title_redirects (old_id, new_id) VALUES (900, 7);
     INSERT INTO title_adaptations VALUES (12, 1, 'direct', now()), (13, 10, 'direct', now());
@@ -48,7 +49,7 @@ async fn only_what_nobody_keeps_is_deleted() {
     let since = Utc::now() - TimeDelta::days(30);
     let gone = database.drop_leftovers(since).await.expect("it runs");
     let left = "SELECT string_agg(id::text, ' ' ORDER BY id) FROM titles";
-    assert_eq!(schema.lines(left).await, ["1 2 3 4 6 7 9 11 12"]);
+    assert_eq!(schema.lines(left).await, ["1 2 3 4 6 7 9 11 12 14"]);
     let people = "SELECT name FROM people ORDER BY id";
     assert_eq!(schema.lines(people).await, ["Of the kept", "Just seen"]);
     assert_eq!(gone, (4, 1));
@@ -90,9 +91,9 @@ async fn two_scans_at_once_tell_of_an_episode_once() {
     };
     let tell = async || {
         let mut work = database.begin().await.expect("a transaction");
-        let told = work.announce(1, &aired).await.expect("it runs");
+        let told = work.announce((1, 0), &aired).await.expect("it runs");
         work.commit().await.expect("it is kept");
-        told.len()
+        told.users.len()
     };
     let (one, other) = tokio::join!(tell(), tell());
     assert_eq!(one + other, 1);

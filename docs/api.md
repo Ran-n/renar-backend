@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/27 16:49:22.734931
++ Revised: 	2026/12/27 18:47:13.261045
 -->
 
 # API reference
@@ -209,7 +209,7 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   newest first, [paged](#paging)
 - `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
   shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see. The badge of a year (`year`,
-  its tier is the year) also has `most_watched`, the ids of up to 6 titles its picture is made of
+  its tier is the year, for a watch tapped in each of its 12 months) also has `most_watched`, the ids of up to 6 titles its picture is made of
 - `GET /badges/streak/days?from=&to=&utc_offset=` — the days behind the caller's daily streak, both ends included and at
   most 42 days (422 otherwise): `days` has those with something on them, in order, each with `watched` (the lines
   `GET /diary` has on it) and `counts` (whether it counts for the streak); `earlier` says if anything was watched before `from`.

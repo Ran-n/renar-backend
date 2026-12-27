@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.288056
-+ Revised: 	2026/12/26 03:14:42.031011
++ Revised: 	2026/12/27 18:04:51.899974
 */
 
 //! An installed server of the test's own, and a computer on which things go wrong when told to.
@@ -278,7 +278,7 @@ fn installed(folder: &Path) -> Places {
 /// Makes the old version's database, with a person in it.
 async fn filled(schema: &TestSchema) -> Database {
     let database = Database::new(&schema.address(), LIMITS).expect("an address");
-    let made = database.prepare(History::OURS).await;
+    let made = database.prepare(History::of(&[])).await;
     made.expect("an empty schema");
     schema.run(PERSON).await;
     database

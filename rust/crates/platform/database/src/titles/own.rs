@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 01:26:02.374418
-+ Revised: 	2026/12/26 20:20:29.929591
++ Revised: 	2026/12/27 18:04:53.086232
 */
 
 //! What one account has on a title that others may use too.
@@ -16,7 +16,7 @@ use crate::{Result, Work};
 
 /// What of the account's goes when it has the same on the title its things move to: that one
 /// counts, as when two titles are joined.
-const TWICE: [&str; 5] = [
+const TWICE: [&str; 6] = [
     "DELETE FROM review_likes WHERE review_id IN (SELECT gone.id FROM reviews AS gone
         JOIN reviews AS kept USING (user_id)
         WHERE gone.title_id = $1 AND kept.title_id = $2 AND user_id = $3)",
@@ -31,13 +31,18 @@ const TWICE: [&str; 5] = [
     "DELETE FROM user_badges AS gone USING user_badges AS kept WHERE gone.title_id = $1
         AND kept.title_id = $2 AND gone.user_id = $3 AND kept.user_id = $3
         AND kept.badge_code = gone.badge_code AND kept.tier = gone.tier",
+    "DELETE FROM user_badge_titles AS gone USING user_badge_titles AS kept, user_badges
+        WHERE gone.title_id = $1 AND kept.title_id = $2 AND gone.badge_id = kept.badge_id
+        AND user_badges.id = gone.badge_id AND user_badges.user_id = $3",
 ];
 /// What moves. A thread that somebody else answered is theirs too, so it stays.
-const MOVED: [&str; 4] = [
+const MOVED: [&str; 5] = [
     "UPDATE reviews SET title_id = $2 WHERE title_id = $1 AND user_id = $3",
     "UPDATE list_items SET title_id = $2 FROM lists
         WHERE lists.id = list_id AND title_id = $1 AND user_id = $3",
     "UPDATE user_badges SET title_id = $2 WHERE title_id = $1 AND user_id = $3",
+    "UPDATE user_badge_titles SET title_id = $2 FROM user_badges
+        WHERE user_badges.id = badge_id AND user_badge_titles.title_id = $1 AND user_id = $3",
     "WITH RECURSIVE thread AS (
             SELECT id AS root, id, user_id FROM comments WHERE title_id = $1
             UNION ALL SELECT root, reply.id, reply.user_id

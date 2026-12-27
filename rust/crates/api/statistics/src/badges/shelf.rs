@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.770419
-+ Revised: 	2026/12/25 17:24:58.985028
++ Revised: 	2026/12/27 18:04:51.679080
 */
 
 //! Reading a shelf in the order it is shown, the streak, how close the next tiers are, and the
@@ -131,7 +131,7 @@ async fn picture_years(work: &mut Work, user: i32, shelf: &mut [Mine]) -> Result
         return Ok(());
     }
     let asked: Vec<i32> = years.iter().map(|mine| mine.badge.tier).collect();
-    for (year, title) in work.most_watched(user, &asked).await? {
+    for (year, title) in work.year_titles(user, &asked).await? {
         let of_year = years.iter_mut().find(|mine| mine.badge.tier == year);
         if let Some(mine) = of_year {
             mine.badge.most_watched.push(title);
@@ -207,7 +207,7 @@ pub async fn progress(
     user: i32,
     today: NaiveDate,
 ) -> Result<Vec<Progress>, Failure> {
-    let (_, tallies) = read_tallies(work, user).await?;
+    let (_, tallies) = read_tallies(work, user, Utc::now()).await?;
     let streak = streak_of(work, user, today).await?;
     let mut all = Vec::with_capacity(CATALOG.len());
     for badge in &CATALOG {

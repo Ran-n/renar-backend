@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 15:16:21.585439
++ Revised: 	2026/12/27 18:04:50.512075
 -->
 
 # The Rust server
@@ -38,7 +38,7 @@ signs out by forgetting it.
 rust/
 ├── contract/                what the Python server answered, for the tests
 │   └── vectors/             values its code made: tokens, hashes, names, settings
-├── scripts/                 what writes the contract and the baseline schema
+├── scripts/                 what writes the contract
 └── crates/
     ├── model/               rules only: no database, no HTTP, the time is an argument
     │   ├── auth/            names, passwords, tokens, challenges, codes
@@ -186,13 +186,8 @@ made-up accounts and no outside services:
 ```bash
 uv run python rust/scripts/contract.py             # every group of requests, or the ones named
 uv run python rust/scripts/vectors.py              # tokens, hashes, names, codes, settings
-uv run python rust/scripts/baseline.py             # the schema; `check` compares instead
 uv run python rust/scripts/unicode_tables.py       # how letters fold
-cd rust && cargo build && cd .. && uv run python rust/scripts/cross_check.py
 ```
-
-`cross_check.py` runs both servers on one database that alembic made, and uses
-each one's tokens and challenges on the other.
 
 `tests/contract/check.py` asks about a thousand requests more, of every area,
 against any server ([its README](../tests/contract/README.md)). It needs routes
@@ -409,7 +404,8 @@ A piece two areas need goes in a shared crate. These are there:
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
 | Telling a person's open apps | `App::events` |
-| After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
+| After a watch changed | `App::watched`, once it is committed: it wakes what listens and returns at once. The badges are worked out after the answer, and the live event `badge_earned` tells the app |
+| Something a change of a title means for everyone who has it | A thousand at once, the rest by `keep_shared_out`: `Work::settle_entries` and `Work::announce` do it in steps, the triggers of `0004_shared_out_changes.sql` for the minutes |
 | Work for after the answer | `App::later` |
 | Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
@@ -427,9 +423,17 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 most 32 characters. It is only SQL, without `BEGIN` or `COMMIT`: all the changes a database lacks are made in one transaction.
 It has no way back: the updater restores a dump.
 
-**The first one ends the time when either server works on the same database.** The Python server doesn't start on it
-after that, so it waits for the switch. `the_baseline_is_the_last_migration` goes with it, and so does
-`rust/scripts/baseline.py`.
+The Python server doesn't start on a database with any of these changes: alembic doesn't know their names.
+
+An index on a table of millions of rows takes seconds to build, and the server is stopped meanwhile (18 s for the first
+six changes with a million accounts and 1.5 million entries; one second for all of them on a database of the size of today's). Where that is too
+long, build it before the update, while the old server works: the same `CREATE INDEX` with `CONCURRENTLY` and the same
+name. The change says `IF NOT EXISTS`, so it finds it made. Triggers and small tables take a moment whatever the size, except
+the first count of trackers (0.6 s for 1.5 million entries).
+
+`0002_name_search` needs the extension `pg_trgm`. Who owns the database may add it (it is a trusted extension) as long as
+PostgreSQL's contrib package is installed; otherwise the migration is refused, with the command to run as an administrator.
+A database restored after a failed update keeps the extension, which harms nothing.
 
 ### Statistics
 
@@ -438,7 +442,8 @@ What other areas call:
 - **Panel:** publishing, listing and deleting app releases are `store_upload`, `all_by_platform` and `delete` of
   `renar_api_statistics::releases`.
 - **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
-  `Telling::Nothing`, one account at a time.
+  `Telling::Nothing`, one account at a time. It always reads the whole history; a watch only has what is new looked at
+  (`badges/news.rs`).
 
 ### Transfers
 

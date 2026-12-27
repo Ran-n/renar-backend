@@ -1,11 +1,8 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.111066
-+ Revised: 	2026/12/26 00:27:26.249910
++ Revised: 	2026/12/27 18:04:53.789456
 */
-
-use std::collections::BTreeSet;
-use std::path::Path;
 
 use renar_platform_database::{BASELINE, History, Prepared, SchemaError};
 use renar_test_database::TestSchema;
@@ -24,7 +21,7 @@ async fn an_empty_database_gets_the_schema_and_a_known_one_is_left_alone() {
         schema
             .lines("SELECT version_num FROM alembic_version")
             .await,
-        [BASELINE]
+        [History::OURS.newest()]
     );
     let again = database
         .prepare(History::OURS)
@@ -89,37 +86,4 @@ async fn tables_without_a_revision_are_refused() {
         );
         done((schema, database)).await;
     }
-}
-
-/// The names in quotes after `name =` or `name:` in a migration.
-fn quoted(migration: &str, name: &str) -> Vec<String> {
-    let line = migration.lines().find(|line| {
-        line.strip_prefix(name)
-            .is_some_and(|rest| rest.starts_with([' ', ':', '=']))
-    });
-    let quoted = line
-        .unwrap_or_default()
-        .split(['"', '\''])
-        .skip(1)
-        .step_by(2);
-    quoted.map(str::to_owned).collect()
-}
-
-/// A migration added to the Python server makes the baseline old: run `scripts/baseline.py`, and
-/// give `BASELINE` the new revision. That ends with the first change in `History::OURS`: from then on
-/// only this server changes the schema.
-#[test]
-fn the_baseline_is_the_last_migration() {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../alembic/versions");
-    let (mut made, mut followed) = (BTreeSet::new(), BTreeSet::new());
-    for entry in std::fs::read_dir(folder).expect("the migrations") {
-        let path = entry.expect("an entry").path();
-        if path.extension().is_some_and(|end| end == "py") {
-            let migration = std::fs::read_to_string(path).expect("a migration");
-            made.extend(quoted(&migration, "revision"));
-            followed.extend(quoted(&migration, "down_revision"));
-        }
-    }
-    let last: Vec<_> = made.difference(&followed).collect();
-    assert_eq!(last, [BASELINE]);
 }

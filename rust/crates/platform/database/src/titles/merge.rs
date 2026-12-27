@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.618213
-+ Revised: 	2026/12/25 16:38:49.935482
++ Revised: 	2026/12/27 18:04:53.046108
 */
 
 //! Joining two titles that turn out to be one.
@@ -13,12 +13,13 @@ use crate::{Result, Work};
 
 /// Tables whose rows move to the title that stays, unless it has one with the same key: then that
 /// one counts, since it goes with the title that is known for sure.
-const MOVED: [(&str, &[&str]); 5] = [
+const MOVED: [(&str, &[&str]); 6] = [
     ("episodes", &["season", "episode_number"]),
     ("tmdb_cache", &["kind", "season", "language"]),
     ("reviews", &["user_id"]),
     ("list_items", &["list_id"]),
     ("user_badges", &["user_id", "badge_code", "tier"]),
+    ("user_badge_titles", &["badge_id"]),
 ];
 /// Links of which the title that stays keeps its own and takes the others'.
 const JOINED: [(&str, &str); 4] = [
@@ -133,6 +134,10 @@ impl Work {
             let moved = format!("UPDATE {table} SET title_id = $2 WHERE title_id = $1");
             self.between(pair, moved).await?;
         }
+        let unsettled = "INSERT INTO unsettled_titles (title_id, after_entry)
+            SELECT $2, 0 FROM unsettled_titles WHERE title_id = $1
+            ON CONFLICT (title_id) DO UPDATE SET after_entry = 0";
+        self.between(pair, unsettled.to_owned()).await?;
         let comments = "UPDATE comments SET title_id = $2 WHERE title_id = $1";
         self.between(pair, comments.to_owned()).await?;
         // Triggers moved each rating with its watch: these are down to zero.

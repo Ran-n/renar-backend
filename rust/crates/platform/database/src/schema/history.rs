@@ -1,16 +1,34 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.987929
-+ Revised: 	2026/12/26 00:27:25.987929
++ Revised: 	2026/12/27 18:04:52.780391
 */
 
 //! The schema's history: the baseline, and every change since.
 
 use crate::BASELINE;
 
+/// The change in the file of this name.
+macro_rules! migration {
+    ($name:literal) => {
+        Migration {
+            revision: $name,
+            statements: include_str!(concat!("../../migrations/", $name, ".sql")),
+        }
+    };
+}
+
 /// Every change since the baseline, oldest first. To make one, see "To change the schema" in
 /// `docs/rust-server.md`.
-const MIGRATIONS: &[Migration] = &[];
+const MIGRATIONS: &[Migration] = &[
+    migration!("0001_ranking_index"),
+    migration!("0002_name_search"),
+    migration!("0003_title_trackers"),
+    migration!("0004_shared_out_changes"),
+    migration!("0005_year_badge_titles"),
+    migration!("0006_badge_dues"),
+    migration!("0007_watch_days"),
+];
 
 /// A change of the schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,6 +54,12 @@ impl<'a> History<'a> {
     #[must_use]
     pub const fn of(migrations: &'a [Migration]) -> Self {
         Self(migrations)
+    }
+
+    /// The changes since the baseline, oldest first.
+    #[must_use]
+    pub const fn changes(&self) -> &'a [Migration] {
+        self.0
     }
 
     /// The newest revision: what a server with this history needs.
