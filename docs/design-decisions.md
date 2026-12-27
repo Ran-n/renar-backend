@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:12:55.060761
++ Revised: 	2026/12/27 18:13:47.218515
 -->
 
 # Design decisions
@@ -5536,3 +5536,6 @@ someone's history or however popular a title is. What was measured is in the cha
 - **How many connect** is a setting, `SERVER_MAX_CONNECTIONS` and `DB_MAX_CONNECTIONS`, because it follows from the
   computer's memory and the database's cores. The defaults are what fits today's small server. The limit of one address
   stays fixed: it is about how many people share one, not about the computer.
+- **Live events** are found by account in one map. A session takes itself out when it closes, so nothing ever walks over
+  the others. The map isn't split into parts with a lock each: a lock held for less than a microsecond is no queue, even
+  with a few hundred thousand sessions, which is more than one copy of the server can hold.

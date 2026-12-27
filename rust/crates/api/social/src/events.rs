@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:05:53.971477
-+ Revised: 	2026/12/25 17:08:54.343835
++ Revised: 	2026/12/27 18:12:52.954495
 */
 
 //! `GET /events`: a stream that tells every open app of an account that something about it
@@ -15,8 +15,7 @@ use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::Response;
 use futures_util::stream;
-use renar_api_shared::{Answer, ApiError, App, Asked, Call, Route};
-use tokio::sync::mpsc::Receiver;
+use renar_api_shared::{Answer, ApiError, App, Asked, Call, Listening, Route};
 use tokio::time::{Instant, timeout};
 
 /// Open streams of one account: one for each signed-in device is the normal case.
@@ -58,7 +57,7 @@ impl Session for SignedIn {
 
 /// An open stream.
 struct Open<S> {
-    told: Receiver<&'static str>,
+    told: Listening,
     session: S,
     pace: Pace,
     recheck_at: Instant,
@@ -82,9 +81,9 @@ impl<S: Session> Open<S> {
     }
 }
 
-/// The stream of what is told on a channel while a session holds. Letting go of it closes the
-/// channel, which frees its place among the account's.
-fn body(told: Receiver<&'static str>, session: impl Session, pace: Pace) -> Body {
+/// The stream of what an account is told while a session holds. Letting go of it frees its place
+/// among the account's.
+fn body(told: Listening, session: impl Session, pace: Pace) -> Body {
     let open = Open {
         told,
         session,

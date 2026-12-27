@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:06.383453
-+ Revised: 	2026/12/25 17:08:54.374199
++ Revised: 	2026/12/27 18:12:52.984926
 */
 
 //! The stream's pace and end, on a clock that jumps.
@@ -12,10 +12,12 @@ use std::time::Duration;
 
 use axum::body::Body;
 use http_body_util::BodyExt;
-use tokio::sync::mpsc::{Sender, channel};
+use renar_api_shared::Events;
 use tokio::time::Instant;
 
 use super::{HEARTBEAT, PACE, Session, body};
+
+const USER: i32 = 1;
 
 /// A session that holds until told otherwise, and counts how often it is asked.
 #[derive(Clone, Default)]
@@ -31,9 +33,10 @@ impl Session for Held {
     }
 }
 
-fn opened(session: &Held) -> (Sender<&'static str>, Body) {
-    let (tell, told) = channel(8);
-    (tell, body(told, session.clone(), PACE))
+fn opened(session: &Held) -> (Events, Body) {
+    let events = Events::default();
+    let told = events.listen(USER, 1).expect("a place");
+    (events, body(told, session.clone(), PACE))
 }
 
 async fn piece(stream: &mut Body) -> Option<String> {
@@ -45,11 +48,11 @@ async fn piece(stream: &mut Body) -> Option<String> {
 #[tokio::test(start_paused = true)]
 async fn a_quiet_stream_beats_and_an_event_comes_at_once() {
     let session = Held::default();
-    let (tell, mut stream) = opened(&session);
+    let (events, mut stream) = opened(&session);
     let start = Instant::now();
     assert_eq!(piece(&mut stream).await.as_deref(), Some(HEARTBEAT));
     assert_eq!(start.elapsed(), Duration::from_secs(25));
-    tell.send("comment_changed").await.expect("it listens");
+    events.publish(USER, "comment_changed");
     let told = piece(&mut stream).await;
     assert_eq!(
         told.as_deref(),
@@ -61,7 +64,7 @@ async fn a_quiet_stream_beats_and_an_event_comes_at_once() {
 #[tokio::test(start_paused = true)]
 async fn a_quiet_stream_ends_once_its_session_does() {
     let session = Held::default();
-    let (_tell, mut stream) = opened(&session);
+    let (_events, mut stream) = opened(&session);
     let start = Instant::now();
     session.is_over.store(true, Ordering::Relaxed);
     let mut beats = 0;
@@ -76,27 +79,28 @@ async fn a_quiet_stream_ends_once_its_session_does() {
 #[tokio::test(start_paused = true)]
 async fn a_stream_busy_with_events_ends_once_its_session_does() {
     let session = Held::default();
-    let (tell, mut stream) = opened(&session);
+    let (events, mut stream) = opened(&session);
     let start = Instant::now();
     session.is_over.store(true, Ordering::Relaxed);
-    let mut events = 0;
+    let mut heard = 0;
     loop {
         // One every second: no wait ever lasts until a heartbeat.
         tokio::time::sleep(Duration::from_secs(1)).await;
-        if tell.send("library_changed").await.is_err() || piece(&mut stream).await.is_none() {
+        events.publish(USER, "library_changed");
+        if piece(&mut stream).await.is_none() {
             break;
         }
-        events += 1;
+        heard += 1;
     }
-    assert_eq!(events, 299);
+    assert_eq!(heard, 299);
     assert_eq!(start.elapsed(), Duration::from_mins(5));
-    assert!(tell.is_closed(), "its place is free again");
+    assert!(events.listen(USER, 1).is_some(), "its place is free again");
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_session_that_holds_is_asked_every_five_minutes() {
     let session = Held::default();
-    let (_tell, mut stream) = opened(&session);
+    let (_events, mut stream) = opened(&session);
     for _ in 0..25 {
         assert_eq!(piece(&mut stream).await.as_deref(), Some(HEARTBEAT));
     }
@@ -105,8 +109,8 @@ async fn a_session_that_holds_is_asked_every_five_minutes() {
 
 #[tokio::test]
 async fn a_stream_dropped_unread_stops_listening() {
-    let (tell, stream) = opened(&Held::default());
-    assert!(!tell.is_closed());
+    let (events, stream) = opened(&Held::default());
+    assert!(events.listen(USER, 1).is_none());
     drop(stream);
-    assert!(tell.is_closed());
+    assert!(events.listen(USER, 1).is_some());
 }
