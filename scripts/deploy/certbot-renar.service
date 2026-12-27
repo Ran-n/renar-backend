@@ -1,15 +1,17 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/01 08:53:47.051283
-#+ Revised: 	2026/12/01 08:53:47.051283
+#+ Revised: 	2026/12/27 23:59:23.932440
 # ------------------------------------------------------------------------------
 
-# Installed at /etc/systemd/system/certbot-renar.service on the prod VPS.
-# Started nightly by its timer. Renews the api.renar.app certificate as the
-# renar user; certbot runs the deploy hook only after a renewal, and the
-# ExecStartPost step (root, because of the leading "+") restarts the backend
-# only when that marker is there. Nothing renewed: no restart, and the unit
-# succeeds. A failed renewal fails the unit and leaves the backend running.
+# Renews the certificate of a Rust server that speaks HTTPS itself. Installed
+# at /etc/systemd/system/certbot-renar.service and started nightly by a timer.
+# It needs the computer's own certbot, with the plugin that proves the name.
+# certbot works as renar in the folder the server reads, and runs the deploy
+# hook only after a renewal. The ExecStartPost step (root, because of the
+# leading "+") restarts the server only when that marker is there. Nothing
+# renewed: no restart, and the unit succeeds. A failed renewal fails the unit
+# and leaves the server running.
 # See docs/design-decisions.md, "Real HTTPS via a Let's Encrypt cert".
 [Unit]
 Description=Renew the renar API certificate
@@ -20,6 +22,7 @@ After=network-online.target
 Type=oneshot
 User=renar
 Group=renar
-WorkingDirectory=/opt/renar-backend
-ExecStart=/opt/renar-backend/.venv/bin/certbot renew --quiet --config-dir /opt/renar-backend/certs/certbot-config --work-dir /opt/renar-backend/certs/certbot-work --logs-dir /opt/renar-backend/certs/certbot-logs --deploy-hook "touch /opt/renar-backend/certs/renewed"
-ExecStartPost=+/bin/sh -c 'if [ -e /opt/renar-backend/certs/renewed ]; then rm /opt/renar-backend/certs/renewed && systemctl restart renar-backend; fi'
+UMask=0077
+WorkingDirectory=/var/lib/renar
+ExecStart=/usr/bin/certbot renew --quiet --config-dir /var/lib/renar/certs/certbot-config --work-dir /var/lib/renar/certs/certbot-work --logs-dir /var/lib/renar/certs/certbot-logs --deploy-hook "touch /var/lib/renar/certs/renewed"
+ExecStartPost=+/bin/sh -c 'if [ -e /var/lib/renar/certs/renewed ]; then rm /var/lib/renar/certs/renewed && systemctl restart renar-server; fi'

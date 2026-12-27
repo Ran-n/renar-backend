@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/27 21:29:36.511533
++ Revised: 	2026/12/27 23:59:15.043836
 -->
 
 # User guide
@@ -65,6 +65,14 @@ can be made to run commands by what is in the database when it is restored
 ([CVE-2025-8714](https://www.postgresql.org/support/security/CVE-2025-8714/),
 [CVE-2025-8715](https://www.postgresql.org/support/security/CVE-2025-8715/)), so the updater refuses an update that would
 need them. `pg_restore --version` says which one you have.
+
+PostgreSQL also needs its extension `pg_trgm`, for searching people. It is in the contrib package: Debian and Ubuntu bring it
+with the server, Fedora and Red Hat have it apart (`sudo dnf install postgresql-contrib`). The server adds it to the database
+itself. This says whether it is there, with one line for yes:
+
+```sh
+sudo -u postgres psql -c "SELECT name FROM pg_available_extensions WHERE name = 'pg_trgm'"
+```
 
 1. Create the database and a role that owns it, with `sudo -u postgres psql`:
 
@@ -219,6 +227,18 @@ yours, and with `--replace` writes over them.
 own the program and that folder. It also needs an account `renar-postgres`, which may own nothing. Your program is called with `stop` or `start` and has to wait until that is done. Whenever
 `asked/now` changes, somebody pressed the button. `renar-server update --help` lists the rest.
 
+#### From 0.34 to 0.35
+
+This update makes the first changes of the database that only the Rust server knows: the Python server can't be started
+on it afterwards. Two things can stop it. Then the server goes on with the version you had and the database as it was:
+
+- **It names `pg_trgm`.** Install PostgreSQL's contrib package (above), then update again. If it still says that the account
+  may not add the extension, do it as an administrator: `sudo -u postgres psql -d renar -c "CREATE EXTENSION pg_trgm"`.
+- **"nothing was migrated", with pairs of numbers such as `12 = 40`.** Those are two accounts whose names differ only by
+  spaces, or whose e-mail addresses look the same, which now count as one. `sudo renar user-list` shows whose the
+  numbers are. Give one of each pair another name (`sudo renar user-edit <username> --username <new>`) or another address
+  (`--email <new>`), tell its owner, and update again.
+
 ## Connect the app
 
 The released Renar apps use Renar's own server. To point an installed app at yours, tap the name **Renar** on the
@@ -356,7 +376,7 @@ For a dump from the PC, `scp` it to the VPS first; restore the images with
 - `GET /admin` — HTML admin panel behind a login page (password, then the
   authenticator code on a second page, then an 8-hour session cookie; Log out
   on every page);
-  returns 503 until an account is granted a role with `uv run admin-grant`
+  returns 503 until an account is granted a role with `sudo renar admin-grant`
   (see [Setting up admin sign-in](#setting-up-admin-sign-in)).
   Tiles:
   - **User manager** (`/users`) — per-user usage stats (logins, requests, last
@@ -405,12 +425,12 @@ For a dump from the PC, `scp` it to the VPS first; restore the images with
 
 ## Setting up admin sign-in
 
-Only renar accounts with a role sign in; there is no shared login in `.env`.
-On the server host (over SSH on prod):
+Only renar accounts with a role sign in; there is no shared login in the settings.
+On the server host (over SSH on prod; on the Python server, `uv run` in place of `sudo renar`):
 
 1. Register an account in the app (or use yours), or make one on the server
-   with `uv run user-create <username> <email>`, then
-   `uv run admin-grant <username> admin`.
+   with `sudo renar user-create <username> <email>`, then
+   `sudo renar admin-grant <username> admin`.
 2. Sign in at `<ADMIN_PATH>/login` with that username and password. Every
    admin needs an authenticator: the first time, the next page sets one
    up: scan the QR
@@ -426,8 +446,9 @@ On the server host (over SSH on prod):
 ## Server commands
 
 Everything the panel can change can also be changed from the server shell
-(over SSH on prod), with one `uv run <command>`: a fresh prod with no admin
-yet, a broken panel, a script. Each command calls the same function as the
+(over SSH on prod), with one `sudo renar <command>`: a fresh prod with no admin
+yet, a broken panel, a script. On the [Python server](#install) the same commands are `uv run <command>` in its
+folder; the last three of the table only exist there, for the developer's PC. Each command calls the same function as the
 panel's button, so the two can't drift; the actor it records is `shell`. A
 command prints its result on stdout; a refusal is one line on stderr and
 exit 1 (a usage error exits 2), and `--help` lists its options. A password is
@@ -438,39 +459,39 @@ username, code or id again (`--yes` for scripts). A moderation measure takes
 `--reason <rule>` (`harassment`, `spam`, … see `--help`) and `--details`,
 and its e-mails go out before the command ends. A setting, task or perk
 changed from the shell reaches the running server within 5 seconds; an IP
-unban needs a restart.
+unban needs a restart (`sudo systemctl restart renar-server`).
 
 | Command | What it does | Example |
 |---|---|---|
-| `user-create` | Make an account with the register form's rules but none of a stranger's gates (human check, invite, closed registration, e-mailed code); the address counts as confirmed (shown as bypassed), no Terms acceptance is recorded | `uv run user-create ada ada@example.com` |
-| `user-password` | Set a new password (paired admin phones go with the old one) | `uv run user-password ada --generate-password` |
-| `user-edit` | Change the username and/or e-mail; with `--reason` a rename is a moderation measure | `uv run user-edit ada --username ada_l` |
-| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `uv run user-list --unused` |
-| `user-delete` | Delete the account and all its data; with `--reason` it is closed for a breach; never the last admin | `uv run user-delete ada --reason spam` |
-| `user-cancel-deletion` | Stop a pending self-deletion | `uv run user-cancel-deletion ada` |
-| `user-reset-onboarding` | Show the welcome screens again | `uv run user-reset-onboarding ada` |
-| `user-verify` / `user-unverify` / `user-verify-deny` | Give or take the verified badge, or turn a request for it down | `uv run user-verify ada` |
-| `user-premium` | Add days, set an end date, give forever, or take premium away | `uv run user-premium ada --days 30` |
-| `tester-add` | Closed-test testers: lifetime premium and the tester mark for each address, given when its account confirms the e-mailed code, or at once if it already has | `uv run tester-add ada@example.com bea@example.com` |
-| `tester-list` / `tester-remove` | Show the testers and the addresses still waiting; take an address off, or the mark off its account (premium stays) | `uv run tester-remove ada@example.com` |
-| `user-ban` / `user-unban` | Suspend the account (signed out, reasons e-mailed) or lift it | `uv run user-ban ada --reason spam` |
-| `user-review-unwhitelist` / `user-review-whitelist` | Take or give back the right to post reviews | `uv run user-review-unwhitelist ada --reason spam` |
-| `comment-delete` / `review-delete` | Remove a comment or review and e-mail its author the reasons | `uv run comment-delete 42 --reason harassment` |
-| `comment-dismiss` / `review-dismiss` / `profile-dismiss` | Keep the content, clear its reports, tell the reporters no rule was broken | `uv run profile-dismiss ada` |
-| `decision-resend` | Send a failed, unsent or lost statement of reasons again | `uv run decision-resend 7` |
-| `invite-create` / `invite-list` | Make an invite code (`--max-uses`, `--expires`) and print it; list every code | `uv run invite-create --max-uses 5 --expires 2027-01-31` |
-| `invite-revoke` / `invite-restore` | Stop a code, or undo that | `uv run invite-revoke <code>` |
-| `invite-reset-uses` / `invite-restore-expiry` | Set the use count back to 0; give an expired code a new expiry (none without `--expires`) | `uv run invite-restore-expiry <code> --expires 2027-06-30` |
-| `invite-delete` | Remove a code for good | `uv run invite-delete <code>` |
-| `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `uv run site-setting ban_minutes 30` |
-| `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `uv run site-task episode_check off` |
-| `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. Run it once after the release that adds badges | `uv run badge-backfill` or `uv run badge-backfill --user 42` |
-| `site-premium` | List the premium perks, or switch one on or off for everyone | `uv run site-premium ranking off` |
-| `legal-notices-send` | Tell every account not told yet that the legal texts changed | `uv run legal-notices-send --owner-approved` |
-| `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `uv run app-release-delete 3` |
-| `admin-grant` / `admin-revoke` / `admin-list` | Give an account a panel role (`admin` or `moderator`) or change it, take it away, show who has one; never leaves no admin | `uv run admin-grant ada admin` |
-| `admin-reset-totp` | Clear a lost authenticator (and its recovery codes) of any account, with a role or not, and remove its paired phones; the password alone signs in again, and an account with a role sets one up again at the next sign-in | `uv run admin-reset-totp ada` |
-| `admin-unban` | Lift every ban and strike on an IP; restart the server afterwards | `uv run admin-unban 203.0.113.9` |
+| `user-create` | Make an account with the register form's rules but none of a stranger's gates (human check, invite, closed registration, e-mailed code); the address counts as confirmed (shown as bypassed), no Terms acceptance is recorded | `sudo renar user-create ada ada@example.com` |
+| `user-password` | Set a new password (paired admin phones go with the old one) | `sudo renar user-password ada --generate-password` |
+| `user-edit` | Change the username and/or e-mail; with `--reason` a rename is a moderation measure | `sudo renar user-edit ada --username ada_l` |
+| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `sudo renar user-list --unused` |
+| `user-delete` | Delete the account and all its data; with `--reason` it is closed for a breach; never the last admin | `sudo renar user-delete ada --reason spam` |
+| `user-cancel-deletion` | Stop a pending self-deletion | `sudo renar user-cancel-deletion ada` |
+| `user-reset-onboarding` | Show the welcome screens again | `sudo renar user-reset-onboarding ada` |
+| `user-verify` / `user-unverify` / `user-verify-deny` | Give or take the verified badge, or turn a request for it down | `sudo renar user-verify ada` |
+| `user-premium` | Add days, set an end date, give forever, or take premium away | `sudo renar user-premium ada --days 30` |
+| `tester-add` | Closed-test testers: lifetime premium and the tester mark for each address, given when its account confirms the e-mailed code, or at once if it already has | `sudo renar tester-add ada@example.com bea@example.com` |
+| `tester-list` / `tester-remove` | Show the testers and the addresses still waiting; take an address off, or the mark off its account (premium stays) | `sudo renar tester-remove ada@example.com` |
+| `user-ban` / `user-unban` | Suspend the account (signed out, reasons e-mailed) or lift it | `sudo renar user-ban ada --reason spam` |
+| `user-review-unwhitelist` / `user-review-whitelist` | Take or give back the right to post reviews | `sudo renar user-review-unwhitelist ada --reason spam` |
+| `comment-delete` / `review-delete` | Remove a comment or review and e-mail its author the reasons | `sudo renar comment-delete 42 --reason harassment` |
+| `comment-dismiss` / `review-dismiss` / `profile-dismiss` | Keep the content, clear its reports, tell the reporters no rule was broken | `sudo renar profile-dismiss ada` |
+| `decision-resend` | Send a failed, unsent or lost statement of reasons again | `sudo renar decision-resend 7` |
+| `invite-create` / `invite-list` | Make an invite code (`--max-uses`, `--expires`) and print it; list every code | `sudo renar invite-create --max-uses 5 --expires 2027-01-31` |
+| `invite-revoke` / `invite-restore` | Stop a code, or undo that | `sudo renar invite-revoke <code>` |
+| `invite-reset-uses` / `invite-restore-expiry` | Set the use count back to 0; give an expired code a new expiry (none without `--expires`) | `sudo renar invite-restore-expiry <code> --expires 2027-06-30` |
+| `invite-delete` | Remove a code for good | `sudo renar invite-delete <code>` |
+| `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `sudo renar site-setting ban_minutes 30` |
+| `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `sudo renar site-task episode_check off` |
+| `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. Run it once after the release that adds badges | `sudo renar badge-backfill` or `sudo renar badge-backfill --user 42` |
+| `site-premium` | List the premium perks, or switch one on or off for everyone | `sudo renar site-premium ranking off` |
+| `legal-notices-send` | Tell every account not told yet that the legal texts changed | `sudo renar legal-notices-send --owner-approved` |
+| `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `sudo renar app-release-delete 3` |
+| `admin-grant` / `admin-revoke` / `admin-list` | Give an account a panel role (`admin` or `moderator`) or change it, take it away, show who has one; never leaves no admin | `sudo renar admin-grant ada admin` |
+| `admin-reset-totp` | Clear a lost authenticator (and its recovery codes) of any account, with a role or not, and remove its paired phones; the password alone signs in again, and an account with a role sets one up again at the next sign-in | `sudo renar admin-reset-totp ada` |
+| `admin-unban` | Lift every ban and strike on an IP; restart the server afterwards | `sudo renar admin-unban 203.0.113.9` |
 | `backup-pull` | Copy prod's database dump and images here ([Backups](#backups)) | `uv run backup-pull --dest <folder>` |
 | `deploy-prod` | Deploy a release tag to prod ([Updating the server](#updating-the-server)) | `uv run deploy-prod v1.2.3` |
 | `renar-backend-sign` | Make and check release signatures ([Releases and their signature](development.md#releases-and-their-signature)) | `uv run renar-backend-sign verify <tarball>` |
@@ -512,8 +533,8 @@ nothing to an account that holds a role, nor to its comments and reviews. Anythi
 left off its dashboard.
 
 Authenticator secrets are sealed with the key in `ADMIN_KEY_FILE`
-(`admin.key` next to `.env`, created on first use); back it up apart from
-the database. The server refuses to start while `.env` still holds the
+(`/var/lib/renar/admin.key`, or next to the Python server's `.env`; created on first use); back it up apart from
+the database. The server refuses to start while its settings still hold the
 retired shared login (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`,
 `ADMIN_PASSWORD`, `ADMIN_TOTP_SECRET`): grant your account first, then
 delete those lines.
@@ -545,19 +566,25 @@ refresh and book edition guess) each run on their own schedule and can be indepe
 
 ## Troubleshooting
 
+The settings are in `/etc/renar/renar.env`, and `sudo systemctl restart renar-server` reads them again after a change. The
+Python server has them in `.env` in its folder, and there every `sudo renar <command>` is `uv run <command>`.
+
 | What you see | What to do |
 |---|---|
-| The server stops at start-up and names `SECRET_KEY` | `.env` still holds the placeholder or fewer than 32 characters: put a long random value there |
-| The server stops at start-up and names `ADMIN_USERNAME` or a similar line | That shared login is retired: grant your account a role with `admin-grant`, then delete those lines from `.env` |
-| The panel answers 503 | No account has a role yet: `uv run admin-grant <username> admin` |
+| The server stops at start-up and names `SECRET_KEY` | The settings still hold the placeholder or fewer than 32 characters: put a long random value there (`openssl rand -base64 48`) |
+| The server stops at start-up and names `ADMIN_USERNAME` or a similar line | That shared login is retired: give your account a role with `sudo renar admin-grant <username> admin`, then delete those lines from the settings |
+| The panel answers 503 | No account has a role yet: `sudo renar admin-grant <username> admin` |
 | Searching finds no films or series | `TMDB_API_KEY` is empty or wrong; books don't need it |
-| Pictures don't load in a browser, but do in the app | Add the web app's address to `CORS_ORIGINS` in `.env` and restart |
-| Nobody gets the confirmation e-mail | `BREVO_API_KEY` is empty, so no mail is sent; set it, or make accounts with `user-create` |
-| You are locked out of the panel | `uv run admin-unban <ip>`, then restart the server |
-| **Update** is greyed out | The page says why; see [Updating the server](#updating-the-server) |
+| Pictures don't load in a browser, but do in the app | Add the web app's address to `CORS_ORIGINS` in the settings and restart |
+| Nobody gets the confirmation e-mail | `BREVO_API_KEY` is empty, so no mail is sent; set it, or make accounts with `sudo renar user-create <username> <email>` |
+| You are locked out of the panel | `sudo renar admin-unban <ip>`, then `sudo systemctl restart renar-server` |
+| The server or an update stops and names `pg_trgm` | PostgreSQL's contrib package is missing; see [Install the Rust server](#install-the-rust-server-on-linux) |
+| An update says "nothing was migrated" and gives numbers of accounts | See [From 0.34 to 0.35](#from-034-to-035) |
+| **Update** is greyed out | The page says why; see [Updating the Rust server](#updating-the-rust-server), or [the Python one](#updating-the-server) |
 
-For a report, `logs/renar-backend-errors.log` holds the warnings and errors, and `logs/renar-backend.log` every
-request. They contain IP addresses and may contain usernames: remove those before you share them.
+For a report, `logs/renar-backend-errors.log` in `/var/lib/renar/` holds the warnings and errors, and
+`logs/renar-backend.log` every request (the Python server has `logs/` in its own folder).
+They contain IP addresses and may contain usernames: remove those before you share them.
 
 ## Help
 

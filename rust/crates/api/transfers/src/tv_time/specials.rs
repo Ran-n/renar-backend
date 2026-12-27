@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.999467
-+ Revised: 	2026/12/25 19:45:13.499955
++ Revised: 	2026/12/27 23:59:19.709662
 */
 
 //! Specials. TV Time has them as titles of their own, so no catalogue finds them by name; many
@@ -151,7 +151,7 @@ pub async fn import(import: &mut Import<'_>, export: &Export) -> Result<(), Refu
         };
         match import.attach(&name, (&placed, export)).await {
             Ok(is_new) => import.summary.episodes += usize::from(is_new),
-            Err(refusal) => import.fail("attaching a special", &refusal),
+            Err(refusal) => import.fail("attaching a special", refusal)?,
         }
     }
     import.summary.unmatched = unknown;

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/23 15:00:41.370422
++ Revised: 	2026/12/28 00:01:06.318669
 -->
 
 # Privacy Policy — Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 23 December 2026_
+_Last updated: 28 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -246,7 +246,9 @@ own privacy policies govern those requests.
 - **Released usernames:** when an account is deleted, we keep only its
   former username and the date for the username cooldown (30 days unless
   we change it), so nobody else can register it straight away. Nothing else about the account is kept,
-  apart from moderation decisions about it, for the time given above.
+  apart from moderation decisions about it, for the time given above. When
+  you change your username, the one you gave up is kept from others for the
+  same time, together with whose it was, so that you can take it back.
 
 ## Your rights
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/26 00:38:30.598682
++ Revised: 	2026/12/27 23:59:16.878028
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -11,6 +11,7 @@
 //! Whatever a person wrote is escaped, because the templates escape by default ([`html`]).
 
 mod acting;
+mod challenges;
 mod charts;
 mod code_step;
 mod confirm;
@@ -45,7 +46,7 @@ mod users;
 
 use renar_api_shared::Route;
 
-pub use acting::{Acting, Switch};
+pub use acting::{Acting, Actor, Switch};
 pub use invites::{invite_until, invite_uses};
 pub use moderation::{BREACHES, Judge, Ruling};
 pub use one_use::random_token;

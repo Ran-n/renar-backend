@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/27 21:29:37.208350
++ Revised: 	2026/12/27 23:59:15.927422
 */
 
 //! Adding a title to a library.
@@ -16,13 +16,13 @@ mod wanted;
 use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, App, Call};
-use renar_api_titles::{Synced, hold_title, pages_total};
+use renar_api_titles::{Synced, hold_title, pages_total, patience_ends, sync_for_an_answer};
 use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
 use renar_platform_database::{Account, Entry, Moment, NewEntry, Origin, Scope, Title, Work};
 
 use crate::edition::{Chosen, named_edition, usual_edition};
-use crate::finishing::{leave_the_rest, ring, sync_for_an_answer};
+use crate::finishing::{leave_the_rest, ring};
 use crate::owned::{NOT_FOUND, told};
 use title::title_to_add;
 use wanted::Wanted;
@@ -128,9 +128,10 @@ pub async fn add(mut call: Call) -> Answer {
     let work_id = named.as_ref().and_then(|title| title.work_id.as_ref());
     let by = (wanted.edition_id, wanted.isbn.as_deref());
     let picked = named_edition(app, by, work_id).await?;
-    let title = title_to_add(app, &account, (&wanted, named)).await?;
+    let until = patience_ends();
+    let title = title_to_add((app, until), &account, (&wanted, named)).await?;
     let synced = if wanted.completes_a_series() {
-        sync_for_an_answer(app, &title).await?
+        sync_for_an_answer(app, &title, until).await?
     } else {
         Synced::Whole
     };

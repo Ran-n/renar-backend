@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/27 21:29:40.830272
++ Revised: 	2026/12/27 23:59:23.267833
 */
 
 //! What someone watched, and when.
@@ -39,9 +39,12 @@ impl Work {
         Ok(())
     }
 
-    /// Turns the event that holds only the grade of a planned film or book ([`Work::grade`]) into its
-    /// first watch, which keeps the grade. Only that one says nothing of where its date comes from.
-    /// Nothing changes when there is none.
+    /// Turns the event that holds only the grade of a film or book ([`Work::grade`]) into its first
+    /// watch, which keeps the grade. Call it once the entry has the status that says it was watched.
+    ///
+    /// Such an event says nothing of where its date comes from. Neither do the watches from before that
+    /// was kept, but their entry was being watched or finished at some time since it was last planned.
+    /// Those stay as they are.
     ///
     /// # Errors
     ///
@@ -50,7 +53,12 @@ impl Work {
         let turn = "UPDATE watch_events SET watched_at = $2, utc_offset_minutes = $3,
                 date_origin = $4::dateorigin, screen = $5::watchscreen, provider_id = $6
             WHERE media_item_id = $1 AND season IS NULL AND episode IS NULL
-                AND is_initial AND date_origin IS NULL";
+                AND is_initial AND date_origin IS NULL
+                AND NOT EXISTS (SELECT FROM status_changes WHERE media_item_id = $1
+                    AND status IN ('watching', 'completed')
+                    AND id < (SELECT max(id) FROM status_changes WHERE media_item_id = $1)
+                    AND id > coalesce((SELECT max(id) FROM status_changes
+                        WHERE media_item_id = $1 AND status = 'want_to_watch'), 0))";
         let turn = sqlx::query(turn)
             .bind(entry)
             .bind(moment.at)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.550612
-+ Revised: 	2026/12/26 03:16:37.929675
++ Revised: 	2026/12/27 23:59:21.548698
 */
 
 //! What an import of TV Time's makes of its series and films.
@@ -476,5 +476,31 @@ async fn with_every_catalogue_silent_nothing_is_lost() {
     assert_eq!(done, all);
     let again = import(&server, PLAIN, &file).await;
     assert_eq!(again, json!({"skipped": 2, "unmatched": ["Dark", "Heat"]}));
+    server.stop().await.remove().await;
+}
+
+/// The grade a planned film has is no watch: the export says when that was.
+#[tokio::test]
+async fn a_planned_film_with_a_grade_gets_the_day_the_export_says() {
+    let server = super::server("").await;
+    let planned = r#"{"media_type": "film", "title": "Heat", "status": "want_to_watch"}"#;
+    assert_eq!(ask(&server, PLAIN, ("POST /media", planned)).await.0, 201);
+    let grade = r#"{"rating": 80}"#;
+    let entry = "SELECT id::text FROM media_items ORDER BY id DESC LIMIT 1";
+    let entry = server.schema.lines(entry).await.remove(0);
+    let call = format!("PATCH /media/{entry}");
+    assert_eq!(ask(&server, PLAIN, (&call, grade)).await.0, 200);
+    let file = tv_time(&[films(&["Heat,watch,,,2020-01-01 10:00:00,a"])]);
+    let done = import(&server, PLAIN, &file).await;
+    assert_eq!(done, json!({"updated": 1, "unmatched": ["Heat"]}));
+    let events = format!(
+        "SELECT concat_ws(' ', (watched_at AT TIME ZONE 'UTC')::date, date_origin, rating)
+        FROM watch_events WHERE media_item_id = {entry}"
+    );
+    let dated = ["2020-01-01 imported 80"];
+    assert_eq!(server.schema.lines(&events).await, dated);
+    let again = import(&server, PLAIN, &file).await;
+    assert_eq!(again, json!({"skipped": 1, "unmatched": ["Heat"]}));
+    assert_eq!(server.schema.lines(&events).await, dated);
     server.stop().await.remove().await;
 }

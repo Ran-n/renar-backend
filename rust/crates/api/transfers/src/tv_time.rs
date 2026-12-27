@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/25 19:45:13.004800
++ Revised: 	2026/12/27 23:59:19.407697
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -40,7 +40,7 @@ use serde_json::Value;
 
 use crate::archives::patience::{Patience, in_turn};
 use crate::archives::zipped::Zipped;
-use crate::importing::Upload;
+use crate::importing::{Upload, begin};
 use crate::jobs::{Imports, Reporter};
 use crate::refusal::Refusal;
 use crate::renar;
@@ -93,18 +93,23 @@ fn watch(episode: (i32, i32), at: Option<DateTime<Utc>>) -> RestoredWatch {
 
 impl<'a> Import<'a> {
     async fn begin(&self) -> Result<Work, Refusal> {
-        Ok(self.app.database.begin().await?)
+        begin(self.app, self.user).await
     }
 
     const fn catalogue(&self) -> Catalogue<'a> {
         Catalogue(self.app)
     }
 
-    /// Notes that something of the export couldn't be written. The import goes on without it.
-    fn fail(&mut self, doing: &str, refusal: &Refusal) {
+    /// Notes that something of the export couldn't be written. The import goes on without it, unless
+    /// the account is gone or banned.
+    fn fail(&mut self, doing: &str, refusal: Refusal) -> Result<(), Refusal> {
+        if refusal.is_of_the_account() {
+            return Err(refusal);
+        }
         let user = self.user;
         tracing::error!("TV Time import for user_id={user}: {doing} failed: {refusal:?}");
         self.summary.errors += 1;
+        Ok(())
     }
 }
 

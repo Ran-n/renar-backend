@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.314536
-+ Revised: 	2026/12/27 21:29:36.646030
++ Revised: 	2026/12/27 23:59:15.589612
 */
 
 //! What a right code does.
@@ -12,7 +12,7 @@ use renar_api_shared::{ApiError, App, aside};
 use renar_model_auth::{email_key, password_fits};
 use renar_platform_database::{Account, EMAIL_INDEXES, Work};
 
-use super::{Purpose, mail_code};
+use super::{Code, Purpose, mail_code};
 use crate::credentials::hold;
 
 /// Guesses at one code. After them it is spent, however long it was good for.
@@ -65,6 +65,11 @@ pub async fn confirm_code(
     code: String,
 ) -> Result<&'static str, ApiError> {
     let id = account.id;
+    // Whoever is moving to another address may be about to get a code there.
+    let next = match account.pending_email {
+        Some(_) => Some(Code::new(app).await?),
+        None => None,
+    };
     let mut work = app.database.begin().await?;
     let account = hold(&mut work, account).await?;
     let purpose = match claim(&mut work, id, code).await? {
@@ -83,7 +88,8 @@ pub async fn confirm_code(
         Some(Purpose::ChangeAuthorize) => {
             // The present address agreed. The new one must still prove itself.
             let to = account.pending_email.ok_or(NOTHING_PENDING)?;
-            mail_code(app, work, (id, to), Purpose::ChangeConfirm).await?;
+            let next = Code::or_new(next, app).await?;
+            mail_code(app, work, (id, to), (Purpose::ChangeConfirm, next)).await?;
             Ok("change_pending_new_email")
         }
         Some(Purpose::ChangeConfirm) => {

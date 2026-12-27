@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.700882
-+ Revised: 	2026/12/25 19:45:12.451095
++ Revised: 	2026/12/27 23:59:19.170902
 */
 
 //! The entry of a row: the one that is there, or a new one.
@@ -93,7 +93,6 @@ impl Library<'_, '_> {
         mut work: Work,
         (item, title): (&Item, &Title),
     ) -> Result<Option<Opened>, Refusal> {
-        self.import.require_account(&mut work).await?;
         let restored = Restored {
             rating: item.rating,
             added_at: past(item.row.get("added_at")),
@@ -125,8 +124,8 @@ impl Library<'_, '_> {
         &mut self,
         (title, failure): (&Title, &Failure),
     ) -> Result<Option<Opened>, Refusal> {
-        let mut work = self.import.begin().await?;
-        self.import.require_account(&mut work).await?;
+        // Whether the account is what was missing.
+        self.import.begin().await?;
         tracing::warn!("a library row was refused by a constraint and left out: {failure}");
         // What was written of its title went with the row.
         if let Some(number) = title.tmdb_id {

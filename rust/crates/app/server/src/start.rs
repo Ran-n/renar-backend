@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.722503
-+ Revised: 	2026/12/26 00:27:26.290956
++ Revised: 	2026/12/27 23:59:19.851194
 */
 
 //! What must be right before the server answers anyone.
@@ -98,13 +98,14 @@ async fn refuse_leftover_login(settings: &Settings, db: &Database) -> Result<(),
     let named = settings.admin.leftover_login.join(", ");
     let problem = if db.begin().await?.has_admin().await? {
         format!(
-            "{named} in .env: the shared admin login is gone and is no longer read; delete these lines"
+            "{named} in the server's environment (/etc/renar/renar.env): the shared admin login is \
+             gone and is no longer read; delete these lines"
         )
     } else {
         format!(
-            "{named} in .env: the shared admin login is gone. First give your own account the \
-             admin role (uv run admin-grant <username> admin), then delete these lines and start \
-             the server again"
+            "{named} in the server's environment (/etc/renar/renar.env): the shared admin login is \
+             gone. First give your own account the admin role (sudo renar admin-grant <username> \
+             admin), then delete these lines and start the server again"
         )
     };
     Err(StartError::LeftoverLogin(problem))

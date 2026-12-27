@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:32.453658
-+ Revised: 	2026/12/25 17:13:15.623006
++ Revised: 	2026/12/27 23:59:23.628457
 */
 
 //! Who follows whom, and who blocked whom.
@@ -99,6 +99,16 @@ impl Work {
         let find = "SELECT EXISTS (SELECT FROM users WHERE id = $1::bigint::integer)";
         let find = sqlx::query_scalar(find).bind(id);
         Ok(find.fetch_one(&mut *self.0).await?)
+    }
+
+    /// Whether an account is suspended; none when there is none.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn is_suspended(&mut self, id: i32) -> Result<Option<bool>> {
+        let find = sqlx::query_scalar("SELECT banned FROM users WHERE id = $1").bind(id);
+        Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
     /// Blocks an account and ends any follow between the two. False when it was blocked already.

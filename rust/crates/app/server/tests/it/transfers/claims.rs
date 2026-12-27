@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.239567
-+ Revised: 	2026/12/26 19:38:57.396372
++ Revised: 	2026/12/27 23:59:21.403092
 */
 
 //! One import at a time for each account, and what is refused before a file is read.
@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 
 use super::exports::folder;
+use super::tv_time::{films, table, tv_time};
 use super::{
     FULL, LONGEST_IMPORT, PLAIN, SUSPENDED, ask, ended, import, read, renar, send, server, upload,
 };
@@ -190,4 +191,66 @@ async fn an_import_leaves_nothing_on_the_disk_and_its_outcome_in_the_database() 
     let job = "SELECT kind || ' ' || finished || ' ' || coalesce(error, '-') FROM import_jobs";
     assert_eq!(schema.lines(job).await, ["renar true -"]);
     schema.remove().await;
+}
+
+/// Bans whoever writes a row into the table, as somebody in the panel may at that moment.
+fn banned_by_a_row_of(table: &str) -> String {
+    format!(
+        "CREATE FUNCTION ban_now() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+            UPDATE users SET banned = true WHERE id = NEW.user_id; RETURN NULL; END; $$;
+        CREATE TRIGGER ban_now AFTER INSERT ON {table} FOR EACH ROW EXECUTE FUNCTION ban_now();"
+    )
+}
+
+/// Of each kind, with the table that its import writes to before anything that others read.
+fn exports_with_something_public() -> [(&'static str, Vec<u8>); 2] {
+    let film = |more: Value| {
+        let mut film = json!({"source": "films", "ref": null, "title": "Heat"});
+        let fields = more.as_object().expect("fields").clone();
+        film.as_object_mut().expect("a film").extend(fields);
+        film
+    };
+    let own = renar(&json!({
+        "lists": [{"name": "Best", "items": []}, {"name": "Worst", "items": []}],
+        "comments": [film(json!({"id": 1, "text": "Grand"}))],
+        "social": {"following": ["seed_fresh"]},
+    }));
+    let theirs = tv_time(&[
+        films(&["Heat,watch,,,2020-01-01 10:00:00,a", "Ran,watch,,,,b"]),
+        table(
+            "comments-prod-comments",
+            &[
+                "uuid,parent_uuid,type,movie_name,text,created_at",
+                "a,,comment,Heat,on a film,",
+            ],
+        ),
+    ]);
+    [("lists", own), ("media_items", theirs)]
+}
+
+/// What an import would still write is for others to read.
+#[tokio::test]
+async fn an_import_stops_when_its_account_is_banned() {
+    for (table, file) in exports_with_something_public() {
+        let first = format!(
+            "DELETE FROM comments; DELETE FROM follows; {}",
+            banned_by_a_row_of(table)
+        );
+        let server = server(&first).await;
+        let rows = format!("SELECT count(*)::text FROM {table} WHERE user_id = {PLAIN}");
+        let before: usize = server.schema.lines(&rows).await[0]
+            .parse()
+            .expect("a number");
+        assert_eq!(send(&server, PLAIN, &file).await.0, 202);
+        server.settled().await;
+        let job = "SELECT finished || ' ' || error FROM import_jobs";
+        let told = ["true This account has been banned."];
+        assert_eq!(server.schema.lines(job).await, told, "{table}");
+        let after = [(before + 1).to_string()];
+        assert_eq!(server.schema.lines(&rows).await, after, "{table}");
+        let public =
+            "SELECT (SELECT count(*) FROM comments) || ' ' || (SELECT count(*) FROM follows)";
+        assert_eq!(server.schema.lines(public).await, ["0 0"], "{table}");
+        server.stop().await.remove().await;
+    }
 }

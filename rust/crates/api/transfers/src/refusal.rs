@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.092346
-+ Revised: 	2026/12/25 19:45:12.251028
++ Revised: 	2026/12/27 23:59:18.891183
 */
 
 //! Why a file isn't imported.
@@ -28,6 +28,8 @@ pub enum Refusal {
     OldForm,
     /// The account was deleted meanwhile.
     AccountGone,
+    /// The account was banned meanwhile.
+    AccountBanned,
     /// The server is stopping.
     Stopping,
     /// Something of the server's own failed.
@@ -46,8 +48,15 @@ impl Refusal {
                 Some("This export is from an older version of Renar and can't be imported")
             }
             Self::AccountGone => Some("This account no longer exists."),
+            Self::AccountBanned => Some("This account has been banned."),
             Self::Stopping | Self::Own(_) => None,
         }
+    }
+
+    /// Whether nothing more of a file can be imported, whatever else is in it.
+    #[must_use]
+    pub const fn is_of_the_account(&self) -> bool {
+        matches!(self, Self::AccountGone | Self::AccountBanned)
     }
 
     /// What the status of an import that ended with it says.

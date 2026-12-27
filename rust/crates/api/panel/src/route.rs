@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.521649
-+ Revised: 	2026/12/25 19:30:17.077167
++ Revised: 	2026/12/27 23:59:17.803283
 */
 
 //! How a request reaches a route of the panel: through the check of its role and its session.
@@ -20,7 +20,7 @@ use renar_api_shared::{ApiError, App, Asked, Call, Fields, Route, see_other};
 use renar_platform_database::Work;
 use renar_platform_database::panel::PanelRole;
 
-use crate::acting::Acting;
+use crate::acting::{Acting, Actor};
 use crate::pages::{admins_only, session_expired};
 use crate::roles::{acts_on_role_holder, may_open};
 use crate::session::{Admin, full_session, require_configured};
@@ -78,7 +78,10 @@ impl Visit {
     pub fn acting<'a>(&'a self, admin: &'a Admin) -> Acting<'a> {
         Acting {
             app: &self.app,
-            who: &admin.username,
+            who: Actor {
+                id: Some(admin.user_id),
+                name: &admin.username,
+            },
         }
     }
 
@@ -132,20 +135,20 @@ async fn check_role(
     (method, route): (&Method, &str),
 ) -> Result<(), Stop> {
     if refused_by_role(work, admin, (&visit.call, method, route)).await? {
-        let (name, role, path) = (&admin.username, admin.role.name(), &visit.asked.path);
-        tracing::warn!("admin {name} ({role}) refused: {method} {path}");
+        let (id, role, path) = (admin.user_id, admin.role.name(), &visit.asked.path);
+        tracing::warn!("admin {id} ({role}) refused: {method} {path}");
         return Err(admins_only(visit.root()).map_or_else(|stop| stop, Stop::from));
     }
     Ok(())
 }
 
-/// The name of whoever calls a route that scripts may call too: with the panel's API token, or
+/// What the log calls whoever calls a route that scripts may call too: with the panel's API token, or
 /// signed in as anywhere else. A token that is wrong is refused, whoever is signed in.
 async fn known(visit: &Visit, (method, route): (&Method, &str)) -> Result<String, Stop> {
     let (app, asked) = (&visit.app, &visit.asked);
     if asked.header(AUTHORIZATION).unwrap_or_default().is_empty() {
         let admin = admitted(visit, (method, route)).await?;
-        return Ok(admin.username);
+        return Ok(admin.user_id.to_string());
     }
     let mut work = app.database.begin().await?;
     if let Some(admin) = full_session(app, &mut work, asked).await? {

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.917431
-+ Revised: 	2026/12/27 21:29:36.848274
++ Revised: 	2026/12/27 23:59:15.767272
 */
 
 //! Making an account.
@@ -15,7 +15,7 @@ use renar_model_auth::{email_key, normalize_email, username_key};
 use renar_platform_database::{IDENTITY_INDEXES, Invite, NewAccount, SiteSettings, Work};
 use serde::Serialize;
 
-use crate::confirming::{Purpose, mail_code};
+use crate::confirming::{Code, Purpose, mail_code};
 use crate::credentials::{hashed, new_password};
 use crate::human;
 use crate::me::account_as_stored;
@@ -99,8 +99,14 @@ async fn may_sign_up(call: &Call, site: &SiteSettings, form: &Form) -> Result<()
     Ok(())
 }
 
-/// The invite to use, which stays locked until the account is made.
-async fn invite(work: &mut Work, code: Option<&str>) -> Result<Invite, ApiError> {
+/// The invite to use, which stays locked until the transaction ends. None when nobody needs one.
+async fn invite(
+    work: &mut Work,
+    (site, code): (&SiteSettings, Option<&str>),
+) -> Result<Option<Invite>, ApiError> {
+    if !site.invite_only {
+        return Ok(None);
+    }
     let refused = |reason| refused(StatusCode::BAD_REQUEST, reason);
     let code = code.filter(|code| !code.is_empty());
     let code = code.ok_or_else(|| refused("An invite code is required to register"))?;
@@ -114,7 +120,7 @@ async fn invite(work: &mut Work, code: Option<&str>) -> Result<Invite, ApiError>
     if invite.max_uses.is_some_and(|most| invite.uses >= most) {
         return Err(refused("Invite code has been fully used"));
     }
-    Ok(invite)
+    Ok(Some(invite))
 }
 
 /// `POST /auth/register`: makes an account and mails the code that confirms its address.
@@ -123,13 +129,18 @@ pub async fn register(mut call: Call) -> Answer {
     let app = &call.app;
     let site = app.site();
     may_sign_up(&call, &site, &form).await?;
+    let (who, code) = (Identity::of(&form), form.invite_code.as_deref());
     let mut work = app.database.begin().await?;
-    let invite = if site.invite_only {
-        Some(invite(&mut work, form.invite_code.as_deref()).await?)
-    } else {
-        None
-    };
-    let id = add(app, &mut work, &form).await?;
+    invite(&mut work, (&site, code)).await?;
+    who.require_free(app, &mut work).await?;
+    drop(work);
+    // Making it takes long: nobody else who signs up with the invite waits for it. So all of that is
+    // looked at again.
+    let hash = hashed(app, form.password.clone()).await?;
+    let mut work = app.database.begin().await?;
+    let invite = invite(&mut work, (&site, code)).await?;
+    who.require_free(app, &mut work).await?;
+    let id = add(app, &mut work, (&form, &who, &hash)).await?;
     if let Some(invite) = &invite {
         work.use_invite(invite.id, Utc::now()).await?;
     }
@@ -137,25 +148,50 @@ pub async fn register(mut call: Call) -> Answer {
     let invite = invite.map(|invite| invite.id);
     tracing::info!("account {id} was made, with invite {invite:?}");
     if site.email_confirmation_enabled {
-        let email = normalize_email(&form.email);
+        let code = Code::new(app).await?;
         let work = app.database.begin().await?;
-        mail_code(app, work, (id, email), Purpose::Register).await?;
+        mail_code(app, work, (id, who.email), (Purpose::Register, code)).await?;
     }
     json(StatusCode::CREATED, &account_as_stored(app, id).await?)
 }
 
-async fn add(app: &App, work: &mut Work, form: &Form) -> Result<i32, ApiError> {
-    let email = normalize_email(&form.email);
-    let (key, address_key) = (username_key(&form.username), email_key(&email));
-    if work.email_is_taken(&address_key).await? || name_is_held(app, work, &key).await? {
-        return Err(taken());
+/// What no two accounts share.
+struct Identity {
+    username_key: String,
+    email: String,
+    email_key: String,
+}
+
+impl Identity {
+    fn of(form: &Form) -> Self {
+        let email = normalize_email(&form.email);
+        Self {
+            username_key: username_key(&form.username),
+            email_key: email_key(&email),
+            email,
+        }
     }
+
+    async fn require_free(&self, app: &App, work: &mut Work) -> Result<(), ApiError> {
+        let name = (self.username_key.as_str(), None);
+        if work.email_is_taken(&self.email_key).await? || name_is_held(app, work, name).await? {
+            return Err(taken());
+        }
+        Ok(())
+    }
+}
+
+async fn add(
+    app: &App,
+    work: &mut Work,
+    (form, who, password_hash): (&Form, &Identity, &str),
+) -> Result<i32, ApiError> {
     let new = NewAccount {
         username: &form.username,
-        username_key: &key,
-        email: &email,
-        email_key: &address_key,
-        password_hash: &hashed(app, form.password.clone()).await?,
+        username_key: &who.username_key,
+        email: &who.email,
+        email_key: &who.email_key,
+        password_hash,
         is_waved_through: !app.site().email_confirmation_enabled,
         terms_accepted_at: Some(Utc::now()),
     };

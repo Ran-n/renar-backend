@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/27 18:48:41.346109
++ Revised: 	2026/12/27 23:59:14.584688
 -->
 
 # TODO
@@ -501,10 +501,10 @@ app installs new versions itself after checking them.
 
 **[Pending manual review]** · Area: Deploy
 
-The repo side is done: `scripts/deploy/certbot-renar.service` and `tests/test_deploy_units.py`. Before step 2,
-`diff -u` it against prod's `/etc/systemd/system/certbot-renar.service`: only the `--deploy-hook` and
-`ExecStartPost=` lines may differ (the certbot path and directories were written from the docs; keep prod's if they
-differ, and fix the repo copy to match). Step 2 and the prod checks wait for the owner's yes.
+The repo side is done: `scripts/deploy/certbot-renar.service` and `tests/test_deploy_units.py`. Since 0.35.0 the repo's
+unit is for a server with the Rust server alone, so step 2 as written no longer holds: prod still renews in the Python
+server's folder and has a unit of its own. Installing the repo's needs certbot's folder moved first (`docs/rust-server.md`,
+"What is left"), which waits for the owner's yes.
 
 **Why:** on prod `certbot-renar.service` has ended in failure every night since at least 2026-11-10. The renewal
 itself works ("not yet due"), but its last step, `ExecStartPost=/bin/systemctl restart renar-backend`, runs as

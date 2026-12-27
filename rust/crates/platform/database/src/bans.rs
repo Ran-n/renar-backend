@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.288142
-+ Revised: 	2026/12/27 21:29:40.581420
++ Revised: 	2026/12/27 23:59:22.909281
 */
 
 //! Bans, stored so a restart forgets none.
@@ -10,7 +10,7 @@
 //! holds for its whole network (`network_of`). Offences are counted, so they are stored by network.
 
 use chrono::{DateTime, TimeDelta, Utc};
-use renar_model_guard::{Limits, network_of};
+use renar_model_guard::{Limits, canonical, network_of};
 
 use crate::{Database, Result, Work};
 
@@ -19,11 +19,11 @@ const REASON_CHARS: usize = 255;
 /// The longest temporary ban, in minutes.
 const LONGEST_BAN: i64 = 24 * 60;
 
-/// The addresses banned for good that may be of the network `$1`: that one, and every IPv6 one when it
-/// is one, which only a colon tells.
-const BANNED: &str = "SELECT ip FROM banned_ips WHERE ip = $1 OR ($1 LIKE '%:%' AND ip LIKE '%:%')";
+/// The addresses banned for good that may be of the network `$1`: that one, and every IPv6 one, which
+/// only a colon tells. Older versions stored an IPv4 one as an IPv6 one if it was given so.
+const BANNED: &str = "SELECT ip FROM banned_ips WHERE ip = $1 OR ip LIKE '%:%'";
 /// The same of those with offences. Older versions counted them by address.
-const STRUCK: &str = "SELECT ip FROM strikes WHERE ip = $1 OR ($1 LIKE '%:%' AND ip LIKE '%:%')";
+const STRUCK: &str = "SELECT ip FROM strikes WHERE ip = $1 OR ip LIKE '%:%'";
 
 /// What an offence led to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,7 +113,7 @@ impl Database {
         let ban = "INSERT INTO banned_ips (ip, reason, created_at) VALUES ($1, $2, $3)
             ON CONFLICT (ip) DO NOTHING";
         let ban = sqlx::query(ban)
-            .bind(ip)
+            .bind(canonical(ip))
             .bind(storable(reason))
             .bind(Utc::now());
         ban.execute(&self.pool).await?;

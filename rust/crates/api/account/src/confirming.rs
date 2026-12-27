@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.188444
-+ Revised: 	2026/12/25 21:08:13.931101
++ Revised: 	2026/12/27 23:59:15.447749
 */
 
 //! Codes sent by e-mail, which prove that an address is the account owner's.
@@ -59,6 +59,50 @@ impl Purpose {
     }
 }
 
+/// A code to be mailed, with the hash that is stored of it. Making that takes long, so it is made
+/// before a transaction begins: no connection waits for it, and no row that others need.
+pub struct Code {
+    digits: String,
+    hash: String,
+}
+
+impl Code {
+    /// Makes one.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be hashed, which is a bug.
+    pub async fn new(app: &App) -> Result<Self, ApiError> {
+        let digits = format!("{:06}", rand::rng().random_range(0..1_000_000));
+        let hash = hashed(app, digits.clone()).await?;
+        Ok(Self { digits, hash })
+    }
+
+    /// Makes one for an account, unless it had as many as it may: [`claim_send_slot`] refuses it then.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be hashed, which is a bug.
+    pub async fn for_account(app: &App, user_id: i32) -> Result<Option<Self>, ApiError> {
+        if budget::is_spent(app, user_id) {
+            return Ok(None);
+        }
+        Self::new(app).await.map(Some)
+    }
+
+    /// This one, or a new one after all: what the account looked like before it was held has changed.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be hashed, which is a bug.
+    pub async fn or_new(made: Option<Self>, app: &App) -> Result<Self, ApiError> {
+        match made {
+            Some(code) => Ok(code),
+            None => Self::new(app).await,
+        }
+    }
+}
+
 /// Stores a new code in place of the older ones for the same purpose, ends the transaction, and
 /// mails the code once the request is answered: a slow mail service holds nobody up.
 ///
@@ -69,20 +113,19 @@ pub async fn mail_code(
     app: &App,
     mut work: Work,
     (user_id, to): (i32, String),
-    purpose: Purpose,
+    (purpose, code): (Purpose, Code),
 ) -> Result<(), ApiError> {
-    let code = format!("{:06}", rand::rng().random_range(0..1_000_000));
     let good_for = TimeDelta::minutes(app.site().confirmation_code_ttl_minutes.into());
     work.void_codes(user_id, &[purpose.name()]).await?;
     let new = NewCode {
         user_id,
-        code_hash: &hashed(app, code.clone()).await?,
+        code_hash: &code.hash,
         purpose: purpose.name(),
         expires_at: Utc::now() + good_for,
     };
     work.add_code(&new).await?;
     work.commit().await?;
-    let letter = letters::letter(&app.site(), (to, &code), purpose);
+    let letter = letters::letter(&app.site(), (to, &code.digits), purpose);
     let sender = app.clone();
     app.later(async move {
         if sender.mailer.send(letter).await == MailStatus::NotConfigured {

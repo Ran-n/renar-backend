@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.218594
-+ Revised: 	2026/12/25 17:09:55.218594
++ Revised: 	2026/12/27 23:59:22.976966
 */
 
 //! Writing what an owner changed about an entry.
@@ -162,23 +162,6 @@ impl Work {
             WHERE id = $1 AND rating IS NOT NULL";
         let clear = sqlx::query(clear).bind(entry).bind(Utc::now());
         clear.execute(&mut *self.0).await?;
-        Ok(())
-    }
-
-    /// Moves an event to another moment, its source left as it was.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn move_event(
-        &mut self,
-        event: i32,
-        (at, utc_offset): (DateTime<Utc>, Option<i32>),
-    ) -> Result<()> {
-        let moved = "UPDATE watch_events SET watched_at = $2, utc_offset_minutes = $3
-            WHERE id = $1";
-        let moved = sqlx::query(moved).bind(event).bind(at).bind(utc_offset);
-        moved.execute(&mut *self.0).await?;
         Ok(())
     }
 

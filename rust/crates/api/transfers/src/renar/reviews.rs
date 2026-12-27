@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.066093
-+ Revised: 	2026/12/25 19:45:12.704662
++ Revised: 	2026/12/27 23:59:19.288209
 */
 
 //! The reviews, for an account that may write any. One it has of the same title stays.
@@ -44,7 +44,6 @@ async fn import_row(
         return Ok(());
     };
     let mut work = import.begin().await?;
-    import.require_account(&mut work).await?;
     let title = title.title(&mut work).await?.id;
     let is_new = work.restore_review((import.user, title), &review).await?;
     work.commit().await?;

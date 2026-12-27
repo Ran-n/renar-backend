@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.756192
-+ Revised: 	2026/12/26 03:16:37.362599
++ Revised: 	2026/12/27 23:59:19.543833
 */
 
 //! The films of an export.
@@ -81,23 +81,29 @@ impl Import<'_> {
         true
     }
 
-    /// Gives a film that was watched its first watch, unless it has one.
-    async fn date_film(&self, entry: i32, film: &Film) -> Result<(), Refusal> {
+    /// Gives a film that was watched its first watch, unless it has one. A planned film that was
+    /// only graded has none: what holds its grade becomes the watch, with the export's date.
+    async fn date_film(&self, outcome: Outcome, film: &Film) -> Result<(), Refusal> {
+        let entry = outcome.entry;
         let mut work = self.begin().await?;
         if work.lock_entry(entry).await?.is_none() {
             return Ok(());
         }
+        let (at, origin) = dated(film.at);
+        let moment = Moment {
+            at,
+            utc_offset: None,
+            origin,
+            place: WatchPlace::default(),
+        };
         if work.latest_event((entry, Scope::Whole)).await?.is_none() {
-            let (at, origin) = dated(film.at);
-            let moment = Moment {
-                at,
-                utc_offset: None,
-                origin,
-                place: WatchPlace::default(),
-            };
             work.add_first_watch(entry, &moment).await?;
-            work.refresh_last_watched(entry).await?;
+        } else if outcome.is_changed {
+            work.watch_what_was_graded(entry, &moment).await?;
+        } else {
+            return Ok(());
         }
+        work.refresh_last_watched(entry).await?;
         Ok(work.commit().await?)
     }
 
@@ -113,7 +119,10 @@ impl Import<'_> {
         }
     }
 
-    async fn put_film(&mut self, (name, film, found): (&str, &Film, Option<Match>)) {
+    async fn put_film(
+        &mut self,
+        (name, film, found): (&str, &Film, Option<Match>),
+    ) -> Result<(), Refusal> {
         if found.is_none() {
             self.summary.unmatched.push(name.to_owned());
         }
@@ -122,17 +131,18 @@ impl Import<'_> {
             Ok(None) => {
                 tracing::warn!("the entry of a film went away during its import");
                 self.summary.errors += 1;
-                return;
+                return Ok(());
             }
-            Err(refusal) => return self.fail("storing a film", &refusal),
+            Err(refusal) => return self.fail("storing a film", refusal),
         };
         self.films.insert(title_key(name), outcome.entry);
         self.count_film(outcome);
         if film.is_watched
-            && let Err(refusal) = self.date_film(outcome.entry, film).await
+            && let Err(refusal) = self.date_film(outcome, film).await
         {
-            self.fail("dating the watch of a film", &refusal);
+            self.fail("dating the watch of a film", refusal)?;
         }
+        Ok(())
     }
 }
 
@@ -154,7 +164,7 @@ pub async fn import(import: &mut Import<'_>, films: &Films) -> Result<(), Refusa
     while let Some(film) = found.next().await {
         done += 1;
         import.reporter.done(done);
-        import.put_film(film).await;
+        import.put_film(film).await?;
     }
     Ok(())
 }

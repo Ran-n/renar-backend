@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.410712
-+ Revised: 	2026/12/25 16:38:32.864391
++ Revised: 	2026/12/27 23:59:18.618284
 */
 
 //! Writing down what the film catalogue says of a title, and who is in it.
+
+use std::time::Instant;
 
 use renar_api_shared::App;
 use renar_model_titles::fields::objects;
@@ -13,6 +15,7 @@ use renar_outside_tmdb::Payload;
 use renar_platform_database::{CacheSlot, Failure, NO_SEASON, Role, Title, Work};
 
 use crate::stored::{Fetch, Wanted, without_credits};
+use crate::waiting::in_time;
 
 const DIRECTOR: &str = "Director";
 
@@ -95,4 +98,19 @@ pub async fn current_details(app: &App, (kind, number): (Kind, i32)) -> Option<P
         tracing::warn!("the details of {} {number} wait: {error}", kind.name());
     })
     .ok()
+}
+
+/// The same for a request that waits until a moment at most ([`crate::patience_ends`]).
+pub async fn details_in_time(
+    app: &App,
+    (kind, number): (Kind, i32),
+    until: Instant,
+) -> Option<Payload> {
+    let asker = app.clone();
+    let question = async move { current_details(&asker, (kind, number)).await };
+    let told = in_time(app, until, question).await;
+    if told.is_none() {
+        tracing::warn!("the details of {} {number} take too long", kind.name());
+    }
+    told.flatten()
 }

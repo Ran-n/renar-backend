@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 17:00:52.072938
-+ Revised: 	2026/12/27 18:04:54.552824
++ Revised: 	2026/12/27 23:59:23.840164
 */
 
 //! The titles in the picture of a year's badge, through everything that moves or deletes them.
@@ -62,6 +62,44 @@ async fn a_picture_made_again_follows_what_was_watched_since() {
     work.picture_year(1, 2020).await.expect("it is made");
     work.commit().await.expect("it is kept");
     assert_eq!(pictured(&schema).await, ["1 1 2", "1 2 1", "2 1 1"]);
+    done((schema, database)).await;
+}
+
+/// The day of a grade isn't the day of a watch.
+#[tokio::test]
+async fn a_planned_film_with_a_grade_was_never_watched() {
+    let (schema, database) = made().await;
+    schema.run(WATCHED).await;
+    let graded = "INSERT INTO titles (id, media_type, title, poster_url, created_at, updated_at)
+        VALUES (3, 'film', 'The Amber Tide', 'c.jpg', now(), now());
+        INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite,
+            created_at, updated_at)
+        VALUES (13, 1, 3, 'want_to_watch', 0, false, now(), now());
+        INSERT INTO watch_events (media_item_id, watched_at, is_initial, rating)
+        VALUES (13, '2019-05-01Z', true, 80);";
+    schema.run(graded).await;
+    let midnight = "2020-01-01T00:00:00Z".parse().expect("a moment");
+    for (status, titles) in [("want_to_watch", vec![]), ("completed", vec![(2019, 3)])] {
+        let now = format!("UPDATE media_items SET status = '{status}' WHERE id = 13");
+        schema.run(&now).await;
+        schema
+            .run(
+                "DELETE FROM user_badges WHERE tier = 2019;
+                INSERT INTO user_badges (id, user_id, badge_code, tier, earned_at)
+                VALUES (9, 1, 'year', 2019, now())",
+            )
+            .await;
+        let mut work = database.begin().await.expect("a transaction");
+        let pictured = work.year_titles(1, &[2019]).await.expect("them");
+        assert_eq!(pictured, titles, "{status}");
+        let has_watched = work.watched_before(1, (midnight, 0)).await;
+        assert_eq!(
+            has_watched.expect("an answer"),
+            !titles.is_empty(),
+            "{status}"
+        );
+        drop(work);
+    }
     done((schema, database)).await;
 }
 

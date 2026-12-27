@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.901873
-+ Revised: 	2026/12/27 21:29:41.411379
++ Revised: 	2026/12/27 23:59:23.690278
 */
 
 use chrono::{TimeDelta, Utc};
@@ -145,5 +145,29 @@ async fn the_addresses_of_one_network_are_one() {
     assert_eq!((lifted.bans, lifted.strikes), (2, 2));
     assert_eq!(schema.lines(banned).await, ["2001:db8:1:3::7"]);
     assert_eq!(schema.lines(struck).await, networks[1..]);
+    done((schema, database)).await;
+}
+
+/// Older versions stored an IPv4 address as a proxy may write it, in either of its forms.
+#[tokio::test]
+async fn an_address_written_as_ipv6_is_the_same_address() {
+    let (schema, database) = made().await;
+    let banned = "SELECT ip FROM banned_ips ORDER BY id";
+    let old = "INSERT INTO banned_ips (ip, reason, created_at)
+            VALUES ('::ffff:203.0.113.7', 'old', now()), ('::ffff:cb00:7107', 'old', now()),
+                ('203.0.113.8', 'another', now());
+        INSERT INTO strikes (ip, count, reason, last_offense_at)
+            VALUES ('::ffff:203.0.113.7', 4, 'old', now());";
+    schema.run(old).await;
+    database.ban_ip(IP, "new").await.expect("a ban");
+    assert_eq!(schema.lines(banned).await.len(), 3, "it is banned already");
+    let lifted = database.lift_bans(IP).await.expect("they are lifted");
+    assert_eq!((lifted.bans, lifted.strikes), (2, 1));
+    assert_eq!(schema.lines(banned).await, ["203.0.113.8"]);
+    let mapped = "::ffff:203.0.113.7";
+    database.ban_ip(mapped, "new").await.expect("a ban");
+    assert_eq!(schema.lines(banned).await, ["203.0.113.8", IP]);
+    let lifted = database.lift_bans(mapped).await.expect("it is lifted");
+    assert_eq!(lifted.bans, 1);
     done((schema, database)).await;
 }

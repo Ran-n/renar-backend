@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:59.220235
-+ Revised: 	2026/12/25 20:57:15.431761
++ Revised: 	2026/12/27 23:59:17.968533
 */
 
 //! The panel's sign-in, first step: name and password.
@@ -98,8 +98,8 @@ async fn submit(mut visit: Visit) -> Shown {
     } else {
         PanelStage::Enrol
     };
-    let name = &holder.username;
-    tracing::info!("admin {name} passed the password step from {ip}, next: {stage:?}");
+    let id = holder.user_id;
+    tracing::info!("admin {id} passed the password step from {ip}, next: {stage:?}");
     let response = renar_api_shared::see_other(&after(stage, (next, root)));
     let session = (&holder, Opening::at(stage));
     Ok(opened(&visit.app, (&visit.asked, response), session))

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.994872
-+ Revised: 	2026/12/25 20:06:21.194995
++ Revised: 	2026/12/27 23:59:21.678253
 */
 
 //! What an operator does on the server's own machine: `renar-server site-task title_gc off`. Each
@@ -29,7 +29,7 @@ mod testers;
 
 use std::pin::Pin;
 
-use renar_api_panel::{Acting, BREACHES, Stop};
+use renar_api_panel::{Acting, Actor, BREACHES, Stop};
 use renar_api_shared::{ApiError, App, Problem, load_site_settings};
 use renar_platform_database::panel::Reason;
 use renar_platform_database::{Account, Failure};
@@ -39,7 +39,10 @@ use arguments::{Given, Options, needed, number};
 pub use console::Console;
 
 /// Whom a command names as the one who acts, in the log and in the decisions it takes.
-const SHELL: &str = "shell";
+const SHELL: Actor<'_> = Actor {
+    id: None,
+    name: "shell",
+};
 
 /// Why a command did nothing, or not all of it.
 #[derive(Debug, Clone, PartialEq, Eq)]

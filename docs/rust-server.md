@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 21:29:36.435427
++ Revised: 	2026/12/27 23:59:14.906796
 -->
 
 # The Rust server
@@ -103,7 +103,8 @@ settings, are in the folder it is started from.
 
 **HTTPS:** when that folder has `certs/certbot-config/live/api.renar.app/fullchain.pem` and `privkey.pem`, it speaks
 HTTPS only, TLS 1.2 or newer, on the same port; with neither, plain HTTP. With only one of them, or files that don't make a
-certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as `certbot-renar.service` does.
+certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as
+`scripts/deploy/certbot-renar.service` does, only when there is a new one.
 
 **Connections:** at most 2,000 are open at once (`SERVER_MAX_CONNECTIONS`), and 200 from one address (an IPv6 one counts by its first 64 bits);
 Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
@@ -121,7 +122,8 @@ and 10 minutes after a failure. It isn't a periodic task: it changes nothing in 
 
 **Late seasons:** whoever finishes a series waits 3 seconds for the seasons that aren't known; the rest is in the table
 `late_seasons`, and `renar_api_library::keep_late_seasons` fetches and marks it: at the start, when something new is there,
-and every minute, each series again every 10 minutes for a day. It can't be turned off either.
+and every minute, each series again every 10 minutes for a day. A new status or count from its owner ends it, and so does a
+mark taken off an episode. It can't be turned off either.
 
 **Log files:** both logs have a file a day and are kept for 30 days, by the date in the name. Older ones go at the
 start and once a day, also when nothing is written. The values of `token`, `username`, `email`, `q` and `search` in an
@@ -368,9 +370,17 @@ On purpose, and only where no client can depend on it:
 - Signing in, the panel and the commands read an address as the sign-up does. The Python server only makes it small there.
 - Changing one's address to one that is taken uses up one of the three codes in five minutes, so the fourth is a 429.
 - Finishing a series answers after 3 seconds at most, with the episodes known by then. The others are marked afterwards, and
-  the live event `library_changed` says so. The Python server answers when it has all.
-- A planned film that was graded and is then watched has its watch at that moment. In the Python server it stays at the
-  moment of the grade.
+  the live event `library_changed` says so. The Python server answers when it has all. The other answers that need a
+  catalogue's episodes or details of a title that was picked (adding one, marking an episode, `/upcoming/history`)
+  wait as long at most, and the rest is fetched after them.
+- A film that was graded before it was watched has its watch when its owner says so, or on the day in an import of
+  TV Time's. In the Python server it stays at the moment of the grade.
+- A name that somebody gives up by changing it is kept from others as long as a deleted account's
+  ([why](design-decisions.md#a-name-given-up-by-renaming-is-kept-for-who-had-it-decided-2026-12-27)). In the Python server
+  it is free at once.
+- A name with a letter that counts as `@` (`＠`, `﹫`) is refused like one with `@`.
+- An import stops when its account is banned, and says so. The Python server's goes on to its end.
+- The log names whoever acts in the panel by the number of their account.
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
 - **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
   app then shows no calendar.
@@ -417,7 +427,7 @@ A piece two areas need goes in a shared crate. These are there:
 | The title a request names, by number or by name | `renar_api_titles::NamedTitle` (`title_query.py`); `hold_title` before something points at it |
 | An entry in an answer | `Work::entry` or its own query, `Work::sheets`, then `EntryOut::of`; `for_others` when the reader isn't its owner |
 | An edition in an answer | `EditionOut` |
-| Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links` |
+| Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_series` (its details first when nobody knows how many seasons it has), `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links`; for a request, `details_in_time` and `sync_for_an_answer` with one `patience_ends` |
 | Making or joining titles | `Work::find_or_create_title`, `fill_title`, `merge_titles`; for a row of a file `title_for`, which never joins two |
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
@@ -505,7 +515,8 @@ What to know when changing it, and what other areas call:
   on markup the server made itself.
 - `uv run python rust/scripts/crate_licences.py` writes `api/panel/data/crates.json`, the list "About" shows. Run it
   when `Cargo.lock` changes: a test compares them.
-- What an admin does is a method of `renar_api_panel::Acting`, which knows the server and a name, and no request:
+- What an admin does is a method of `renar_api_panel::Acting`, which knows the server and who acts (`Actor`: the account's
+  number for the log, its name for the decisions people read), and no request:
   `ban`, `delete_account`, `edit_account`, `set_password`, `grant_premium`, `judge_verified`, `add_invite`,
   `change_invite`, `change_settings`, `switch_perk`, `resend`, `tell_everyone` and so on. `Judge` decides on comments,
   reviews and reports. The [commands](#commands) call these with `shell` as the name. `grant_role`, `revoke_role`,
@@ -578,6 +589,12 @@ user guide says beside it, copy the settings, `admin.key` and `media/`, stop `re
 same database, which is taken over at alembic's newest revision. **From 0.35.0 on there is no way back to the Python server
 on that database:** the update makes this server's first own changes, alembic doesn't know them, and the Python server
 doesn't start. Only a dump from before the update brings it back. Prod speaks HTTPS
-itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0`, `certs/`
-is in `/var/lib/renar`, and `certbot-renar.service` has those places and that service name.
+itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0` and `certs/` is in `/var/lib/renar`.
+
+**The certificate on prod is still renewed in the Python server's folder.** Its `certbot-renar.service` runs the certbot of
+that project there, and after a renewal copies the certificate to `/var/lib/renar/certs` and restarts `renar-server`. The
+one in `scripts/deploy/` is for a server without that folder: it needs `certbot` with its DNS plugin from the system's
+packages, and certbot's folder in `/var/lib/renar/certs/certbot-config`, owned by `renar`. To change over, move that folder
+and the file with the DNS token, mend the paths in `renewal/api.renar.app.conf`, try `certbot renew --dry-run` as `renar` with
+the unit's folders, and only then install the unit and delete the old project.
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:33.347294
-+ Revised: 	2026/12/25 17:55:21.851521
++ Revised: 	2026/12/27 23:59:21.269790
 */
 
 //! `/svc` where the contract's cases don't look: near-misses of the secret, the bans guessing
@@ -83,8 +83,23 @@ async fn without_a_configured_secret_nothing_opens_it() {
 }
 
 #[tokio::test]
+async fn a_burst_of_guesses_is_one_offence() {
+    let server = server(SECRET, "[]").await;
+    let guess = || call(&server, ("GET /svc/bans", Some("wrong")), "");
+    let guesses = futures_util::future::join_all((0..20).map(|_| guess())).await;
+    assert!(guesses.iter().all(|refused| refused.status == 404));
+    let schema = server.stop().await;
+    let struck = "SELECT ip || '|' || count FROM strikes";
+    assert_eq!(lines(&schema, struck).await, ["127.0.0.1|1"]);
+    schema.remove().await;
+}
+
+#[tokio::test]
 async fn guessing_ends_in_a_ban_for_good() {
     let server = server(SECRET, "[]").await;
+    let before = "INSERT INTO strikes (ip, count, reason, last_offense_at)
+        VALUES ('127.0.0.1', 4, 'the bans before', now())";
+    server.schema.run(before).await;
     for _ in 0..10 {
         let refused = call(&server, ("GET /svc/bans", Some("wrong")), "").await;
         assert_eq!(refused.status, 404);

@@ -1,17 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:56.689843
-+ Revised: 	2026/12/26 01:26:05.364120
++ Revised: 	2026/12/27 23:59:17.684798
 */
 
 //! How a paired phone signs in, in JSON: it is paired with a code, asks for a challenge, and gets
 //! a session for its signature.
 //!
-//! Whatever is wrong gets one same answer and is an offence of the address. The challenge is the
-//! exception: every number gets one, so nobody learns which phones there are, but only a real
-//! phone's is ever held.
+//! Whatever is wrong gets one same answer and is an offence of the address, but for a challenge
+//! that is no longer good and was signed by the phone's own key: nobody else can do that. Every
+//! number gets a challenge, so nobody learns which phones there are.
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
@@ -20,7 +20,7 @@ use renar_model_auth::{PanelStage, same_secret, strip};
 use renar_platform_database::panel::Phone;
 use serde_json::json;
 
-use crate::one_use::{OneUse, Terms, random_token};
+use crate::challenges::Challenges;
 use crate::phone_keys::{bytes, has_signed, is_key};
 use crate::phones::{MOST, Pairings};
 use crate::session::{Opening, fingerprint, opened};
@@ -29,19 +29,12 @@ use crate::session::{Opening, fingerprint, opened};
 const LONGEST_NAME: usize = 60;
 const NO_NAME: &str = "Phone";
 const ID: Whole = Whole::between(1, i32::MAX as i64);
-const CHALLENGE: Terms = Terms {
-    lasts: Duration::from_mins(1),
-    // Asking again doesn't cancel the one a phone is using.
-    each: 5,
-};
-
-/// The challenges that wait for a signature, each with its phone.
-#[derive(Default)]
-struct Challenges(OneUse);
 
 /// Why a phone is refused: for the log, never for the answer.
 enum Refused {
     Because(String),
+    /// Its own key signed a challenge that is no longer good, which is no offence.
+    Late(i32),
     Error(ApiError),
 }
 
@@ -72,12 +65,13 @@ async fn note_refusal((app, asked): (&App, &Asked), reason: &str) {
 
 async fn refused_as(call: &Call, refused: Refused) -> Answer {
     match refused {
-        Refused::Error(error) => Err(error),
-        Refused::Because(reason) => {
-            note_refusal((&call.app, &call.asked), &reason).await;
-            json(StatusCode::UNAUTHORIZED, &json!({ "detail": "Refused" }))
+        Refused::Error(error) => return Err(error),
+        Refused::Because(reason) => note_refusal((&call.app, &call.asked), &reason).await,
+        Refused::Late(id) => {
+            tracing::info!("phone {id} signed a used, expired or unknown challenge");
         }
     }
+    json(StatusCode::UNAUTHORIZED, &json!({ "detail": "Refused" }))
 }
 
 async fn pair(mut call: Call) -> Answer {
@@ -114,7 +108,7 @@ async fn paired(app: &App, code: &str, (name, key): (&str, &str)) -> Result<i32,
     }
     let id = work.add_phone(user_id, (name, &key)).await?;
     work.commit().await?;
-    tracing::warn!("admin account {user_id} paired phone {id}: {name:?}");
+    tracing::warn!("admin account {user_id} paired phone {id}");
     Ok(id)
 }
 
@@ -134,24 +128,12 @@ async fn challenge(mut call: Call) -> Answer {
     let mut sent = call.json().await?.fields();
     let id = phone_id(&mut sent);
     sent.finish()?;
-    // Made for a phone that isn't there too, and then held for nobody.
-    let challenge = random_token::<32>();
-    let held = match usable(&call.app, id).await {
-        Ok(_) => {
-            let challenges = call.app.memory::<Challenges>();
-            let is_held = challenges
-                .0
-                .hold((&challenge, id), CHALLENGE, Instant::now());
-            is_held
-                .then_some(())
-                .ok_or_else(|| "too many challenges are waiting".to_owned())
-        }
-        Err(Refused::Because(reason)) => Err(reason),
+    match usable(&call.app, id).await {
+        Ok(_) | Err(Refused::Late(_)) => {}
+        Err(Refused::Because(reason)) => note_refusal((&call.app, &call.asked), &reason).await,
         Err(Refused::Error(error)) => return Err(error),
-    };
-    if let Err(reason) = held {
-        note_refusal((&call.app, &call.asked), &reason).await;
     }
+    let challenge = call.app.memory::<Challenges>().make(id, Instant::now());
     json(StatusCode::OK, &json!({ "challenge": challenge }))
 }
 
@@ -173,25 +155,23 @@ async fn signed_in(
     (challenge, signature): (&str, &str),
 ) -> Result<Response, Refused> {
     let (app, asked) = (&call.app, &call.asked);
-    let owner = app.memory::<Challenges>().0.take(challenge, Instant::now());
-    let owner = owner.ok_or_else(|| because("unknown, used or expired challenge"))?;
-    if owner != id {
-        let reason = format!("the challenge was for phone {owner}, not {id}");
-        return Err(because(reason));
-    }
     let phone = usable(app, id).await?;
     let host = asked.header("host").unwrap_or_default();
     let signature = bytes(signature).ok_or_else(|| because("malformed signature"))?;
     if !has_signed(&phone.public_key, (&host, id), challenge, &signature) {
         return Err(because(format!("phone {id}: wrong signature")));
     }
+    let challenges = app.memory::<Challenges>();
+    if !challenges.take((challenge, id), Instant::now()) {
+        return Err(Refused::Late(id));
+    }
     let mut work = app.database.begin().await?;
     work.note_phone_use(id).await?;
     let holder = work.holder(phone.user_id).await?;
     let holder = holder.ok_or_else(|| because(format!("phone {id}: its role is gone")))?;
     work.commit().await?;
-    let (user_id, name) = (phone.user_id, &phone.name);
-    tracing::warn!("admin account {user_id} signed in with phone {id}: {name:?}");
+    let user_id = phone.user_id;
+    tracing::warn!("admin account {user_id} signed in with phone {id}");
     let opening = Opening {
         stage: PanelStage::Full,
         phone_id: Some(id),

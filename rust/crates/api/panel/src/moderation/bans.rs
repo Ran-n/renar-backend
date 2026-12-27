@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.264596
-+ Revised: 	2026/12/25 18:17:10.264596
++ Revised: 	2026/12/27 23:59:17.122408
 */
 
 //! `GET /admin/bans`: the addresses banned for good, and lifting a ban.
@@ -52,7 +52,7 @@ async fn lift(mut visit: Visit, admin: Admin) -> Shown {
     visit.app.pardon(&ban.ip);
     work.unban_address(&ban.ip).await?;
     work.commit().await?;
-    let (who, ip, reason) = (&admin.username, &ban.ip, &ban.reason);
+    let (who, ip, reason) = (admin.user_id, &ban.ip, &ban.reason);
     tracing::info!("admin={who} unbanned ip={ip} (was: {reason})");
     Ok(visit.go_to("/bans"))
 }

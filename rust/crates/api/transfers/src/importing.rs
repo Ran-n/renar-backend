@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/26 01:26:06.231014
++ Revised: 	2026/12/27 23:59:18.824290
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use renar_api_shared::{Answer, ApiError, App, Call, Place, Problem, Text, aside, json};
+use renar_platform_database::Work;
 use renar_platform_database::transfers::ImportJob;
 use serde::Serialize;
 use serde_json::Value;
@@ -59,6 +60,22 @@ struct StatusOut {
     done: usize,
     total: usize,
     kind: Option<String>,
+}
+
+/// Refuses to go on once the account is gone or banned.
+pub async fn require_active(work: &mut Work, user: i32) -> Result<(), Refusal> {
+    match work.is_suspended(user).await? {
+        Some(false) => Ok(()),
+        Some(true) => Err(Refusal::AccountBanned),
+        None => Err(Refusal::AccountGone),
+    }
+}
+
+/// Begins one step of an import, for as long as its account may do anything.
+pub async fn begin(app: &App, user: i32) -> Result<Work, Refusal> {
+    let mut work = app.database.begin().await?;
+    require_active(&mut work, user).await?;
+    Ok(work)
 }
 
 /// Where files may be from.

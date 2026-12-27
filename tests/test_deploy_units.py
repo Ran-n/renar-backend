@@ -2,10 +2,10 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:54:00.092323
-Revised: 2026/12/01 10:28:44.418476
+Revised: 2026/12/27 23:59:23.979242
 
 The systemd units kept in scripts/deploy: the certificate renewal runs as
-``renar``, and its one root step restarts the backend only after a renewal
+``renar``, and its one root step restarts the server only after a renewal
 (the marker the deploy hook leaves), then removes the marker.
 """
 
@@ -18,7 +18,8 @@ from pathlib import Path
 import pytest
 
 UNIT = Path(__file__).resolve().parents[1] / "scripts" / "deploy" / "certbot-renar.service"
-MARKER = "/opt/renar-backend/certs/renewed"
+FOLDER = "/var/lib/renar"
+MARKER = f"{FOLDER}/certs/renewed"
 
 
 def _service() -> configparser.SectionProxy:
@@ -33,6 +34,13 @@ def test_the_renewal_runs_as_renar():
     assert (service["User"], service["Type"]) == ("renar", "oneshot")
 
 
+def test_it_works_where_the_rust_server_reads():
+    assert _service()["WorkingDirectory"] == FOLDER
+    argv = shlex.split(_service()["ExecStart"])
+    assert argv[argv.index("--config-dir") + 1] == f"{FOLDER}/certs/certbot-config"
+    assert "renar-backend" not in UNIT.read_text(encoding="utf-8")
+
+
 def test_only_a_renewal_leaves_the_marker():
     argv = shlex.split(_service()["ExecStart"])
     assert argv[1] == "renew"
@@ -43,7 +51,7 @@ def test_the_restart_step_runs_as_root_and_only_with_the_marker():
     post = _service()["ExecStartPost"]
     assert post.startswith("+/bin/sh -c ")
     script = shlex.split(post[1:])[2]
-    assert script.startswith(f"if [ -e {MARKER} ]") and "systemctl restart renar-backend" in script
+    assert script.startswith(f"if [ -e {MARKER} ]") and "systemctl restart renar-server" in script
 
 
 def _run_restart_step(tmp_path: Path, renewed: bool) -> tuple[list[str], bool]:
@@ -68,4 +76,4 @@ def test_nothing_renewed_means_no_restart(tmp_path):
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
 def test_a_renewal_restarts_once_and_clears_the_marker(tmp_path):
-    assert _run_restart_step(tmp_path, renewed=True) == (["restart renar-backend"], False)
+    assert _run_restart_step(tmp_path, renewed=True) == (["restart renar-server"], False)

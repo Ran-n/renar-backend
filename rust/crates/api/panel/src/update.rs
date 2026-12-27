@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:38:30.536948
-+ Revised: 	2026/12/26 03:14:41.114223
++ Revised: 	2026/12/27 23:59:18.101390
 */
 
 //! `/admin/update`: which version runs, which is the newest, and the button that asks for it.
@@ -197,7 +197,7 @@ async fn start(visit: Visit, admin: Admin) -> Shown {
         let why = "Couldn't start the update; see the server log.";
         return Err(ApiError::Refused(StatusCode::INTERNAL_SERVER_ERROR, why).into());
     }
-    let who = &admin.username;
+    let who = admin.user_id;
     tracing::warn!("admin={who} asked for a server update to {what}");
     Ok(json(StatusCode::ACCEPTED, &value!({"log_path": LOG}))?)
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.760386
-+ Revised: 	2026/12/27 21:29:37.605088
++ Revised: 	2026/12/27 23:59:16.071426
 */
 
 //! Writing a change on an entry, and on its watches what the change says about them.
@@ -141,15 +141,14 @@ async fn follow_status(
     let at = (before.id, Scope::Whole);
     let is_watch = matches!(status, Status::Watching | Status::Completed);
     if before.title.kind != Kind::Series && is_watch {
-        if before.status == Status::WantToWatch {
+        if status != before.status {
             work.watch_what_was_graded(before.id, moment).await?;
         }
         // Finishing what was in progress: its first watch is the moment of finishing.
         if before.status == Status::Watching && status == Status::Completed {
             let newest = work.latest_event(at).await?;
             if let Some(newest) = newest.filter(|event| event.is_initial == Some(true)) {
-                work.move_event(newest.id, (moment.at, moment.utc_offset))
-                    .await?;
+                work.date_one_event(newest.id, moment).await?;
             }
         }
         if work.latest_event(at).await?.is_none() {

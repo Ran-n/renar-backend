@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 05:43:48.575750
-+ Revised: 	2026/12/27 21:29:37.057054
++ Revised: 	2026/12/28 00:01:06.205490
 */
 
 //! `GET /t/{title_id}`: a title's page for someone without Renar, which the links that readers share lead to. It says
@@ -14,7 +14,7 @@ mod words;
 use axum::http::header::{ACCEPT_LANGUAGE, CACHE_CONTROL, HOST, VARY};
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::Response;
-use renar_api_shared::{Answer, ApiError, App, Call, escaped, filled, plain};
+use renar_api_shared::{Answer, ApiError, App, Call, escaped, filled, not_kept, plain};
 use renar_model_titles::Kind;
 use renar_platform_database::Title;
 
@@ -50,14 +50,28 @@ impl Default for Opened {
 }
 
 /// What the page says of a title.
+#[derive(Default)]
 struct Told {
     name: String,
     year: Option<i32>,
     overview: Option<String>,
     has_poster: bool,
+    /// Whether the catalogue would say more once it can be asked again.
+    is_for_now: bool,
 }
 
-/// What the catalogue says, or only the stored name when it can't be asked now.
+impl Told {
+    /// Only the stored name.
+    fn name_of(title: &Title) -> Self {
+        Self {
+            name: title.title.clone(),
+            ..Self::default()
+        }
+    }
+}
+
+/// What the catalogue says, or only the stored name when it can't be asked now. A title that no
+/// catalogue has is refused: someone typed it, and what they typed is theirs alone.
 async fn told(app: &App, title: &Title, language: &str) -> Result<Told, ApiError> {
     match facts(app, title, language).await {
         Ok((listed, _)) => Ok(Told {
@@ -65,14 +79,13 @@ async fn told(app: &App, title: &Title, language: &str) -> Result<Told, ApiError
             year: listed.year,
             overview: listed.overview,
             has_poster: listed.poster_url.is_some(),
+            is_for_now: false,
         }),
         Err(ApiError::Refused(status, why)) if AWAY.contains(&status) => {
             tracing::warn!("the page of title {} has only its name: {why}", title.id);
             Ok(Told {
-                name: title.title.clone(),
-                year: None,
-                overview: None,
-                has_poster: false,
+                is_for_now: true,
+                ..Told::name_of(title)
             })
         }
         Err(error) => Err(error),
@@ -98,7 +111,15 @@ pub async fn title_page(call: Call) -> Answer {
         Ok::<_, ApiError>((title, told))
     };
     match shown.await {
-        Ok((title, told)) => Ok(kept(whole(&host(&call), (&title, &told), words))),
+        Ok((title, told)) => {
+            let page = whole(&host(&call), (&title, &told), words);
+            let page = plain(StatusCode::OK, "text/html; charset=utf-8", page);
+            Ok(if told.is_for_now {
+                not_kept(page)
+            } else {
+                kept(page)
+            })
+        }
         Err(ApiError::Refused(StatusCode::NOT_FOUND, _)) => Ok(missing(words)),
         Err(error) => Err(error),
     }
@@ -147,8 +168,7 @@ fn whole(server: &str, (title, told): (&Title, &Told), words: &Words) -> String 
     filled(PAGE, &values)
 }
 
-fn kept(html: String) -> Response {
-    let mut response = plain(StatusCode::OK, "text/html; charset=utf-8", html);
+fn kept(mut response: Response) -> Response {
     let headers = response.headers_mut();
     headers.insert(CACHE_CONTROL, FOR_AN_HOUR);
     headers.insert(VARY, HeaderValue::from_static("Accept-Language"));

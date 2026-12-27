@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.175016
-+ Revised: 	2026/12/25 17:01:23.175016
++ Revised: 	2026/12/27 23:59:23.141207
 */
 
 //! The episodes someone marked as watched.
@@ -66,6 +66,9 @@ impl Work {
     /// Takes the marks of episodes away, with every time they were watched: one left behind
     /// would be counted beside the first of a new mark. Whether any was marked.
     ///
+    /// Whoever does that to a finished series no longer says to have seen all of it, so nothing more
+    /// of it is marked by itself ([`Work::await_seasons`]).
+    ///
     /// # Errors
     ///
     /// When the database fails.
@@ -85,6 +88,7 @@ impl Work {
             WHERE media_item_id = $1 AND season = $2 AND episode = ANY($3)";
         let events = sqlx::query(events).bind(entry).bind(season).bind(&gone);
         events.execute(&mut *self.0).await?;
+        self.await_no_seasons(entry).await?;
         Ok(!gone.is_empty())
     }
 

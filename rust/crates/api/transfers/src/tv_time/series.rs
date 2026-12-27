@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/26 03:16:37.520916
++ Revised: 	2026/12/27 23:59:19.624391
 */
 
 //! The series of an export.
@@ -124,7 +124,7 @@ pub async fn import(import: &mut Import<'_>, export: &Export) -> Result<Vec<Outc
                 tracing::warn!("the entry of a series went away during its import");
                 import.summary.errors += 1;
             }
-            Err(refusal) => import.fail("storing a series", &refusal),
+            Err(refusal) => import.fail("storing a series", refusal)?,
         }
     }
     Ok(outcomes)

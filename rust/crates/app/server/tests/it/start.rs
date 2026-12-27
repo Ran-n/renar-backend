@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.025505
-+ Revised: 	2026/12/25 20:36:57.612007
++ Revised: 	2026/12/27 23:59:21.183306
 */
 
 use std::path::Path;
@@ -33,8 +33,9 @@ async fn a_weak_key_or_the_old_shared_login_stops_it() {
     let old = [("ADMIN_USERNAME", "x"), ("ADMIN_TOTP_SECRET", "SENTINEL")];
     let first = refusal(&schema, &old).await.to_string();
     assert!(
-        first.starts_with("ADMIN_USERNAME, ADMIN_TOTP_SECRET in .env")
-            && first.contains("admin-grant")
+        first.starts_with("ADMIN_USERNAME, ADMIN_TOTP_SECRET in the server's environment")
+            && first.contains("sudo renar admin-grant <username> admin")
+            && !first.contains("uv run")
     );
     let admin = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
         VALUES (1, 'ana', 'ana', 'ana@example.com', 'x', now());

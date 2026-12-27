@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/27 21:29:36.784367
++ Revised: 	2026/12/27 23:59:15.726374
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -17,7 +17,7 @@ use renar_model_auth::{NameProblem, normalize_email, username_key};
 use renar_platform_database::{Account, Failure, NAME_INDEXES, OwnPicture, Work};
 
 use crate::address::require_free;
-use crate::confirming::{Purpose, cancel_change, claim_send_slot, mail_code};
+use crate::confirming::{Code, Purpose, cancel_change, claim_send_slot, mail_code};
 use crate::credentials::{WRONG, hold};
 use crate::me::account_as_stored;
 use crate::sign_up::name_is_held;
@@ -58,11 +58,11 @@ pub async fn update(mut call: Call) -> Answer {
     wishes.require_premium(&account, &app.site().perks)?;
     let avatar = Change::of(app, wishes.avatar.take()).await?;
     let background = Change::of(app, wishes.background.take()).await?;
+    let code = code_to_move(app, (&account, &wishes)).await?;
     let mut work = app.database.begin().await?;
     let account = present(&mut work, (&account, &wishes)).await?;
     rename(app, &mut work, (&account, wishes.username.as_deref())).await?;
     let is_moving = move_address(app, &mut work, (&account, &wishes)).await?;
-    let is_shown_elsewhere = wishes.is_shown_elsewhere;
     let taken_down = [
         hang(app, &mut work, (&account, OwnPicture::Avatar), avatar).await?,
         hang(
@@ -77,13 +77,14 @@ pub async fn update(mut call: Call) -> Answer {
         .await?;
     if is_moving {
         let to = (account.id, account.email);
-        mail_code(app, work, to, Purpose::ChangeAuthorize).await?;
+        let code = Code::or_new(code, app).await?;
+        mail_code(app, work, to, (Purpose::ChangeAuthorize, code)).await?;
     } else {
         work.commit().await?;
     }
     app.drop_pictures(taken_down.into_iter().flatten()).await;
     let answer = json(StatusCode::OK, &account_as_stored(app, account.id).await?);
-    if is_shown_elsewhere {
+    if wishes.is_shown_elsewhere {
         app.events.publish(account.id, "settings_changed");
     }
     answer
@@ -115,7 +116,8 @@ async fn rename(
         return Err(ApiError::Explained(status, problem.to_string()));
     }
     let key = username_key(name);
-    if key != account.username_key && name_is_held(app, work, &key).await? {
+    let name_held = (key.as_str(), Some(account.id));
+    if key != account.username_key && name_is_held(app, work, name_held).await? {
         return Err(NAME_TAKEN);
     }
     let renamed = work.rename(account.id, (name, &key)).await;
@@ -128,6 +130,23 @@ async fn rename(
     })
 }
 
+/// The address the owner wants instead of the present one, as it would be stored.
+fn new_address(account: &Account, wishes: &Wishes) -> Option<String> {
+    let email = wishes.email.as_deref().map(normalize_email);
+    email.filter(|email| *email != account.email)
+}
+
+/// The code that a move to another address will need, if one is wanted.
+async fn code_to_move(
+    app: &App,
+    (account, wishes): (&Account, &Wishes),
+) -> Result<Option<Code>, ApiError> {
+    match new_address(account, wishes) {
+        Some(_) => Code::for_account(app, account.id).await,
+        None => Ok(None),
+    }
+}
+
 /// Begins a move to another address, or calls one off when the present address is all that was
 /// sent: the app's "Save changes" sends every field, the untouched address too. Whether a code
 /// must be mailed: the address itself stays until the present one agrees and the new one proves
@@ -137,15 +156,12 @@ async fn move_address(
     work: &mut Work,
     (account, wishes): (&Account, &Wishes),
 ) -> Result<bool, ApiError> {
-    let Some(email) = wishes.email.as_deref().map(normalize_email) else {
-        return Ok(false);
-    };
-    if email == account.email {
+    let Some(email) = new_address(account, wishes) else {
         if wishes.is_only_email {
             cancel_change(work, account.id).await?;
         }
         return Ok(false);
-    }
+    };
     claim_send_slot(app, account.id)?;
     require_free(work, account, &email).await?;
     cancel_change(work, account.id).await?;

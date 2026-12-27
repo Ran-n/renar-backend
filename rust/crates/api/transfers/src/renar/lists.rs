@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.734884
-+ Revised: 	2026/12/25 19:45:12.479113
++ Revised: 	2026/12/27 23:59:19.237120
 */
 
 //! The lists. One goes into the account's list of its name, the one made at the same moment if
@@ -85,7 +85,6 @@ impl Lists<'_, '_> {
         // must not wait for that.
         let titles = self.titles(rows(row.get("items"))).await?;
         let mut work = self.import.begin().await?;
-        self.import.require_account(&mut work).await?;
         let list = self.target(&mut work, (&name, row)).await?;
         if !work.lock_list(list).await? {
             tracing::info!("list id={list} was deleted during the import");

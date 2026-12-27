@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:47:16.447189
-+ Revised: 	2026/12/27 21:29:40.707009
++ Revised: 	2026/12/27 23:59:23.092545
 */
 
 //! Only the moments of the log and of the taps, for a calendar: which day each one fell on is the caller's to say.
@@ -45,13 +45,14 @@ const TAPPED: &str = "SELECT watched_at AS at, utc_offset_minutes AS offset
         AND watched_at BETWEEN $2 AND $3";
 
 /// Stops at the first one it finds. A film or book without a watch of its own isn't looked for: the ones from before
-/// watches were kept.
+/// watches were kept. Nor does the event of a planned one count, which is only its grade.
 const ANY_BEFORE: &str = "SELECT EXISTS (SELECT FROM media_items JOIN episode_watches
         ON media_item_id = media_items.id
         WHERE user_id = $1 AND watched_at < $2 + interval '1 day'
             AND watched_at + coalesce(utc_offset_minutes, $3) * interval '1 minute' < $2)
     OR EXISTS (SELECT FROM media_items JOIN watch_events ON media_item_id = media_items.id
         WHERE user_id = $1 AND watched_at < $2 + interval '1 day'
+            AND (season IS NOT NULL OR status <> 'want_to_watch')
             AND watched_at + coalesce(utc_offset_minutes, $3) * interval '1 minute' < $2)";
 
 type Span = (DateTime<Utc>, DateTime<Utc>);

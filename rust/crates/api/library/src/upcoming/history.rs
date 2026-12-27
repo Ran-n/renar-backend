@@ -1,29 +1,28 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.933365
-+ Revised: 	2026/12/25 17:09:57.933365
++ Revised: 	2026/12/27 23:59:16.499261
 */
 
 //! What came out already: the episodes that aired and the films released, the latest first.
 
+mod left;
+
 use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use axum::http::StatusCode;
 use chrono::{NaiveDate, Utc};
 use renar_api_shared::{Answer, ApiError, App, Call, Text, Whole, json};
-use renar_api_titles::sync_seasons;
+use renar_api_titles::{Synced, patience_ends, sync_for_an_answer};
 use renar_model_library::{iso_date, quoted};
 use renar_model_titles::Kind;
 use renar_platform_database::library::Followed;
-use renar_platform_database::{Account, Entry, Title, Work};
+use renar_platform_database::{Account, Entry, Work};
 
 use super::{Release, followed, release};
-
-/// How long a request spends on the episodes of the series it lists. What is left is fetched
-/// after the answer.
-const BUDGET: Duration = Duration::from_secs(3);
+use left::fetch_later;
 
 /// What one page keeps.
 struct Cut {
@@ -47,28 +46,19 @@ fn before_of(given: Option<&str>, today: NaiveDate) -> Result<NaiveDate, ApiErro
     Ok(day.min(today))
 }
 
-async fn catch_up(app: App, titles: Vec<Title>) {
-    for title in titles {
-        if let Err(error) = sync_seasons(&app, &title, None).await {
-            tracing::error!("the episodes of title {} wait: {error:?}", title.id);
-        }
-    }
-}
-
-/// Brings the episodes of the series up to date, as far as the budget goes.
+/// Brings the episodes of the series up to date, for as long as an answer may wait. The rest is
+/// fetched after it.
 async fn backfill(app: &App, series: &[Entry]) -> Result<(), ApiError> {
-    let until = Instant::now() + BUDGET;
+    let until = patience_ends();
     let mut left = Vec::new();
     for entry in series {
-        if Instant::now() >= until {
+        if Instant::now() >= until
+            || sync_for_an_answer(app, &entry.title, until).await? == Synced::Partly
+        {
             left.push(entry.title.clone());
-        } else {
-            sync_seasons(app, &entry.title, Some(until)).await?;
         }
     }
-    if !left.is_empty() {
-        app.later(catch_up(app.clone(), left));
-    }
+    fetch_later(app, left);
     Ok(())
 }
 

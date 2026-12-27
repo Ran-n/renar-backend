@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/25 21:08:14.415849
++ Revised: 	2026/12/27 23:59:20.008606
 */
 
 //! What signing up leaves in the database, where no answer shows it.
@@ -57,9 +57,13 @@ async fn invite_only(letters: &Letters) -> Running {
 }
 
 async fn sign_up(server: &Running, invite: &str) -> Answer {
+    sign_up_as(server, (NAME, invite)).await
+}
+
+async fn sign_up_as(server: &Running, (name, invite): (&str, &str)) -> Answer {
     let form = json!({
-        "username": format!(" {NAME} "),
-        "email": "Saltwren@Example.ORG",
+        "username": format!(" {name} "),
+        "email": format!("{name}@Example.ORG"),
         "password": PASSWORD,
         "invite_code": format!("{invite}\n"),
         "accepts_terms": true,
@@ -116,6 +120,48 @@ async fn two_sign_ups_at_once_cant_have_one_name() {
     statuses.sort_unstable();
     assert_eq!(statuses, [201, 409]);
     assert_eq!(server.schema.lines(INVITE).await, ["1 true"]);
+    server.stop().await.remove().await;
+}
+
+/// An invite is looked at again once the password is hashed, which others don't wait for.
+#[tokio::test]
+async fn two_sign_ups_at_once_cant_share_the_last_use_of_an_invite() {
+    let server = invite_only(&Letters::default()).await;
+    let last = "UPDATE invite_codes SET max_uses = 1";
+    server.schema.run(last).await;
+    let (one, other) = tokio::join!(
+        sign_up_as(&server, ("Saltwren", "made-up-invite")),
+        sign_up_as(&server, ("Fennmoor", "made-up-invite"))
+    );
+    let mut statuses = [one.status, other.status];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [201, 400]);
+    assert_eq!(server.schema.lines(INVITE).await, ["1 true"]);
+    server.stop().await.remove().await;
+}
+
+async fn rename(server: &Running, user: i32, name: &str) -> u16 {
+    let token = access_token(user, KEY, (Utc::now(), 5));
+    let form = json!({ "username": name }).to_string();
+    let answer = server.ask("PATCH /auth/profile", &token, &form).await;
+    answer.status
+}
+
+/// Nobody can pass for who had the name until then, but who had it may take it back.
+#[tokio::test]
+async fn a_name_given_up_is_kept_for_who_had_it() {
+    let server = Running::new("", &[]).await;
+    assert_eq!(rename(&server, 1, "Saltwren").await, 200);
+    assert_eq!(rename(&server, 1, "Fennmoor").await, 200);
+    let free = "GET /auth/username-available?username=saltwren";
+    let free = json(&server.ask(free, "", "").await);
+    assert_eq!(free["available"], false, "{free}");
+    assert_eq!(rename(&server, 2, "SALTWREN").await, 409);
+    assert_eq!(rename(&server, 1, "saltwren").await, 200);
+    assert_eq!(rename(&server, 2, "Fennmoor").await, 409);
+    let later = "UPDATE released_usernames SET released_at = now() - interval '400 days'";
+    server.schema.run(later).await;
+    assert_eq!(rename(&server, 2, "Fennmoor").await, 200);
     server.stop().await.remove().await;
 }
 

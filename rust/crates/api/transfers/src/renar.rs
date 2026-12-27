@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.499284
-+ Revised: 	2026/12/25 19:45:12.280238
++ Revised: 	2026/12/27 23:59:18.989769
 */
 
 //! Importing an export of Renar's own, a 7z of JSON files: the other half of the right to take
@@ -44,7 +44,7 @@ use serde_json::Value;
 
 use crate::archives::patience::Patience;
 use crate::archives::seven::Seven;
-use crate::importing::Upload;
+use crate::importing::{Upload, begin};
 use crate::jobs::Reporter;
 use crate::limits::{MOST_READ, MOST_REWATCHES};
 use crate::refusal::Refusal;
@@ -69,16 +69,7 @@ struct Import<'a> {
 
 impl Import<'_> {
     async fn begin(&self) -> Result<Work, Refusal> {
-        Ok(self.app.database.begin().await?)
-    }
-
-    /// Refuses to go on once the account is gone.
-    async fn require_account(&self, work: &mut Work) -> Result<(), Refusal> {
-        if work.account_exists(self.user.into()).await? {
-            Ok(())
-        } else {
-            Err(Refusal::AccountGone)
-        }
+        begin(self.app, self.user).await
     }
 }
 

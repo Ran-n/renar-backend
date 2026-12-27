@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:57.660951
-+ Revised: 	2026/12/26 01:26:05.480519
++ Revised: 	2026/12/27 23:59:17.751201
 */
 
 //! The Phones page: pairing a phone with the signed-in account, and cutting one off.
@@ -20,7 +20,7 @@ use serde_json::json;
 
 use crate::confirm::{Refusal, refusal};
 use crate::html::{Frame, show, show_ok};
-use crate::one_use::{OneUse, Terms, random_token};
+use crate::one_use::{OneUse, random_token};
 use crate::qr;
 use crate::route::{Visit, button, form, page};
 use crate::session::Admin;
@@ -30,10 +30,7 @@ const ICON: &str = "&#x1F4F1;";
 const BUSY: &str = "Too many pairings are waiting; try again in 5 minutes.";
 /// The most phones one account has.
 pub const MOST: usize = 5;
-const PAIRING: Terms = Terms {
-    lasts: Duration::from_mins(5),
-    each: usize::MAX,
-};
+const PAIRING: Duration = Duration::from_mins(5);
 
 /// The pairing codes that were shown and not used yet, each with its account and the
 /// fingerprint of the session that asked for it. A code ends with what that stands for: a
@@ -114,8 +111,8 @@ async fn begin(mut visit: Visit, admin: Admin) -> Shown {
     let pairings = visit.app.memory::<Pairings>();
     let owner = (admin.user_id, admin.fingerprint.clone());
     if !pairings.0.hold((&code, owner), PAIRING, Instant::now()) {
-        let name = &admin.username;
-        tracing::warn!("admin {name} gets no pairing code: too many are waiting");
+        let id = admin.user_id;
+        tracing::warn!("admin {id} gets no pairing code: too many are waiting");
         return shown(who, (StatusCode::SERVICE_UNAVAILABLE, BUSY)).await;
     }
     let page = PairingPage {
@@ -149,7 +146,7 @@ async fn acknowledge(mut visit: Visit, admin: Admin) -> Shown {
     let mut work = visit.app.database.begin().await?;
     if work.acknowledge_phone(admin.user_id, id).await? {
         work.commit().await?;
-        tracing::info!("admin {} confirmed phone {id}", admin.username);
+        tracing::info!("admin {} confirmed phone {id}", admin.user_id);
     }
     Ok(visit.go_to("/"))
 }
@@ -159,7 +156,7 @@ async fn remove(visit: Visit, admin: Admin) -> Shown {
     let mut work = visit.app.database.begin().await?;
     if work.remove_phone(admin.user_id, id).await? {
         work.commit().await?;
-        tracing::warn!("admin {} removed phone {id}", admin.username);
+        tracing::warn!("admin {} removed phone {id}", admin.user_id);
     }
     Ok(visit.go_to("/devices"))
 }

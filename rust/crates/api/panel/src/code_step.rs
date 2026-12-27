@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:54.813365
-+ Revised: 	2026/12/25 20:57:15.305179
++ Revised: 	2026/12/27 23:59:16.653394
 */
 
 //! The panel's sign-in, second step: a code of the account's authenticator, or a recovery code.
@@ -66,29 +66,28 @@ async fn submit(mut visit: Visit) -> Shown {
     let admin = waiting(&visit, PanelStage::Code).await?;
     let mut field = |name| visit.form.or(name, &Text::any(), String::new());
     let (code, next) = (field("code"), field("next"));
-    let (name, ip, root) = (&admin.username, visit.ip(), visit.root());
+    let (id, ip, root) = (admin.user_id, visit.ip(), visit.root());
     let next = safe_next(&next, root);
     let again = |status, problem| {
-        let username = name;
         let page = CodePage {
             root,
             next,
-            username,
+            username: &admin.username,
             problem,
         };
         show(status, &page)
     };
-    let subject = Subject::AuthenticatorCode(admin.user_id);
+    let subject = Subject::AuthenticatorCode(id);
     let Ok(guess) = reserve_guess(&visit.app, &subject, &ip) else {
-        tracing::warn!("the code step of admin {name} waits for {ip}");
+        tracing::warn!("the code step of admin {id} waits for {ip}");
         return again(StatusCode::TOO_MANY_REQUESTS, TOO_MANY);
     };
-    let checked = try_code(&visit.app, admin.user_id, (&code, Kinds::WithRecovery)).await?;
+    let checked = try_code(&visit.app, id, (&code, Kinds::WithRecovery)).await?;
     if let Checked::Accepted { recovery_left } = checked {
         visit.app.budgets.clear(&subject, &ip);
         return Ok(signed_in(&visit, &admin, (recovery_left, next)).await?);
     }
-    tracing::warn!("a code of admin {name} from {ip} is refused: {checked:?}");
+    tracing::warn!("a code of admin {id} from {ip} is refused: {checked:?}");
     // It proves the secret, so it is no offence, but it doesn't pass twice.
     if checked == Checked::Reused {
         if let Some(guess) = guess {
@@ -107,12 +106,12 @@ async fn signed_in(
     admin: &Admin,
     (recovery_left, next): (Option<i64>, &str),
 ) -> Result<Response, ApiError> {
-    let (name, ip) = (&admin.username, visit.ip());
+    let (id, ip) = (admin.user_id, visit.ip());
     let response = if let Some(left) = recovery_left {
-        tracing::warn!("admin {name} signed in with a recovery code from {ip}; {left} left");
+        tracing::warn!("admin {id} signed in with a recovery code from {ip}; {left} left");
         visit.go_to("/security?used=1")
     } else {
-        tracing::info!("admin {name} signed in from {ip}");
+        tracing::info!("admin {id} signed in from {ip}");
         see_other(next)
     };
     strengthened(visit, admin, response).await

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/25 22:13:11.667962
++ Revised: 	2026/12/27 23:59:16.999425
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -101,8 +101,8 @@ impl Acting<'_> {
         measure.details = &ruling.details;
         measure.reporters = &reporters;
         let who = self.who;
-        let due = record(&mut work, who, &measure).await?;
-        work.suspend(user.id, &format!("banned by admin={who}"))
+        let due = record(&mut work, who.name, &measure).await?;
+        work.suspend(user.id, &format!("banned by admin={}", who.name))
             .await?;
         let profile = (Reported::Profile, user.id);
         work.clear_reports(profile, &reporters).await?;
@@ -163,7 +163,7 @@ impl Acting<'_> {
         if let Some(reason) = reason {
             let mut measure = Measure::on(&user, (action, reason));
             measure.details = &ruling.details;
-            due.push(record(&mut work, who, &measure).await?);
+            due.push(record(&mut work, who.name, &measure).await?);
         }
         close(self.app, work, due).await?;
         tracing::info!("admin={who} removed user id={id} from reviewer whitelist");
@@ -191,7 +191,7 @@ impl Acting<'_> {
             let mut measure = Measure::on(&user, (action, reason));
             measure.details = &ruling.details;
             measure.reporters = &reporters;
-            due.push(record(&mut work, who, &measure).await?);
+            due.push(record(&mut work, who.name, &measure).await?);
         }
         let pictures = work.remove_account(user.id).await?;
         close(self.app, work, due).await?;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.531656
-+ Revised: 	2026/12/26 02:34:26.421843
++ Revised: 	2026/12/27 23:59:17.210663
 */
 
 //! Decisions on comments, reviews and profiles that somebody reported, or that a moderator found.
@@ -53,7 +53,7 @@ impl Judge<'_> {
         measure.target_id = Some(held.id);
         measure.content = Some(&held.text);
         measure.reporters = &reporters;
-        let due = record(work, self.by.who, &measure).await?;
+        let due = record(work, self.by.who.name, &measure).await?;
         Ok((due, reporters))
     }
 
@@ -193,7 +193,7 @@ impl Judge<'_> {
         let mut measure = Measure::on(&user, (action, self.ruling.reason(action)?));
         measure.details = &self.ruling.details;
         measure.reporters = &reporters;
-        let due = record(&mut work, self.by.who, &measure).await?;
+        let due = record(&mut work, self.by.who.name, &measure).await?;
         let profile = (Reported::Profile, user.id);
         work.clear_reports(profile, &reporters).await?;
         close(self.by.app, work, vec![due]).await?;

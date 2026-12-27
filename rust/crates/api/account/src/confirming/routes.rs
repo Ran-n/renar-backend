@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.433846
-+ Revised: 	2026/12/25 20:36:49.317316
++ Revised: 	2026/12/27 23:59:15.670717
 */
 
 //! The routes that take a code or mail a new one.
@@ -16,7 +16,7 @@ use renar_platform_database::Account;
 use serde::Serialize;
 
 use super::claim::confirm_code;
-use super::{Purpose, claim_send_slot, mail_code};
+use super::{Code, Purpose, claim_send_slot, mail_code};
 use crate::credentials::{Typed, authenticate, hold};
 
 const CODE_LENGTH: usize = 6;
@@ -64,17 +64,24 @@ pub async fn confirm_session(mut call: Call) -> Answer {
     confirmed(&call.app, &account, code).await
 }
 
-/// Mails a new code for whatever waits to be confirmed. An account waved through may still prove
-/// its address.
-async fn mail_again(app: &App, account: &Account) -> Answer {
-    let mut work = app.database.begin().await?;
-    // The code must go to the address the account has, or is moving to, when it is stored.
-    let account = hold(&mut work, account).await?;
+/// Refuses an account with nothing left to confirm. One waved through may still prove its address.
+fn refuse_confirmed(account: &Account) -> Result<(), ApiError> {
     let is_proven = account.email_confirmed && !account.email_confirmation_bypassed;
     if is_proven && account.pending_email.is_none() {
         let reason = "Email already confirmed";
         return Err(ApiError::Refused(StatusCode::BAD_REQUEST, reason));
     }
+    Ok(())
+}
+
+/// Mails a new code for whatever waits to be confirmed.
+async fn mail_again(app: &App, account: &Account) -> Answer {
+    refuse_confirmed(account)?;
+    let code = Code::for_account(app, account.id).await?;
+    let mut work = app.database.begin().await?;
+    // The code must go to the address the account has, or is moving to, when it is stored.
+    let account = hold(&mut work, account).await?;
+    refuse_confirmed(&account)?;
     claim_send_slot(app, account.id)?;
     let (purpose, to) = match account.pending_email {
         None => (Purpose::Register, account.email),
@@ -87,7 +94,8 @@ async fn mail_again(app: &App, account: &Account) -> Answer {
             }
         }
     };
-    mail_code(app, work, (account.id, to), purpose).await?;
+    let code = Code::or_new(code, app).await?;
+    mail_code(app, work, (account.id, to), (purpose, code)).await?;
     Ok(empty())
 }
 

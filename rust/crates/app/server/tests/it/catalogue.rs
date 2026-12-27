@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/27 21:29:38.799149
++ Revised: 	2026/12/28 00:01:06.255899
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -165,11 +165,23 @@ async fn a_book_its_catalogue_has_no_name_for_keeps_its_own() {
 impl Scene {
     /// A title's public page, asked without a token in Galician first: its status and its HTML.
     async fn page(&self, title: u32) -> (u16, String) {
+        let Answer { status, body, .. } = self.whole_page(title).await;
+        (status, String::from_utf8(body).expect("text"))
+    }
+
+    async fn whole_page(&self, title: u32) -> Answer {
         let ask = format!(
             "GET /t/{title} HTTP/1.1\r\nHost: renar.test\r\nAccept-Language: gl-ES,es;q=0.8\r\nConnection: close\r\n\r\n"
         );
-        let Answer { status, body, .. } = self.server.send(ask.as_bytes()).await;
-        (status, String::from_utf8(body).expect("text"))
+        self.server.send(ask.as_bytes()).await
+    }
+
+    /// How long a title's public page may be kept, if it is there.
+    async fn kept(&self, title: u32) -> (u16, String) {
+        let page = self.whole_page(title).await;
+        let mut headers = page.headers.into_iter();
+        let kept = headers.find(|(name, _)| name == "cache-control");
+        (page.status, kept.map(|(_, kept)| kept).unwrap_or_default())
     }
 }
 
@@ -250,6 +262,25 @@ async fn the_public_page_has_the_name_while_the_catalogue_is_away() {
     let (status, page) = scene.page(1).await;
     assert_eq!(status, 200);
     assert!(page.contains("<h1>Larkhollow</h1>"), "{page}");
+    // Whoever comes when it is back sees the rest.
+    assert_eq!(scene.kept(1).await, (200, "no-store".to_owned()));
+    scene.tell(details());
+    let (status, kept) = scene.kept(1).await;
+    assert!(status == 200 && kept.contains("max-age"), "{kept}");
+    scene.server.stop().await.remove().await;
+}
+
+/// Its owner typed it, so nobody who tries numbers may read it.
+#[tokio::test]
+async fn a_title_no_catalogue_knows_has_no_public_page() {
+    let scene = Scene::new().await;
+    let typed = "INSERT INTO titles (id, media_type, title, created_at, updated_at)
+        VALUES (7, 'film', 'The Long Quay', now(), now()), (8, 'book', 'Salt Roads', now(), now())";
+    scene.server.schema.run(typed).await;
+    for (title, name) in [(7, "The Long Quay"), (8, "Salt Roads")] {
+        let (status, page) = scene.page(title).await;
+        assert!(status == 404 && !page.contains(name), "{page}");
+    }
     scene.server.stop().await.remove().await;
 }
 

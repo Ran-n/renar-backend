@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.346850
-+ Revised: 	2026/12/27 21:29:37.286551
++ Revised: 	2026/12/27 23:59:16.023013
 */
 
 //! Changing an entry, and taking it out of the library.
@@ -15,14 +15,14 @@ mod wanted;
 
 use axum::http::StatusCode;
 use renar_api_shared::{Answer, Call, Whole, empty};
-use renar_api_titles::Synced;
+use renar_api_titles::{Synced, patience_ends, sync_for_an_answer};
 use renar_model_library::Status;
 use renar_model_titles::Kind;
 use renar_platform_database::library::Moment;
 use renar_platform_database::{Account, Entry};
 
 use crate::edition::{Chosen, OTHER_BOOK, named_edition};
-use crate::finishing::{ring, sync_for_an_answer};
+use crate::finishing::ring;
 use crate::fitting::refuse_other_kinds;
 use crate::owned::{held, owned, told};
 use wanted::Changes;
@@ -58,12 +58,13 @@ pub async fn change(mut call: Call) -> Answer {
     let mut entry = owned(&mut work, &account, id).await?;
     refuse_other_kinds(entry.title.kind, &changes.present)?;
     drop(work);
+    let until = patience_ends();
     if let Some(picked) = changes.title_id {
-        entry = relink::relink(&call, &account, (entry, picked, &changes)).await?;
+        entry = relink::relink((&call, until), &account, (entry, picked, &changes)).await?;
     }
     let edition = edition_of(&call, &entry, &changes).await?;
     let synced = if completes_a_series(&entry, &changes) {
-        sync_for_an_answer(&call.app, &entry.title).await?
+        sync_for_an_answer(&call.app, &entry.title, until).await?
     } else {
         Synced::Whole
     };

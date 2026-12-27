@@ -1,13 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.970086
-+ Revised: 	2026/12/25 16:38:30.998933
++ Revised: 	2026/12/27 23:59:15.973411
 */
 
 //! The title that is added.
 
+use std::time::Instant;
+
 use renar_api_shared::{ApiError, App};
-use renar_api_titles::{NamedTitle, book_title, current_details, read_book, store_details};
+use renar_api_titles::{NamedTitle, book_title, details_in_time, read_book, store_details};
 use renar_model_titles::{Author, Kind};
 use renar_platform_database::{Account, Title, TitleSpec};
 
@@ -52,14 +54,14 @@ fn spec(wanted: &Wanted, named: Option<&Title>) -> TitleSpec {
 }
 
 /// The title, made or given what it lacks. A book takes that from its catalogue; a film or series
-/// takes what the app sends, and then its catalogue's details if there are any to be had.
+/// takes what the app sends, and then its catalogue's details if there are any to be had until then.
 ///
 /// # Errors
 ///
 /// When the book catalogue has no such book, the title is gone, or the account has it already.
 /// Nothing is written then.
 pub async fn title_to_add(
-    app: &App,
+    (app, until): (&App, Instant),
     account: &Account,
     (wanted, named): (&Wanted, Option<Title>),
 ) -> Result<Title, ApiError> {
@@ -72,7 +74,7 @@ pub async fn title_to_add(
     };
     let number = named.as_ref().and_then(|title| title.tmdb_id);
     let details = match number.filter(|_| !is_book) {
-        Some(number) => current_details(app, (wanted.kind, number)).await,
+        Some(number) => details_in_time(app, (wanted.kind, number), until).await,
         None => None,
     };
     let mut work = app.database.begin().await?;

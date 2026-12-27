@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.343218
-+ Revised: 	2026/12/25 19:30:17.180239
++ Revised: 	2026/12/27 23:59:18.036942
 */
 
 //! `/admin/periodic-tasks`: what the server does every so often, how it went, whether it is done
@@ -139,7 +139,7 @@ async fn switch(mut visit: Visit, admin: Admin) -> Shown {
         Switch::On => visit.app.database.enable_task(task).await?,
         Switch::Off => visit.app.database.disable_task(task).await?,
     }
-    let (who, is_on) = (&admin.username, to.is_on());
+    let (who, is_on) = (admin.user_id, to.is_on());
     tracing::info!("admin={who} set periodic task {key} enabled={is_on}");
     Ok(visit.go_to("/periodic-tasks"))
 }
@@ -153,7 +153,7 @@ async fn space(mut visit: Visit, admin: Admin) -> Shown {
     let (task, minutes) = (known(&key)?, i32::try_from(minutes).unwrap_or(most));
     let database = &visit.app.database;
     database.set_task_interval(task, minutes).await?;
-    let who = &admin.username;
+    let who = admin.user_id;
     tracing::info!("admin={who} set periodic task {key} interval={minutes} min");
     Ok(visit.go_to("/periodic-tasks"))
 }

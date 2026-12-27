@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:24:23.094882
-+ Revised: 	2026/12/27 21:29:39.127355
++ Revised: 	2026/12/27 23:59:20.965867
 */
 
 //! What the server says to its log while a test runs, and what it must never say.
@@ -81,12 +81,13 @@ async fn every_changed_setting_leaves_a_line_with_who_changed_it() {
         browser.post(page, &form(&browser, changed).await).await;
     }
     let lines = [
-        "admin=seed_code disabled email confirmation: bulk-confirmed 2 accounts",
-        "admin=seed_code changed site setting email_confirmation_enabled: true -> false",
-        "admin=seed_code changed site setting trust_proxy_headers: false -> true",
-        "admin=seed_code changed site setting exempt_ips: [] -> [\"192.0.2.7\"]",
+        "admin=9 disabled email confirmation: bulk-confirmed 2 accounts",
+        "admin=9 changed site setting email_confirmation_enabled: true -> false",
+        "admin=9 changed site setting trust_proxy_headers: false -> true",
+        "admin=9 changed site setting exempt_ips: [] -> [\"192.0.2.7\"]",
     ];
     assert_eq!(heard.with("admin="), lines, "once each");
+    heard.keeps(&["seed_code"]);
     server.stop().await.remove().await;
 }
 
@@ -116,13 +117,9 @@ async fn what_an_admin_does_to_an_account_is_written_down() {
             .post(&format!("/admin/users/1/{action}"), brings)
             .await;
         assert_eq!(answer.status, 303, "{action}");
-        assert_eq!(
-            heard.with(&format!("admin=seed_code {line}")).len(),
-            1,
-            "{action}"
-        );
+        assert_eq!(heard.with(&format!("admin=9 {line}")).len(), 1, "{action}");
     }
-    heard.keeps(&["not-for-the-log", "seed_plain"]);
+    heard.keeps(&["not-for-the-log", "seed_plain", "seed_code"]);
     server.stop().await.remove().await;
 }
 

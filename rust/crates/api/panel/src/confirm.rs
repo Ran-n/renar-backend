@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.033984
-+ Revised: 	2026/12/25 17:57:55.033984
++ Revised: 	2026/12/27 23:59:16.708781
 */
 
 //! Confirming an action with an authenticator code while signed in already.
@@ -28,13 +28,13 @@ pub async fn refusal(
     admin: &Admin,
     code: &str,
 ) -> Result<Option<Refusal>, ApiError> {
-    let (name, ip) = (&admin.username, visit.ip());
-    let subject = Subject::AuthenticatorCode(admin.user_id);
+    let (id, ip) = (admin.user_id, visit.ip());
+    let subject = Subject::AuthenticatorCode(id);
     let Ok(guess) = reserve_guess(&visit.app, &subject, &ip) else {
-        tracing::warn!("a confirming code of admin {name} waits for {ip}");
+        tracing::warn!("a confirming code of admin {id} waits for {ip}");
         return Ok(Some((StatusCode::TOO_MANY_REQUESTS, TOO_MANY)));
     };
-    let checked = try_code(&visit.app, admin.user_id, (code, Kinds::AppOnly)).await?;
+    let checked = try_code(&visit.app, id, (code, Kinds::AppOnly)).await?;
     let reason = match checked {
         Checked::Accepted { .. } => {
             visit.app.budgets.clear(&subject, &ip);
@@ -49,6 +49,6 @@ pub async fn refusal(
         }
         Checked::Wrong => WRONG,
     };
-    tracing::warn!("a confirming code of admin {name} from {ip} is refused: {checked:?}");
+    tracing::warn!("a confirming code of admin {id} from {ip} is refused: {checked:?}");
     Ok(Some((StatusCode::UNAUTHORIZED, reason)))
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/27 21:29:40.958356
++ Revised: 	2026/12/27 23:59:23.398711
 */
 
 //! What an owner changes in their account.
@@ -9,6 +9,10 @@
 use chrono::{DateTime, Utc};
 
 use crate::{Result, Work};
+
+/// How many former names of an account are kept from others. Without a limit, whoever changes theirs
+/// over and over could keep as many names as they like.
+const FORMER_NAMES: i64 = 5;
 
 /// How an owner set the app up; what is `None` stays as it is.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -51,15 +55,31 @@ impl Work {
         Ok(())
     }
 
-    /// Gives an account another name.
+    /// Gives an account another name. The one it had is kept from others for a while
+    /// ([`Work::name_is_cooling`]), unless the new one is only another spelling of it.
     ///
     /// # Errors
     ///
     /// When the database fails, or another account took the name first; so do all of this file.
     pub async fn rename(&mut self, id: i32, (name, key): (&str, &str)) -> Result<()> {
+        // The account first, so a second change of its name waits and releases the name it finds.
+        let hold = "SELECT FROM users WHERE id = $1 FOR NO KEY UPDATE";
+        sqlx::query(hold).bind(id).execute(&mut *self.0).await?;
+        let release =
+            "INSERT INTO released_usernames (username, username_key, released_at, user_id)
+            SELECT username, username_key, now(), id FROM users
+            WHERE id = $1 AND username_key <> $2";
+        let release = sqlx::query(release).bind(id).bind(key);
+        release.execute(&mut *self.0).await?;
         let rename = "UPDATE users SET username = $2, username_key = $3 WHERE id = $1";
         let rename = sqlx::query(rename).bind(id).bind(name).bind(key);
         rename.execute(&mut *self.0).await?;
+        // The one it has now isn't a former one, and of those only the last ones are kept.
+        let forget = "DELETE FROM released_usernames WHERE user_id = $1 AND (username_key = $2
+            OR id IN (SELECT id FROM released_usernames WHERE user_id = $1 AND username_key <> $2
+                ORDER BY id DESC OFFSET $3))";
+        let forget = sqlx::query(forget).bind(id).bind(key).bind(FORMER_NAMES);
+        forget.execute(&mut *self.0).await?;
         Ok(())
     }
 

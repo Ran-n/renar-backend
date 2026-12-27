@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.564716
-+ Revised: 	2026/12/26 01:26:06.557723
++ Revised: 	2026/12/27 23:59:19.088850
 */
 
 //! The comments, those that start a thread first and then the answers beneath them. An answer to
@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use super::Import;
 use super::refs::TitleRef;
+use crate::importing::require_active;
 use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
@@ -233,7 +234,6 @@ impl Comments<'_, '_> {
 
     async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
         let mut work = self.import.begin().await?;
-        self.import.require_account(&mut work).await?;
         for root in roots {
             self.write_root(&mut work, root).await?;
         }
@@ -246,6 +246,8 @@ impl Comments<'_, '_> {
         }
         let left = self.threads.left();
         self.skip("replies to a comment outside the export", left);
+        // Many may have taken a while, and everybody reads them.
+        require_active(&mut work, self.import.user).await?;
         Ok(work.commit().await?)
     }
 }

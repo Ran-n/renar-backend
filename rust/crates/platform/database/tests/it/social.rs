@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.745511
-+ Revised: 	2026/12/27 18:12:54.110814
++ Revised: 	2026/12/27 23:59:23.748726
 */
 
 //! The feed and the profiles.
@@ -79,6 +79,33 @@ async fn a_profile_tells_the_minutes_that_are_stored() {
         .map(|one| (one.author.id, one.total_watch_minutes, one.items))
         .collect();
     assert_eq!(told, [(3, 300, 3), (2, 300, 3)]);
+    drop(work);
+    done((schema, database)).await;
+}
+
+/// Whoever renames an account again and again doesn't keep every name from others.
+#[tokio::test]
+async fn an_account_holds_its_last_five_names() {
+    let schema = followed().await;
+    let database = crate::open(&schema);
+    let mut work = database.begin().await.expect("a transaction");
+    for name in ["a", "b", "c", "d", "e", "f", "b"] {
+        let renamed = work.rename(1, (name, name)).await;
+        renamed.expect("a new name");
+    }
+    let since = chrono::Utc::now() - chrono::TimeDelta::days(1);
+    let mut held = Vec::new();
+    for name in ["user1", "a", "b", "c", "d", "e", "f"] {
+        let mut cooling = async |by| work.name_is_cooling((name, by), since).await;
+        assert!(
+            !cooling(Some(1)).await.expect("an answer"),
+            "its own {name}"
+        );
+        if cooling(Some(2)).await.expect("an answer") {
+            held.push(name);
+        }
+    }
+    assert_eq!(held, ["a", "c", "d", "e", "f"]);
     drop(work);
     done((schema, database)).await;
 }

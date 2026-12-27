@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.959533
-+ Revised: 	2026/12/27 21:29:38.552131
++ Revised: 	2026/12/27 23:59:18.769793
 */
 
 //! Keeping the episodes of series up to date.
@@ -11,7 +11,7 @@
 //! catalogue often adds a season's episodes a few at a time.
 
 use std::collections::BTreeMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
@@ -21,12 +21,11 @@ use renar_platform_database::{NewEpisode, SeasonState, Title};
 
 use crate::Trouble;
 use crate::stored::{Fetch, Wanted, answer};
+use crate::waiting::{in_time, patience_ends};
 
 /// How long a season that was shown and has no runtimes waits before it is asked for again: the
 /// catalogue may have none for it.
 const RUNTIMES_AGAIN: TimeDelta = TimeDelta::days(30);
-/// How long a request waits for episodes. What isn't reached is left for the next one.
-const PATIENCE: Duration = Duration::from_secs(3);
 const LONGEST_NAME: usize = 300;
 
 /// The last episodes that a series' stored details speak of, by season, and since when.
@@ -81,8 +80,21 @@ fn episodes(season: i32, told: &Payload) -> Vec<NewEpisode> {
 pub enum Synced {
     /// All that the catalogue has.
     Whole,
-    /// Some seasons weren't asked for in time, or the catalogue gave no answer for them.
+    /// Some seasons weren't asked for in time, or the catalogue gave no answer for them, or nobody
+    /// knows how many there are.
     Partly,
+}
+
+/// What is known after a question that got no answer, named by `what`. One that the catalogue has
+/// nothing for is as answered as it can be.
+fn unanswered(trouble: Trouble, what: &str) -> Result<Synced, ApiError> {
+    let is_none = matches!(trouble, Trouble::Films(TmdbError::NotFound));
+    trouble.pass_over(what)?;
+    Ok(if is_none {
+        Synced::Whole
+    } else {
+        Synced::Partly
+    })
 }
 
 /// A series and its number at the catalogue.
@@ -106,13 +118,7 @@ impl Series<'_> {
             Ok(told) => told,
             Err(trouble) => {
                 let what = format!("season {season} of title {}", self.title.id);
-                let is_none = matches!(trouble, Trouble::Films(TmdbError::NotFound));
-                trouble.pass_over(&what)?;
-                return Ok(if is_none {
-                    Synced::Whole
-                } else {
-                    Synced::Partly
-                });
+                return unanswered(trouble, &what);
             }
         };
         let mut work = app.database.begin().await?;
@@ -173,8 +179,11 @@ pub async fn sync_seasons(
     title: &Title,
     until: Option<Instant>,
 ) -> Result<Synced, ApiError> {
-    let (Some(number), Some(seasons)) = (title.tmdb_id, title.total_seasons) else {
+    let Some(number) = title.tmdb_id else {
         return Ok(Synced::Whole);
+    };
+    let Some(seasons) = title.total_seasons else {
+        return Ok(Synced::Partly);
     };
     let series = Series { title, number };
     let announced = announced(app, title.id).await?;
@@ -190,6 +199,49 @@ pub async fn sync_seasons(
         }
     }
     Ok(synced)
+}
+
+/// The same, with the details first of a series of which nobody knows how many seasons it has: it was
+/// added while its catalogue was away.
+///
+/// # Errors
+///
+/// When the database fails; a catalogue that does is passed over.
+pub async fn sync_series(
+    app: &App,
+    title: &Title,
+    until: Option<Instant>,
+) -> Result<Synced, ApiError> {
+    let Some(number) = title.tmdb_id.filter(|_| title.total_seasons.is_none()) else {
+        return sync_seasons(app, title, until).await;
+    };
+    let details = Fetch::english(Wanted::Details);
+    if let Err(trouble) = answer(app, (title.kind, number), &details).await {
+        return unanswered(trouble, &format!("how many seasons title {} has", title.id));
+    }
+    let title = app.database.begin().await?.title(title.id).await?;
+    match title.filter(|title| title.total_seasons.is_some()) {
+        Some(title) => sync_seasons(app, &title, until).await,
+        // The catalogue names none.
+        None => Ok(Synced::Whole),
+    }
+}
+
+/// The same for a request, which waits until a moment at most ([`crate::patience_ends`]). The season
+/// that is on its way then is stored all the same.
+///
+/// # Errors
+///
+/// When the database fails.
+pub async fn sync_for_an_answer(
+    app: &App,
+    title: &Title,
+    until: Instant,
+) -> Result<Synced, ApiError> {
+    let (asker, series) = (app.clone(), title.clone());
+    let sync = async move { sync_series(&asker, &series, Some(until)).await };
+    let synced = in_time(app, until, sync).await;
+    synced.unwrap_or(Ok(Synced::Partly))
 }
 
 /// Asks only for the seasons whose stored details speak of an episode that isn't stored: for
@@ -237,7 +289,7 @@ pub async fn ensure_seasons(app: &App, title: &Title, seasons: &[i32]) -> Result
     let known = work.known_seasons(title.id, &wanted).await?;
     drop(work);
     if known.len() < wanted.len() {
-        sync_seasons(app, title, Some(Instant::now() + PATIENCE)).await?;
+        sync_for_an_answer(app, title, patience_ends()).await?;
     }
     Ok(())
 }

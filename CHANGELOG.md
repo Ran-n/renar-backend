@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 22:08:52.033094
++ Revised: 	2026/12/28 00:01:06.416600
 -->
 
 # Changelog
@@ -43,7 +43,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's statistics count weekdays without writing out the name of each watch's day, which took most of the time, and add up shows without looking through the ones before: 3.2 ms became 1.0 for 5,000 watches
 - Two names that differ only by spaces are the same name in the Rust server, for accounts and for released names. The update (`0008_account_keys`) stops, naming the accounts by number, if two would now have one name
 - The Rust server's search for people also finds a name written with look-alike letters, other spaces or invisible characters
-- Finishing a series answers after 3 seconds at most in the Rust server: the seasons its catalogue hasn't told by then are fetched and marked afterwards, also after a restart (`late_seasons`), unless the owner changes its status meanwhile
+- Finishing a series answers after 3 seconds at most in the Rust server: the seasons its catalogue hasn't told by then are fetched and marked afterwards, also after a restart (`late_seasons`), unless the owner changes its status or takes a mark off meanwhile. A series whose number of seasons isn't known has its details fetched first
+- In the Rust server, adding a title, the list of a series' episodes and the history of releases wait 3 seconds in all for a catalogue. The details came on top of that, and one slow season had no limit. What a history doesn't wait for is fetched once for everybody, at most 200 series at a time
+- In the Rust server a name that somebody gives up by changing it is kept from others as long as a deleted account's (30 days unless set otherwise), and its owner may take it back meanwhile; an account keeps its last five (`0020_former_names`)
+- The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
+- The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
 - The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
 
 ### Removed
@@ -52,21 +56,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
 - The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
-- The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network
+- The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network, and those of an IPv4 address stored in its IPv6 form can be lifted
 - Two accounts can't have addresses that differ only by look-alike letters outside ASCII (`users.email_key`, unique)
 - Signing in reads an e-mail address as the sign-up does, so another spelling of the same accents or the `xn--` form of a domain finds the account
 - The panel, `user-edit` and `tester-remove` read an e-mail address by that rule too, so what an admin types is stored and found as its owner's sign-up would be
 - "Email already taken" uses up one of the three codes in five minutes, so nobody can try addresses without end to learn who has an account
 - The Rust server's request log leaves out the values of `username`, `email`, `q` and `search` in an address, as it did with `token`
-- Granting premium logs the account's number without its name
+- What is done in the panel is logged with the number of the admin's account, never a name, and so is granting premium. A paired phone is logged by its number too
 - The Rust server deletes logs over 30 days old by the date in their name, at the start and every day, those of errors too. They stayed when nothing was written
 - Two requests that wrote a watch and the minutes of the same account in opposite order no longer end in a deadlock: whoever writes a watch holds the account first
 - Watches of imported and dropped entries without a last date count in the diary's days and the streak, and an import sets that date whatever the entry's status
-- A planned film that was graded has its first watch when its owner starts or finishes it, with the grade; it kept the day of the grade, which no streak or badge counts
+- A film that was graded before it was watched has its first watch when its owner starts or finishes it, with the grade, also if it was paused, dropped or begun before the update; an import of TV Time's gives it the date in the file. It kept the day of the grade, which no streak or badge counts
+- A planned film with a grade no longer counts as watched in the titles of a year's badge, nor as something earlier than the streak
 - An index that was being built beforehand and failed halfway no longer passes for the finished one: the update drops it and builds it again
 - Whether a title of somebody's library changed is looked up from the titles that changed lately, by an index, instead of from the whole library
-- A title's public page shows its stored name also on a server without a TMDB key, which answered 503
-- `.env.example` said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
+- A title's public page shows its stored name also on a server without a TMDB key, which answered 503. A page with the name only because TMDB was away isn't kept for an hour any more
+- A name with a letter that counts as `@` in the Rust server (U+FF20, U+FE6B) is refused like one with `@`: it could pass for an address at the sign-in
+- Whoever asked for challenges with the number of a paired phone could stop it from signing in and have its own address banned. The Rust server holds none of them now, and a used or expired one that the phone's own key signed is no offence
+- Signing up, changing an address and making an account no longer hold a database connection, nor the invite, while the password or the code is hashed
+- Several wrong secrets sent to `/svc/bans` at once are one offence, as everywhere else
+- An import stops at once when its account is banned. It went on writing reviews, comments and follows
+- The Rust server's message about the retired admin login names `/etc/renar/renar.env` and `renar admin-grant`, not `.env` and `uv run`
+- `.env.example` lacked `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR`, and said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
 
 ## [0.34.0] - 2026-12-27
 

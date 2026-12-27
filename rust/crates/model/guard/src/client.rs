@@ -1,12 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.272719
-+ Revised: 	2026/12/25 14:35:53.272719
++ Revised: 	2026/12/27 23:59:22.077840
 */
 
 //! Which address a request comes from, behind proxies or not.
 
 use std::net::IpAddr;
+
+use crate::network::canonical;
 
 /// Anything longer isn't an address and is never read as one.
 const MAX_ADDRESS_CHARS: usize = 64;
@@ -26,7 +28,7 @@ pub fn forwarded_client(forwarded: &str) -> Option<String> {
     if last.len() > MAX_ADDRESS_CHARS {
         return None;
     }
-    Some(last.parse::<IpAddr>().ok()?.to_string())
+    is_address(last).then(|| canonical(last))
 }
 
 /// What uvicorn, the Python server's web server, makes of a request before any of Renar's own code

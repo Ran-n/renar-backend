@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/25 20:57:15.725665
++ Revised: 	2026/12/27 23:59:18.392465
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -105,7 +105,7 @@ impl App {
 
     /// Bans who earned it, unless another request of theirs is at it already. It is done whole
     /// even when they hang up.
-    async fn punish(&self, ip: &str, reason: &str) {
+    pub async fn punish(&self, ip: &str, reason: &str) {
         let (app, ip, reason) = (self.clone(), ip.to_owned(), reason.to_owned());
         let punish = async move {
             let Some(_banning) = app.door.start_banning(&ip) else {

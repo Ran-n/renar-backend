@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.209537
-+ Revised: 	2026/12/26 20:20:29.263008
++ Revised: 	2026/12/27 23:59:16.768275
 */
 
 //! `/admin/invites`: the codes that let someone sign up while the site is by invitation only.
@@ -176,7 +176,7 @@ impl Acting<'_> {
         let (code, who) = (new_code(), self.who);
         let new = NewInvite {
             code: &code,
-            admin: who,
+            admin: who.name,
             max_uses,
             expires_at,
         };

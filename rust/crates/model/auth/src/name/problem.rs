@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.439467
-+ Revised: 	2026/12/25 15:41:04.967201
++ Revised: 	2026/12/27 23:59:21.811766
 */
 
 //! Which new names are refused outright: those with characters nobody sees, and those that mix
@@ -77,9 +77,11 @@ impl NameProblem {
     /// What is wrong with a name, if anything.
     #[must_use]
     pub fn of(name: &str) -> Option<Self> {
-        if name.contains('@') {
+        // By the key, which the sign-in compares: a letter that looks like the sign counts as it.
+        let key = username_key(name);
+        if key.contains('@') {
             Some(Self::At)
-        } else if name.chars().any(is_refused) || username_key(name).is_empty() {
+        } else if name.chars().any(is_refused) || key.is_empty() {
             Some(Self::Invisible)
         } else {
             mixes_alphabets(name).then_some(Self::MixedAlphabets)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.954028
-+ Revised: 	2026/12/27 21:29:37.922562
++ Revised: 	2026/12/27 23:59:18.195133
 */
 
 //! The name, address and password of an account, and the smaller things an admin resets in one.
@@ -56,15 +56,13 @@ async fn new_name(
     if !(3..=50).contains(&name.chars().count()) || name.contains('\0') {
         return Err(refused(UNPROCESSABLE, "Username must be 3-50 characters"));
     }
-    if name.contains('@') {
-        return Err(refused(UNPROCESSABLE, "Username must not contain @"));
-    }
     if let Some(problem) = NameProblem::of(name) {
         return Err(ApiError::Explained(UNPROCESSABLE, problem.to_string()).into());
     }
     let key = username_key(name);
     // Another spelling of the account's own name is always free.
-    if key != username_key(&user.username) && name_is_held(app, work, &key).await? {
+    if key != username_key(&user.username) && name_is_held(app, work, (&key, Some(user.id))).await?
+    {
         return Err(refused(StatusCode::CONFLICT, "Username already taken"));
     }
     Ok(Some(name.to_owned()))
@@ -136,7 +134,7 @@ pub async fn forget_failures(mut visit: Visit, admin: Admin) -> Shown {
     ] {
         visit.app.budgets.reset(&subject);
     }
-    let who = &admin.username;
+    let who = admin.user_id;
     tracing::info!("admin={who} reset login rate limit for user id={id}");
     Ok(back_to(&visit, id))
 }
@@ -184,7 +182,7 @@ impl Acting<'_> {
             measure.details = &edit.ruling.details;
             measure.content = Some(&old.username);
             measure.renamed = Some((&old.username, &user.username));
-            due.push(record(&mut work, self.who, &measure).await?);
+            due.push(record(&mut work, self.who.name, &measure).await?);
         }
         close(app, work, due).await?;
         let who = self.who;

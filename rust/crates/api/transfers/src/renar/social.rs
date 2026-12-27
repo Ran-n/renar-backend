@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.102074
-+ Revised: 	2026/12/25 21:08:14.382492
++ Revised: 	2026/12/27 23:59:19.346073
 */
 
 //! Whom the account blocks and follows. The blocks come first, so nobody is followed across one.
@@ -47,7 +47,7 @@ async fn block(
         }
         Err(failure) if failure.is_conflict() => {
             drop(work);
-            import.require_account(&mut import.begin().await?).await?;
+            import.begin().await?;
             Ok(None)
         }
         Err(failure) => Err(failure.into()),
@@ -87,7 +87,7 @@ async fn follow(import: &Import<'_>, user: i32) -> Result<Option<bool>, Refusal>
         }
         Err(failure) if failure.is_conflict() => {
             drop(work);
-            import.require_account(&mut import.begin().await?).await?;
+            import.begin().await?;
             Ok(None)
         }
         Err(failure) => Err(failure.into()),

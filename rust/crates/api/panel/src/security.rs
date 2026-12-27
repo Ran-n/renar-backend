@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.831434
-+ Revised: 	2026/12/25 17:57:58.831434
++ Revised: 	2026/12/27 23:59:17.879250
 */
 
 //! The signed-in admin's own Security page: how many recovery codes are left, and new ones.
@@ -119,6 +119,6 @@ async fn renew(mut visit: Visit, admin: Admin) -> Shown {
     let mut work = visit.app.database.begin().await?;
     let codes = replace_recovery_codes(&mut work, admin.user_id).await?;
     work.commit().await?;
-    tracing::warn!("admin {} made new recovery codes", admin.username);
+    tracing::warn!("admin {} made new recovery codes", admin.user_id);
     codes_page(&visit, &admin, &codes)
 }

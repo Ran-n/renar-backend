@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.197255
-+ Revised: 	2026/12/27 22:08:51.954830
++ Revised: 	2026/12/27 23:59:16.424336
 */
 
 //! Finishing a series marks every episode that was shown, so all of them have to be known. The
@@ -9,23 +9,22 @@
 //! the series waits for a few seconds only, and the rest is fetched and marked afterwards.
 //!
 //! What is left is in the database (`late_seasons`), so a server that is started again goes on with
-//! it. An owner who meanwhile says something else of the series ends it.
+//! it. An owner who meanwhile says something else of the series ends it, and so does one who takes the
+//! mark off an episode.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
-use renar_api_titles::{Synced, sync_seasons};
+use renar_api_titles::{Synced, sync_series};
 use renar_platform_database::library::Moment;
-use renar_platform_database::{Entry, Title, Work};
+use renar_platform_database::{Entry, Work};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use crate::owned::NOT_FOUND;
 
-/// How long an answer waits for seasons.
-const PATIENCE: Duration = Duration::from_secs(3);
 /// How long after a try that didn't get every season the next one is.
 const AGAIN: TimeDelta = TimeDelta::minutes(10);
 /// How long it is tried. Then what the catalogue has is all there is.
@@ -39,20 +38,6 @@ const AT_ONCE: i64 = 4;
 #[derive(Default)]
 struct Bell(Notify);
 
-/// Asks for the seasons of a series, for as long as an answer may wait. The one that is on its way
-/// when the time is over is stored all the same.
-///
-/// # Errors
-///
-/// When the database fails.
-pub async fn sync_for_an_answer(app: &App, title: &Title) -> Result<Synced, ApiError> {
-    let (asker, series) = (app.clone(), title.clone());
-    let until = Instant::now() + PATIENCE;
-    let sync = async move { sync_seasons(&asker, &series, Some(until)).await };
-    let synced = tokio::time::timeout(PATIENCE, app.to_the_end(sync)).await;
-    synced.unwrap_or(Ok(Synced::Partly))
-}
-
 /// Notes that the seasons an answer didn't wait for are to be marked too. It goes before the known
 /// ones are marked, so that none falls between the two; [`ring`] comes once it is committed.
 ///
@@ -65,8 +50,7 @@ pub async fn leave_the_rest(
     synced: Synced,
 ) -> Result<(), ApiError> {
     if synced == Synced::Partly {
-        work.await_seasons((entry.id, entry.title.id), moment)
-            .await?;
+        work.await_seasons(entry.id, moment).await?;
     }
     Ok(())
 }
@@ -85,7 +69,7 @@ async fn mark_late(app: &App, id: i32, synced: Synced) -> Result<bool, ApiError>
     let (Some(entry), Some(late)) = (entry, work.late_seasons(id).await?) else {
         return Ok(false);
     };
-    let episodes = work.late_episodes(entry.title.id, &late).await?;
+    let episodes = work.late_episodes((id, entry.title.id), &late).await?;
     if !episodes.is_empty() {
         let moment = late.moment(work.last_place(id).await?);
         work.mark_episodes(id, (&episodes, &moment)).await?;
@@ -106,7 +90,7 @@ async fn mark_late(app: &App, id: i32, synced: Synced) -> Result<bool, ApiError>
 async fn catch_up(app: &App, id: i32) -> Result<(), ApiError> {
     let entry = app.database.begin().await?.entry(id.into()).await?;
     let entry = entry.ok_or(NOT_FOUND)?;
-    let synced = sync_seasons(app, &entry.title, None).await?;
+    let synced = sync_series(app, &entry.title, None).await?;
     if mark_late(app, id, synced).await? {
         tracing::info!("the late seasons of entry {id} are marked: {synced:?}");
     }

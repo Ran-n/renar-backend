@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.248752
-+ Revised: 	2026/12/26 01:26:07.226526
++ Revised: 	2026/12/27 23:59:21.111047
 */
 
 //! Paired phones, from the QR code to a session.
@@ -295,5 +295,30 @@ async fn a_phone_paired_while_the_password_changes_opens_nothing() {
     let phones = "SELECT id::text FROM admin_devices";
     assert!(server.schema.lines(phones).await.is_empty());
     database.close().await;
+    server.stop().await.remove().await;
+}
+
+/// Whoever knows a phone's number can ask for as many challenges as they like.
+#[tokio::test]
+async fn a_strangers_challenges_never_stop_a_phone() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let mut phone = Phone::new(7);
+    let code = pairing_code(&browser).await;
+    assert_eq!(phone.pair(&server, &code).await, 200);
+    let own = phone.challenge(&server).await;
+    for _ in 0..10 {
+        phone.challenge(&server).await;
+    }
+    assert_eq!(phone.answer(&server, (&own, HOST)).await.status, 200);
+    // Its own key signed these: nobody else can have sent them.
+    let made_up = "A".repeat(own.len());
+    for stale in [own.as_str(), &made_up, "x"] {
+        let refused = phone.answer(&server, (stale, HOST)).await;
+        let told = (refused.status, read(&refused));
+        assert_eq!(told, (401, json!({ "detail": "Refused" })), "{stale}");
+    }
+    let strikes = "SELECT ip FROM strikes";
+    assert!(server.schema.lines(strikes).await.is_empty());
     server.stop().await.remove().await;
 }

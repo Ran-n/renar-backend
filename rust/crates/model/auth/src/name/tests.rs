@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 20:22:52.757947
-+ Revised: 	2026/12/27 22:08:51.910373
++ Revised: 	2026/12/27 23:59:21.975962
 */
 
 //! The keys over every character there is. Those of names are compared with what Python made, spaces aside.
 
 use serde::Deserialize;
 
-use super::{email_key, spaced_key, typed_email, username_key};
+use super::{NameProblem, email_key, spaced_key, typed_email, username_key};
 use crate::unicode::is_space;
 
 const NAMES: &str = include_str!("../../../../../contract/vectors/names.json");
@@ -125,5 +125,21 @@ fn an_address_is_read_as_the_sign_up_reads_it() {
     ];
     for (typed, address) in stored {
         assert_eq!(typed_email(typed).as_deref(), address, "{typed:?}");
+    }
+}
+
+/// The sign-in tells a name from an address by the sign, and compares keys.
+#[test]
+fn no_name_has_a_letter_that_counts_as_the_sign_of_an_address() {
+    for sign in ['@', '\u{ff20}', '\u{fe6b}'] {
+        let name = format!("ana{sign}example.com");
+        assert_eq!(username_key(&name), username_key("ana@example.com"));
+        assert_eq!(NameProblem::of(&name), Some(NameProblem::At), "{sign:?}");
+    }
+    for sign in every_char() {
+        let name = format!("a{sign}b");
+        if username_key(&name).contains('@') {
+            assert_eq!(NameProblem::of(&name), Some(NameProblem::At), "{sign:?}");
+        }
     }
 }

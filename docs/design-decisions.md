@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 21:29:36.290454
++ Revised: 	2026/12/28 00:01:06.385883
 -->
 
 # Design decisions
@@ -1585,7 +1585,9 @@ nulled, except here nothing was ever there to null. Registration
 (`routers/auth.py`'s `register`) checks this table for a still-cooling-down
 username before allowing the same name to be reused — closes the gap where
 a squatted-then-abandoned or just-deleted username could be re-claimed by
-someone else the instant it freed up. Because `delete_account` is the single
+someone else the instant it freed up. In the Rust server a rename writes a
+row too, with the account's number, see
+[below](#a-name-given-up-by-renaming-is-kept-for-who-had-it-decided-2026-12-27). Because `delete_account` is the single
 function every deletion path (self-service purge, admin hard-delete, the
 unconfirmed-account cleanup loop) funnels through, the cooldown record is
 written no matter which path triggered the deletion.
@@ -2126,15 +2128,19 @@ from an Administrator PowerShell. `--config-dir`/`--work-dir`/`--logs-dir`
 all point under `certs/` rather than the Windows-wide default location, so
 nothing this project owns lands outside the repo tree.
 
-**Renewal:** on prod, `certbot-renar.service` (kept in the repo as
-`scripts/deploy/certbot-renar.service`, installed in
-`/etc/systemd/system/`) runs `certbot renew` nightly as `renar`. Its
-`--deploy-hook` touches `certs/renewed`, which certbot does only after a
-renewal, and `ExecStartPost=+…` restarts `renar-backend` only when that
-marker is there, then removes it. The `+` runs that one step as root:
+**Renewal:** `scripts/deploy/certbot-renar.service`, installed in
+`/etc/systemd/system/`, runs `certbot renew` nightly as `renar`, with the
+system's certbot and in the folder the Rust server reads
+(`/var/lib/renar/certs`). Its `--deploy-hook` touches `certs/renewed`, which
+certbot does only after a renewal, and `ExecStartPost=+…` restarts
+`renar-server` only when that marker is there, then removes it. Prod had the
+Python server first: there the unit still renews in the old project's folder,
+and its last step also copies the new certificate to `/var/lib/renar/certs`.
+It can become the repo's unit once certbot's folder has moved
+([how](rust-server.md#what-is-left)). The `+` runs that one step as root:
 `renar` may not restart services, and that "Access denied" failed the unit
 every night until 2026-12. A night with nothing to renew ends in success
-without a restart; a failed renewal fails the unit and the backend keeps
+without a restart; a failed renewal fails the unit and the server keeps
 serving the old certificate. On the Windows dev PC the cert is still
 renewed by re-running `certbot certonly` in an elevated shell.
 
@@ -2553,7 +2559,7 @@ the same trade-off `/upcoming` itself already accepted for cold titles
 The app shares `https://renar.app/t/<title id>`, and `GET /t/{title_id}` of the Rust server is the page behind it
 (`rust/crates/api/catalogue/src/public.rs`): poster, name, year, description and a button to get Renar. It has no
 script, cookie or account, and its preview tags are what a chat shows. While the catalogue can't be asked it has the
-stored name alone.
+stored name alone. A title that no catalogue has gets no page: its owner typed it, and numbers can be tried one by one.
 
 **Why:** the owner wants a shared link to bring people to Renar, and a link that asks for an account first would turn
 them away. The page is made here and not on renar.app, which only serves files, because the titles are here. Anyone can
@@ -3503,6 +3509,14 @@ keeping them forever kept deleted accounts' usernames forever, against the
 privacy policy's retention promise. Raising the cooldown later can't bring
 back rows already deleted, which is accepted.
 
+### A name given up by renaming is kept for who had it (decided 2026-12-27)
+
+In the Rust server a new name writes the old one to `released_usernames`, as deleting the account does, with the account's
+number (`user_id`, empty for a deleted account). Nobody else can have it for `username_cooldown_days`, so nobody can
+pass for who had it until then; the account itself may take it back at any moment, and its row goes then. Another spelling
+of the same name releases nothing. Each account keeps its last five names at most, or one person could hold any number of
+names by changing theirs again and again.
+
 ### Server logs are kept 30 days, by date
 
 Both log files use `TimedRotatingFileHandler` (midnight UTC, 30 backups),
@@ -4210,7 +4224,7 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
   stops loses nothing: the next watch or, within two minutes, `keep_overdue` makes up for it. The live event
   `badge_earned` tells the app, as it did.
 - **The badge of a year needs a tapped watch in every one of its 12 months**, on the watcher's own clock, and its tier is
-  the year (owner's decision, 2026-12-27; Wrapped, which isn't a badge, will need 10). It is worked out with the others, at
+  the year (owner's decision, 2026-12-27; Wrapped, which is planned and won't be a badge, will need 10). It is worked out with the others, at
   the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so it needs no nightly job.
   `badge-backfill` gives it to whoever hasn't come back.
 - **A year's badge names the titles watched most in it** (up to 6 with a poster, by episodes and films), and the app
@@ -4995,8 +5009,8 @@ The Phones page pairs a phone: after a current authenticator code it shows a
 QR code holding the panel's address and a pairing code (128 random bits,
 five minutes, one use). The phone makes a P-256 key in its secure hardware
 and sends the public half; the server keeps it in `admin_devices`, at most
-five per account. To sign in the phone asks for a challenge (32 random
-bytes, 60 seconds, one use, tied to that phone) and signs
+five per account. To sign in the phone asks for a challenge (32 bytes,
+60 seconds, one use, tied to that phone) and signs
 `renar-admin-phone`, the host, its device id and the challenge; a valid
 signature gets a panel session that names the device, so removing the phone
 ends it at once. Pairing another phone and making recovery codes take an
@@ -5004,11 +5018,16 @@ authenticator code from any session. A new password, a
 ban or a revoke removes every phone; a new phone shows on the dashboard for
 a week, or until its admin presses "It was me" (`admin_devices.acknowledged_at`).
 From a phone's session (not "strong") that also takes an authenticator code, so
-a phone paired by someone else can't hide its own notice. A phone holds its newest five challenges
-(an older one is dropped), so asking again can't cancel the one in use. An id with
-no usable phone gets the same `200 {"challenge": …}` as a real phone, a random
-challenge that is never held, so the route doesn't reveal which ids are paired.
-Pairing codes and challenges live in memory (one worker), bounded in number.
+a phone paired by someone else can't hide its own notice. An id with
+no usable phone gets the same `200 {"challenge": …}` as a real phone, so the route doesn't reveal which ids are paired.
+Pairing codes live in memory (one worker), bounded in number.
+
+**The Rust server holds no challenge** (since 2026-12-27; the Python one keeps a phone's newest five in memory). Anyone can
+ask for one with a phone's number, so five from a stranger pushed out the one the phone was about to sign, and its right
+answer was then a strike. Now a challenge says when it was made and carries a keyed hash of that and of the phone's number,
+with a key made at each start. Only those a phone signed are remembered, for the minute they would have lasted. The
+signature is looked at first: a wrong one is a strike, but a used or expired challenge that the phone's own key signed is
+refused without one, because nobody else can have sent it.
 
 **Why:** keeping the panel signed in on a phone otherwise means saving the
 password there. A key in secure hardware can't be copied off the phone, a
@@ -5109,6 +5128,12 @@ A film can be graded while it is only planned. The grade needs a row of `watch_e
 finished it, the Rust server turns that row into the watch: the moment of saying so, the caller's clock, `marked`, and
 the grade it had. Before, the film kept the date of the grade, and no streak or badge counted it. An event that says where
 its date comes from is a real watch and stays as it is.
+
+The row decides, not the status before: a graded film that was paused or dropped first was never watched either, and an
+import of TV Time's gives the row the date in the file. Watches from before December 2026 have no `date_origin` though they
+are real. Their entry was being watched or finished at some time since it was last planned (`status_changes`), which one
+with a grade alone never was, and so they keep their date. While a film is only planned, its row counts for nothing: not
+in the picture of a year's badge, nor as "something earlier" beside the streak.
 
 ### Where a watch happened is stored per watch, copied from the newest watch that has one
 
@@ -5681,7 +5706,10 @@ someone's history or however popular a title is. What was measured is in the cha
   The rest is noted in `late_seasons` in the same transaction, fetched beside the requests and marked with the date of
   finishing (`api/library/src/finishing.rs`). It is a row and not a task in memory, so that a server stopped in between
   goes on with it. It is tried every 10 minutes for a day. Whatever the owner then says of the series deletes the row, so
-  nothing is marked in a series they took up again.
+  nothing is marked in a series they took up again. Taking the mark off an episode is such a word: a later try would
+  mark it again. A series whose number of seasons nobody knows (it was added while TMDB was away) isn't known whole
+  either: its details are asked for first. All that one request asks of a catalogue ends at the same moment, 3 seconds
+  after it began, and what is on its way by then is stored all the same.
 - **One asks for the list of streaming services, and the others don't wait.** A list older than a day is given while a new one
   is fetched, and for 30 seconds after a failure nobody asks. Holding a lock during the question made every screen with
   that list wait for TMDB one after another.

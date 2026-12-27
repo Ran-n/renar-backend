@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.820347
-+ Revised: 	2026/12/25 19:06:53.884386
++ Revised: 	2026/12/27 23:59:18.483181
 */
 
 //! `/svc`: the website's server shares this server's bans, so an address banned at either is
@@ -67,7 +67,8 @@ async fn require_secret(call: &Call) -> Result<(), ApiError> {
     let is_exempt = app.site().exempt_ips.contains(&address);
     if !is_exempt && app.memory::<SecretFailures>().is_over(&address) {
         let reason = format!("repeated invalid /svc auth: >{MOST_PER_MINUTE}/min");
-        app.offence(&address, &reason).await?;
+        // One offence, however many wrong ones come at once.
+        app.punish(&address, &reason).await;
     }
     Err(ApiError::Refused(StatusCode::NOT_FOUND, "Not Found"))
 }

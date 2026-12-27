@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.059965
-+ Revised: 	2026/12/27 21:29:36.576995
++ Revised: 	2026/12/27 23:59:15.243043
 */
 
 //! Mending the address of an account that never confirmed one.
@@ -16,7 +16,7 @@ use renar_platform_database::{Account, EMAIL_INDEXES, Failure, Work};
 use serde::Serialize;
 
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
-use crate::confirming::{Purpose, claim_send_slot, mail_code, typed};
+use crate::confirming::{Code, Purpose, claim_send_slot, mail_code, typed};
 use crate::credentials::{authenticate, hold};
 
 const TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Email already taken");
@@ -55,20 +55,29 @@ fn taken_or_failed(failure: Failure) -> ApiError {
     }
 }
 
-async fn replace(app: &App, account: &Account, email: &str) -> Answer {
-    let mut work = app.database.begin().await?;
-    // The address may have been confirmed while the password was checked.
-    let account = hold(&mut work, account).await?;
+fn refuse_confirmed(account: &Account) -> Result<(), ApiError> {
     if account.email_confirmed || account.pending_email.is_some() {
         return Err(CONFIRMED);
     }
+    Ok(())
+}
+
+async fn replace(app: &App, account: &Account, email: &str) -> Answer {
+    refuse_confirmed(account)?;
+    let code = Code::for_account(app, account.id).await?;
+    let mut work = app.database.begin().await?;
+    // The address may have been confirmed while the password was checked.
+    let account = hold(&mut work, account).await?;
+    refuse_confirmed(&account)?;
     let email = normalize_email(email);
     let key = email_key(&email);
     claim_send_slot(app, account.id)?;
     require_free(&mut work, &account, &email).await?;
     let replaced = work.replace_email(account.id, (&email, &key)).await;
     replaced.map_err(taken_or_failed)?;
-    mail_code(app, work, (account.id, email.clone()), Purpose::Register).await?;
+    let code = Code::or_new(code, app).await?;
+    let to = (account.id, email.clone());
+    mail_code(app, work, to, (Purpose::Register, code)).await?;
     json(StatusCode::OK, &Changed { email })
 }
 

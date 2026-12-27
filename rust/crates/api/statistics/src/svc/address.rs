@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.859077
-+ Revised: 	2026/12/25 17:24:59.825247
++ Revised: 	2026/12/27 23:59:18.551776
 */
 
-//! An IPv4 or IPv6 address as Python's `ipaddress` reads and writes it. Only such a one is ever
-//! banned, in one form, so a typo or a host name can't land in the list.
+//! An IPv4 or IPv6 address as Python's `ipaddress` reads and writes it, but an IPv4 one written as an
+//! IPv6 one is itself. Only such a one is ever banned, in one form, so a typo or a host name can't
+//! land in the list.
 
 use std::net::{IpAddr, Ipv6Addr};
 
@@ -23,7 +24,7 @@ pub fn canonical(given: &str) -> Option<String> {
         return text
             .parse::<IpAddr>()
             .ok()
-            .map(|address| address.to_string());
+            .map(|address| address.to_canonical().to_string());
     };
     let is_zone = !zone.is_empty() && !zone.contains('%');
     let address = address.parse::<Ipv6Addr>().ok().filter(|_| is_zone)?;
@@ -39,13 +40,13 @@ pub fn check(given: &str) -> Result<(), String> {
 mod tests {
     use super::canonical;
 
-    /// The answers are those of `str(ipaddress.ip_address(given.strip()))`.
+    /// The answers are those of `str(ipaddress.ip_address(given.strip()))`, but for the mapped one.
     #[test]
     fn an_address_is_written_as_python_writes_it() {
         let written = [
             (" 203.0.113.9 ", "203.0.113.9"),
             ("2001:DB8:0:0:0:0:0:9", "2001:db8::9"),
-            ("::FFFF:1.2.3.4", "::ffff:1.2.3.4"),
+            ("::FFFF:1.2.3.4", "1.2.3.4"),
             ("::ffff:0:1.2.3.4", "::ffff:0:102:304"),
             ("::1.2.3.4", "::102:304"),
             ("64:ff9b::1.2.3.4", "64:ff9b::102:304"),

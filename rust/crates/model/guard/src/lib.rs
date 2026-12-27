@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.409161
-+ Revised: 	2026/12/27 21:29:39.892200
++ Revised: 	2026/12/27 23:59:22.199825
 */
 
 //! The guard at the server's door: who a request comes from, how often it may ask, which paths
@@ -26,5 +26,5 @@ pub use budget::{Budgets, Guess, Subject, is_nobodys};
 pub use client::{Origin, forwarded_client, is_address};
 pub use door::{Banning, Barred, Door, Pass, Visit};
 pub use limits::Limits;
-pub use network::{network, network_of};
+pub use network::{canonical, network, network_of};
 pub use proxy::is_trusted_proxy;

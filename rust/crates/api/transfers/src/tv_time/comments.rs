@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.520646
-+ Revised: 	2026/12/25 19:45:13.090361
++ Revised: 	2026/12/27 23:59:19.466086
 */
 
 //! The comments of an export, which are only its owner's. An answer to someone else's is left
@@ -16,6 +16,7 @@ use renar_platform_database::transfers::RestoredComment;
 
 use super::Import;
 use super::export::{Comment, On};
+use crate::importing::require_active;
 use crate::refusal::Refusal;
 use crate::tally::Tally;
 use crate::threads::{Fate, Settled, Threads, Written};
@@ -140,6 +141,8 @@ pub async fn import(import: &mut Import<'_>, comments: Vec<Comment>) -> Result<(
     };
     comments_of.roots(&mut work, comments).await?;
     comments_of.answers(&mut work).await?;
+    // Many may have taken a while, and everybody reads them.
+    require_active(&mut work, comments_of.import.user).await?;
     work.commit().await?;
     comments_of.dropped.log(comments_of.import.user, "comments");
     Ok(())

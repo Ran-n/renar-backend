@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/27 21:29:36.137009
++ Revised: 	2026/12/27 23:59:14.668016
 -->
 
 # Anti-abuse system
@@ -104,7 +104,8 @@ budget on purpose: a person typing a name makes several checks, and those
 must never use up the attempts the **Create account** button needs. It is
 not a password step, so it never strikes or bans. The answer for a taken
 name and for one still in its cooldown is the same, so the check doesn't
-reveal which names were just released.
+reveal which names were just released. The Rust server also keeps the name
+somebody gave up by renaming, for as long, and only they can have it back.
 
 Temporary bans escalate: the duration is `BAN_MINUTES * 2^(offense count - 1)`,
 capped at 24 hours, and the offense count resets if the IP has behaved for
@@ -278,9 +279,11 @@ Cloudflare's door: the phone still signs a one-use challenge with its own
 key, and every refused pairing or phone sign-in (`/devices/pair`,
 `/devices/session`) answers one `401 {"detail": "Refused"}` and counts as a
 strike, like a failed sign-in. `/devices/challenge` answers no id differently:
-a refusal there (an unknown or banned device id, or no room for its challenge)
-gets `200 {"challenge": …}` with a random challenge that never verifies, and
-the same strike, so the route can't be used to find which device ids are paired.
+an unknown or banned device id gets `200 {"challenge": …}` too, and a strike, so
+the route can't be used to find which device ids are paired. In the Rust server
+a used or expired challenge that the phone's own key signed is refused without a
+strike, and no number of challenges asked by a stranger cancels a phone's
+([why](design-decisions.md#paired-admin-phones-sign-a-challenge-with-a-key-that-never-leaves-them)).
 
 **Rotating the service token:** it expires a year after it was made, and
 `--publish` then stops with "Cloudflare Access blocked the upload". Create a

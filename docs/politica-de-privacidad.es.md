@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/23 15:00:40.858311
++ Revised: 	2026/12/28 00:01:06.353219
 -->
 
 # Política de privacidad — Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 23 de diciembre de 2026_
+_Última actualización: 28 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -184,7 +184,7 @@ peticiones.
 - **Registros de abuso relativos a direcciones IP:** los contadores de infracciones se eliminan 30 días después de la última infracción; los bloqueos permanentes duran hasta que los levantemos.
 - **Archivos de registro del servidor:** se crea un archivo nuevo cada día y se elimina a los 30 días.
 - **Copias de seguridad:** las copias diarias de la base de datos se conservan 14 días, en el servidor y en una copia bajo nuestro control en la UE, de modo que los datos eliminados desaparecen de ellas en un plazo de 14 días.
-- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta, salvo las decisiones de moderación que le afecten, durante el plazo indicado arriba.
+- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta, salvo las decisiones de moderación que le afecten, durante el plazo indicado arriba. Cuando cambias tu nombre de usuario, el que dejas se reserva durante el mismo tiempo, junto con a quién pertenecía, para que puedas recuperarlo.
 
 ## Tus derechos
 

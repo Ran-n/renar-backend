@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:01.914595
-+ Revised: 	2026/12/27 21:29:37.990120
++ Revised: 	2026/12/27 23:59:18.331637
 */
 
 //! Making an account for someone, as the server's operator does.
@@ -46,9 +46,11 @@ impl Acting<'_> {
         let email = normalize_email(&checked("email", &Email, email)?);
         let password = checked("password", &new_password(), password)?;
         let (key, address_key) = (username_key(&username), email_key(&email));
+        // Making it takes long: no connection waits for it.
+        let hash = hashed(self.app, password).await?;
         let mut work = self.app.database.begin().await?;
         let is_taken = work.email_is_taken(&address_key).await?;
-        if is_taken || name_is_held(self.app, &mut work, &key).await? {
+        if is_taken || name_is_held(self.app, &mut work, (&key, None)).await? {
             let why = "username or email already taken (or the username was released too recently)";
             return Err(refused(UNPROCESSABLE, why));
         }
@@ -57,7 +59,7 @@ impl Acting<'_> {
             username_key: &key,
             email: &email,
             email_key: &address_key,
-            password_hash: &hashed(self.app, password).await?,
+            password_hash: &hash,
             is_waved_through: true,
             terms_accepted_at: None,
         };

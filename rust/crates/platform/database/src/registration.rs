@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.394940
-+ Revised: 	2026/12/27 21:29:41.016942
++ Revised: 	2026/12/27 23:59:23.504888
 */
 
 //! Making accounts, and which names and addresses are free.
@@ -55,17 +55,24 @@ impl Work {
             .await?)
     }
 
-    /// Whether a deleted account had a name with this key, and was deleted at `since` or after.
+    /// Whether an account gave up a name with this key at `since` or after: it was deleted, or got
+    /// another name. One that asks for its own former name (`by`) may have it back.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn name_is_cooling(&mut self, key: &str, since: DateTime<Utc>) -> Result<bool> {
-        let cooling = "SELECT EXISTS
-            (SELECT FROM released_usernames WHERE username_key = $1 AND released_at >= $2)";
+    pub async fn name_is_cooling(
+        &mut self,
+        (key, by): (&str, Option<i32>),
+        since: DateTime<Utc>,
+    ) -> Result<bool> {
+        let cooling = "SELECT EXISTS (SELECT FROM released_usernames
+            WHERE username_key = $1 AND released_at >= $2
+                AND ($3::int IS NULL OR user_id IS DISTINCT FROM $3))";
         Ok(sqlx::query_scalar(cooling)
             .bind(key)
             .bind(since)
+            .bind(by)
             .fetch_one(&mut *self.0)
             .await?)
     }

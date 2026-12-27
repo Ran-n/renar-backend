@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.251088
-+ Revised: 	2026/12/25 15:41:02.778161
++ Revised: 	2026/12/27 23:59:15.534064
 */
 
 //! How many codes an account may have mailed.
@@ -24,6 +24,16 @@ const REFUSED: &str = "Too many resend requests. Please wait before trying again
 struct Mailed(Mutex<HashMap<i32, VecDeque<DateTime<Utc>>>>);
 
 impl Mailed {
+    /// Whether an account has had as many as it may, counting none.
+    fn is_spent(&self, user_id: i32, now: DateTime<Utc>) -> bool {
+        let mailed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let lately =
+            |times: &VecDeque<_>| times.iter().filter(|time| **time >= now - WINDOW).count();
+        mailed
+            .get(&user_id)
+            .is_some_and(|times| lately(times) >= MOST)
+    }
+
     /// Counts one, or gives the seconds to wait.
     fn reserve(&self, user_id: i32, now: DateTime<Utc>) -> Result<(), i64> {
         let mut mailed = self.0.lock().unwrap_or_else(PoisonError::into_inner);
@@ -40,6 +50,11 @@ impl Mailed {
             }
         }
     }
+}
+
+/// Whether [`claim_send_slot`] would refuse an account now, so that no code need be made for it.
+pub(super) fn is_spent(app: &App, user_id: i32) -> bool {
+    app.settings.abuse_guard_enabled && app.memory::<Mailed>().is_spent(user_id, Utc::now())
 }
 
 /// Counts one code against an account's budget. With the guard off nothing is counted.
@@ -69,6 +84,8 @@ mod tests {
             );
         }
         assert_eq!(mailed.reserve(1, start + TimeDelta::seconds(10)), Err(291));
+        assert!(mailed.is_spent(1, start + TimeDelta::seconds(10)));
+        assert!(!mailed.is_spent(1, start + TimeDelta::seconds(301)) && !mailed.is_spent(2, start));
         assert_eq!(
             mailed.reserve(2, start),
             Ok(()),

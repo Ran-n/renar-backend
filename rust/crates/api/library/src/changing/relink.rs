@@ -1,15 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.064367
-+ Revised: 	2026/12/25 18:28:59.529902
++ Revised: 	2026/12/27 23:59:16.203246
 */
 
 //! Moving an entry that no catalogue knows onto the catalogue's title its owner picked: the way
 //! out for what an import couldn't match.
 
+use std::time::Instant;
+
 use axum::http::StatusCode;
 use renar_api_shared::{ApiError, App, Call};
-use renar_api_titles::{current_details, hold_title, store_details};
+use renar_api_titles::{details_in_time, hold_title, store_details};
 use renar_model_titles::Kind;
 use renar_platform_database::{Account, Entry, Title, Work};
 
@@ -68,10 +70,10 @@ async fn guess(app: &App, account: &Account, title: &Title) -> Option<Chosen> {
     usual_edition(app, title, &account.language).await
 }
 
-/// Moves the entry, with the title's details as the catalogue has them now. A book that the
-/// request names no edition for gets a guess, as one that is added does.
+/// Moves the entry, with the title's details as the catalogue has them now, if it says them in time.
+/// A book that the request names no edition for gets a guess, as one that is added does.
 pub async fn relink(
-    call: &Call,
+    (call, until): (&Call, Instant),
     account: &Account,
     (entry, picked, changes): (Entry, i32, &Changes),
 ) -> Result<Entry, ApiError> {
@@ -80,7 +82,7 @@ pub async fn relink(
     let title = picked_title(&mut work, (&entry, picked)).await?;
     drop(work);
     let details = match title.tmdb_id.filter(|_| title.kind != Kind::Book) {
-        Some(number) => current_details(app, (title.kind, number)).await,
+        Some(number) => details_in_time(app, (title.kind, number), until).await,
         None => None,
     };
     let edition = if changes.names_an_edition() {

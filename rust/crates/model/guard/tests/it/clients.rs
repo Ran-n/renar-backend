@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.759820
-+ Revised: 	2026/12/25 14:35:53.759820
++ Revised: 	2026/12/27 23:59:22.500814
 */
 
 use renar_model_guard::{Origin, forwarded_client, is_honeypot, is_trusted_proxy};
@@ -68,6 +68,10 @@ fn the_last_forwarded_address_counts_in_its_usual_form() {
     assert_eq!(
         forwarded_client("2001:DB8:0::1").as_deref(),
         Some("2001:db8::1")
+    );
+    assert_eq!(
+        forwarded_client("::ffff:203.0.113.1").as_deref(),
+        Some("203.0.113.1")
     );
     for not_an_address in ["", "203.0.113.1,", "203.0.113.1:80", "x", &long] {
         assert_eq!(forwarded_client(not_an_address), None, "{not_an_address}");
