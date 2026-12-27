@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 02:11:39.594245
++ Revised: 	2026/12/27 13:03:25.149639
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.34.0] - 2026-12-27
 
 ### Added
 - The Rust server gives every title a page that anyone can open, `GET /t/{title_id}`: its poster, what it is about and where to get Renar, in the reader's language. Links shared from the app lead to it, and chats show its poster and name. An address may open 600 an hour
