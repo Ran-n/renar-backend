@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.824290
-+ Revised: 	2026/12/25 14:35:54.824290
++ Revised: 	2026/12/27 18:04:53.286405
 */
 
 //! How often each route is called, and by whom.
@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
+use sqlx::PgConnection;
 
 use crate::{Database, Result};
 
@@ -70,14 +71,25 @@ fn columns(calls: &BTreeMap<Calls, Usage>) -> Columns {
     columns
 }
 
-/// The rows, with the calls of an account deleted meanwhile given to no one. Sorted, so two
-/// servers writing at once take the locks in the same order.
+/// What each account called. Sorted, as all of these are, so two servers writing at once take the
+/// locks in the same order.
 const ADD_CALLS: &str = "INSERT INTO endpoint_stats (method, path, user_id, count, last_at)
     SELECT method, path, users.id, sum(calls.count), max(calls.last_at)
     FROM unnest($1::text[], $2::text[], $3::int[], $4::int[], $5::timestamptz[])
         AS calls (method, path, user_id, count, last_at)
-    LEFT JOIN users ON users.id = calls.user_id
+    JOIN users ON users.id = calls.user_id
     GROUP BY method, path, users.id ORDER BY method, path, users.id
+    ON CONFLICT ON CONSTRAINT uq_endpoint_stat DO UPDATE SET
+        count = endpoint_stats.count + excluded.count,
+        last_at = greatest(endpoint_stats.last_at, excluded.last_at)";
+/// The calls of no one: nobody was signed in, or their account was deleted meanwhile. Every server
+/// adds to the same few rows, so they come last and are held only until the commit.
+const ADD_NOBODYS: &str = "INSERT INTO endpoint_stats (method, path, user_id, count, last_at)
+    SELECT method, path, NULL, sum(calls.count), max(calls.last_at)
+    FROM unnest($1::text[], $2::text[], $3::int[], $4::int[], $5::timestamptz[])
+        AS calls (method, path, user_id, count, last_at)
+    WHERE NOT EXISTS (SELECT FROM users WHERE users.id = calls.user_id)
+    GROUP BY method, path ORDER BY method, path
     ON CONFLICT ON CONSTRAINT uq_endpoint_stat DO UPDATE SET
         count = endpoint_stats.count + excluded.count,
         last_at = greatest(endpoint_stats.last_at, excluded.last_at)";
@@ -89,6 +101,15 @@ const ADD_DAYS: &str = "INSERT INTO request_days (user_id, day, count)
     ON CONFLICT ON CONSTRAINT uq_request_day DO UPDATE SET
         count = request_days.count + excluded.count";
 
+impl Columns {
+    async fn add_calls(&self, work: &mut PgConnection, statement: &'static str) -> Result<()> {
+        let add = sqlx::query(statement).bind(&self.methods).bind(&self.paths);
+        let add = add.bind(&self.users).bind(&self.counts).bind(&self.last);
+        add.execute(work).await?;
+        Ok(())
+    }
+}
+
 impl Database {
     /// Adds calls to the counts, all or none.
     ///
@@ -98,19 +119,11 @@ impl Database {
     pub async fn add_usage(&self, calls: &BTreeMap<Calls, Usage>) -> Result<()> {
         let rows = columns(calls);
         let mut work = self.begin_chore().await?;
-        let add = sqlx::query(ADD_CALLS)
-            .bind(rows.methods)
-            .bind(rows.paths)
-            .bind(&rows.users);
-        add.bind(&rows.counts)
-            .bind(rows.last)
-            .execute(&mut *work)
-            .await?;
-        let add = sqlx::query(ADD_DAYS)
-            .bind(&rows.users)
-            .bind(rows.days)
-            .bind(&rows.counts);
+        rows.add_calls(&mut work, ADD_CALLS).await?;
+        let add = sqlx::query(ADD_DAYS).bind(&rows.users);
+        let add = add.bind(&rows.days).bind(&rows.counts);
         add.execute(&mut *work).await?;
+        rows.add_calls(&mut work, ADD_NOBODYS).await?;
         Ok(work.commit().await?)
     }
 }

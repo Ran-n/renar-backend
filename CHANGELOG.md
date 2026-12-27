@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
 - The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
+- Request counts are written every 5 seconds while few wait and otherwise every minute, with at most 5,000 rows of accounts at once; the totals of each route stay exact
 
 ### Removed
 - `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's

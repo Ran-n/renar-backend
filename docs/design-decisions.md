@@ -4466,6 +4466,12 @@ the server restarted.
 
 ### Request counts are kept in memory and written every 5 seconds (2026-12-10)
 
+**The Rust server since 2026-12-27** writes every 5 seconds only while fewer than 100 calls wait, and otherwise once a
+minute: with many people every write is a row for each of them and route. One write holds at most 5,000 rows of accounts;
+past that, the same part of the accounts is kept on every server for the whole day (by a hash of account and day), and the
+calls of the others count as nobody's. So the panel's totals of a route are always exact, and only on a very busy server its
+figures per person are of a sample. A crash loses up to a minute of counts then.
+
 `UsageTrackingMiddleware` used to open its own pooled session after every
 tracked response and upsert the `endpoint_stats` row (and, signed in, the
 `request_days` row). Every anonymous call to one route shares one row, so a
