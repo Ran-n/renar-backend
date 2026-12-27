@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 19:41:02.081422
++ Revised: 	2026/12/27 20:01:35.530439
 -->
 
 # Changelog
@@ -47,6 +47,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
+- The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
 
 ## [0.34.0] - 2026-12-27
 

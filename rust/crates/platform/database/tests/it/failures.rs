@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.984282
-+ Revised: 	2026/12/26 03:14:43.005462
++ Revised: 	2026/12/27 19:56:24.040884
 */
 
 use renar_platform_database::{Database, Failure, Kind};
-use renar_platform_settings::Secret;
+use renar_platform_settings::{DatabaseLimits, Secret};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
@@ -19,7 +19,14 @@ const SLOW: &str = "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS
 
 #[tokio::test]
 async fn a_statement_and_a_pause_that_take_too_long_are_ended() {
-    let (schema, database) = made().await;
+    let (schema, patient) = made().await;
+    patient.close().await;
+    let limits = DatabaseLimits {
+        statement_s: 1,
+        idle_transaction_s: 1,
+        ..LIMITS
+    };
+    let database = Database::new(&schema.address(), limits).expect("an address");
     schema.run(SLOW).await;
     let mut work = database.begin().await.expect("a transaction");
     let slow = work

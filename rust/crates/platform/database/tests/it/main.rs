@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/27 18:12:54.077485
++ Revised: 	2026/12/27 19:56:24.083213
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -29,10 +29,11 @@ use renar_platform_database::{Database, History};
 use renar_platform_settings::{DatabaseLimits, Env, Seeds, Settings};
 use renar_test_database::TestSchema;
 
+/// Enough for a busy computer. What blocks another for good is found by the database itself.
 const LIMITS: DatabaseLimits = DatabaseLimits {
     connections: 15,
-    statement_s: 1,
-    idle_transaction_s: 1,
+    statement_s: 30,
+    idle_transaction_s: 30,
 };
 
 fn open(schema: &TestSchema) -> Database {
