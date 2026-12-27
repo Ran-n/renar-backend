@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/26 21:14:43.159111
++ Revised: 	2026/12/27 02:03:31.272174
 -->
 
 # The Rust server
@@ -114,6 +114,10 @@ hour, which the largest file meets at 1 Mbit/s.
 
 **Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
 table `periodic_task_runs` says how the last run of each went.
+
+**Books read most:** Open Library takes up to six seconds for Explore's two lists, and their answers are kept for six hours,
+in memory only. So the server fetches both when it starts and every five hours (`renar_api_catalogue::keep_book_lists`),
+and 10 minutes after a failure. It isn't a periodic task: it changes nothing in the database and can't be turned off.
 
 **Stopping:** Ctrl+C or SIGTERM. Open `/events` streams end at once and the apps connect again; requests get 5 seconds;
 a task stops where it is, but an account or an export that is being deleted is deleted whole; then the last counts are

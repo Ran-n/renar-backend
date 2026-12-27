@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:31:06.907768
-+ Revised: 	2026/12/25 16:38:39.741256
++ Revised: 	2026/12/27 02:03:31.882642
 */
 
 //! What is asked for and what comes back, or why nothing does.
@@ -27,6 +27,18 @@ pub enum Period {
     Day,
     /// A year: the nearest there is to a list of the popular ones.
     Year,
+}
+
+impl Period {
+    /// Both.
+    pub const ALL: [Self; 2] = [Self::Day, Self::Year];
+
+    pub(crate) const fn path(self) -> &'static str {
+        match self {
+            Self::Day => "/trending/daily.json",
+            Self::Year => "/trending/yearly.json",
+        }
+    }
 }
 
 /// The size of a cover.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.341021
-+ Revised: 	2026/12/25 16:38:30.203544
++ Revised: 	2026/12/27 02:03:31.449482
 */
 
 //! The catalogue: searching films, series and books, their pages, and their pictures.
@@ -19,11 +19,13 @@ mod editions;
 mod entry;
 mod images;
 mod lists;
+mod lists_ahead;
 mod read;
 mod seasons;
 mod streaming;
 
 use axum::http::Method;
+pub use lists_ahead::keep_book_lists;
 use renar_api_shared::Route;
 
 /// The routes under `/catalog`, and those of the catalogues' pictures.

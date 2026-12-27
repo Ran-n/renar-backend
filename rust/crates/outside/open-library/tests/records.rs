@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:04.357775
-+ Revised: 	2026/12/25 16:38:40.037171
++ Revised: 	2026/12/27 02:03:32.272916
 */
 
 //! The book catalogue's client, against a stand-in on this PC.
@@ -160,4 +160,23 @@ async fn a_broken_answer_isnt_an_empty_one() {
         library.cover(9, CoverSize::Large).await,
         Err(NoPicture::Missing)
     );
+}
+
+#[tokio::test]
+async fn a_list_fetched_ahead_is_at_hand_and_a_failure_leaves_the_kept_one() {
+    let (service, library) = library().await;
+    let ahead = library.renew_trending(Period::Year).await;
+    assert_eq!(ahead, Ok(()));
+    assert_eq!(service.received().len(), 1);
+    let books = library.trending(Period::Year).await.expect("the kept list");
+    assert_eq!((books.len(), service.received().len()), (1, 0));
+    library
+        .renew_trending(Period::Year)
+        .await
+        .expect("a new list");
+    assert_eq!(service.received().len(), 1, "it asks again");
+    drop(service);
+    let gone = library.renew_trending(Period::Year).await;
+    assert_eq!(gone, Err(OpenLibraryError::Unavailable));
+    assert_eq!(library.trending(Period::Year).await, Ok(books));
 }

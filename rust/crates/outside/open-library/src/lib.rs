@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:04.130824
-+ Revised: 	2026/12/25 16:38:39.850833
++ Revised: 	2026/12/27 02:03:32.178011
 */
 
 //! The book catalogue, Open Library (<https://openlibrary.org>). It needs no key and asks its
@@ -41,6 +41,8 @@ pub const MOST_EDITIONS: i64 = 1000;
 /// What is asked of a work in a list.
 const FIELDS: &str =
     "key,title,author_name,author_key,first_publish_year,cover_i,number_of_pages_median,language";
+
+const OF_A_LIST: [(&str, &str); 1] = [("limit", LIST_LIMIT)];
 
 type Record = Arc<Map<String, Value>>;
 
@@ -100,6 +102,12 @@ impl OpenLibrary {
         if let Some(kept) = self.answers.get(&key) {
             return Ok(kept);
         }
+        self.renew(path, query).await
+    }
+
+    /// Asks also when an answer is kept, which the new one then replaces; when none comes, it stays.
+    async fn renew(&self, path: &str, query: &[(&str, &str)]) -> Result<Record> {
+        let key = format!("{path} {query:?}");
         let answer = Arc::new(self.ask(path, query).await?);
         self.answers.put(key, Arc::clone(&answer));
         Ok(answer)
@@ -128,12 +136,18 @@ impl OpenLibrary {
     ///
     /// [`OpenLibraryError::Unavailable`].
     pub async fn trending(&self, period: Period) -> Result<Vec<Book>> {
-        let path = match period {
-            Period::Day => "/trending/daily.json",
-            Period::Year => "/trending/yearly.json",
-        };
-        let answer = self.get(path, &[("limit", LIST_LIMIT)]).await?;
+        let path = period.path();
+        let answer = self.get(path, &OF_A_LIST).await?;
         Ok(read::books(list(&answer, "works", path)?))
+    }
+
+    /// Asks for the books read most ahead of time: Open Library takes seconds for them.
+    ///
+    /// # Errors
+    ///
+    /// [`OpenLibraryError`]; what was kept stays for the rest of its six hours.
+    pub async fn renew_trending(&self, period: Period) -> Result<()> {
+        self.renew(period.path(), &OF_A_LIST).await.map(drop)
     }
 
     /// The record of a work and its id. One that was joined to another leads there.

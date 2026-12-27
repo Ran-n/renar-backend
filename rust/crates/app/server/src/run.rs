@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/25 20:57:16.840976
++ Revised: 	2026/12/27 02:03:31.710202
 */
 
 //! Listening, and the chores beside it.
@@ -93,6 +93,7 @@ fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
     let mut chores = JoinSet::new();
     chores.spawn(keep_site_settings(app.clone()));
     chores.spawn(keep_counts(app.clone()));
+    chores.spawn(renar_api_catalogue::keep_book_lists(app.clone()));
     if app.settings.abuse_guard_enabled {
         chores.spawn(keep_tidy(app.clone()));
     }
