@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:16:31.784251
++ Revised: 	2026/12/27 18:17:03.941278
 -->
 
 # Design decisions
@@ -5545,3 +5545,11 @@ someone's history or however popular a title is. What was measured is in the cha
   one number. A title that lacks a year or a poster takes it at once, and so does a person a new name or photo. What is
   only read isn't locked any more: whoever then points at the title takes it with `lock_title`. Each title
   named still spends a number of `titles.id`, known or not, as the recorded answers count on those numbers.
+- **A list doesn't load episodes.** For each entry the database looks up the last episode seen, the next one and the
+  size of their seasons (`library/positions.rs`), and the counts of episodes shown and left are worked out per entry too. The rule
+  of what comes next is in that statement and nowhere else. Counting with one join over all series was as fast when
+  PostgreSQL guessed right, but it reads the whole table of episodes when it takes the page for larger than it is.
+  Storing the next episode per entry would save little more and need care at every change of an episode.
+- **A search in a library** asks for each of its titles whether a stored name fits. It takes time by the size of that
+  library, which one person fills, and not by the number of titles stored. A table of names with an index would only
+  pay for libraries of many thousands.

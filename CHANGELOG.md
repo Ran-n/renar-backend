@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:16:31.743322
++ Revised: 	2026/12/27 18:17:03.874327
 -->
 
 # Changelog
@@ -20,6 +20,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server looks up only the account an event is for: telling one no longer goes through every open session, and a session leaves nothing behind when it closes
 - The Rust server no longer writes to a title or a person each time an answer shows them, only when they are new, changed or weren't seen for a day: people who open the same list or credits don't wait for each other
 - Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
+- The Rust server's lists of entries read the current and next episode of each series and the size of their seasons, instead of every episode, and count the episodes shown and left series by series, never over the whole table: 90 ms became 4 on a page of 60 when PostgreSQL misjudged it
+- The Rust server's search in a library looks at the translated names of that library's titles only, not of every title it has stored: over 1.5 s became 25 ms with 20,000 titles
 
 ## [0.34.0] - 2026-12-27
 

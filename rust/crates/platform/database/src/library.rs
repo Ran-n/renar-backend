@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/26 19:24:45.467282
++ Revised: 	2026/12/27 18:12:53.769509
 */
 
 //! What people have in their libraries.
@@ -20,6 +20,7 @@ mod listing;
 mod lists;
 mod moment;
 mod order;
+mod positions;
 mod ratings;
 mod seasons;
 mod sheets;
@@ -38,6 +39,7 @@ pub use episodes::EpisodeWatch;
 pub use events::WatchEvent;
 pub use listing::Listed;
 pub use moment::{Moment, Origin, Scope, WatchPlace};
+pub use positions::Position;
 pub use ratings::{EpisodeGrades, Grades, LibraryKey};
 pub use sheets::EntrySheet;
 pub use stills::Still;

@@ -1,13 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.420400
-+ Revised: 	2026/12/25 16:38:50.584404
++ Revised: 	2026/12/27 18:12:54.046467
 */
 
 //! Entries, and what their owners watched.
 
 mod dates;
+mod listing;
 mod order;
+mod positions;
 
 use chrono::{NaiveDate, Utc};
 use renar_model_library::Status;
@@ -77,7 +79,7 @@ async fn a_title_is_added_once_and_the_entry_counts_who_had_it() {
     assert_eq!(sheets[0].entry.id, second.id);
     for sheet in &sheets {
         assert_eq!(sheet.genres, ["Drama", "Mystery"]);
-        assert_eq!(sheet.episodes.len(), 3);
+        assert_eq!(sheet.position.next_name.as_deref(), Some("Part 1"));
         assert!(sheet.edition.is_none());
     }
     work.commit().await.expect("a commit");
