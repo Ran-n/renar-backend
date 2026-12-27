@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:18:15.580739
++ Revised: 	2026/12/27 18:18:22.746721
 -->
 
 # Design decisions
@@ -5564,3 +5564,6 @@ someone's history or however popular a title is. What was measured is in the cha
   a slow disk must not hold up answers; waiting would stop all of them at once. At the end the server gives the last lines
   5 seconds. A line is dated when it is made, not when it is written. Commands still write to the console directly: they have
   nobody to hold up and may end right after a line.
+- **Statistics are worked out where the request is answered.** Moving them to a thread of their own was considered: once
+  the weekday of each watch was no longer written out as text, five thousand watches take 1 ms, less than
+  what a small server gains by moving them. What still grows with someone's history is reading it from the database.

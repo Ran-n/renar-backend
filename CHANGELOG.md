@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:18:15.490986
++ Revised: 	2026/12/27 18:18:22.715056
 -->
 
 # Changelog
@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's feed reads the newest entries of each account followed, as many as the page needs, instead of all their libraries, and only the fields it shows: 0.7 s became 50 ms for 500 accounts of 300 entries
 - The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
 - A request of the Rust server never waits for the log: a thread of its own writes the lines. When they come faster than the disk takes them, some are lost and the log says how many
+- The Rust server's statistics count weekdays without writing out the name of each watch's day, which took most of the time, and add up shows without looking through the ones before: 3.2 ms became 1.0 for 5,000 watches
 
 ## [0.34.0] - 2026-12-27
 

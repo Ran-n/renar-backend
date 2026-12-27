@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:02.226758
-+ Revised: 	2026/12/25 17:24:59.638560
++ Revised: 	2026/12/27 18:12:53.105875
 */
 
 //! What the entries alone say: minutes, counts, ratings and genres.
@@ -160,7 +160,7 @@ impl LibraryTally {
             seen = i64::from(entry.total_episodes.unwrap_or_default());
         }
         self.episodes_watched += seen;
-        self.per_show.add(&entry.id, seen);
+        self.per_show.push(entry.id, seen);
         let correction = corrections.get(&entry.id).copied().unwrap_or_default();
         self.tv_minutes += seen * runtime(entry, DEFAULT_EPISODE_RUNTIME) + correction;
     }
