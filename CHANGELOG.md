@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:48:12.858019
++ Revised: 	2026/12/27 19:41:02.081422
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.35.0] - 2026-12-27
 
 ### Added
 - The Rust server tells the days behind the daily streak, `GET /badges/streak/days`: for up to 42 days, how many lines of the diary each one has and whether it counts for the streak, and whether there is anything earlier. It reads the days asked for only
