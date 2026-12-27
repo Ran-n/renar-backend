@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 05:43:48.575750
-+ Revised: 	2026/12/27 05:43:48.575750
++ Revised: 	2026/12/27 16:34:18.713756
 */
 
 //! `GET /t/{title_id}`: a title's page for someone without Renar, which the links that readers share lead to. It says
@@ -103,7 +103,7 @@ pub async fn title_page(call: Call) -> Answer {
 
 /// The name the page was opened under, which its poster's address needs: a chat takes only whole ones.
 fn host(call: &Call) -> String {
-    let scheme = &call.asked.scheme;
+    let scheme = call.app.request_scheme(&call.asked);
     let host = call.asked.header(HOST).unwrap_or_default();
     format!("{scheme}://{host}")
 }

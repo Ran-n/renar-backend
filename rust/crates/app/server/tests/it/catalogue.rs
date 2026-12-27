@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/27 05:44:20.388417
++ Revised: 	2026/12/27 16:34:18.747101
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -197,6 +197,24 @@ async fn anyone_sees_the_page_of_a_series_and_of_a_book() {
     assert!(page.contains("<h1>The Amber Tide</h1>") && page.contains("Open Library"));
     assert!(!page.contains("<img"), "{page}");
     scene.server.stop().await.remove().await;
+}
+
+/// A proxy's word counts as it does for the rest of the server: the last scheme named, from a proxy that is trusted.
+#[tokio::test]
+async fn the_public_page_names_its_poster_as_the_proxy_was_asked() {
+    let mut series = details();
+    series["poster_path"] = json!("/a.jpg");
+    let films = FakeService::start(move |_: &_| Canned::json(200, &series)).await;
+    let films = films.expect("a port");
+    let outside = catalogues((films.address(), films.address()));
+    let trusted = [("TRUST_PROXY_HEADERS", "true")];
+    let server = Running::with((outside, TITLES), &trusted).await;
+    let ask = "GET /t/1 HTTP/1.1\r\nHost: renar.test\r\nX-Forwarded-Proto: http, https\r\nConnection: close\r\n\r\n";
+    let page = server.send(ask.as_bytes()).await.body;
+    let page = String::from_utf8(page).expect("text");
+    let named = "\"https://renar.test/images/titles/1/poster?size=w500\"";
+    assert!(page.contains(named), "{page}");
+    server.stop().await.remove().await;
 }
 
 #[tokio::test]
