@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 02:03:31.062768
++ Revised: 	2026/12/27 02:11:39.594245
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.33.2] - 2026-12-27
 
 ### Fixed
 - The Rust server fetches Explore's two lists of books at its start and every 5 hours, so nobody waits up to 6 seconds for Open Library
