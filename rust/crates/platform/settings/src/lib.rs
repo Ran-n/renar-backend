@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.931609
-+ Revised: 	2026/12/26 01:58:45.461919
++ Revised: 	2026/12/27 18:12:54.299718
 */
 
 //! The server's settings, read once from the environment: the names, defaults and refusals of the Python server.
@@ -41,12 +41,14 @@ pub enum LogLevel {
     Critical,
 }
 
-/// Time limits of a request's transaction in the database, in seconds.
+/// What the server may take of the database: connections, and time in a request's transaction.
 #[derive(Debug, Clone, Copy)]
 pub struct DatabaseLimits {
-    /// The longest one statement may run.
+    /// The most connections open at once.
+    pub connections: u32,
+    /// The longest one statement may run, in seconds.
     pub statement_s: i64,
-    /// The longest a transaction may sit open without running anything.
+    /// The longest a transaction may sit open without running anything, in seconds.
     pub idle_transaction_s: i64,
 }
 
@@ -70,7 +72,7 @@ pub struct Settings {
     pub database_url: Secret,
     /// How long a sign-in lasts, in minutes.
     pub access_token_expire_minutes: i64,
-    /// The database's time limits on requests.
+    /// The most connections to the database, and its time limits on requests.
     pub database_limits: DatabaseLimits,
     /// Browser origins that may call the server.
     pub cors_origins: Vec<String>,
@@ -98,6 +100,8 @@ pub struct Settings {
     pub update_dir: PathBuf,
     /// Where the server listens, and the updater asks whether it is well.
     pub listen: SocketAddr,
+    /// The most callers connected at once.
+    pub max_connections: u32,
     /// Whether requests are counted, throttled and banned at all.
     pub abuse_guard_enabled: bool,
     /// Whether the API's description is served.
@@ -120,6 +124,7 @@ impl Settings {
             database_url: env.required_secret("DATABASE_URL"),
             access_token_expire_minutes: env.number("ACCESS_TOKEN_EXPIRE_MINUTES", 60 * 24 * 7),
             database_limits: DatabaseLimits {
+                connections: env.count("DB_MAX_CONNECTIONS", 15),
                 statement_s: env.positive("DB_STATEMENT_TIMEOUT_S", 30),
                 idle_transaction_s: env.positive("DB_IDLE_TRANSACTION_TIMEOUT_S", 600),
             },
@@ -139,6 +144,7 @@ impl Settings {
             update_feeds: update_feeds(&mut env),
             update_dir: root.join(env.text("UPDATE_DIR", "/var/lib/renar-update")),
             listen: listen(&mut env),
+            max_connections: env.count("SERVER_MAX_CONNECTIONS", 2000),
             abuse_guard_enabled: env.on_by_default("ABUSE_GUARD_ENABLED"),
             enable_docs: env.off_by_default("ENABLE_DOCS"),
             seeds: Seeds::read(&mut env),

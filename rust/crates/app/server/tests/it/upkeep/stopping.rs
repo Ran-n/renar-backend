@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.517471
-+ Revised: 	2026/12/25 19:02:25.425741
++ Revised: 	2026/12/27 18:12:53.562697
 */
 
 //! The end of the server while somebody still listens, or a task waits for its turn.
@@ -44,7 +44,7 @@ async fn an_open_event_stream_doesnt_hold_it_up() {
 #[tokio::test]
 async fn the_tasks_end_with_it() {
     let bench = Bench::new(nobody(), "").await;
-    let port = listen((Ipv4Addr::LOCALHOST, 0).into()).await;
+    let port = listen((Ipv4Addr::LOCALHOST, 0).into(), 100).await;
     let port = (port.expect("a port"), tasks());
     let soon = tokio::time::sleep(Duration::from_millis(200));
     let started = Instant::now();

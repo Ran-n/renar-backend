@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 05:44:20.042883
++ Revised: 	2026/12/27 18:12:55.060761
 -->
 
 # Design decisions
@@ -5527,3 +5527,12 @@ counts (`hostaddr` before the host), and `PGSSLMODE` counts as naming a mode, be
 **Why `GET /` and not `/health`:** `/health` answers `{"status": "ok"}` and nothing else, and clients read that. `GET /`
 says the version, which is what shows that the new program answers and not the old one. A server that answers it has
 read its settings and found its database at the right revision, or it wouldn't have started.
+
+### A request's work follows its answer, not anyone's history (decided 2026-12-27)
+
+Many people at once should need more computers, not other code. So a request reads as much as it answers, however long
+someone's history or however popular a title is. What was measured is in the changelog.
+
+- **How many connect** is a setting, `SERVER_MAX_CONNECTIONS` and `DB_MAX_CONNECTIONS`, because it follows from the
+  computer's memory and the database's cores. The defaults are what fits today's small server. The limit of one address
+  stays fixed: it is about how many people share one, not about the computer.

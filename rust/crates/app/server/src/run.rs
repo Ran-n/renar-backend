@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/27 02:03:31.710202
++ Revised: 	2026/12/27 18:12:53.445218
 */
 
 //! Listening, and the chores beside it.
@@ -29,13 +29,13 @@ const LAST_REQUESTS: Duration = Duration::from_secs(5);
 /// How long the database may take for the last counts, and then to say goodbye.
 const LAST_QUERIES: Duration = Duration::from_secs(5);
 
-/// Opens the port.
+/// Opens the port, for `most` connections at once.
 ///
 /// # Errors
 ///
 /// When it is taken or not allowed.
-pub async fn listen(address: SocketAddr) -> io::Result<Port> {
-    Port::open(address).await
+pub async fn listen(address: SocketAddr, most: u32) -> io::Result<Port> {
+    Port::open(address, most).await
 }
 
 /// Every route, in the order they are tried.

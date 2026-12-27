@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.860332
-+ Revised: 	2026/12/26 01:58:45.414796
++ Revised: 	2026/12/27 18:12:54.270225
 */
 
 //! Reading the environment: every value that can't be used is noted by its name, and all are told at once.
@@ -117,6 +117,16 @@ impl Env {
             default,
             (read, "must be a whole number of at least 1"),
         )
+    }
+
+    /// How many there may be of something.
+    pub(crate) fn count(&mut self, name: &str, default: u32) -> u32 {
+        let read = |text: &str| {
+            let count = u32::try_from(whole_number(text)?).ok()?;
+            (count >= 1).then_some(count)
+        };
+        let wanted = "must be a whole number from 1 to 4294967295";
+        self.parsed(name, default, (read, wanted))
     }
 
     /// A switch that is on unless it is set to no.

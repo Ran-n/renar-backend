@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 14:27:27.621897
++ Revised: 	2026/12/27 18:12:55.026325
 -->
 
 # Changelog
@@ -14,6 +14,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - The Rust server gives a badge for a whole year, `year`: a watch tapped in at least 10 of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
+
+### Changed
+- The Rust server's limits of open connections are settings: `SERVER_MAX_CONNECTIONS` for callers and `DB_MAX_CONNECTIONS` for the database, still 2,000 and 15 unless set
 
 ## [0.34.0] - 2026-12-27
 

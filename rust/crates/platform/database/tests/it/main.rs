@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/26 03:14:43.097078
++ Revised: 	2026/12/27 18:12:54.077485
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -26,6 +26,7 @@ use renar_platform_settings::{DatabaseLimits, Env, Seeds, Settings};
 use renar_test_database::TestSchema;
 
 const LIMITS: DatabaseLimits = DatabaseLimits {
+    connections: 15,
     statement_s: 1,
     idle_transaction_s: 1,
 };
