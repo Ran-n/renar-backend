@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.341021
-+ Revised: 	2026/12/27 02:03:31.449482
++ Revised: 	2026/12/27 05:44:20.218019
 */
 
 //! The catalogue: searching films, series and books, their pages, and their pictures.
@@ -20,6 +20,7 @@ mod entry;
 mod images;
 mod lists;
 mod lists_ahead;
+mod public;
 mod read;
 mod seasons;
 mod streaming;
@@ -60,6 +61,7 @@ pub fn routes() -> Vec<Route> {
         ),
         Route::new(Method::GET, "/catalog/isbn/{isbn}", editions::isbn),
     ];
+    routes.push(Route::new(Method::GET, "/t/{title_id}", public::title_page));
     routes.extend(images::routes());
     routes
 }

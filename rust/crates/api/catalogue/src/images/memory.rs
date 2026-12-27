@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.179170
-+ Revised: 	2026/12/25 21:08:14.144739
++ Revised: 	2026/12/27 05:44:20.340692
 */
 
 //! What is remembered of who fetched pictures, and of which there are none.
@@ -70,7 +70,8 @@ pub struct Fetches {
 }
 
 impl Fetches {
-    fn new((most, most_bytes): (usize, u64), most_addresses: usize) -> Self {
+    /// Room for `most` an hour with `most_bytes` kept of them, for so many addresses at a time.
+    pub fn new((most, most_bytes): (usize, u64), most_addresses: usize) -> Self {
         Self {
             most,
             most_bytes,

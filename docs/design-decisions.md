@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/26 19:40:29.551421
++ Revised: 	2026/12/27 05:44:20.042883
 -->
 
 # Design decisions
@@ -2517,6 +2517,18 @@ that cost only for shows someone actually scrolls into, at the price of the
 first `/upcoming/history` call for a show being slower than later ones —
 the same trade-off `/upcoming` itself already accepted for cold titles
 (see above) and the same TMDB-cache path every other detail fetch uses.
+
+### A title has one page for everyone, and it says nothing of who shared it
+
+The app shares `https://renar.app/t/<title id>`, and `GET /t/{title_id}` of the Rust server is the page behind it
+(`rust/crates/api/catalogue/src/public.rs`): poster, name, year, description and a button to get Renar. It has no
+script, cookie or account, and its preview tags are what a chat shows. While the catalogue can't be asked it has the
+stored name alone.
+
+**Why:** the owner wants a shared link to bring people to Renar, and a link that asks for an account first would turn
+them away. The page is made here and not on renar.app, which only serves files, because the titles are here. Anyone can
+ask, and an unknown title makes TMDB be asked, so an address has 600 pages an hour. The poster's address is a whole one,
+with the name the page was opened under, because chats don't take a relative one.
 
 ### External images live in the content-addressed store
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.100565
-+ Revised: 	2026/12/25 20:36:50.813619
++ Revised: 	2026/12/27 05:44:20.300199
 */
 
 //! The catalogues' pictures, given from this server: a title's poster and backdrop, the still of
@@ -11,6 +11,8 @@
 //! sizes are given, a picture is fetched once and kept, one that isn't there is remembered for an
 //! hour, and an address may only cause so many new fetches in an hour. While there is no room for
 //! more, new ones are passed on and not kept.
+
+pub use memory::Fetches;
 
 mod memory;
 mod room;

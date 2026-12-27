@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The Rust server gives every title a page that anyone can open, `GET /t/{title_id}`: its poster, what it is about and where to get Renar, in the reader's language. Links shared from the app lead to it, and chats show its poster and name. An address may open 600 an hour
+
 ## [0.33.2] - 2026-12-27
 
 ### Fixed

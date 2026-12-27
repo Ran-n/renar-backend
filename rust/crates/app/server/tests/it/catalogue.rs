@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/26 03:16:37.573721
++ Revised: 	2026/12/27 05:44:20.388417
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -157,5 +157,78 @@ async fn a_book_its_catalogue_has_no_name_for_keeps_its_own() {
     assert_eq!((status, &page["title"]), (200, &json!("The Amber Tide")));
     let stored = "SELECT title FROM titles WHERE id = 3";
     assert_eq!(schema.lines(stored).await, ["The Amber Tide"]);
+    scene.server.stop().await.remove().await;
+}
+
+impl Scene {
+    /// A title's public page, asked without a token in Galician first: its status and its HTML.
+    async fn page(&self, title: u32) -> (u16, String) {
+        let ask = format!(
+            "GET /t/{title} HTTP/1.1\r\nHost: renar.test\r\nAccept-Language: gl-ES,es;q=0.8\r\nConnection: close\r\n\r\n"
+        );
+        let Answer { status, body, .. } = self.server.send(ask.as_bytes()).await;
+        (status, String::from_utf8(body).expect("text"))
+    }
+}
+
+#[tokio::test]
+async fn anyone_sees_the_page_of_a_series_and_of_a_book() {
+    let scene = Scene::new().await;
+    let mut series = details();
+    series["overview"] = json!("Two sisters keep a lighthouse.");
+    series["poster_path"] = json!("/a.jpg");
+    scene.tell(series);
+    let (status, page) = scene.page(1).await;
+    assert_eq!(status, 200);
+    let poster = "http://renar.test/images/titles/1/poster?size=w500";
+    for said in [
+        "<html lang=\"gl\">",
+        "<title>Larkhollow (2019) · Renar</title>",
+        "Two sisters keep a lighthouse.",
+        &format!("<meta property=\"og:image\" content=\"{poster}\">"),
+        "Obter Renar",
+        "not endorsed or certified by TMDB",
+    ] {
+        assert!(page.contains(said), "{said} in {page}");
+    }
+    assert!(!page.contains("{{"), "{page}");
+    let (status, page) = scene.page(3).await;
+    assert_eq!(status, 200);
+    assert!(page.contains("<h1>The Amber Tide</h1>") && page.contains("Open Library"));
+    assert!(!page.contains("<img"), "{page}");
+    scene.server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn markup_in_a_name_stays_text_on_the_public_page() {
+    let scene = Scene::new().await;
+    let mut series = details();
+    series["name"] = json!("<script>alert(1)</script> \"{{app}}\"");
+    scene.tell(series);
+    let (_, page) = scene.page(1).await;
+    assert!(!page.contains("<script"), "{page}");
+    assert!(
+        page.contains("<h1>&lt;script&gt;alert(1)&lt;/script&gt; &quot;{{app}}&quot; (2019)</h1>")
+    );
+    scene.server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn the_public_page_says_so_when_there_is_no_title() {
+    let scene = Scene::new().await;
+    let (status, page) = scene.page(99).await;
+    assert_eq!(status, 404);
+    assert!(page.contains("Este título non está en Renar"), "{page}");
+    assert_eq!(scene.page(0).await.0, 404);
+    scene.server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn the_public_page_has_the_name_while_the_catalogue_is_away() {
+    let scene = Scene::new().await;
+    scene.tell(json!([]));
+    let (status, page) = scene.page(1).await;
+    assert_eq!(status, 200);
+    assert!(page.contains("<h1>Larkhollow</h1>"), "{page}");
     scene.server.stop().await.remove().await;
 }

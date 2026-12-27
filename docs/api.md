@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/26 18:39:45.147469
++ Revised: 	2026/12/27 05:44:19.993728
 -->
 
 # API reference
@@ -219,6 +219,8 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
 - `POST /export/data` (202; 409 while one is being built), `GET /export/data/status`, `GET /export/data/download`
   — build the account's Renar export in the background, follow it, and download it while it is ready (404
   otherwise; the download is the whole file, no HTTP range requests); works for a banned account too
+- `GET /t/{title_id}`: a web page about a title for someone without an account, in the first language of
+  `Accept-Language` it speaks (`en`, `gl`, `pt`, `es`, `eo`). A 404 is a page too. Only the Rust server has it.
 - `GET /health` — `{"status": "ok"}` while the server answers; `GET /` — the same, with a
   message and the server's version
 - `GET /import/sources` — the importers (`kind`, `label`) for the file picker

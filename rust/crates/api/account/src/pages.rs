@@ -1,11 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.603631
-+ Revised: 	2026/12/25 15:41:03.155399
++ Revised: 	2026/12/27 05:44:20.090254
 */
 
 //! The few web pages of this area, and the page an e-mail is. Their texts are files beside this
 //! one; `{{name}}` in them is replaced.
+
+use renar_api_shared::{escaped, filled};
 
 const LETTER: &str = include_str!("pages/letter.html");
 const WIDGET: &str = include_str!("pages/widget.html");
@@ -17,21 +19,6 @@ const DELETION_DONE: &str = include_str!("pages/deletion_done.html");
 /// sign-in.
 const LETTER_LOGO: &str =
     "https://raw.githubusercontent.com/Ran-n/media/main/companies/renar_2.png";
-
-/// A text as it stands in a page.
-fn escaped(text: &str) -> String {
-    text.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#x27;")
-}
-
-fn filled(page: &str, values: &[(&str, &str)]) -> String {
-    values.iter().fold(page.to_owned(), |page, (name, value)| {
-        page.replace(&format!("{{{{{name}}}}}"), value)
-    })
-}
 
 /// The page of a confirmation e-mail. Every value is the server's own.
 pub fn letter(intro: &str, code: &str, minutes: i32) -> String {

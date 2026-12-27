@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.535554
-+ Revised: 	2026/12/25 14:35:50.535554
++ Revised: 	2026/12/27 05:44:20.175884
 */
 
 //! The headers that tell a browser how little an answer may do.
@@ -27,6 +27,11 @@ const WIDGET: &str = "default-src 'none'; style-src 'unsafe-inline'; \
     connect-src 'self' https://challenges.cloudflare.com; frame-ancestors *";
 const DELETION: &str = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; \
     frame-ancestors 'none'";
+
+/// A title's page for everyone, which other sites may be asked to show: its poster comes from this server, whatever
+/// name the page was opened under.
+const TITLE: &str =
+    "default-src 'none'; img-src *; style-src 'unsafe-inline'; frame-ancestors 'none'";
 
 /// Whether a path is the panel's.
 pub(crate) fn is_admin(app: &App, path: &str) -> bool {
@@ -69,6 +74,7 @@ pub(crate) fn protect(app: &App, path: &str, response: &mut Response) {
         "/auth/account-deletion" => ("same-origin", DELETION),
         "/" => ("no-referrer", ROOT),
         _ if path.starts_with("/auth/turnstile-widget/") => ("no-referrer", WIDGET),
+        _ if path.starts_with("/t/") => ("no-referrer", TITLE),
         _ => ("no-referrer", NOTHING),
     };
     set(response, REFERRER_POLICY, referrer);

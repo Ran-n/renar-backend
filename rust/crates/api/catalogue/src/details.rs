@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:56.788954
-+ Revised: 	2026/12/26 03:16:37.045247
++ Revised: 	2026/12/27 05:44:20.260201
 */
 
 //! A title's page.
@@ -29,7 +29,7 @@ const LONGEST_TITLE: usize = 300;
 /// What a page has beside what a list has. A film and a book have no episodes, and a book little
 /// else either. The order of the fields is part of the contract.
 #[derive(Debug, Default, Serialize)]
-struct Extra {
+pub struct Extra {
     original_title: Option<String>,
     runtime_minutes: Option<i64>,
     total_episodes: Option<i64>,
@@ -163,6 +163,22 @@ pub async fn page_of_book(
     page(app, account, (title, book_page(book))).await
 }
 
+/// What the catalogue says of a title in a language.
+pub async fn facts(app: &App, title: &Title, language: &str) -> Result<(Listed, Extra), ApiError> {
+    if title.kind == Kind::Book {
+        let work_id = title.work_id.as_deref().ok_or(NOT_FOUND)?;
+        let book = app.catalogues.open_library.work(work_id, language).await;
+        return Ok(book_page(book.map_err(Trouble::from)?));
+    }
+    let number = title.tmdb_id.ok_or(NOT_FOUND)?;
+    let fetch = Fetch {
+        language,
+        ..Fetch::english(Wanted::Details)
+    };
+    let told = answer(app, (title.kind, number), &fetch).await?;
+    Ok(screen(&told, (title.kind, number, &title.title))?)
+}
+
 /// `GET /catalog/{title_id}`
 pub async fn details(call: Call) -> Answer {
     let account = asker(&call).await?;
@@ -172,19 +188,6 @@ pub async fn details(call: Call) -> Answer {
     renar_api_shared::Fields::finish_all([path, query])?;
     let app = &call.app;
     let title = title(app, id).await?;
-    let page = if title.kind == Kind::Book {
-        let work_id = title.work_id.as_deref().ok_or(NOT_FOUND)?;
-        let book = app.catalogues.open_library.work(work_id, &language).await;
-        page_of_book(app, &account, (&title, book.map_err(Trouble::from)?)).await?
-    } else {
-        let number = title.tmdb_id.ok_or(NOT_FOUND)?;
-        let fetch = Fetch {
-            language: &language,
-            ..Fetch::english(Wanted::Details)
-        };
-        let told = answer(app, (title.kind, number), &fetch).await?;
-        let read = screen(&told, (title.kind, number, &title.title))?;
-        page(app, &account, (&title, read)).await?
-    };
-    json(StatusCode::OK, &page)
+    let known = facts(app, &title, &language).await?;
+    json(StatusCode::OK, &page(app, &account, (&title, known)).await?)
 }

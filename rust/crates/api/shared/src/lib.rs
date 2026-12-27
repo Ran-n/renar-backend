@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.882252
-+ Revised: 	2026/12/25 20:57:16.422072
++ Revised: 	2026/12/27 05:44:20.133243
 */
 
 //! What every route shares: how a request is read, how it is refused, and what happens to it
@@ -43,6 +43,7 @@ mod server;
 mod session;
 mod site;
 mod unread;
+mod web_page;
 
 pub use answer::{Answer, bare, empty, json, not_kept, page, plain, retry_after, see_other};
 pub use app::{App, Options, WatchListener};
@@ -64,3 +65,4 @@ pub use rules::{
     Choice, Day, Email, Flag, List, Number, Rule, Text, Whole, Written, WrittenMoment,
 };
 pub use server::Server;
+pub use web_page::{escaped, filled};
