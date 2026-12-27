@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/26 00:27:26.330209
++ Revised: 	2026/12/27 14:30:38.295810
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -22,6 +22,8 @@ use tokio::task::JoinHandle;
 pub const KEY: &str = "a-made-up-signing-value-for-tests-only";
 const SEED: &str = include_str!("../../../../../contract/seed.sql");
 const LONGEST_WAIT: Duration = Duration::from_mins(1);
+/// How often a new schema is tried.
+const CONNECTING: usize = 5;
 
 /// A server of the test's own, on a schema of its own.
 pub struct Running {
@@ -91,14 +93,25 @@ impl Ground {
         std::fs::write(folder.join("admin.key"), key).expect("a key file");
         let settings = settings(&schema, &folder, &[]);
         let database = Database::new(&settings.database_url, settings.database_limits);
-        let database = database.expect("an address");
-        let made = database.prepare(History::OURS).await;
-        made.expect("an empty schema");
-        database.close().await;
+        make_tables(&database.expect("an address")).await;
         schema.run(SEED).await;
         schema.run(first).await;
         Self { schema, folder }
     }
+}
+
+/// Makes the tables of an empty schema. On a busy computer the database can take longer to open a connection than the
+/// server waits for one, which says nothing about the server: that is tried again.
+async fn make_tables(database: &Database) {
+    let mut made = database.prepare(History::OURS).await;
+    for _ in 1..CONNECTING {
+        if made.is_ok() {
+            break;
+        }
+        made = database.prepare(History::OURS).await;
+    }
+    made.expect("an empty schema");
+    database.close().await;
 }
 
 impl Running {

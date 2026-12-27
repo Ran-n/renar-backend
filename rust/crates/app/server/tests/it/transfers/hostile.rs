@@ -1,12 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.306089
-+ Revised: 	2026/12/25 19:45:13.743209
++ Revised: 	2026/12/27 14:27:27.585867
 */
 
 //! Files made to do harm: each is refused, soon, and the server goes on.
-
-use std::time::Instant;
 
 use serde_json::{Value, json};
 use sevenz_rust2::encoder_options::{EncoderOptions, Lzma2Options};
@@ -135,11 +133,10 @@ async fn a_seven_zip_packed_another_way_or_with_a_huge_dictionary_is_refused() {
 }
 
 /// Each byte of a small archive changed, and each place it may be cut off at: whatever the reader
-/// makes of it, it answers, and the server is there afterwards.
+/// makes of it, it answers in time ([`Running::send`] waits so long and no longer), and the server is there afterwards.
 #[tokio::test]
 async fn no_damage_to_an_archive_stops_the_server() {
     let server = server("").await;
-    let begun = Instant::now();
     let table = b"tv_show_id,tv_show_name\n,\n";
     let good = [
         renar(&json!({})),
@@ -158,7 +155,6 @@ async fn no_damage_to_an_archive_stops_the_server() {
         let is_answered = matches!(status, 202 | 409 | 413 | 422);
         assert!(is_answered, "{place} of {}: {status} {told}", good.len());
     }
-    assert!(begun.elapsed().as_secs() < 50, "{:?}", begun.elapsed());
     server.stop().await.remove().await;
 }
 

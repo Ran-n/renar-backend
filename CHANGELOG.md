@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 13:03:25.149639
++ Revised: 	2026/12/27 14:27:27.621897
 -->
 
 # Changelog
@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - The Rust server gives every title a page that anyone can open, `GET /t/{title_id}`: its poster, what it is about and where to get Renar, in the reader's language. Links shared from the app lead to it, and chats show its poster and name. An address may open 600 an hour
+
+### Fixed
+- Two tests of the Rust server no longer fail on a busy computer: one stopped at the first slow connection to PostgreSQL, the other counted the time of a thousand uploads together
 
 ## [0.33.2] - 2026-12-27
 
