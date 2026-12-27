@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 14:27:27.621897
++ Revised: 	2026/12/27 16:49:22.491541
 -->
 
 # Changelog
@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- The Rust server tells the days behind the daily streak, `GET /badges/streak/days`: for up to 42 days, how many lines of the diary each one has and whether it counts for the streak, and whether there is anything earlier. It reads the days asked for only
 - The Rust server gives a badge for a whole year, `year`: a watch tapped in at least 10 of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
 
 ### Fixed

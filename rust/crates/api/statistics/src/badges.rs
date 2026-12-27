@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.256358
-+ Revised: 	2026/12/25 17:24:58.721867
++ Revised: 	2026/12/27 15:16:21.635237
 */
 
 //! Badges: the catalogue, the caller's shelf and cards, another's shelf, and the two premium
@@ -9,6 +9,7 @@
 
 mod award;
 mod catalog;
+mod days;
 mod live;
 mod shelf;
 mod texts;
@@ -16,6 +17,7 @@ mod year;
 
 pub use award::{Award, Telling, after_watch, evaluate};
 pub use catalog::Badge;
+pub(crate) use days::streak_days;
 
 use std::collections::HashSet;
 

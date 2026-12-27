@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 05:44:19.945636
++ Revised: 	2026/12/27 15:16:21.585439
 -->
 
 # The Rust server
@@ -359,6 +359,8 @@ On purpose, and only where no client can depend on it:
 - The daily search for unmatched titles looks for a series with a number at TheTVDB by that number and by its names
   there. The Python server also uses the name it is stored under, which may be what somebody's file says.
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
+- **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
+  app then shows no calendar.
 
 ## Changing it
 

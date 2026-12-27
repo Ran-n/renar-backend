@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.146662
-+ Revised: 	2026/12/25 19:45:11.181376
++ Revised: 	2026/12/27 15:16:21.733738
 */
 
 //! Statistics, badges, premium's options, app versions and what the service routes keep.
@@ -46,6 +46,7 @@ fn badge_routes() -> Vec<Route> {
         Route::new(Method::GET, "/badges/unseen", badges::unseen),
         Route::new(Method::POST, "/badges/seen", badges::mark_seen),
         Route::new(Method::GET, "/badges/progress", badges::progress),
+        Route::new(Method::GET, "/badges/streak/days", badges::streak_days),
         Route::new(Method::PUT, showcase, badges::set_showcase),
         Route::new(Method::GET, theirs, badges::of_user),
     ]

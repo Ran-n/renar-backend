@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.447545
-+ Revised: 	2026/12/25 17:24:58.762778
++ Revised: 	2026/12/27 16:49:17.268477
 */
 
 //! Working the badges out: after a watch is saved, and for everything someone did before.
@@ -75,14 +75,18 @@ fn reached(tally: &Tally) -> impl Iterator<Item = Award> {
     })
 }
 
+/// From when to when a tap can be one.
+pub(super) fn possible_taps() -> (DateTime<Utc>, DateTime<Utc>) {
+    let first = DateTime::from_timestamp(FIRST_TAP_UNIX, 0).unwrap_or_default();
+    (first, Utc::now() + TimeDelta::days(CLOCK_SLACK_DAYS))
+}
+
 /// The watches that count for a live badge, and the tallies of all of them.
 pub(super) async fn read_tallies(
     work: &mut Work,
     user: i32,
 ) -> Result<(Vec<Tapped>, Vec<Tally>), Failure> {
-    let first = DateTime::from_timestamp(FIRST_TAP_UNIX, 0).unwrap_or_default();
-    let last = Utc::now() + TimeDelta::days(CLOCK_SLACK_DAYS);
-    let watches = work.tapped_watches(user, (first, last)).await?;
+    let watches = work.tapped_watches(user, possible_taps()).await?;
     let candidates = live::seen_on_air(&watches);
     let finales = work.last_episodes(&candidates, &ENDED).await?;
     let mut tallies = live::tallies(&watches, &finales);

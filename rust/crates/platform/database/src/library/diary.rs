@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.707617
-+ Revised: 	2026/12/25 17:09:55.707617
++ Revised: 	2026/12/27 16:49:20.959778
 */
 
 //! The log of what someone watched: every episode, and every finished film and book, once.
@@ -73,6 +73,10 @@ macro_rules! log {
                 AND status = 'completed' AND last_watched_at IS NOT NULL"
     };
 }
+
+mod moments;
+
+pub use moments::WatchedAt;
 
 impl Work {
     /// A page of the log, newest first by the clock each watch was seen on.

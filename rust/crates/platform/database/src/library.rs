@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/26 19:24:45.467282
++ Revised: 	2026/12/27 16:49:21.818266
 */
 
 //! What people have in their libraries.
@@ -31,7 +31,7 @@ mod watches;
 pub use changes::{Kept, Slot};
 pub use collections::{ListEntry, UserList};
 pub use dates::{Dating, REWATCH_BEFORE_FIRST};
-pub use diary::{Days, Logged};
+pub use diary::{Days, Logged, WatchedAt};
 pub(crate) use entry::select_entries;
 pub use entry::{Entry, NewEntry};
 pub use episodes::EpisodeWatch;

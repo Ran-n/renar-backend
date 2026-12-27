@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 05:44:20.042883
++ Revised: 	2026/12/27 16:49:22.888632
 -->
 
 # Design decisions
@@ -4181,7 +4181,16 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
 - **A failure while working badges out never refuses the watch.** It is logged at ERROR under `renar_backend.badges`,
   and the next save or backfill makes up for it.
 - **The statistics page has its own streak.** It counts edited and imported days too, through the same
-  `badges/streak.py`, so the two numbers can differ.
+  `badges/streak.py`, so the two numbers can differ. The app shows only the badge's since 2026-12-27; `/stats` keeps its
+  own for the apps installed before.
+- **The days behind the streak have a route of their own** (`GET /badges/streak/days`, Rust server only), because no
+  other tells them: the diary has neither rewatches nor what was only started, which count, and doesn't say which lines
+  were tapped. Whether a day counts is worked out from the same taps, window and local day as the streak itself, so the
+  calendar can't disagree with the number. How much a day holds is the diary's count, so a pressed day lists as much as
+  its colour says; a day can therefore count with nothing in the diary. It takes 42 days at most, the six weeks a month
+  can span, and never reads the whole history: only entries whose newest watch (`last_watched_at`, indexed by account)
+  is not before the span, and of those the watches within it. `earlier` stops at the first older watch it finds, instead
+  of looking for the first of all. The run itself isn't worked out again: it is the stored row, from `GET /badges/mine`.
 
 ### Reviews restricted to a reviewer whitelist, not open to every user
 

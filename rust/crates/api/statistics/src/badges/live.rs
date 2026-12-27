@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.642492
-+ Revised: 	2026/12/25 17:24:58.895436
++ Revised: 	2026/12/27 16:49:16.969972
 */
 
 //! The rules of the live badges. Each turns someone's tapped watches into tallies: for a badge and
@@ -42,8 +42,12 @@ fn tally(badge: &'static Badge, title_id: Option<i32>, reached: Vec<DateTime<Utc
 
 /// The day of a watch on the watcher's own clock; UTC when the app sent none.
 pub fn local_day(watch: &Tapped) -> NaiveDate {
-    let ahead = TimeDelta::minutes(watch.offset.unwrap_or_default().into());
-    (watch.at + ahead).date_naive()
+    streak_day(watch.at, watch.offset)
+}
+
+/// The same for a moment and its clock: the day it counts for in the streak.
+pub fn streak_day(at: DateTime<Utc>, offset: Option<i16>) -> NaiveDate {
+    (at + TimeDelta::minutes(offset.unwrap_or_default().into())).date_naive()
 }
 
 fn is_near_airing(watch: &Tapped) -> bool {
