@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.131353
-+ Revised: 	2026/12/25 21:08:14.002010
++ Revised: 	2026/12/27 21:29:36.711213
 */
 
 //! Who a name or an address belongs to, and whether the password fits.
@@ -11,7 +11,9 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{ApiError, App, Text, aside};
-use renar_model_auth::{BCRYPT_MAX_BYTES, normalize_email, password_fits, username_key};
+use renar_model_auth::{
+    BCRYPT_MAX_BYTES, email_key, normalize_email, password_fits, typed_email, username_key,
+};
 use renar_model_guard::{Subject, is_nobodys};
 use renar_platform_database::{Account, Failure, Work};
 
@@ -51,13 +53,15 @@ pub fn new_password() -> Text {
 }
 
 /// The address wins: an old account may have someone else's address as its name, and must not
-/// catch that person's sign-ins.
+/// catch that person's sign-ins. It is read as the sign-up reads it; an old account may have one
+/// that the sign-up would refuse by now, so any other text is looked for as it is too.
 async fn find(work: &mut Work, name: &str) -> Result<Option<Account>, Failure> {
     // No stored value holds a NUL, and the database refuses to compare with one.
     if name.contains('\0') || is_nobodys(name) {
         return Ok(None);
     }
-    match work.account_by_email(&normalize_email(name)).await? {
+    let email = typed_email(name).unwrap_or_else(|| normalize_email(name));
+    match work.account_by_email(&email_key(&email)).await? {
         Some(account) => Ok(Some(account)),
         None => work.account_by_key(&username_key(name)).await,
     }

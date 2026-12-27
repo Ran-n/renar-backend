@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.585367
-+ Revised: 	2026/12/27 18:43:39.151991
++ Revised: 	2026/12/27 21:29:41.086884
 */
 
 //! The schema: made from the baseline and the changes since in an empty database, recognised in
@@ -12,6 +12,7 @@
 //! version table is still alembic's: a database that server used is taken over as it is.
 
 mod history;
+mod keys;
 mod ownership;
 
 use std::time::Duration;
@@ -73,6 +74,18 @@ pub enum SchemaError {
     /// Some of it is another account's. The text says what and how to put it right.
     #[error("{0}")]
     Foreign(String),
+    /// Two accounts have addresses that count as the same now. The text has their numbers.
+    #[error(
+        "nothing was migrated: give one of these accounts another address with the server you had, \
+         theirs look the same: {0}"
+    )]
+    SameAddress(String),
+    /// Accounts whose names differ only by spaces, by number: a change of the schema makes them one.
+    #[error(
+        "nothing was migrated: rename all but one of these accounts with the server you had, their \
+         names differ only by spaces: {0}"
+    )]
+    SameName(String),
     /// A change of the schema failed.
     #[error("the migration {0} failed, and nothing of it was kept: {1}")]
     Migration(&'static str, #[source] Failure),
@@ -135,6 +148,9 @@ async fn change(
         let failed = |error: sqlx::Error| SchemaError::Migration(migration.revision, error.into());
         let statements = sqlx::raw_sql(migration.statements);
         statements.execute(&mut *work).await.map_err(failed)?;
+        if migration.revision == keys::AFTER {
+            keys::make(&mut *work).await?;
+        }
         let stamp = sqlx::query("UPDATE alembic_version SET version_num = $1");
         let stamp = stamp.bind(migration.revision).execute(&mut *work).await;
         stamp.map_err(failed)?;

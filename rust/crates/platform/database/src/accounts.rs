@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.133759
-+ Revised: 	2026/12/25 20:36:58.206172
++ Revised: 	2026/12/27 21:29:40.516015
 */
 
 //! Accounts, as signing in and the current account need them.
@@ -27,6 +27,8 @@ pub struct Account {
     pub username_key: String,
     /// Its address, or an unconfirmed one.
     pub email: String,
+    /// The form of its address that no two accounts share.
+    pub email_key: String,
     /// The app's language.
     pub language: String,
     /// When it was made.
@@ -152,13 +154,13 @@ impl Work {
         self.account(id).await
     }
 
-    /// The account with this address, in its stored form.
+    /// The account whose address has this key.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn account_by_email(&mut self, email: &str) -> Result<Option<Account>> {
-        let find = sqlx::query_as(account_where!("users.email = $1")).bind(email);
+    pub async fn account_by_email(&mut self, key: &str) -> Result<Option<Account>> {
+        let find = sqlx::query_as(account_where!("users.email_key = $1")).bind(key);
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 

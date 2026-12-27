@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:24:23.094882
-+ Revised: 	2026/12/26 20:05:03.856185
++ Revised: 	2026/12/27 21:29:39.127355
 */
 
 //! What the server says to its log while a test runs, and what it must never say.
@@ -104,6 +104,7 @@ async fn what_an_admin_does_to_an_account_is_written_down() {
             "added user id=1 to reviewer whitelist",
         ),
         ("verify", "", "verified user id=1"),
+        ("premium", "days=30", "granted premium to user id=1 (until"),
         (
             "password",
             "new_password=not-for-the-log",
@@ -121,7 +122,7 @@ async fn what_an_admin_does_to_an_account_is_written_down() {
             "{action}"
         );
     }
-    assert!(heard.with("not-for-the-log").is_empty());
+    heard.keeps(&["not-for-the-log", "seed_plain"]);
     server.stop().await.remove().await;
 }
 

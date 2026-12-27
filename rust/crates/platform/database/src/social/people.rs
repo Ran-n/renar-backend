@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:33.424615
-+ Revised: 	2026/12/27 18:12:53.920866
++ Revised: 	2026/12/27 21:29:41.211779
 */
 
 //! Accounts as others see them.
@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
+use renar_model_auth::username_key;
 use sqlx::FromRow;
 
 use crate::{Result, Work};
@@ -104,6 +105,12 @@ macro_rules! select_profiles {
     };
 }
 
+/// The pattern of what holds a text, whose own signs stand for themselves.
+fn holding(text: &str) -> String {
+    let literal = text.replace('\\', "\\\\").replace('%', "\\%");
+    format!("%{}%", literal.replace('_', "\\_"))
+}
+
 impl Work {
     /// These accounts, by number.
     ///
@@ -132,24 +139,28 @@ impl Work {
         Ok(find.fetch_all(&mut *self.0).await?)
     }
 
-    /// The accounts whose name holds `text`, the shortest names first, 20 at most. The reader and
-    /// those hidden from them are left out.
+    /// The accounts whose name holds `text`, as it is written or as names are compared, the shortest
+    /// names first, 20 at most. The reader and those hidden from them are left out.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn search_accounts(&mut self, reader: i32, text: &str) -> Result<Vec<i32>> {
-        let literal = text.replace('\\', "\\\\").replace('%', "\\%");
-        let pattern = format!("%{}%", literal.replace('_', "\\_"));
+        // Only spaces or signs nobody sees have no key, which every name would hold.
+        let key = Some(username_key(text)).filter(|key| !key.is_empty());
         let find = concat!(
-            "SELECT id FROM users WHERE username ILIKE $2 ESCAPE '\\' AND id <> $1 AND ",
+            "SELECT id FROM users WHERE (username ILIKE $2 ESCAPE '\\'
+                OR username_key LIKE $3 ESCAPE '\\') AND id <> $1 AND ",
             shown_to_reader!("users.id"),
             " ORDER BY length(username), username_key, id LIMIT 20"
         );
         // Planned for each text: whether to look for its letters in an index or to go through the
         // shortest names depends on how many names hold it.
         let find = sqlx::query_scalar(find).persistent(false);
-        let find = find.bind(reader).bind(pattern);
+        let find = find
+            .bind(reader)
+            .bind(holding(text))
+            .bind(key.as_deref().map(holding));
         Ok(find.fetch_all(&mut *self.0).await?)
     }
 

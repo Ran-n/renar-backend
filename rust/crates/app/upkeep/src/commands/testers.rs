@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.400344
-+ Revised: 	2026/12/25 20:06:21.647056
++ Revised: 	2026/12/27 21:29:39.453728
 */
 
 //! `tester-add`, `tester-list` and `tester-remove`: the closed test. The addresses are shown, never
@@ -9,7 +9,7 @@
 
 use renar_api_panel::quoted;
 use renar_api_shared::{Email, Rule};
-use renar_model_auth::{normalize_email, strip};
+use renar_model_auth::{normalize_email, strip, typed_email};
 use renar_platform_database::upkeep::{Invited, Tester};
 use serde_json::Value;
 
@@ -66,9 +66,12 @@ async fn add(called: Called) -> Said {
 }
 
 async fn remove(called: Called) -> Said {
-    let email = called.read(Options::default())?.only("email")?;
+    let given = called.read(Options::default())?;
+    let email = given.only("email")?;
     let database = &called.app.database;
-    if !database.withdraw_tester(&normalize_email(email)).await? {
+    // One listed by an older version may be none by the rule of today.
+    let stored = typed_email(email).unwrap_or_else(|| normalize_email(email));
+    if !database.withdraw_tester(&stored).await? {
         return Err(refused("no tester has that address"));
     }
     tracing::info!("admin=shell removed a tester address");

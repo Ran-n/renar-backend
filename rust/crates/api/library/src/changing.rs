@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.346850
-+ Revised: 	2026/12/27 18:04:50.960834
++ Revised: 	2026/12/27 21:29:37.286551
 */
 
 //! Changing an entry, and taking it out of the library.
 //!
 //! A change to an entry may ask a catalogue: for the title it is now linked to, the book's
-//! edition, or a series' episodes. All that is asked before the entry is held.
+//! edition, or a series' episodes (`finishing.rs`). All that is asked before the entry is held.
 
 mod apply;
 mod relink;
@@ -15,13 +15,14 @@ mod wanted;
 
 use axum::http::StatusCode;
 use renar_api_shared::{Answer, Call, Whole, empty};
-use renar_api_titles::sync_seasons;
+use renar_api_titles::Synced;
 use renar_model_library::Status;
 use renar_model_titles::Kind;
 use renar_platform_database::library::Moment;
 use renar_platform_database::{Account, Entry};
 
 use crate::edition::{Chosen, OTHER_BOOK, named_edition};
+use crate::finishing::{ring, sync_for_an_answer};
 use crate::fitting::refuse_other_kinds;
 use crate::owned::{held, owned, told};
 use wanted::Changes;
@@ -61,19 +62,25 @@ pub async fn change(mut call: Call) -> Answer {
         entry = relink::relink(&call, &account, (entry, picked, &changes)).await?;
     }
     let edition = edition_of(&call, &entry, &changes).await?;
-    if changes.status == Some(Status::Completed) && completes_a_series(&entry, &changes) {
-        sync_seasons(&call.app, &entry.title, None).await?;
-    }
+    let synced = if completes_a_series(&entry, &changes) {
+        sync_for_an_answer(&call.app, &entry.title).await?
+    } else {
+        Synced::Whole
+    };
     let moment = Moment::now(call.asked.utc_offset());
     let mut work = call.app.database.begin().await?;
     let entry = held(&mut work, &account, entry.id).await?;
-    let status_changed = apply::apply(&mut work, entry, (&changes, edition, moment)).await?;
+    let applied = apply::apply(&mut work, entry, (&changes, edition, synced), &moment);
+    let status_changed = applied.await?;
     work.commit().await?;
+    ring(&call.app, synced);
     finish(&call, &account, (id, status_changed)).await
 }
 
 fn completes_a_series(entry: &Entry, changes: &Changes) -> bool {
-    entry.title.kind == Kind::Series && !changes.present.contains(&"episodes_watched")
+    changes.status == Some(Status::Completed)
+        && entry.title.kind == Kind::Series
+        && !changes.present.contains(&"episodes_watched")
 }
 
 async fn finish(call: &Call, account: &Account, (id, status_changed): (i64, bool)) -> Answer {

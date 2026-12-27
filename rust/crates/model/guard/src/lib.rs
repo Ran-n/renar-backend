@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.409161
-+ Revised: 	2026/12/25 20:57:16.956155
++ Revised: 	2026/12/27 21:29:39.892200
 */
 
 //! The guard at the server's door: who a request comes from, how often it may ask, which paths
-//! are bait, and how many wrong passwords a name gets.
+//! are bait, and how many wrong passwords a name gets. Callers give an address as it is: what counts
+//! by address counts by its [`network_of`] itself.
 //!
 //! Everything here is in memory and takes the time as an argument. A restart forgets the counts
 //! on purpose: a scanner earns its ban again within seconds. The bans themselves are stored by
@@ -16,6 +17,7 @@ mod budget;
 mod client;
 mod door;
 mod limits;
+mod network;
 mod proxy;
 mod window;
 
@@ -24,4 +26,5 @@ pub use budget::{Budgets, Guess, Subject, is_nobodys};
 pub use client::{Origin, forwarded_client, is_address};
 pub use door::{Banning, Barred, Door, Pass, Visit};
 pub use limits::Limits;
+pub use network::{network, network_of};
 pub use proxy::is_trusted_proxy;

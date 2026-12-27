@@ -2076,6 +2076,7 @@ dependencies = [
  "renar-api-shared",
  "renar-api-titles",
  "renar-model-auth",
+ "renar-model-guard",
  "renar-model-titles",
  "renar-outside-http",
  "renar-outside-open-library",
@@ -2102,6 +2103,7 @@ dependencies = [
  "renar-platform-pictures",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
 ]
 
@@ -2204,6 +2206,7 @@ dependencies = [
  "data-encoding",
  "renar-api-account",
  "renar-api-shared",
+ "renar-model-guard",
  "renar-model-titles",
  "renar-platform-database",
  "renar-platform-settings",
@@ -2496,6 +2499,7 @@ name = "renar-platform-database"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "renar-model-auth",
  "renar-model-guard",
  "renar-model-library",
  "renar-model-titles",

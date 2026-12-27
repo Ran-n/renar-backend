@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.987929
-+ Revised: 	2026/12/27 18:04:52.780391
++ Revised: 	2026/12/27 21:29:41.146908
 */
 
 //! The schema's history: the baseline, and every change since.
@@ -28,6 +28,8 @@ const MIGRATIONS: &[Migration] = &[
     migration!("0005_year_badge_titles"),
     migration!("0006_badge_dues"),
     migration!("0007_watch_days"),
+    migration!("0008_account_keys"),
+    migration!("0009_late_seasons"),
 ];
 
 /// A change of the schema.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.823931
-+ Revised: 	2026/12/25 18:34:04.615102
++ Revised: 	2026/12/27 21:29:40.016032
 */
 
 use renar_model_guard::{Barred, Door, Pass, Visit};
@@ -116,4 +116,39 @@ fn idle_addresses_are_forgotten_and_busy_ones_kept() {
     };
     assert_eq!(door.count(busy, &LIMITS, at(70)), Pass::In);
     assert_eq!(door.count(busy, &LIMITS, at(70)), Pass::Wait(60));
+}
+
+/// Whoever has one IPv6 address has all that begin with the same 64 bits.
+#[test]
+fn a_network_is_one_caller_however_its_addresses_are_written() {
+    let door = Door::default();
+    let count = |ip, second| {
+        let visit = Visit {
+            ip,
+            is_post: false,
+            path: "/x",
+        };
+        door.count(visit, &LIMITS, at(second))
+    };
+    let turns = [
+        "2001:db8::1",
+        "2001:db8::2",
+        "2001:0DB8:0:0:9::",
+        "2001:db8::4",
+    ];
+    let passes = turns.map(|ip| count(ip, 0));
+    assert_eq!(passes, [Pass::In, Pass::In, Pass::In, Pass::Wait(60)]);
+    assert_eq!(count("2001:db8:0:1::1", 0), Pass::In, "a neighbour");
+    // A ban stored before networks counted has a whole address.
+    door.ban(["2001:db8::1".to_owned()]);
+    let is_barred = |ip| door.barred(ip, at(0)) == Some(Barred::ForGood);
+    assert!(is_barred("2001:db8::1") && is_barred("2001:db8::ffff"));
+    assert!(!is_barred("2001:db8:0:1::1"));
+    door.ban_until("::ffff:203.0.113.1", at(100));
+    assert_eq!(door.barred(IP, at(0)), Some(Barred::For(101)));
+    door.pardon("2001:db8::7");
+    assert!(!is_barred("2001:db8::1"));
+    let probe = |ip| door.count_probe(ip, &LIMITS, at(0));
+    let probes = ["2001:db8::1", "2001:db8::2", "2001:db8::3"].map(probe);
+    assert_eq!(probes, [None, None, Some(3)]);
 }

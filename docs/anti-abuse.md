@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/26 01:09:50.359905
++ Revised: 	2026/12/27 21:29:36.137009
 -->
 
 # Anti-abuse system
@@ -23,6 +23,14 @@ flood windows. Bans are not: permanent ones are persisted in the
 `strikes` table (layer 5), so both survive a restart. If this ever
 scales to multiple workers/processes, this state needs to move to Redis or
 similar so all workers see the same counters.
+
+**An IPv6 address counts by its first 64 bits** in the Rust server. Whoever has one address of such a network has all of
+them, so a home or a phone could otherwise start every count anew with each request. It holds for every counter here
+(requests, sign-in attempts, probes, wrong secrets of `/svc`, pictures, pages, connections), for strikes and for bans; an
+IPv4 address written as an IPv6 one (`::ffff:203.0.113.7`) is that IPv4 address. One function decides it, `network` in
+`rust/crates/model/guard/src/network.rs`. A permanent ban is stored with the address that earned it and holds for its
+network, also one stored before 0.35.0, and lifting it lifts every ban of the network. Strikes are stored under the
+network. The login history and the log keep the real address, and Exempt IPs are compared whole.
 
 ## The five layers
 
@@ -171,7 +179,7 @@ app's doesn't, like the app's wrong password.
 ### 5. Repeat-offender strikes — persisted escalation to a permaban
 
 Every temporary ban from layers 2–3 (probe detection, flood limiting) also
-records a strike in the `strikes` table: one row per IP, upserted, so the
+records a strike in the `strikes` table: one row per IP (per /64 network for IPv6), upserted, so the
 table is bounded by distinct offenders rather than request volume. A day
 with no new offense resets that IP's streak back to a count of 1.
 
@@ -207,7 +215,7 @@ change the address a request comes from without the rest of the machine
 noticing; `https://www.cloudflare.com/cdn-cgi/trace` shows `warp=on` and the
 exit address for the browser or device it's opened in.
 Locked out anyway (an
-IP that changed, say)? `uv run admin-unban <ip>` on the server host deletes
+IP that changed, say)? `sudo renar admin-unban <ip>` on the server host deletes
 the IP's `banned_ips` and `strikes` rows; then restart the server, which
 holds a copy of active bans in memory.
 

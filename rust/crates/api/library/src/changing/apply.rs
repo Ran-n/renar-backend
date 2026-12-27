@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.760386
-+ Revised: 	2026/12/25 17:09:56.760386
++ Revised: 	2026/12/27 21:29:37.605088
 */
 
 //! Writing a change on an entry, and on its watches what the change says about them.
 
 use chrono::Utc;
 use renar_api_shared::{ApiError, Given};
-use renar_api_titles::pages_total;
+use renar_api_titles::{Synced, pages_total};
 use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
 use renar_platform_database::library::{Kept, Moment, Origin, Scope};
@@ -16,6 +16,7 @@ use renar_platform_database::{Entry, Work};
 
 use super::wanted::Changes;
 use crate::edition::Chosen;
+use crate::finishing::leave_the_rest;
 use crate::fitting::status_after_reading;
 use crate::owned::NOT_FOUND;
 
@@ -140,6 +141,9 @@ async fn follow_status(
     let at = (before.id, Scope::Whole);
     let is_watch = matches!(status, Status::Watching | Status::Completed);
     if before.title.kind != Kind::Series && is_watch {
+        if before.status == Status::WantToWatch {
+            work.watch_what_was_graded(before.id, moment).await?;
+        }
         // Finishing what was in progress: its first watch is the moment of finishing.
         if before.status == Status::Watching && status == Status::Completed {
             let newest = work.latest_event(at).await?;
@@ -162,11 +166,31 @@ async fn follow_status(
     Ok(())
 }
 
-/// Applies the change to a held entry. Whether it changed the status.
+/// Marks a series as its owner finished it. Whatever they say of an entry ends the waiting for
+/// seasons that an earlier word of theirs began.
+async fn finish_series(
+    work: &mut Work,
+    (before, changes, status): (&Entry, &Changes, Option<Status>),
+    (synced, moment): (Synced, &Moment),
+) -> Result<(), ApiError> {
+    if before.title.kind != Kind::Series || (status, changes.episodes_watched) == (None, None) {
+        return Ok(());
+    }
+    work.await_no_seasons(before.id).await?;
+    if status == Some(Status::Completed) && changes.episodes_watched.is_none() {
+        leave_the_rest(work, (before, moment), synced).await?;
+        mark_shown(work, before, moment).await?;
+    }
+    Ok(())
+}
+
+/// Applies the change to a held entry; `synced` says whether every season of a finished series is
+/// known. Whether it changed the status.
 pub async fn apply(
     work: &mut Work,
     before: Entry,
-    (changes, edition, moment): (&Changes, Option<Chosen>, Moment),
+    (changes, edition, synced): (&Changes, Option<Chosen>, Synced),
+    moment: &Moment,
 ) -> Result<bool, ApiError> {
     let status = status_of(&before, changes);
     let moves_on = moves_on(&before, changes, status);
@@ -184,14 +208,9 @@ pub async fn apply(
     }
     finish_pages(work, &chosen, &mut kept).await?;
     work.save_entry(&chosen, &kept).await?;
+    finish_series(work, (&before, changes, status), (synced, moment)).await?;
     if let Some(status) = status {
-        if status == Status::Completed
-            && before.title.kind == Kind::Series
-            && changes.episodes_watched.is_none()
-        {
-            mark_shown(work, &before, &moment).await?;
-        }
-        follow_status(work, (&before, status), &moment).await?;
+        follow_status(work, (&before, status), moment).await?;
     }
     if moves_on {
         work.stamp_now(before.id, Utc::now()).await?;

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:18:22.746721
++ Revised: 	2026/12/27 21:29:36.290454
 -->
 
 # Design decisions
@@ -3125,6 +3125,13 @@ than its stamp (a newer in-app status change stays). Migration
 `f3a9c6e2b8d1` ran the same rule over existing data. Entries imported as
 "watching" with nothing watched keep no stamp and sort last.
 
+The Rust server (since 0.35.0) does it for every status, because a dropped
+series was watched too, and without a stamp its days were missing from the
+diary's calendar and the streak. Its migration `0007_watch_days` does the same
+for what was imported before. Only the event of a planned film or book doesn't
+count, since it may hold just a grade. What reads the stamp to skip entries
+takes an empty one as "not known", never as "not watched".
+
 **Fully caught-up shows are excluded, live, not via the `status` column:**
 `order_by=last_watched` additionally drops any `tv_show` where every
 aired episode has been watched — `has_unwatched_aired_episode()`
@@ -5095,6 +5102,14 @@ refused, since phone clocks drift a little but not into the future. A date befor
 premieres are watched before they air. Editing a date recomputes the cached grade from the newest watch
 (`sync_rating_cache`), so the grade shown always belongs to the watch that is now newest.
 
+### A grade given before watching becomes the first watch (decided 2026-12-27)
+
+A film can be graded while it is only planned. The grade needs a row of `watch_events`, so it gets one without
+`date_origin`, which says that nobody told when it was watched. When its owner then says that they are watching it or
+finished it, the Rust server turns that row into the watch: the moment of saying so, the caller's clock, `marked`, and
+the grade it had. Before, the film kept the date of the grade, and no streak or badge counted it. An event that says where
+its date comes from is a real watch and stays as it is.
+
 ### Where a watch happened is stored per watch, copied from the newest watch that has one
 
 Each watch (episode first watch, watch event) carries `screen` (tv, computer, tablet, phone, cinema) and `provider_id`,
@@ -5386,7 +5401,9 @@ else.
   (`docs/rust-server.md`, "To change the schema").
 - **The search for names needs `pg_trgm`.** It finds a part of a name by its groups of three letters; reading a million names
   took a second, now 2 to 85 ms. It is planned for each text, because one that nobody has and one that everybody has need
-  different ways. Two letters that no name has still read all names (0.6 s).
+  different ways. Two letters that no name has still read all names, but in the index alone
+  (`ix_users_shortest_name` holds the name too), which takes a third of the time. A name is also found by its key, in an
+  index of the same kind: that finds it however it is spelt.
 
 ### No repository traits (decided 2026-12-25)
 
@@ -5399,6 +5416,32 @@ widths. Tests use a real PostgreSQL schema each, which takes a fraction of a sec
 axum serves the connections, but the choice of route is Renar's own (`routes.rs`, 100 lines): the first that fits wins,
 a wrong method names only that route's method, `HEAD` isn't `GET`, and a missing or extra slash at the end redirects.
 axum's router answers each of those differently, and so does tower-http's CORS layer with a preflight that fails.
+
+### Spaces don't make another name (decided 2026-12-27)
+
+`Ada Lovelace`, `AdaLovelace` and a name with a wide space look the same in a list, and anyone could take the other one.
+The Rust server's key of a name has no spaces at all. `0008_account_keys` makes the stored keys again, those of released
+names too. If two accounts would then have one name it changes nothing and gives the numbers of both, not their names,
+because the message goes to the log: an admin renames one and starts it again. Everybody keeps the name as they typed it.
+
+### An address has a key too, but keeps its ASCII letters (decided 2026-12-27)
+
+`users.email_key` (`email_key` in `rust/crates/model/auth/src/name.rs`) is what no two accounts share, and what every
+lookup compares: NFKC, case folded, and every letter **outside ASCII** replaced by the one it looks like. So nobody signs up
+with `jоhn@…` (Cyrillic `о`) beside `john@…`. ASCII characters are never replaced, unlike in a name: `john1@` and `johnl@`,
+or `m` and `rn`, are different mailboxes of different people, and refusing one would lock its owner out. Mail goes to
+`email`, the address itself, never to the key.
+
+- **Every place reads an address by the rule of the sign-up** (`typed_email`): signing in, the panel, the commands. An
+  accent typed in two pieces, a capital or a domain in its `xn--` form is then the same address. An old address that the
+  rule refuses today is still found as it is.
+- **The database makes the key of an ASCII address** (a trigger), since that is the address in small letters. It has no table
+  of look-alikes, so the key of any other is given by the server, and a migration step in Rust (`schema/keys.rs`) makes
+  those of the accounts there are. Two that would be one stop the migration, with their numbers.
+- **The list of testers compares the address itself**, not the key: premium isn't for somebody whose address only looks like
+  an invited one.
+- **"Email already taken" costs a mail.** The answer tells who has an account, so changing one's address claims the slot of a
+  code before looking, and there are three in five minutes.
 
 ### Usernames are folded with Unicode 16.0 (decided 2026-12-25)
 
@@ -5607,8 +5650,9 @@ someone's history or however popular a title is. What was measured is in the cha
   cleanup, which counts in weeks. Writing it each time made everybody who opened the same list wait for the others' rows.
   One statement finds the known ones and writes the rest, so two answers that show a new title at once still give it
   one number. A title that lacks a year or a poster takes it at once, and so does a person a new name or photo. What is
-  only read isn't locked any more: whoever then points at the title takes it with `lock_title`. Each title
-  named still spends a number of `titles.id`, known or not, as the recorded answers count on those numbers.
+  only read isn't locked any more: whoever then points at the title takes it with `lock_title`. A title seen within
+  the last day is only read, so it spends no number of `titles.id`. A new one spends one, and so does a known one that
+  is written again, once a day at most.
 - **A list doesn't load episodes.** For each entry the database looks up the last episode seen, the next one and the
   size of their seasons (`library/positions.rs`), and the counts of episodes shown and left are worked out per entry too. The rule
   of what comes next is in that statement and nowhere else. Counting with one join over all series was as fast when
@@ -5631,3 +5675,22 @@ someone's history or however popular a title is. What was measured is in the cha
 - **Statistics are worked out where the request is answered.** Moving them to a thread of their own was considered: once
   the weekday of each watch was no longer written out as text, five thousand watches take 1 ms, less than
   what a small server gains by moving them. What still grows with someone's history is reading it from the database.
+
+- **Finishing a series doesn't wait for its catalogue.** All of its episodes have to be known to be marked, and asking for
+  thirty seasons one by one takes as long as TMDB likes. The request gives it 3 seconds, marks what is known and answers.
+  The rest is noted in `late_seasons` in the same transaction, fetched beside the requests and marked with the date of
+  finishing (`api/library/src/finishing.rs`). It is a row and not a task in memory, so that a server stopped in between
+  goes on with it. It is tried every 10 minutes for a day. Whatever the owner then says of the series deletes the row, so
+  nothing is marked in a series they took up again.
+- **One asks for the list of streaming services, and the others don't wait.** A list older than a day is given while a new one
+  is fetched, and for 30 seconds after a failure nobody asks. Holding a lock during the question made every screen with
+  that list wait for TMDB one after another.
+- **Whose badges a catalogue's change concerns** is asked from the few titles that changed lately
+  (`ix_title_fact_changes_changed_at`), each looked up in the library, not from the library of thousands.
+
+### Whoever writes a watch holds the account first (decided 2026-12-27)
+
+A watch changes two rows of its owner: the minutes in `users` and the line in `badge_dues`. One request that took them in
+one order and another in the other waited for each other until PostgreSQL ended one of them. The rule is: accounts first, in
+order of `id`, then anything else of theirs. The triggers of `0006_badge_dues` lock them themselves
+(`FOR NO KEY UPDATE`), because a statement that inserts a watch doesn't know of either row.

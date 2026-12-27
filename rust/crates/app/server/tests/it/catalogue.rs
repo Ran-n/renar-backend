@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/27 16:34:18.747101
++ Revised: 	2026/12/27 21:29:38.799149
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -11,9 +11,11 @@ use std::sync::{Arc, Mutex};
 use chrono::Utc;
 use renar_fake_service::{Canned, FakeService};
 use renar_model_auth::access_token;
+use renar_outside_tmdb::Tmdb;
+use renar_platform_settings::Secret;
 use serde_json::{Value, json};
 
-use crate::around::catalogues;
+use crate::around::{catalogues, nobody};
 use crate::running::{Answer, KEY, Running};
 
 /// A series and two books that turn out to be one.
@@ -248,5 +250,32 @@ async fn the_public_page_has_the_name_while_the_catalogue_is_away() {
     let (status, page) = scene.page(1).await;
     assert_eq!(status, 200);
     assert!(page.contains("<h1>Larkhollow</h1>"), "{page}");
+    scene.server.stop().await.remove().await;
+}
+
+/// A server without a key for the film catalogue still has the names of its titles.
+#[tokio::test]
+async fn the_public_page_has_the_stored_name_without_a_key() {
+    let mut outside = nobody();
+    outside.catalogues.tmdb = Tmdb::at(("", ""), Secret::default());
+    let server = Running::beside(outside, TITLES).await;
+    let page = server.ask("GET /t/1", "", "").await;
+    assert_eq!(page.status, 200);
+    let page = String::from_utf8(page.body).expect("text");
+    assert!(page.contains("<h1>Larkhollow</h1>"), "{page}");
+    server.stop().await.remove().await;
+}
+
+/// While the catalogue is away, not every screen that lists the services asks it again.
+#[tokio::test]
+async fn a_failure_of_the_list_of_services_is_remembered() {
+    let scene = Scene::new().await;
+    scene.tell(json!([]));
+    assert_eq!(scene.get("/streaming/providers").await.0, 200);
+    assert!(!scene.films.received().is_empty());
+    for _ in 0..3 {
+        assert_eq!(scene.get("/streaming/providers").await.0, 200);
+    }
+    assert_eq!(scene.films.received().len(), 0);
     scene.server.stop().await.remove().await;
 }

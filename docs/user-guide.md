@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/26 21:38:57.142290
++ Revised: 	2026/12/27 21:29:36.511533
 -->
 
 # User guide
@@ -527,9 +527,11 @@ security-headers middleware changes.
 
 Every failed admin sign-in is an abuse strike (temp ban, then a permanent
 ban), except from an IP in Exempt IPs; the app's sign-in only slows a wrong
-password down. Locked yourself out? `uv run admin-unban <ip>` lifts the
-stored bans on that IP; restart the server afterwards so it
-forgets its in-memory copy (`sudo systemctl restart renar-backend` on prod).
+password down. Locked yourself out? `sudo renar admin-unban <ip>` lifts the
+stored bans on that IP (on an IPv6 address, those of its whole /64 network);
+restart the server afterwards so it forgets its in-memory copy
+(`sudo systemctl restart renar-server`). From a checkout of the Python server
+the command is `uv run admin-unban <ip>`.
 
 TMDB and Open Library responses are cached in memory for 6 hours. Open
 Library failing answers 502 "The book catalog is unavailable", never an empty

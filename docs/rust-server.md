@@ -1,14 +1,14 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 18:12:52.801769
++ Revised: 	2026/12/27 21:29:36.435427
 -->
 
 # The Rust server
 
 [README](../README.md) · [Development guide](development.md) · [API reference](api.md) · [Environment variables](environment-variables.md) · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md)
 
-`rust/` holds the server that will replace the Python one in `src/`. It answers
+`rust/` holds the server that replaces the Python one in `src/`. It answers
 the same requests in the same way, on the same PostgreSQL database.
 
 It has every route of the Python server, and takes over its database as it is
@@ -118,6 +118,14 @@ table `periodic_task_runs` says how the last run of each went.
 **Books read most:** Open Library takes up to six seconds for Explore's two lists, and their answers are kept for six hours,
 in memory only. So the server fetches both when it starts and every five hours (`renar_api_catalogue::keep_book_lists`),
 and 10 minutes after a failure. It isn't a periodic task: it changes nothing in the database and can't be turned off.
+
+**Late seasons:** whoever finishes a series waits 3 seconds for the seasons that aren't known; the rest is in the table
+`late_seasons`, and `renar_api_library::keep_late_seasons` fetches and marks it: at the start, when something new is there,
+and every minute, each series again every 10 minutes for a day. It can't be turned off either.
+
+**Log files:** both logs have a file a day and are kept for 30 days, by the date in the name. Older ones go at the
+start and once a day, also when nothing is written. The values of `token`, `username`, `email`, `q` and `search` in an
+address are left out of them.
 
 **Stopping:** Ctrl+C or SIGTERM. Open `/events` streams end at once and the apps connect again; requests get 5 seconds;
 a task stops where it is, but an account or an export that is being deleted is deleted whole; then the last counts are
@@ -353,6 +361,16 @@ On purpose, and only where no client can depend on it:
   Python server's shows the stored ones. A value that no form would send is a JSON error in both.
 - The daily search for unmatched titles looks for a series with a number at TheTVDB by that number and by its names
   there. The Python server also uses the name it is stored under, which may be what somebody's file says.
+- An IPv6 address counts by its first 64 bits wherever addresses are counted, limited or banned
+  ([anti-abuse](anti-abuse.md)). The Python server counts each address by itself.
+- Names that differ only by spaces are the same name, and addresses whose letters outside ASCII look alike are the same
+  address (`email_key`).
+- Signing in, the panel and the commands read an address as the sign-up does. The Python server only makes it small there.
+- Changing one's address to one that is taken uses up one of the three codes in five minutes, so the fourth is a 429.
+- Finishing a series answers after 3 seconds at most, with the episodes known by then. The others are marked afterwards, and
+  the live event `library_changed` says so. The Python server answers when it has all.
+- A planned film that was graded and is then watched has its watch at that moment. In the Python server it stays at the
+  moment of the grade.
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
 - **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
   app then shows no calendar.
@@ -423,12 +441,18 @@ Never hold a transaction while an outside service is asked: read, let go, ask, b
 most 32 characters. It is only SQL, without `BEGIN` or `COMMIT`: all the changes a database lacks are made in one transaction.
 It has no way back: the updater restores a dump.
 
+One change needs Rust besides: after `0008_account_keys`, `schema/keys.rs` makes the `email_key` of the addresses that aren't
+ASCII, in the same transaction. It also refuses a database with two accounts whose names or addresses count as the same now,
+and says their numbers: rename one of them with the version you had (`renar user-edit`), then update again.
+
 The Python server doesn't start on a database with any of these changes: alembic doesn't know their names.
 
 An index on a table of millions of rows takes seconds to build, and the server is stopped meanwhile (18 s for the first
-six changes with a million accounts and 1.5 million entries; one second for all of them on a database of the size of today's). Where that is too
+six changes with a million accounts and 1.5 million entries, and up to a minute and a half more on a busy computer for
+`0008_account_keys`, which writes the accounts anew; one second for all of them on a database of the size of today's). Where that is too
 long, build it before the update, while the old server works: the same `CREATE INDEX` with `CONCURRENTLY` and the same
-name. The change says `IF NOT EXISTS`, so it finds it made. Triggers and small tables take a moment whatever the size, except
+name. The change says `IF NOT EXISTS`, so it finds it made. One that failed halfway is still there, marked invalid and used by
+nobody, so each change drops an invalid one of its name first and makes it again. Triggers and small tables take a moment whatever the size, except
 the first count of trackers (0.6 s for 1.5 million entries).
 
 `0002_name_search` needs the extension `pg_trgm`. Who owns the database may add it (it is a trusted extension) as long as
@@ -536,7 +560,8 @@ What others call or need to know:
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`).
 
-**`deploy-prod` has to change** once prod runs this server; it stays the second way, for a release that the button
+**`deploy-prod` has to change**, since prod runs this server now (the service `renar-server`) and the command still
+deploys the Python one: don't use it until then. It stays the second way, for a release that the button
 can't install, such as one that needs a new setting in the same restart:
 
 - Steps 1 to 4 (archive, checks, dump, upload) and 6 to 9 (swap, `uv sync`, alembic, start) are the updater's now. What
@@ -548,9 +573,11 @@ can't install, such as one that needs a new setting in the same restart:
 - A release that isn't on a forge can't be installed that way. If that is ever needed, the updater gets an option for a
   folder with the three files, checked like any other.
 
-**The first move of prod** is by hand: install as the user guide says beside the Python server, copy the settings,
-`admin.key` and `media/`, stop `renar-backend`, start `renar-server` on the same database. It is taken over at alembic's
-newest revision, and the Python server still works on it until this server's first own migration. Prod speaks HTTPS
+**Prod has moved** to this server. Another one that still runs the Python server moves by hand the same way: install as the
+user guide says beside it, copy the settings, `admin.key` and `media/`, stop `renar-backend`, start `renar-server` on the
+same database, which is taken over at alembic's newest revision. **From 0.35.0 on there is no way back to the Python server
+on that database:** the update makes this server's first own changes, alembic doesn't know them, and the Python server
+doesn't start. Only a dump from before the update brings it back. Prod speaks HTTPS
 itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0`, `certs/`
-goes to `/var/lib/renar`, and `certbot-renar.service` gets the new places and the new service name.
+is in `/var/lib/renar`, and `certbot-renar.service` has those places and that service name.
 

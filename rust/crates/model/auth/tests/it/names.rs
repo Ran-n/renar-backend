@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.833041
-+ Revised: 	2026/12/25 15:41:01.614712
++ Revised: 	2026/12/27 21:29:39.707288
 */
 
 use std::collections::BTreeMap;
@@ -24,8 +24,6 @@ struct Address {
 #[derive(Deserialize)]
 struct Recorded {
     keys: BTreeMap<String, String>,
-    key_digests: Vec<String>,
-    key_digests_between_letters: Vec<String>,
     emails: BTreeMap<String, String>,
     addresses: Vec<Address>,
     problems: BTreeMap<String, Option<String>>,
@@ -62,20 +60,9 @@ fn names_and_addresses_have_the_same_form_on_both_servers() {
 }
 
 #[test]
-fn every_character_of_unicode_is_folded_the_same() {
+fn every_character_of_unicode_has_the_same_small_form_in_an_address() {
     let recorded: Recorded = vectors(NAMES);
     let block = recorded.block;
-    assert_eq!(
-        first_difference(&recorded.key_digests, block, |char| username_key(
-            &char.to_string()
-        )),
-        None
-    );
-    let between = |char| username_key(&format!("a{char}b"));
-    assert_eq!(
-        first_difference(&recorded.key_digests_between_letters, block, between),
-        None
-    );
     let email = |char| normalize_email(&format!("A{char}"));
     assert_eq!(
         first_difference(&recorded.email_digests, block, email),

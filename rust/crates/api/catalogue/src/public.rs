@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 05:43:48.575750
-+ Revised: 	2026/12/27 16:34:18.713756
++ Revised: 	2026/12/27 21:29:37.057054
 */
 
 //! `GET /t/{title_id}`: a title's page for someone without Renar, which the links that readers share lead to. It says
@@ -37,6 +37,9 @@ const COME_BACK: i64 = 600;
 /// A page may be kept this long on the way; its language is the reader's own.
 const FOR_AN_HOUR: HeaderValue = HeaderValue::from_static("public, max-age=3600");
 
+/// What a catalogue that can't be asked is answered with: it is away, or this server has no key.
+const AWAY: [StatusCode; 2] = [StatusCode::BAD_GATEWAY, StatusCode::SERVICE_UNAVAILABLE];
+
 /// Who opened how many pages.
 struct Opened(Fetches);
 
@@ -63,7 +66,7 @@ async fn told(app: &App, title: &Title, language: &str) -> Result<Told, ApiError
             overview: listed.overview,
             has_poster: listed.poster_url.is_some(),
         }),
-        Err(ApiError::Refused(status, why)) if status == StatusCode::BAD_GATEWAY => {
+        Err(ApiError::Refused(status, why)) if AWAY.contains(&status) => {
             tracing::warn!("the page of title {} has only its name: {why}", title.id);
             Ok(Told {
                 name: title.title.clone(),

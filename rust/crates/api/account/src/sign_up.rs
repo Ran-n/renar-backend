@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.917431
-+ Revised: 	2026/12/25 15:41:03.478047
++ Revised: 	2026/12/27 21:29:36.848274
 */
 
 //! Making an account.
@@ -11,7 +11,7 @@ mod free;
 use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, App, Call, Email, Fields, Flag, Text, json, not_kept};
-use renar_model_auth::{normalize_email, username_key};
+use renar_model_auth::{email_key, normalize_email, username_key};
 use renar_platform_database::{IDENTITY_INDEXES, Invite, NewAccount, SiteSettings, Work};
 use serde::Serialize;
 
@@ -146,14 +146,15 @@ pub async fn register(mut call: Call) -> Answer {
 
 async fn add(app: &App, work: &mut Work, form: &Form) -> Result<i32, ApiError> {
     let email = normalize_email(&form.email);
-    let key = username_key(&form.username);
-    if work.email_is_taken(&email).await? || name_is_held(app, work, &key).await? {
+    let (key, address_key) = (username_key(&form.username), email_key(&email));
+    if work.email_is_taken(&address_key).await? || name_is_held(app, work, &key).await? {
         return Err(taken());
     }
     let new = NewAccount {
         username: &form.username,
         username_key: &key,
         email: &email,
+        email_key: &address_key,
         password_hash: &hashed(app, form.password.clone()).await?,
         is_waved_through: !app.site().email_confirmation_enabled,
         terms_accepted_at: Some(Utc::now()),

@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.040714
-+ Revised: 	2026/12/25 16:38:33.896379
++ Revised: 	2026/12/27 21:29:38.613833
 */
 
 //! The services people watch at, as the film catalogue lists them.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use renar_api_shared::App;
@@ -16,11 +16,12 @@ use renar_model_titles::own_service;
 use renar_outside_tmdb::{Payload, TmdbError};
 use renar_platform_database::StreamingService;
 use serde_json::{Map, Value};
-use tokio::sync::Mutex;
 
 use crate::Trouble;
 
 const KEEP: Duration = Duration::from_hours(24);
+/// How long nobody asks after the catalogue gave no answer.
+const TRY_AGAIN: Duration = Duration::from_secs(30);
 const LISTS: [&str; 2] = ["/watch/providers/movie", "/watch/providers/tv"];
 const LONGEST_NAME: usize = 100;
 /// The place of one the catalogue gives none.
@@ -39,11 +40,73 @@ pub struct Service {
     places: HashMap<String, i64>,
 }
 
-type Kept = Option<(Instant, Arc<Vec<Service>>)>;
+type List = Arc<Vec<Service>>;
 
-/// The list, for a day. Whoever finds it old asks while the others wait for the answer.
+/// What is known of the list.
 #[derive(Default)]
-struct Memory(Mutex<Kept>);
+struct Kept {
+    list: Option<(Instant, List)>,
+    /// When the catalogue last gave no answer, and why.
+    failed: Option<(Instant, TmdbError)>,
+}
+
+/// The list, for a day.
+#[derive(Default)]
+struct Memory {
+    kept: Mutex<Kept>,
+    /// Held by whoever asks the catalogue, so that one does.
+    asking: tokio::sync::Mutex<()>,
+}
+
+/// What can be said without asking the catalogue.
+enum Known {
+    /// The list, or why there is none.
+    Settled(Result<List, TmdbError>),
+    /// A list from before, to be asked for again.
+    Old(List),
+    Nothing,
+}
+
+impl Memory {
+    fn kept(&self) -> MutexGuard<'_, Kept> {
+        self.kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn known(&self, now: Instant) -> Known {
+        let kept = self.kept();
+        let is_within = |since: Instant, limit| now.saturating_duration_since(since) < limit;
+        let failed = kept.failed.filter(|(at, _)| is_within(*at, TRY_AGAIN));
+        match (&kept.list, failed) {
+            (Some((since, list)), _) if is_within(*since, KEEP) => {
+                Known::Settled(Ok(Arc::clone(list)))
+            }
+            (Some((_, list)), Some(_)) => Known::Settled(Ok(Arc::clone(list))),
+            (Some((_, list)), None) => Known::Old(Arc::clone(list)),
+            (None, Some((_, error))) => Known::Settled(Err(error)),
+            (None, None) => Known::Nothing,
+        }
+    }
+
+    /// Asks the catalogue, or waits for whoever does and takes what they got.
+    async fn ask(&self, app: &App) -> Result<List, TmdbError> {
+        let _asking = self.asking.lock().await;
+        if let Known::Settled(known) = self.known(Instant::now()) {
+            return known;
+        }
+        let asked = both_lists(app).await;
+        let mut kept = self.kept();
+        match &asked {
+            Ok(list) => {
+                *kept = Kept {
+                    list: Some((Instant::now(), Arc::clone(list))),
+                    failed: None,
+                };
+            }
+            Err(error) => kept.failed = Some((Instant::now(), *error)),
+        }
+        asked
+    }
+}
 
 fn places(entry: &Map<String, Value>) -> HashMap<String, i64> {
     let places = entry.get("display_priorities").and_then(Value::as_object);
@@ -116,26 +179,36 @@ fn merged(lists: &[Payload]) -> Vec<Service> {
     services
 }
 
-/// Every service the catalogue lists, in its order, as it was at most a day ago.
-///
-/// # Errors
-///
-/// When it gives no answer.
-pub async fn services(app: &App) -> Result<Arc<Vec<Service>>, TmdbError> {
-    let memory = app.memory::<Memory>();
-    let mut kept = memory.0.lock().await;
-    if let Some((since, services)) = &*kept
-        && since.elapsed() < KEEP
-    {
-        return Ok(Arc::clone(services));
-    }
+async fn both_lists(app: &App) -> Result<List, TmdbError> {
     let mut lists = Vec::with_capacity(LISTS.len());
     for list in LISTS {
         lists.push(app.catalogues.tmdb.get(list, &[]).await?);
     }
-    let services = Arc::new(merged(&lists));
-    *kept = Some((Instant::now(), Arc::clone(&services)));
-    Ok(services)
+    Ok(Arc::new(merged(&lists)))
+}
+
+/// Every service the catalogue lists, in its order. A list older than a day is given all the same and
+/// asked for again meanwhile, so only the first one is ever waited for. For a while after a failure
+/// nobody asks.
+///
+/// # Errors
+///
+/// When there is no list yet and the catalogue gives no answer.
+pub async fn services(app: &App) -> Result<Arc<Vec<Service>>, TmdbError> {
+    let memory = app.memory::<Memory>();
+    match memory.known(Instant::now()) {
+        Known::Settled(known) => known,
+        Known::Old(list) => {
+            let asker = app.clone();
+            app.later(async move {
+                if let Err(error) = memory.ask(&asker).await {
+                    tracing::warn!("the list of streaming services stays an old one: {error}");
+                }
+            });
+            Ok(list)
+        }
+        Known::Nothing => memory.ask(app).await,
+    }
 }
 
 /// Makes sure that a service is stored, so a watch can name it: with `name`, or the catalogue's
@@ -177,4 +250,37 @@ pub async fn store_service(app: &App, (id, name): (i32, &str)) -> Result<bool, T
     work.store_service(&service).await?;
     work.commit().await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What is said without asking: the size of a list, `?` when it is to be asked for again.
+    fn said(memory: &Memory, now: Instant) -> String {
+        match memory.known(now) {
+            Known::Settled(Ok(list)) => list.len().to_string(),
+            Known::Settled(Err(error)) => error.to_string(),
+            Known::Old(list) => format!("{}?", list.len()),
+            Known::Nothing => "?".to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn an_old_list_is_given_while_it_is_asked_for_and_after_a_failure() {
+        let (memory, start) = (Memory::default(), Instant::now());
+        assert_eq!(said(&memory, start), "?");
+        memory.kept().failed = Some((start, TmdbError::Unavailable));
+        assert_eq!(said(&memory, start), TmdbError::Unavailable.to_string());
+        assert_eq!(said(&memory, start + TRY_AGAIN), "?");
+        memory.kept().list = Some((start, List::default()));
+        // Someone asks the catalogue all this while: nobody waits for them.
+        let _asking = memory.asking.lock().await;
+        assert_eq!(said(&memory, start), "0");
+        let next_day = start + KEEP;
+        assert_eq!(said(&memory, next_day), "0?");
+        memory.kept().failed = Some((next_day, TmdbError::Unavailable));
+        assert_eq!(said(&memory, next_day), "0");
+        assert_eq!(said(&memory, next_day + TRY_AGAIN), "0?");
+    }
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.179170
-+ Revised: 	2026/12/27 05:44:20.340692
++ Revised: 	2026/12/27 21:29:36.990014
 */
 
 //! What is remembered of who fetched pictures, and of which there are none.
@@ -11,6 +11,7 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use renar_model_guard::network_of;
 use renar_outside_http::Cache;
 use tokio::sync::{OnceCell, Semaphore};
 
@@ -84,7 +85,7 @@ impl Fetches {
     pub fn take(&self, address: &str) -> bool {
         let now = Instant::now();
         let mut addresses = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
-        let spent = addresses.entry(address.to_owned()).or_insert(Spent {
+        let spent = addresses.entry(network_of(address)).or_insert(Spent {
             fetches: VecDeque::new(),
             last_try: now,
         });
@@ -112,7 +113,7 @@ impl Fetches {
     /// and the picture isn't to be kept.
     pub fn keep(&self, address: &str, bytes: u64) -> bool {
         let mut addresses = self.spent.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(spent) = addresses.get_mut(address) else {
+        let Some(spent) = addresses.get_mut(&network_of(address)) else {
             // Forgotten since it fetched, because so many others came.
             return true;
         };
@@ -146,6 +147,15 @@ mod tests {
             let kept = [60, 60, 40, 1].map(|bytes| fetches.keep(address, bytes));
             assert_eq!(kept, [true, false, true, false], "{address}");
         }
+    }
+
+    #[test]
+    fn a_network_is_one_address() {
+        let fetches = Fetches::new((1, 100), 10);
+        let taken = ["2001:db8::1", "2001:db8::2"].map(|address| fetches.take(address));
+        assert_eq!(taken, [true, false]);
+        let kept = ["2001:db8::3", "2001:db8::4"].map(|address| fetches.keep(address, 60));
+        assert_eq!(kept, [true, false]);
     }
 
     #[test]

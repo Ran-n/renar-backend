@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.257919
-+ Revised: 	2026/12/25 20:36:51.227590
++ Revised: 	2026/12/27 21:29:37.682164
 */
 
 //! Someone's own library: the films, series and books they mean to watch or read, are at, or have
@@ -13,6 +13,7 @@ mod dates;
 mod diary;
 mod edition;
 mod episodes;
+mod finishing;
 mod fitting;
 mod held;
 mod listing;
@@ -30,6 +31,8 @@ mod upcoming;
 
 use axum::http::Method;
 use renar_api_shared::{App, PICTURES, Route};
+
+pub use finishing::keep_late_seasons;
 
 /// The routes under `/media`, `/lists`, `/upcoming` and `/diary`, in the order the Python
 /// server has them.

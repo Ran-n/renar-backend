@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/27 18:04:50.849647
++ Revised: 	2026/12/27 21:29:37.208350
 */
 
 //! Adding a title to a library.
@@ -16,12 +16,13 @@ mod wanted;
 use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, App, Call};
-use renar_api_titles::{hold_title, pages_total, sync_seasons};
+use renar_api_titles::{Synced, hold_title, pages_total};
 use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
 use renar_platform_database::{Account, Entry, Moment, NewEntry, Origin, Scope, Title, Work};
 
 use crate::edition::{Chosen, named_edition, usual_edition};
+use crate::finishing::{leave_the_rest, ring, sync_for_an_answer};
 use crate::owned::{NOT_FOUND, told};
 use title::title_to_add;
 use wanted::Wanted;
@@ -68,13 +69,14 @@ fn entry_of(
 async fn note_watch(
     work: &mut Work,
     wanted: &Wanted,
-    (entry, moment): (&Entry, Moment),
+    (entry, moment, synced): (&Entry, Moment, Synced),
 ) -> Result<(), ApiError> {
     let is_whole = entry.title.kind != Kind::Series;
     if is_whole && matches!(wanted.status, Status::Watching | Status::Completed) {
         work.add_first_watch(entry.id, &moment).await?;
     }
     if wanted.completes_a_series() {
+        leave_the_rest(work, (entry, &moment), synced).await?;
         let shown = work.shown_list(entry.title.id).await?;
         if !shown.is_empty() {
             let moment = Moment {
@@ -95,7 +97,7 @@ async fn note_watch(
 async fn make(
     app: &App,
     (account, wanted, moment): (&Account, &Wanted, Moment),
-    (title, edition): (i32, Option<Chosen>),
+    (title, edition, synced): (i32, Option<Chosen>, Synced),
 ) -> Result<i32, ApiError> {
     let mut work = app.database.begin().await?;
     let title = hold_title(&mut work, title).await?;
@@ -110,7 +112,7 @@ async fn make(
     let new = entry_of(wanted, (account, &title), edition.as_ref());
     let id = work.add_entry(&new).await?.ok_or(HAS_IT)?;
     let entry = work.entry(id.into()).await?.ok_or(NOT_FOUND)?;
-    note_watch(&mut work, wanted, (&entry, moment)).await?;
+    note_watch(&mut work, wanted, (&entry, moment, synced)).await?;
     work.commit().await?;
     Ok(id)
 }
@@ -127,16 +129,24 @@ pub async fn add(mut call: Call) -> Answer {
     let by = (wanted.edition_id, wanted.isbn.as_deref());
     let picked = named_edition(app, by, work_id).await?;
     let title = title_to_add(app, &account, (&wanted, named)).await?;
-    if wanted.completes_a_series() {
-        sync_seasons(app, &title, None).await?;
-    }
+    let synced = if wanted.completes_a_series() {
+        sync_for_an_answer(app, &title).await?
+    } else {
+        Synced::Whole
+    };
     let language = wanted.language.as_deref().unwrap_or(&account.language);
     let edition = match picked {
         Some(picked) => Some(picked),
         None => usual_edition(app, &title, language).await,
     };
     let moment = Moment::now(call.asked.utc_offset());
-    let id = make(app, (&account, &wanted, moment), (title.id, edition)).await?;
+    let id = make(
+        app,
+        (&account, &wanted, moment),
+        (title.id, edition, synced),
+    )
+    .await?;
+    ring(app, synced);
     app.events.publish(account.id, "library_changed");
     app.watched(account.id);
     let mut work = app.database.begin().await?;

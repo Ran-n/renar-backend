@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/25 17:23:04.168421
++ Revised: 	2026/12/27 21:29:40.830272
 */
 
 //! What someone watched, and when.
@@ -36,6 +36,29 @@ impl Work {
             .bind(&moment.place.screen)
             .bind(moment.place.provider_id);
         add.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Turns the event that holds only the grade of a planned film or book ([`Work::grade`]) into its
+    /// first watch, which keeps the grade. Only that one says nothing of where its date comes from.
+    /// Nothing changes when there is none.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn watch_what_was_graded(&mut self, entry: i32, moment: &Moment) -> Result<()> {
+        let turn = "UPDATE watch_events SET watched_at = $2, utc_offset_minutes = $3,
+                date_origin = $4::dateorigin, screen = $5::watchscreen, provider_id = $6
+            WHERE media_item_id = $1 AND season IS NULL AND episode IS NULL
+                AND is_initial AND date_origin IS NULL";
+        let turn = sqlx::query(turn)
+            .bind(entry)
+            .bind(moment.at)
+            .bind(moment.utc_offset)
+            .bind(moment.origin.name())
+            .bind(&moment.place.screen)
+            .bind(moment.place.provider_id);
+        turn.execute(&mut *self.0).await?;
         Ok(())
     }
 

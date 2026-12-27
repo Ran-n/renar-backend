@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:15.541861
-+ Revised: 	2026/12/25 18:17:15.541861
++ Revised: 	2026/12/27 21:29:40.898432
 */
 
 //! The lists that moderators work through: comments, reported reviews, reported profiles and
@@ -209,24 +209,5 @@ impl Work {
             WHERE id = $1::bigint::integer";
         let find = sqlx::query_as(find).bind(id);
         Ok(find.fetch_optional(&mut *self.0).await?)
-    }
-
-    /// Lifts an address's ban and forgets its offences: with them, the next one would ban it for
-    /// good again at once.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn unban_address(&mut self, ip: &str) -> Result<()> {
-        for statement in [
-            "DELETE FROM banned_ips WHERE ip = $1",
-            "DELETE FROM strikes WHERE ip = $1",
-        ] {
-            sqlx::query(statement)
-                .bind(ip)
-                .execute(&mut *self.0)
-                .await?;
-        }
-        Ok(())
     }
 }

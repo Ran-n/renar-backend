@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.895981
-+ Revised: 	2026/12/25 17:24:59.861392
++ Revised: 	2026/12/27 21:29:38.423889
 */
 
 //! The wrong secrets of the last minute, by address.
@@ -9,6 +9,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
+
+use renar_model_guard::network_of;
 
 pub const MOST_PER_MINUTE: usize = 5;
 const MINUTE: Duration = Duration::from_mins(1);
@@ -32,7 +34,7 @@ impl SecretFailures {
         if all.len() > MOST_ADDRESSES {
             all.retain(|_, failures| failures.back().is_some_and(|last| !is_old(last)));
         }
-        let failures = all.entry(address.to_owned()).or_default();
+        let failures = all.entry(network_of(address)).or_default();
         while failures.front().is_some_and(is_old) {
             failures.pop_front();
         }
@@ -53,6 +55,15 @@ mod tests {
         let over: Vec<bool> = (0..7).map(|_| failures.is_over("198.51.100.7")).collect();
         assert_eq!(over, [false, false, false, false, false, true, true]);
         assert!(!failures.is_over("198.51.100.8"));
+    }
+
+    #[test]
+    fn a_network_is_one_address() {
+        let failures = SecretFailures::default();
+        let over: Vec<bool> = (1..7)
+            .map(|host| failures.is_over(&format!("2001:db8::{host}")))
+            .collect();
+        assert_eq!(over, [false, false, false, false, false, true]);
     }
 
     #[test]

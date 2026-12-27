@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.673536
-+ Revised: 	2026/12/25 14:35:49.673536
++ Revised: 	2026/12/27 21:29:38.126029
 */
 
 //! The log's line for every request, as the Python server's web server writes it.
@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use crate::Asked;
 use crate::routes::quoted;
 
-/// Writes it. The logging crate leaves out the tokens some queries carry.
+/// Writes it. The logging crate leaves out the tokens, names, addresses and searches that some
+/// queries carry.
 pub(crate) fn log(asked: &Asked, status: StatusCode) {
     let query = asked
         .query

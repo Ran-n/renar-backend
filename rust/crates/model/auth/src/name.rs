@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.465467
-+ Revised: 	2026/12/25 16:38:27.028913
++ Revised: 	2026/12/27 21:29:39.643290
 */
 
-//! What makes two usernames the same name, which names are refused, and the stored form of an
-//! e-mail address.
+//! What makes two usernames the same name and two e-mail addresses the same address, which names are
+//! refused, and the stored form of an address. Which texts are addresses is `email.rs`'s to say.
 //!
 //! The letter tables are the Python server's own: `data/folding.txt`, written by `scripts/unicode_tables.py`, and
 //! Unicode's list of look-alikes, which both servers read from `src/renar_backend/users/unicode`.
@@ -17,9 +17,12 @@ use unicode_normalization::UnicodeNormalization;
 
 pub use problem::NameProblem;
 
-use crate::unicode::{lower, only_char, pair, strip};
+use crate::email::read_address;
+use crate::unicode::{is_space, lower, only_char, pair, strip};
 
 mod problem;
+#[cfg(test)]
+mod tests;
 
 const FOLDING: &str = include_str!("../data/folding.txt");
 const LOOK_ALIKES: &str =
@@ -99,23 +102,66 @@ fn skeleton(text: &str) -> String {
         .collect()
 }
 
-/// The form two names share when they count as the same name: letter case, invisible characters, spaces around it and
-/// look-alike letters make no difference. A key is its own key.
-#[must_use]
-pub fn username_key(name: &str) -> String {
-    let mut key = fold(name);
+/// Changes a text over and over until it stays the same.
+fn settled(mut text: String, change: impl Fn(&str) -> String) -> String {
     for _ in 0..MAX_ROUNDS {
-        let folded = fold(&skeleton(&key));
-        if folded == key {
+        let changed = change(&text);
+        if changed == text {
             break;
         }
-        key = folded;
+        text = changed;
     }
-    key
+    text
+}
+
+/// The key that the Python server makes: spaces inside a name count.
+fn spaced_key(name: &str) -> String {
+    settled(fold(name), |key| fold(&skeleton(key)))
+}
+
+/// The form two names share when they count as the same name: letter case, invisible characters, spaces and look-alike
+/// letters make no difference. A key is its own key.
+///
+/// It is stored. Whoever changes it writes a migration that makes the stored ones again, as `0008_account_keys` did.
+#[must_use]
+pub fn username_key(name: &str) -> String {
+    let key = spaced_key(name);
+    if key.contains(is_space) {
+        spaced_key(&key.replace(is_space, ""))
+    } else {
+        key
+    }
+}
+
+fn email_fold(text: &str) -> String {
+    let folded = casefold(&text.nfkc().collect::<String>());
+    let mut alike = String::with_capacity(folded.len());
+    for char in folded.nfd() {
+        match TABLES.prototypes.get(&char).filter(|_| !char.is_ascii()) {
+            Some(other) => alike.push_str(other),
+            None => alike.push(char),
+        }
+    }
+    alike.nfc().collect()
+}
+
+/// The form two addresses share when they count as the same address: letter case makes no difference, nor does a letter
+/// outside ASCII that looks like another. Letters of ASCII are never taken for each other, because `john1@` and `johnl@`
+/// can be two people. A key is its own key, and is stored, like that of a name.
+#[must_use]
+pub fn email_key(email: &str) -> String {
+    settled(email.to_owned(), email_fold)
 }
 
 /// The stored form of an e-mail address.
 #[must_use]
 pub fn normalize_email(email: &str) -> String {
     lower(strip(email))
+}
+
+/// The stored form of the address in a text that someone typed, by the rule of the sign-up; `None` when it is none.
+#[must_use]
+pub fn typed_email(text: &str) -> Option<String> {
+    let address = read_address(text).ok()?;
+    Some(normalize_email(&address))
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:24.657456
-+ Revised: 	2026/12/25 15:41:07.360756
++ Revised: 	2026/12/27 21:29:42.033727
 */
 
 //! A stand-in for a service on the internet, on a port of this PC: it gives the answers a test
@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes};
@@ -59,6 +60,7 @@ pub struct Canned {
     status: u16,
     headers: Vec<(&'static str, String)>,
     body: Bytes,
+    wait: Duration,
 }
 
 impl Canned {
@@ -69,6 +71,7 @@ impl Canned {
             status,
             headers: vec![("content-type", kind.to_owned())],
             body: body.into(),
+            wait: Duration::ZERO,
         }
     }
 
@@ -82,6 +85,13 @@ impl Canned {
     #[must_use]
     pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Self {
         self.headers.push((name, value.into()));
+        self
+    }
+
+    /// The same, only after a while.
+    #[must_use]
+    pub fn after(mut self, wait: Duration) -> Self {
+        self.wait = wait;
         self
     }
 
@@ -127,6 +137,7 @@ async fn answer(State(shared): State<Shared>, request: Request) -> Response {
     };
     let canned = (shared.answers)(&received);
     locked(&shared.received).push(received);
+    tokio::time::sleep(canned.wait).await;
     canned.response()
 }
 

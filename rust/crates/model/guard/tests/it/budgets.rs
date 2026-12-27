@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.681496
-+ Revised: 	2026/12/25 21:08:14.691308
++ Revised: 	2026/12/27 21:29:39.959192
 */
 
 use renar_model_guard::{Budgets, Limits, Subject, is_nobodys};
@@ -125,4 +125,15 @@ fn the_panels_sign_in_has_a_budget_of_its_own_and_an_admin_can_forget_one_whole(
     budgets.reset(&panel);
     assert!(reserve(&panel, HERE) && reserve(&panel, &elsewhere(0)));
     assert!(!budgets.is_over_ceiling(&panel, &LIMITS, at(0)));
+}
+
+#[test]
+fn another_address_of_the_same_network_is_no_new_guess() {
+    let budgets = Budgets::default();
+    let reserve = |ip| budgets.reserve((Subject::typed("ana"), ip), &LIMITS, at(0));
+    assert!(reserve("2001:db8::1").is_ok() && reserve("2001:db8::2").is_ok());
+    assert!(reserve("2001:db8::3").is_err());
+    assert!(reserve("2001:db8:0:1::3").is_ok());
+    budgets.clear(&Subject::typed("ana"), "2001:db8::9");
+    assert!(reserve("2001:db8::3").is_ok());
 }

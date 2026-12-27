@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.672140
-+ Revised: 	2026/12/27 18:12:54.238197
++ Revised: 	2026/12/27 21:29:41.974142
 */
 
 //! What ends up in the log files, and how it reads.
@@ -54,14 +54,21 @@ impl Drop for Folder {
 }
 
 #[test]
-fn a_token_in_a_query_is_never_logged() {
+fn what_is_private_in_a_query_is_never_logged() {
     let line = "203.0.113.7:0 - \"GET /x?token=SECRET&a=1&token=SECRET HTTP/1.1\" 200";
     let shown = "203.0.113.7:0 - \"GET /x?token=[redacted]&a=1&token=[redacted] HTTP/1.1\" 200";
     assert_eq!(redacted(line), shown);
-    assert_eq!(
-        redacted("GET /x?mytoken=1&token="),
-        "GET /x?mytoken=1&token=[redacted]"
-    );
+    for (line, shown) in [
+        ("/x?mytoken=1&token= H", "/x?mytoken=1&token=[redacted] H"),
+        ("/x?q=ada&limit=5 H", "/x?q=[redacted]&limit=5 H"),
+        ("/x?search=what?&a=1 H", "/x?search=[redacted]&a=1 H"),
+        ("/x?email=a%40b.c H", "/x?email=[redacted] H"),
+        ("/x?%75sernam%65=ada H", "/x?%75sernam%65=[redacted] H"),
+        ("/x?username H", "/x?username H"),
+        ("/x?a=%&q%=1&%7=%zz H", "/x?a=%&q%=1&%7=%zz H"),
+    ] {
+        assert_eq!(redacted(line), shown);
+    }
 }
 
 #[test]
@@ -105,7 +112,7 @@ fn a_line_stays_one_line_and_its_name_fits_its_column() {
 }
 
 #[test]
-fn a_new_day_starts_a_new_file_and_thirty_are_kept() {
+fn a_new_day_starts_a_new_file_and_each_is_kept_for_thirty() {
     let folder = Folder::new("days");
     let mut file = folder.file("x.log");
     let today: DateTime<Utc> = Utc::now();
@@ -115,12 +122,47 @@ fn a_new_day_starts_a_new_file_and_thirty_are_kept() {
             .expect("written");
     }
     let names = folder.names();
-    assert_eq!(names.len(), KEPT_DAYS + 1);
+    assert_eq!(i64::try_from(names.len()), Ok(KEPT_DAYS + 1));
     assert_eq!(folder.read("x.log"), "40\n");
     let last = (today + TimeDelta::days(39))
         .format("x.log.%Y-%m-%d")
         .to_string();
     assert_eq!(folder.read(&last), "39\n");
+}
+
+/// A server that is quiet, or was off, keeps no line for longer.
+#[test]
+fn a_file_goes_by_its_date_though_nothing_is_written() {
+    let folder = Folder::new("quiet");
+    let now = Utc::now();
+    let dated = |days| (now - TimeDelta::days(days)).format("%Y-%m-%d").to_string();
+    for days in [400, 31, 30] {
+        let name = format!("x.log.{}", dated(days));
+        fs::write(folder.0.join(name), "old").expect("written");
+    }
+    fs::write(folder.0.join("x.log.notes"), "mine").expect("written");
+    let mut file = folder.file("x.log");
+    file.tidy(now).expect("tidied");
+    let kept = |days| format!("x.log.{}", dated(days));
+    assert_eq!(folder.names(), ["x.log", &kept(30), "x.log.notes"]);
+    file.write("a line\n", now).expect("written");
+    file.tidy(now + TimeDelta::days(1)).expect("tidied");
+    assert_eq!(folder.names(), ["x.log", &kept(0), "x.log.notes"]);
+    assert_eq!(folder.read("x.log"), "");
+    file.tidy(now + TimeDelta::days(31)).expect("tidied");
+    assert_eq!(folder.names(), ["x.log", "x.log.notes"]);
+}
+
+#[test]
+fn both_files_are_tidied_at_the_start() {
+    let folder = Folder::new("start");
+    for name in ["all.log.2020-01-01", "errors.log.2020-01-01"] {
+        fs::write(folder.0.join(name), "old").expect("written");
+    }
+    let files = (folder.file("all.log"), folder.file("errors.log"));
+    let (_, writing) = Lines::new(LevelFilter::INFO, files, Paint::Plain).expect("a thread");
+    drop(writing);
+    assert_eq!(folder.names(), ["all.log", "errors.log"]);
 }
 
 #[test]

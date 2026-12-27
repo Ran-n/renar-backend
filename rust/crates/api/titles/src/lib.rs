@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.648450
-+ Revised: 	2026/12/25 18:28:59.617251
++ Revised: 	2026/12/27 21:29:38.488069
 */
 
 //! What several areas do with titles and the catalogues that know them: an answer of the film
@@ -35,7 +35,7 @@ pub use links::{NEW_AT_ONCE, are_stale, refresh_links};
 pub use matching::{Match, film_named, series_named, series_of_tvdb};
 pub use named::{NamedTitle, hold_title};
 pub use pictures::{Picture, SIZES, download_artwork};
-pub use seasons::{ensure_seasons, sync_announced_seasons, sync_seasons};
+pub use seasons::{Synced, ensure_seasons, sync_announced_seasons, sync_seasons};
 pub use services::{Service, services, store_service};
 pub use stored::{Fetch, Wanted, answer, is_kept, locale};
 pub use trouble::Trouble;

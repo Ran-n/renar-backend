@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.356656
-+ Revised: 	2026/12/25 20:17:14.299942
++ Revised: 	2026/12/27 21:29:39.200358
 */
 
 //! The commands for the server's own machine.
@@ -188,6 +188,15 @@ async fn an_address_is_forgiven_its_bans_and_its_strikes() {
     bench
         .has("SELECT ip FROM banned_ips", &["203.0.113.8"])
         .await;
+    let network = "INSERT INTO banned_ips (ip, reason, created_at) VALUES
+            ('2001:db8::1', 'probe', now()), ('2001:db8:0:1::1', 'probe', now());
+        INSERT INTO strikes (ip, count, reason, last_offense_at)
+            VALUES ('2001:db8::', 2, 'probe', now());";
+    bench.schema.run(network).await;
+    let said = run(&bench, "admin-unban 2001:db8::7").await;
+    let said = said.expect("its network is let in");
+    let expected = "Lifted 1 permanent ban(s) and 1 strike record(s) for 2001:db8::7.\n";
+    assert!(said.starts_with(expected), "{said}");
     let again = run(&bench, "admin-unban 203.0.113.7").await;
     assert_eq!(
         again,

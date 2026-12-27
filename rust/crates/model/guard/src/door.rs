@@ -1,10 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.334446
-+ Revised: 	2026/12/25 18:34:04.573043
++ Revised: 	2026/12/27 21:29:39.832657
 */
 
-//! Who is let in: the bans in force and the hits of every address.
+//! Who is let in: the bans in force and the hits of every address, each under its
+//! [`network_of`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -13,6 +14,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 
 use crate::Limits;
 use crate::limits::over;
+use crate::network::network_of;
 use crate::window::{Windows, wait_s};
 
 const MINUTE: TimeDelta = TimeDelta::minutes(1);
@@ -136,23 +138,25 @@ impl Door {
 
     /// Bans addresses for good.
     pub fn ban(&self, ips: impl IntoIterator<Item = String>) {
+        let ips = ips.into_iter().map(|ip| network_of(&ip));
         self.state().banned.extend(ips);
     }
 
     /// Lifts an address's ban for good. One for a while stays until it ends.
     pub fn pardon(&self, ip: &str) {
-        self.state().banned.remove(ip);
+        self.state().banned.remove(&network_of(ip));
     }
 
     /// Bans an address until a moment, or longer if it already was.
     pub fn ban_until(&self, ip: &str, until: DateTime<Utc>) {
         let mut state = self.state();
-        let end = state.banned_until.entry(ip.to_owned()).or_insert(until);
+        let end = state.banned_until.entry(network_of(ip)).or_insert(until);
         *end = until.max(*end);
     }
 
     /// How the address is banned at the moment, if it is.
     pub fn barred(&self, ip: &str, now: DateTime<Utc>) -> Option<Barred> {
+        let ip = &network_of(ip);
         let mut state = self.state();
         if state.banned.contains(ip) {
             return Some(Barred::ForGood);
@@ -167,19 +171,18 @@ impl Door {
 
     /// Takes on the banning of an address; `None` when it is banned or being banned already.
     pub fn start_banning(&self, ip: &str) -> Option<Banning<'_>> {
+        let ip = network_of(ip);
         let mut state = self.state();
-        let banned = state.banned.contains(ip) || state.banned_until.contains_key(ip);
-        let first = !banned && state.being_banned.insert(ip.to_owned());
-        first.then(|| Banning {
-            door: self,
-            ip: ip.to_owned(),
-        })
+        let banned = state.banned.contains(&ip) || state.banned_until.contains_key(&ip);
+        let first = !banned && state.being_banned.insert(ip.clone());
+        first.then(|| Banning { door: self, ip })
     }
 
     /// Counts a visit and says whether it may go on.
     pub fn count(&self, visit: Visit<'_>, limits: &Limits, now: DateTime<Utc>) -> Pass {
+        let network = network_of(visit.ip);
+        let ip = || network.clone();
         let mut state = self.state();
-        let ip = || visit.ip.to_owned();
         if !UNCOUNTED.contains(&visit.path) {
             let hits = state.hits.note(ip(), MINUTE, now).len();
             if over(hits, limits.flood_ban_per_minute) {
@@ -209,7 +212,7 @@ impl Door {
         let probes = self
             .state()
             .probes
-            .note(ip.to_owned(), limits.probe_window(), now)
+            .note(network_of(ip), limits.probe_window(), now)
             .len();
         over(probes + 1, limits.probe_ban_threshold).then_some(probes)
     }

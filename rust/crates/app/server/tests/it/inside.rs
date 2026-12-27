@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.096630
-+ Revised: 	2026/12/25 21:08:14.522954
++ Revised: 	2026/12/27 21:29:38.869596
 */
 
 //! The server asked without a port, so a test can let go of a request, or of an answer, at any
@@ -183,5 +183,27 @@ async fn one_picture_is_decoded_at_a_time_and_waiting_holds_no_connection() {
     assert_eq!(answer.status(), 422);
     let told = br#"{"detail":"Could not read that image file"}"#;
     assert_eq!(whole(answer).await, told);
+    inside.bench.end().await;
+}
+
+/// A flood from many addresses of one network is one flood, and what it earns meets the next address
+/// of it. A ban stored by an older version, of a whole address, bars its network too.
+#[tokio::test]
+async fn a_network_of_the_new_kind_floods_and_is_banned_as_one() {
+    let first = "UPDATE site_settings SET flood_ban_per_minute = 2;
+        INSERT INTO banned_ips (ip, reason, created_at) VALUES ('2001:db8:9::1', 'old', now())";
+    let inside = Inside::new(nobody(), first).await;
+    assert_eq!(inside.get("2001:db8:9::7", "/").await.status(), 403);
+    let mut statuses = Vec::new();
+    for host in 1..5 {
+        let from = format!("2001:db8::{host}");
+        statuses.push(inside.get(&from, "/").await.status().as_u16());
+    }
+    assert_eq!(statuses, [200, 200, 429, 429]);
+    assert_eq!(inside.get("2001:db8:0:1::1", "/").await.status(), 200);
+    inside
+        .bench
+        .has("SELECT ip || ' ' || count FROM strikes", &["2001:db8:: 1"])
+        .await;
     inside.bench.end().await;
 }

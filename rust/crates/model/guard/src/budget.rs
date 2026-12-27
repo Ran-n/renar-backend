@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.195090
-+ Revised: 	2026/12/25 20:57:16.922390
++ Revised: 	2026/12/27 21:29:39.765726
 */
 
 //! How many wrong passwords and codes a name gets.
@@ -18,6 +18,7 @@ use renar_model_auth::username_key;
 
 use crate::Limits;
 use crate::limits::over;
+use crate::network::network_of;
 use crate::window::{Hits, Windows, wait_s};
 
 /// The longest typed name that can be somebody's, in characters: an address has at most 254, and
@@ -76,7 +77,7 @@ impl Subject {
 pub struct Guess {
     /// What it was counted against.
     pub subject: Subject,
-    /// Where it came from.
+    /// The network it came from.
     pub ip: String,
     at: DateTime<Utc>,
 }
@@ -107,7 +108,7 @@ impl Budgets {
         limits: &Limits,
         now: DateTime<Utc>,
     ) -> Result<Guess, i64> {
-        let (subject, ip) = guess;
+        let (subject, ip) = (guess.0, network_of(guess.1));
         let window = limits.login_window();
         let spent = |hits: &Hits, limit| {
             hits.front()
@@ -119,7 +120,7 @@ impl Budgets {
             from_address,
             from_anywhere,
         } = &mut *failures;
-        let here = from_address.within((subject.clone(), ip.to_owned()), window, now);
+        let here = from_address.within((subject.clone(), ip.clone()), window, now);
         let anywhere = from_anywhere.within(subject.clone(), window, now);
         let is_signed_in = matches!(
             subject,
@@ -135,7 +136,7 @@ impl Budgets {
         anywhere.push_back(now);
         Ok(Guess {
             subject,
-            ip: ip.to_owned(),
+            ip,
             at: now,
         })
     }
@@ -169,7 +170,7 @@ impl Budgets {
         let mut failures = self.failures();
         failures
             .from_address
-            .forget(&(subject.clone(), ip.to_owned()));
+            .forget(&(subject.clone(), network_of(ip)));
         failures.from_anywhere.forget(subject);
     }
 

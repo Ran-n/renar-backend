@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.954028
-+ Revised: 	2026/12/25 21:08:14.211819
++ Revised: 	2026/12/27 21:29:37.922562
 */
 
 //! The name, address and password of an account, and the smaller things an admin resets in one.
@@ -9,7 +9,7 @@
 use axum::http::StatusCode;
 use renar_api_account::{forget_codes, hashed, name_is_held};
 use renar_api_shared::{ApiError, App, Fields, Text};
-use renar_model_auth::{NameProblem, normalize_email, strip, username_key};
+use renar_model_auth::{NameProblem, email_key, normalize_email, strip, typed_email, username_key};
 use renar_model_guard::Subject;
 use renar_platform_database::panel::{Action, Person};
 use renar_platform_database::{Failure, IDENTITY_INDEXES, Work};
@@ -70,32 +70,21 @@ async fn new_name(
     Ok(Some(name.to_owned()))
 }
 
-/// Whether it reads as an address: one `@`, a dot in what follows, and no space.
-pub fn is_address(text: &str) -> bool {
-    let is_part = |part: &str| !part.is_empty() && !part.contains(renar_model_auth::is_space);
-    text.split_once('@').is_some_and(|(name, place)| {
-        let dotted = place.char_indices().filter(|(_, sign)| *sign == '.');
-        let mut cuts = dotted.map(|(at, _)| (at, at + 1));
-        is_part(name)
-            && is_part(place)
-            && !place.contains('@')
-            && cuts.any(|(before, after)| before > 0 && after < place.len())
-    })
-}
-
-/// The new address; `None` when it stays.
+/// The new address; `None` when it stays. The rule is the sign-up's, or its owner couldn't sign in
+/// with it. An old one that the rule refuses may stay, since the form sends it back.
 async fn new_address(
     work: &mut Work,
     (user, wished): (&Person, Option<&str>),
 ) -> Result<Option<String>, Stop> {
-    let wished = wished.map(normalize_email);
-    let Some(email) = wished.filter(|email| *email != user.email) else {
+    let Some(wished) = wished.filter(|email| normalize_email(email) != user.email) else {
         return Ok(None);
     };
-    if !is_address(&email) {
+    let Some(email) = typed_email(wished) else {
         return Err(refused(UNPROCESSABLE, "Invalid email address"));
-    }
-    if work.account_by_email(&email).await?.is_some() {
+    };
+    let key = email_key(&email);
+    // Another spelling of the account's own address is always free.
+    if key != email_key(&user.email) && work.email_is_taken(&key).await? {
         return Err(refused(StatusCode::CONFLICT, "Email already taken"));
     }
     Ok(Some(email))
@@ -182,7 +171,8 @@ impl Acting<'_> {
             user.username = name;
         }
         if let Some(email) = email {
-            let moved = work.replace_email(old.id, &email).await;
+            let key = email_key(&email);
+            let moved = work.replace_email(old.id, (&email, &key)).await;
             moved.map_err(taken_since)?;
             // The account is held by that change, so no code is used in between.
             forget_codes(&mut work, old.id).await?;
@@ -248,22 +238,5 @@ impl Acting<'_> {
         work.commit().await?;
         tracing::info!("admin={} reset onboarding for user id={id}", self.who);
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_address_has_a_name_and_a_dotted_place() {
-        for good in ["a@b.c", "a.b@c.d.e", "é@b.c", "a@.b.c"] {
-            assert!(is_address(good), "{good}");
-        }
-        for bad in [
-            "a", "a@b", "@b.c", "a@b.", "a@.b", "a b@c.d", "a@b@c.d", "a@b .c", "",
-        ] {
-            assert!(!is_address(bad), "{bad}");
-        }
     }
 }

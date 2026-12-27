@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.909508
-+ Revised: 	2026/12/25 21:08:14.554672
++ Revised: 	2026/12/27 21:29:39.066582
 */
 
 //! What an admin changes in an account, and closing one.
@@ -85,7 +85,15 @@ async fn a_renamed_account_keeps_the_rules_of_signing_up() {
         ("username=a%40b.c", 422, "Username must not contain @"),
         ("username=SEED_FULL", 409, "Username already taken"),
         ("username=gone", 409, "Username already taken"),
+        // The key of a name has no spaces, and that of an address no look-alike letters.
+        ("username=seed+_full", 409, "Username already taken"),
         ("email=nobody", 422, "Invalid email address"),
+        ("email=seed_full%40example.com", 409, "Email already taken"),
+        (
+            "email=seed_c%D0%BEde%40example.com",
+            409,
+            "Email already taken",
+        ),
         (
             "username=new+name&reason=no_breach",
             422,
@@ -129,6 +137,11 @@ async fn an_edit_changes_only_what_it_brings() {
         "/admin/users/1",
     );
     assert!(server.schema.lines(name).await[0].ends_with(" new@example.com"));
+    // It is read as the sign-up reads it.
+    let typed = "email=Jose%CC%81%40xn--bcher-kva.example";
+    went_to(&browser.post(page, typed).await, "/admin/users/1");
+    let kept = " jos\u{e9}@b\u{fc}cher.example";
+    assert!(server.schema.lines(name).await[0].ends_with(kept));
     server.stop().await.remove().await;
 }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.715236
-+ Revised: 	2026/12/25 20:06:21.882082
++ Revised: 	2026/12/27 21:29:41.350648
 */
 
 //! What the commands on the server's own machine read and change.
@@ -87,18 +87,9 @@ impl Database {
     ///
     /// When the database fails; so do all of this file.
     pub async fn lift_bans(&self, ip: &str) -> Result<Lifted> {
-        let mut work = self.begin_chore().await?;
-        let mut gone = [0; 2];
-        let deletes = [
-            "DELETE FROM banned_ips WHERE ip = $1",
-            "DELETE FROM strikes WHERE ip = $1",
-        ];
-        for (count, delete) in gone.iter_mut().zip(deletes) {
-            let done = sqlx::query(delete).bind(ip).execute(&mut *work).await?;
-            *count = done.rows_affected();
-        }
+        let mut work = self.begin().await?;
+        let (bans, strikes) = work.unban_address(ip).await?;
         work.commit().await?;
-        let [bans, strikes] = gone;
         Ok(Lifted { bans, strikes })
     }
 
@@ -123,7 +114,8 @@ impl Database {
     }
 
     /// Puts an address, in its stored form, on the testers' list, or gives the perks at once to the
-    /// account that proved it. One that counts as confirmed without a code proved nothing.
+    /// account that proved it. One that counts as confirmed without a code proved nothing. Here the
+    /// address itself counts, not its key: the perks aren't for whoever has one that looks like it.
     ///
     /// # Errors
     ///

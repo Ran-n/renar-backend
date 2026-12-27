@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.314536
-+ Revised: 	2026/12/25 21:08:13.967719
++ Revised: 	2026/12/27 21:29:36.646030
 */
 
 //! What a right code does.
@@ -9,7 +9,7 @@
 use axum::http::StatusCode;
 use chrono::Utc;
 use renar_api_shared::{ApiError, App, aside};
-use renar_model_auth::password_fits;
+use renar_model_auth::{email_key, password_fits};
 use renar_platform_database::{Account, EMAIL_INDEXES, Work};
 
 use super::{Purpose, mail_code};
@@ -112,7 +112,7 @@ async fn move_address(
     mut work: Work,
     (id, to): (i32, &str),
 ) -> Result<&'static str, ApiError> {
-    match work.finish_email_change(id, to).await {
+    match work.finish_email_change(id, (to, &email_key(to))).await {
         Ok(()) => finish(work, id).await,
         Err(failure) if failure.is_duplicate_of(EMAIL_INDEXES) => {
             drop(work);

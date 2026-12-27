@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:51:20.378809
-+ Revised: 	2026/12/27 18:04:53.592077
++ Revised: 	2026/12/27 21:29:41.593910
 */
 
 //! The changes made since the baseline, on a database that people used before.
@@ -71,6 +71,66 @@ async fn a_missing_extension_is_named_with_its_cure() {
             .lines("SELECT version_num FROM alembic_version")
             .await,
         ["6c1e8a3b5d92"]
+    );
+    done((schema, database)).await;
+}
+
+/// The indexes that may be made before the update, by the names the changes look for.
+const BEFOREHAND: [&str; 7] = [
+    "ix_users_ranking",
+    "ix_users_username_parts",
+    "ix_users_shortest_name",
+    "ix_users_username_key_parts",
+    "ix_media_items_title_id_id",
+    "ix_watch_events_media_item_id_watched_at",
+    "ix_episode_watches_media_item_id_watched_at",
+];
+
+/// `CREATE INDEX CONCURRENTLY` leaves an index that answers nothing when it fails, here because two
+/// rows are the same.
+#[tokio::test]
+async fn an_index_that_failed_beforehand_is_made_again() {
+    let (schema, database) = made_at_baseline().await;
+    schema.run(USED).await;
+    let mut session = schema.stay("SELECT 1").await;
+    for name in BEFOREHAND {
+        let make = format!("CREATE UNIQUE INDEX CONCURRENTLY {name} ON titles (media_type)");
+        assert!(!session.tries(&make).await, "{name}");
+    }
+    let broken = "SELECT count(*)::text FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE NOT i.indisvalid AND c.relnamespace = current_schema()::regnamespace";
+    assert_eq!(schema.lines(broken).await, ["7"]);
+    database.migrate(History::OURS).await.expect("all of them");
+    assert_eq!(schema.lines(broken).await, ["0"]);
+    let there = format!(
+        "SELECT count(*)::text FROM pg_indexes WHERE schemaname = current_schema()
+            AND tablename <> 'titles' AND indexname IN ('{}')",
+        BEFOREHAND.join("', '")
+    );
+    assert_eq!(schema.lines(&there).await, ["7"]);
+    drop(session);
+    done((schema, database)).await;
+}
+
+/// Imports of older versions left no date on what was dropped, paused or planned.
+#[tokio::test]
+async fn every_entry_says_when_it_was_last_watched() {
+    let (schema, database) = made_at_baseline().await;
+    schema.run(USED).await;
+    let left = "UPDATE media_items SET status = 'dropped' WHERE id = 31;
+        UPDATE media_items SET status = 'paused', last_watched_at = '2026-01-01Z' WHERE id = 32;
+        UPDATE media_items SET status = 'want_to_watch' WHERE id = 33;
+        DELETE FROM episode_watches WHERE media_item_id = 33;
+        INSERT INTO watch_events (media_item_id, watched_at, rating, is_initial)
+            VALUES (33, '2020-05-01Z', 80, true);";
+    schema.run(left).await;
+    database.migrate(History::OURS).await.expect("all of them");
+    let dates = "SELECT id || ' ' || coalesce(extract(year FROM last_watched_at)::text, '-')
+        FROM media_items WHERE user_id = 1 ORDER BY id";
+    // What is in progress was dated all along, and a grade is no watch.
+    assert_eq!(
+        schema.lines(dates).await,
+        ["31 2020", "32 2026", "33 -", "34 -"]
     );
     done((schema, database)).await;
 }

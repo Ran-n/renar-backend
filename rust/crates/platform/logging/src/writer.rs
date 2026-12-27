@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 18:13:07.677909
-+ Revised: 	2026/12/27 18:13:07.677909
++ Revised: 	2026/12/27 21:29:41.909322
 */
 
 //! The thread that writes the lines of the server, so that no request ever waits for the disk or
@@ -15,7 +15,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use tracing::Level;
 
 use crate::layer::to_console;
@@ -26,6 +26,8 @@ const WAITING: usize = 10_000;
 /// How long the last lines may take once the program ends.
 const LAST_LINES: Duration = Duration::from_secs(5);
 const TRY_AGAIN: Duration = Duration::from_millis(5);
+/// How long the thread waits for a line before it looks whether another day began.
+const LOOK_EVERY: Duration = Duration::from_mins(10);
 
 /// Whether an entry is for the console too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -54,10 +56,16 @@ pub struct Files {
     pub paint: Paint,
 }
 
-fn write_to(file: &mut DailyFile, line: &str, now: DateTime<Utc>) {
-    if let Err(error) = file.write(line, now) {
-        to_console(&format!("a log file can't be written: {error}\n"));
+fn tell(done: io::Result<()>) {
+    if let Err(error) = done {
+        to_console(&format!(
+            "a log file can't be written or deleted: {error}\n"
+        ));
     }
+}
+
+fn write_to(file: &mut DailyFile, line: &str, now: DateTime<Utc>) {
+    tell(file.write(line, now));
 }
 
 impl Files {
@@ -72,9 +80,25 @@ impl Files {
         }
     }
 
+    /// Once a day, puts both files away and deletes the old ones, also the one that has nothing to
+    /// write. `tidied` is the last day it did.
+    fn tidy(&mut self, tidied: &mut Option<NaiveDate>, now: DateTime<Utc>) {
+        if tidied.replace(now.date_naive()) != Some(now.date_naive()) {
+            tell(self.everything.tidy(now));
+            tell(self.warnings.tidy(now));
+        }
+    }
+
     /// Writes what comes until it is told to end.
     fn keep(mut self, lines: &Receiver<Message>, lost: &AtomicU64) {
-        while let Ok(Message::Line(line)) = lines.recv() {
+        let mut tidied = None;
+        loop {
+            self.tidy(&mut tidied, Utc::now());
+            let line = match lines.recv_timeout(LOOK_EVERY) {
+                Ok(Message::Line(line)) => line,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Ok(Message::End) | Err(RecvTimeoutError::Disconnected) => break,
+            };
             self.write(&line);
             let lost = lost.swap(0, Ordering::Relaxed);
             if lost > 0 {

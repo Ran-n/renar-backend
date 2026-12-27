@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.959533
-+ Revised: 	2026/12/25 18:28:59.646766
++ Revised: 	2026/12/27 21:29:38.552131
 */
 
 //! Keeping the episodes of series up to date.
@@ -16,9 +16,10 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
 use renar_model_titles::fields::{count, day, minutes, object, objects, text_cut};
-use renar_outside_tmdb::Payload;
+use renar_outside_tmdb::{Payload, TmdbError};
 use renar_platform_database::{NewEpisode, SeasonState, Title};
 
+use crate::Trouble;
 use crate::stored::{Fetch, Wanted, answer};
 
 /// How long a season that was shown and has no runtimes waits before it is asked for again: the
@@ -75,6 +76,15 @@ fn episodes(season: i32, told: &Payload) -> Vec<NewEpisode> {
     objects(told.get("episodes")).filter_map(read).collect()
 }
 
+/// How much of what was wanted of a series is known now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Synced {
+    /// All that the catalogue has.
+    Whole,
+    /// Some seasons weren't asked for in time, or the catalogue gave no answer for them.
+    Partly,
+}
+
 /// A series and its number at the catalogue.
 #[derive(Clone, Copy)]
 struct Series<'a> {
@@ -84,8 +94,8 @@ struct Series<'a> {
 
 impl Series<'_> {
     /// Asks for a season and keeps its episodes. One that can't be had is left for another time, so
-    /// it never stops the others.
-    async fn fetch(self, app: &App, (season, newer_than): Wish) -> Result<(), ApiError> {
+    /// it never stops the others. One that the catalogue doesn't have is known to be none.
+    async fn fetch(self, app: &App, (season, newer_than): Wish) -> Result<Synced, ApiError> {
         let fetch = Fetch {
             // Never through the memory of answers: the task that brings every series up to date
             // would fill it with seasons that are in the database already.
@@ -96,13 +106,20 @@ impl Series<'_> {
             Ok(told) => told,
             Err(trouble) => {
                 let what = format!("season {season} of title {}", self.title.id);
-                return trouble.pass_over(&what);
+                let is_none = matches!(trouble, Trouble::Films(TmdbError::NotFound));
+                trouble.pass_over(&what)?;
+                return Ok(if is_none {
+                    Synced::Whole
+                } else {
+                    Synced::Partly
+                });
             }
         };
         let mut work = app.database.begin().await?;
         work.store_episodes(self.title.id, &episodes(season, &told))
             .await?;
-        Ok(work.commit().await?)
+        work.commit().await?;
+        Ok(Synced::Whole)
     }
 
     /// Whether a finished season should be asked for only because nobody knows how long its
@@ -146,7 +163,7 @@ fn was_shown(state: &SeasonState) -> bool {
 }
 
 /// Brings the episodes of a series up to date, season by season. `until` is when a caller who
-/// makes someone wait has waited enough: the seasons left are for the next time.
+/// makes someone wait has waited enough: the seasons left are for the next time. Whether any are.
 ///
 /// # Errors
 ///
@@ -155,21 +172,24 @@ pub async fn sync_seasons(
     app: &App,
     title: &Title,
     until: Option<Instant>,
-) -> Result<(), ApiError> {
+) -> Result<Synced, ApiError> {
     let (Some(number), Some(seasons)) = (title.tmdb_id, title.total_seasons) else {
-        return Ok(());
+        return Ok(Synced::Whole);
     };
     let series = Series { title, number };
     let announced = announced(app, title.id).await?;
+    let mut synced = Synced::Whole;
     for season in 1..=seasons {
         if until.is_some_and(|until| Instant::now() > until) {
-            break;
+            return Ok(Synced::Partly);
         }
-        if let Some(wish) = series.wish(app, (season, &announced)).await? {
-            series.fetch(app, wish).await?;
+        if let Some(wish) = series.wish(app, (season, &announced)).await?
+            && series.fetch(app, wish).await? == Synced::Partly
+        {
+            synced = Synced::Partly;
         }
     }
-    Ok(())
+    Ok(synced)
 }
 
 /// Asks only for the seasons whose stored details speak of an episode that isn't stored: for

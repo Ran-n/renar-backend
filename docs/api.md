@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/27 18:47:13.261045
++ Revised: 	2026/12/27 21:29:36.209070
 -->
 
 # API reference
@@ -13,7 +13,8 @@ Every route the Renar server answers, for anyone writing a client. New here? Sta
 
 [Endpoints](#endpoints) · [Paging](#paging)
 
-Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.env` (off by default)
+Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/docs with `ENABLE_DOCS=true` in `.env`
+(off by default). The Rust server has no `/docs`; this page is its reference.
 
 ## Endpoints
 
@@ -37,7 +38,8 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   (signed in) — confirm the account's e-mail; `POST /auth/resend-confirmation` / `-session` send the code
   again; `POST /auth/change-unconfirmed-email` / `-session` fix the address before it is ever confirmed (the
   credential route also takes `code`, needed when the account has an authenticator: 401 "Wrong authenticator code"
-  without it)
+  without it). An address that somebody has is 409 "Email already taken", here and in `PATCH /auth/profile`, and each try
+  uses up one of the three codes in five minutes, so the fourth is 429
 - `POST /auth/login` — get JWT token (form fields: username, password; username also accepts email,
   and matches in any case). An account with an authenticator gets
   `401 {"detail": "code_required", "challenge": …}` instead, and one with a role but no authenticator
@@ -56,7 +58,8 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   A wrong code on these signed-in routes is 400, never 401 (which would sign the app out)
 - Usernames: 3-50 characters after trimming, no `@`, no invisible characters, one alphabet (Latin may go
   with Japanese, Chinese or Korean). Two names that differ only by case, spaces or look-alike letters are the
-  same name (`users/username_key.py`), so only one account can hold it; each keeps the spelling its owner typed
+  same name (`users/username_key.py`; the Rust server also takes `Ada Lovelace` and `AdaLovelace` for one), so only one
+  account can hold it; each keeps the spelling its owner typed
 - `GET /auth/me` — current user; `DELETE /auth/me` — ask to delete the account: it stays usable for the
   site's grace period (`deletion_grace_days`), then the account and all its data are purged; 409 for the
   last admin. `POST /auth/me/cancel-deletion`, or signing in again, stops it
@@ -154,6 +157,9 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   when the write just finished a season
 - `PUT/DELETE /media/{id}/seasons/{season}/rating` — grade (1-100) for a season;
   only once every aired episode of it is watched (409 otherwise)
+- Finishing a series (`POST /media` or `PATCH /media/{id}` with `"status": "completed"`) marks every aired episode. The
+  Rust server waits 3 seconds at most for seasons it doesn't know: `episodes_watched` in the answer counts those known by
+  then, the others are marked afterwards, and `library_changed` on `/events` says when
 - `GET /media/episode-ratings?title_id=&season=&episode=` — community average of one episode;
   `GET /media/episode-ratings/show?title_id=...` — community average of every
   rated episode of a show, in one call; both answer 422 for a title that isn't a show
@@ -247,7 +253,8 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   `INTERNAL_SERVICE_SECRET` (not the admin session): lets the frontend's own
   web-server anti-abuse guard share this server's persisted ban/strike state
   (see [anti-abuse.md](anti-abuse.md)); deliberately not under `/internal/`,
-  which is honeypot bait
+  which is honeypot bait. The Rust server bans an IPv6 address with its whole /64 network: in `temp_bans` the key is the
+  network (`2001:db8:1:2::`), in `ips` the address that earned the ban, so compare the first 64 bits
 - `GET /admin` — the HTML admin panel, for people: see [The admin panel](user-guide.md#the-admin-panel)
 
 ## Paging

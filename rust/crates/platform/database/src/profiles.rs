@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/26 01:26:08.402293
++ Revised: 	2026/12/27 21:29:40.958356
 */
 
 //! What an owner changes in their account.
@@ -73,14 +73,16 @@ impl Work {
         self.change(set, id, email).await
     }
 
-    /// Replaces an address that was never confirmed.
+    /// Replaces an account's address, given with its key.
     ///
     /// # Errors
     ///
     /// When the database fails, or another account has the address.
-    pub async fn replace_email(&mut self, id: i32, email: &str) -> Result<()> {
-        let replace = "UPDATE users SET email = $2 WHERE id = $1";
-        self.change(replace, id, email).await
+    pub async fn replace_email(&mut self, id: i32, (email, key): (&str, &str)) -> Result<()> {
+        let replace = "UPDATE users SET email = $2, email_key = $3 WHERE id = $1";
+        let replace = sqlx::query(replace).bind(id).bind(email).bind(key);
+        replace.execute(&mut *self.0).await?;
+        Ok(())
     }
 
     /// Writes down that the owner proved the account's address.
@@ -95,17 +97,20 @@ impl Work {
         Ok(())
     }
 
-    /// Moves an account to `email`, the address it was moving to, which its owner just proved.
+    /// Moves an account to `email`, the address it was moving to, which its owner just proved. The
+    /// address comes with its key.
     /// Nothing changes when it is moving to another one by now.
     ///
     /// # Errors
     ///
     /// When the database fails, or another account took the address meanwhile.
-    pub async fn finish_email_change(&mut self, id: i32, email: &str) -> Result<()> {
-        let finish = "UPDATE users SET email = pending_email, pending_email = NULL,
+    pub async fn finish_email_change(&mut self, id: i32, (email, key): (&str, &str)) -> Result<()> {
+        let finish = "UPDATE users SET email = pending_email, email_key = $3, pending_email = NULL,
             email_confirmed = true, email_confirmation_bypassed = false
             WHERE id = $1 AND pending_email = $2";
-        self.change(finish, id, email).await
+        let finish = sqlx::query(finish).bind(id).bind(email).bind(key);
+        finish.execute(&mut *self.0).await?;
+        Ok(())
     }
 
     /// Gives the tester's perks to an account whose proven address waits for them: premium for

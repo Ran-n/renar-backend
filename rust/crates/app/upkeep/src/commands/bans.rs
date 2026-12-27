@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.151363
-+ Revised: 	2026/12/25 20:06:21.447094
++ Revised: 	2026/12/27 21:29:39.389331
 */
 
 //! `admin-unban`: for whoever locked themselves out.
@@ -34,6 +34,6 @@ async fn lift(called: Called) -> Said {
     Ok(format!(
         "Lifted {bans} permanent ban(s) and {strikes} strike record(s) for {ip}.\n\
          Restart the server so it forgets its in-memory copy of the ban \
-         (prod: sudo systemctl restart renar-backend)."
+         (prod: sudo systemctl restart renar-server)."
     ))
 }

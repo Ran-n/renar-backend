@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.551043
-+ Revised: 	2026/12/27 18:12:54.206489
++ Revised: 	2026/12/27 21:29:41.847275
 */
 
 //! Logging, as the Python server does it: a skimmable console, a file with everything and one
@@ -13,7 +13,7 @@
 //!
 //! What to write is the caller's care: an id or an address, never a name, an e-mail, a password,
 //! a token or the text of a database error. Two things are made sure of here: a request line
-//! never shows the `token` of its query, and a line stays one line whatever it quotes.
+//! never shows what is private in its query, and a line stays one line whatever it quotes.
 
 mod access;
 mod daily;

@@ -1,36 +1,26 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:55.686028
-+ Revised: 	2026/12/27 18:12:53.341681
++ Revised: 	2026/12/27 21:29:38.672379
 */
 
 //! How many connections are open: in all, and from one address.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use renar_model_guard::is_trusted_proxy;
+use renar_model_guard::{is_trusted_proxy, network};
 
 /// The most from one address: a few hundred phones may share that of a school or an operator.
 const FROM_ONE: usize = 200;
-/// The part of an IPv6 address that names a home or a phone; the rest is theirs to choose.
-const NETWORK_BITS: u32 = 64;
 
-/// Whose place it is. An IPv4 address written as an IPv6 one counts as itself. None for a proxy,
-/// behind which many people share one.
+/// Whose place it is. None for a proxy, behind which many people share one.
 fn owner(address: IpAddr) -> Option<IpAddr> {
-    let address = address.to_canonical();
     if is_trusted_proxy(&address.to_string()) {
         return None;
     }
-    Some(match address {
-        IpAddr::V6(address) => {
-            let network = Ipv6Addr::from_bits(!0 << (Ipv6Addr::BITS - NETWORK_BITS));
-            IpAddr::V6(address & network)
-        }
-        v4 @ IpAddr::V4(_) => v4,
-    })
+    Some(network(address))
 }
 
 #[derive(Default)]

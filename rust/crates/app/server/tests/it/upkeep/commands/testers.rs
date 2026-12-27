@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.260919
-+ Revised: 	2026/12/25 20:06:22.938459
++ Revised: 	2026/12/27 21:29:39.330112
 */
 
 //! The closed test's list. Showing it is tested beside the other commands.
@@ -89,5 +89,12 @@ async fn the_mark_is_taken_and_premium_stays() {
     bench.has(kept, &["ana t"]).await;
     let said = run(&bench, "tester-remove ana@example.com").await;
     assert_eq!(said, refused("no tester has that address"));
+    // Both commands read an address as the sign-up does, however its letters are written.
+    let added = run(&bench, "tester-add jos\u{e9}@b\u{fc}cher.example").await;
+    assert!(added.is_ok(), "{added:?}");
+    bench.has(WAITING, &["jos\u{e9}@b\u{fc}cher.example"]).await;
+    let removed = run(&bench, "tester-remove Jose\u{301}@xn--bcher-kva.example").await;
+    assert!(removed.is_ok(), "{removed:?}");
+    bench.has(WAITING, &[]).await;
     bench.end().await;
 }

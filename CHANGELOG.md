@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 20:01:35.530439
++ Revised: 	2026/12/27 22:08:52.033094
 -->
 
 # Changelog
@@ -41,6 +41,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
 - A request of the Rust server never waits for the log: a thread of its own writes the lines. When they come faster than the disk takes them, some are lost and the log says how many
 - The Rust server's statistics count weekdays without writing out the name of each watch's day, which took most of the time, and add up shows without looking through the ones before: 3.2 ms became 1.0 for 5,000 watches
+- Two names that differ only by spaces are the same name in the Rust server, for accounts and for released names. The update (`0008_account_keys`) stops, naming the accounts by number, if two would now have one name
+- The Rust server's search for people also finds a name written with look-alike letters, other spaces or invisible characters
+- Finishing a series answers after 3 seconds at most in the Rust server: the seasons its catalogue hasn't told by then are fetched and marked afterwards, also after a restart (`late_seasons`), unless the owner changes its status meanwhile
+- The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
 
 ### Removed
 - `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's: `baseline.sql` never changes again
@@ -48,6 +52,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
 - The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
+- The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network
+- Two accounts can't have addresses that differ only by look-alike letters outside ASCII (`users.email_key`, unique)
+- Signing in reads an e-mail address as the sign-up does, so another spelling of the same accents or the `xn--` form of a domain finds the account
+- The panel, `user-edit` and `tester-remove` read an e-mail address by that rule too, so what an admin types is stored and found as its owner's sign-up would be
+- "Email already taken" uses up one of the three codes in five minutes, so nobody can try addresses without end to learn who has an account
+- The Rust server's request log leaves out the values of `username`, `email`, `q` and `search` in an address, as it did with `token`
+- Granting premium logs the account's number without its name
+- The Rust server deletes logs over 30 days old by the date in their name, at the start and every day, those of errors too. They stayed when nothing was written
+- Two requests that wrote a watch and the minutes of the same account in opposite order no longer end in a deadlock: whoever writes a watch holds the account first
+- Watches of imported and dropped entries without a last date count in the diary's days and the streak, and an import sets that date whatever the entry's status
+- A planned film that was graded has its first watch when its owner starts or finishes it, with the grade; it kept the day of the grade, which no streak or badge counts
+- An index that was being built beforehand and failed halfway no longer passes for the finished one: the update drops it and builds it again
+- Whether a title of somebody's library changed is looked up from the titles that changed lately, by an index, instead of from the whole library
+- A title's public page shows its stored name also on a server without a TMDB key, which answered 503
+- `.env.example` said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
 
 ## [0.34.0] - 2026-12-27
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:01.914595
-+ Revised: 	2026/12/25 20:06:22.141117
++ Revised: 	2026/12/27 21:29:37.990120
 */
 
 //! Making an account for someone, as the server's operator does.
@@ -9,7 +9,7 @@
 use axum::http::StatusCode;
 use renar_api_account::{hashed, name_is_held, new_password, new_username};
 use renar_api_shared::{ApiError, Email, Problem, Rule};
-use renar_model_auth::{normalize_email, username_key};
+use renar_model_auth::{email_key, normalize_email, username_key};
 use renar_platform_database::{IDENTITY_INDEXES, NewAccount};
 use serde_json::Value;
 
@@ -45,9 +45,10 @@ impl Acting<'_> {
         let username = checked("username", &new_username(), username)?;
         let email = normalize_email(&checked("email", &Email, email)?);
         let password = checked("password", &new_password(), password)?;
-        let key = username_key(&username);
+        let (key, address_key) = (username_key(&username), email_key(&email));
         let mut work = self.app.database.begin().await?;
-        if work.email_is_taken(&email).await? || name_is_held(self.app, &mut work, &key).await? {
+        let is_taken = work.email_is_taken(&address_key).await?;
+        if is_taken || name_is_held(self.app, &mut work, &key).await? {
             let why = "username or email already taken (or the username was released too recently)";
             return Err(refused(UNPROCESSABLE, why));
         }
@@ -55,6 +56,7 @@ impl Acting<'_> {
             username: &username,
             username_key: &key,
             email: &email,
+            email_key: &address_key,
             password_hash: &hashed(self.app, password).await?,
             is_waved_through: true,
             terms_accepted_at: None,

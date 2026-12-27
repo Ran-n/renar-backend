@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/25 21:08:14.106511
++ Revised: 	2026/12/27 21:29:36.784367
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -146,8 +146,8 @@ async fn move_address(
         }
         return Ok(false);
     }
-    require_free(work, &email).await?;
     claim_send_slot(app, account.id)?;
+    require_free(work, account, &email).await?;
     cancel_change(work, account.id).await?;
     work.set_pending_email(account.id, Some(&email)).await?;
     Ok(true)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.470127
-+ Revised: 	2026/12/27 18:04:52.162991
++ Revised: 	2026/12/27 21:29:40.326124
 */
 
 -- What a catalogue changes of a title is felt by everyone who has it. A few are brought up to date at once; for more, what
@@ -23,6 +23,20 @@ CREATE TABLE unsettled_titles (
     CONSTRAINT unsettled_titles_pkey PRIMARY KEY (title_id),
     CONSTRAINT unsettled_titles_title_id_fkey FOREIGN KEY (title_id) REFERENCES titles(id) ON DELETE CASCADE
 );
+
+-- One made beforehand that failed halfway is still there under its name, and answers nothing: it goes first.
+DO $$
+DECLARE
+    broken name;
+BEGIN
+    FOR broken IN SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT i.indisvalid AND n.nspname = current_schema() AND c.relname IN ('ix_media_items_title_id_id')
+    LOOP
+        EXECUTE format('DROP INDEX %I', broken);
+    END LOOP;
+END
+$$;
 
 -- Going through a title's entries in steps, each from where the last one ended.
 CREATE INDEX IF NOT EXISTS ix_media_items_title_id_id ON media_items USING btree (title_id, id);

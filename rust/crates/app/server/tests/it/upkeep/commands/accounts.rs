@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:01.954719
-+ Revised: 	2026/12/25 20:35:17.982222
++ Revised: 	2026/12/27 21:29:39.263762
 */
 
 //! Accounts: making them, changing them and deleting them.
@@ -221,6 +221,7 @@ async fn an_edit_that_cant_be_changes_nothing() {
     for (line, why) in [
         ("--email nope", "Invalid email address"),
         ("--email bea@example.com", "Email already taken"),
+        ("--email be\u{430}@example.com", "Email already taken"),
         ("--username BEA", "Username already taken"),
         ("--username a@b", "Username must not contain @"),
         ("--username ab", "Username must be 3-50 characters"),

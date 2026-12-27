@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/27 18:12:53.769509
++ Revised: 	2026/12/27 21:29:40.640631
 */
 
 //! What people have in their libraries.
@@ -16,6 +16,7 @@ mod entry;
 mod episodes;
 mod events;
 mod history;
+mod late_seasons;
 mod listing;
 mod lists;
 mod moment;
@@ -37,6 +38,7 @@ pub(crate) use entry::select_entries;
 pub use entry::{Entry, NewEntry};
 pub use episodes::EpisodeWatch;
 pub use events::WatchEvent;
+pub use late_seasons::LateSeasons;
 pub use listing::Listed;
 pub use moment::{Moment, Origin, Scope, WatchPlace};
 pub use positions::Position;

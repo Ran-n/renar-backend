@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.399192
-+ Revised: 	2026/12/25 19:45:13.828949
++ Revised: 	2026/12/27 21:49:22.393765
 */
 
 //! What an import of Renar's own makes of the rows of a library.
@@ -80,12 +80,12 @@ async fn an_entry_comes_back_with_all_that_is_its_owners() {
     let nothing = json!({"library_skipped": 1});
     assert_eq!(again, nothing, "the same file twice adds nothing");
     let schema = server.stop().await;
-    // Only what is in progress or finished is sorted by when it was last watched.
+    // What is paused has the date of its last watch too, which the diary finds it by.
     let entry = "SELECT concat_ws('|', status, rating, notes, url, is_favorite, episodes_watched,
         current_season, current_episode, media_items.created_at AT TIME ZONE 'UTC',
         last_watched_at IS NULL, title, tmdb_id, year)
         FROM media_items JOIN titles ON titles.id = title_id";
-    let kept = "paused|88|slow burn|https://a.example/|t|2|1|2|2020-01-02 03:04:05|t|Dark|555|2017";
+    let kept = "paused|88|slow burn|https://a.example/|t|2|1|2|2020-01-02 03:04:05|f|Dark|555|2017";
     assert_eq!(schema.lines(entry).await, [kept]);
     let watches = "SELECT concat_ws('|', season, episode, coalesce(rating::text, '-'),
         coalesce(date_origin::text, '-'), coalesce(screen::text, '-'),

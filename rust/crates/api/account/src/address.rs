@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.059965
-+ Revised: 	2026/12/25 20:36:47.977604
++ Revised: 	2026/12/27 21:29:36.576995
 */
 
 //! Mending the address of an account that never confirmed one.
@@ -11,7 +11,7 @@
 
 use axum::http::StatusCode;
 use renar_api_shared::{Answer, ApiError, App, Call, Email, Text, json};
-use renar_model_auth::normalize_email;
+use renar_model_auth::{email_key, normalize_email};
 use renar_platform_database::{Account, EMAIL_INDEXES, Failure, Work};
 use serde::Serialize;
 
@@ -30,13 +30,16 @@ struct Changed {
     email: String,
 }
 
-/// Refuses an address that an account has.
+/// Refuses an address for an account when another one has it. Another spelling of its own is
+/// always free. The answer tells who has an account, so ask for it only with a send slot claimed:
+/// that is what keeps somebody from trying many addresses.
 ///
 /// # Errors
 ///
 /// The refusal.
-pub async fn require_free(work: &mut Work, email: &str) -> Result<(), ApiError> {
-    if work.email_is_taken(email).await? {
+pub async fn require_free(work: &mut Work, account: &Account, email: &str) -> Result<(), ApiError> {
+    let key = email_key(email);
+    if key != account.email_key && work.email_is_taken(&key).await? {
         Err(TAKEN)
     } else {
         Ok(())
@@ -60,11 +63,10 @@ async fn replace(app: &App, account: &Account, email: &str) -> Answer {
         return Err(CONFIRMED);
     }
     let email = normalize_email(email);
-    if email != account.email {
-        require_free(&mut work, &email).await?;
-    }
+    let key = email_key(&email);
     claim_send_slot(app, account.id)?;
-    let replaced = work.replace_email(account.id, &email).await;
+    require_free(&mut work, &account, &email).await?;
+    let replaced = work.replace_email(account.id, (&email, &key)).await;
     replaced.map_err(taken_or_failed)?;
     mail_code(app, work, (account.id, email.clone()), Purpose::Register).await?;
     json(StatusCode::OK, &Changed { email })

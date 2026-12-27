@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.269587
-+ Revised: 	2026/12/25 20:06:20.410375
++ Revised: 	2026/12/27 21:29:38.057732
 */
 
 //! Premium time and the verified badge.
@@ -133,8 +133,8 @@ impl Acting<'_> {
         let until = until.map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, why))?;
         work.set_premium(user.id, Some(until)).await?;
         work.commit().await?;
-        let (who, name, end) = (self.who, &user.username, until.to_rfc3339());
-        tracing::info!("admin={who} granted premium to user id={id} username={name} (until {end})");
+        let (who, end) = (self.who, until.to_rfc3339());
+        tracing::info!("admin={who} granted premium to user id={id} (until {end})");
         Ok(until)
     }
 

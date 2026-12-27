@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.901873
-+ Revised: 	2026/12/25 14:35:54.901873
++ Revised: 	2026/12/27 21:29:41.411379
 */
 
 use chrono::{TimeDelta, Utc};
@@ -106,5 +106,44 @@ async fn a_chore_keeps_what_the_admin_chose_when_it_is_recorded() {
     );
     let recorded = "SELECT last_status || ' ' || last_detail FROM periodic_task_runs";
     assert_eq!(schema.lines(recorded).await, ["ok 3 strikes dropped"]);
+    done((schema, database)).await;
+}
+
+/// Any address of a home is that home: its offences add up, and one ban is enough.
+#[tokio::test]
+async fn the_addresses_of_one_network_are_one() {
+    let (schema, database) = made().await;
+    let limits = database.site_settings(&seeds(&[])).await;
+    let limits = limits.expect("settings").limits;
+    for (address, count) in [
+        ("2001:db8:1:2::1", 1),
+        ("2001:db8:1:2:aaaa::9", 2),
+        ("2001:db8:1:3::1", 1),
+        ("::ffff:203.0.113.7", 1),
+        (IP, 2),
+    ] {
+        let strike = database.strike(address, "x", &limits).await;
+        assert_eq!(strike.expect("a strike").count, count, "{address}");
+    }
+    let struck = "SELECT ip FROM strikes ORDER BY ip";
+    let networks = ["2001:db8:1:2::", "2001:db8:1:3::", IP];
+    assert_eq!(schema.lines(struck).await, networks);
+    // Stored by an older version, which knew no networks.
+    let old = "INSERT INTO banned_ips (ip, reason, created_at)
+            VALUES ('2001:db8:1:2::1', 'old', now()), ('2001:db8:1:2::2', 'old', now());
+        INSERT INTO strikes (ip, count, reason, last_offense_at)
+            VALUES ('2001:db8:1:2::1', 4, 'old', now());";
+    schema.run(old).await;
+    for address in ["2001:db8:1:2::3", "2001:db8:1:3::7", "2001:db8:1:3::8"] {
+        database.ban_ip(address, "new").await.expect("a ban");
+    }
+    let banned = "SELECT ip FROM banned_ips ORDER BY id";
+    let kept = ["2001:db8:1:2::1", "2001:db8:1:2::2", "2001:db8:1:3::7"];
+    assert_eq!(schema.lines(banned).await, kept);
+    let lifted = database.lift_bans("2001:db8:1:2:ffff::").await;
+    let lifted = lifted.expect("they are lifted");
+    assert_eq!((lifted.bans, lifted.strikes), (2, 2));
+    assert_eq!(schema.lines(banned).await, ["2001:db8:1:3::7"]);
+    assert_eq!(schema.lines(struck).await, networks[1..]);
     done((schema, database)).await;
 }

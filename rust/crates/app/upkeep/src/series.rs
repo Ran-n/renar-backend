@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.985118
-+ Revised: 	2026/12/27 18:04:51.976346
++ Revised: 	2026/12/27 21:29:39.519016
 */
 
 //! New episodes of the series people follow, and the episodes of before.
@@ -92,7 +92,8 @@ pub async fn check_episodes(app: App) -> Done {
 async fn sync(app: &App, series: Tracked) -> Result<(), ApiError> {
     let title = app.database.begin().await?.title(series.id).await?;
     match title {
-        Some(title) => sync_seasons(app, &title, None).await,
+        // What the catalogue doesn't tell now is for the next run.
+        Some(title) => sync_seasons(app, &title, None).await.map(drop),
         None => Ok(()),
     }
 }

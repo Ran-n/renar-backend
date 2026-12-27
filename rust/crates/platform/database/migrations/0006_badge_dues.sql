@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.633480
-+ Revised: 	2026/12/27 18:04:52.602671
++ Revised: 	2026/12/27 21:29:40.389507
 */
 
 -- Working out badges from what is new. A tapped watch leaves its owner a line here in its own transaction, so a server that
@@ -35,10 +35,18 @@ CREATE TABLE title_fact_changes (
     CONSTRAINT title_fact_changes_title_id_fkey FOREIGN KEY (title_id) REFERENCES titles(id) ON DELETE CASCADE
 );
 
+CREATE INDEX ix_title_fact_changes_changed_at ON title_fact_changes USING btree (changed_at);
+
+-- Each of these holds the accounts before their lines here, in order. Everything else that writes both does so too: the minutes
+-- watched are added to the account, and whoever works out badges holds it first. The other way round, two could wait for each
+-- other for good.
 CREATE FUNCTION trg_watch_events_due_insert() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM FROM users WHERE id IN (SELECT mi.user_id FROM new_events w JOIN media_items mi ON mi.id = w.media_item_id
+            WHERE w.date_origin = 'marked')
+        ORDER BY id FOR NO KEY UPDATE;
     INSERT INTO badge_dues (user_id, first_event)
     SELECT mi.user_id, min(w.id) FROM new_events w JOIN media_items mi ON mi.id = w.media_item_id
     WHERE w.date_origin = 'marked' GROUP BY mi.user_id ORDER BY mi.user_id
@@ -52,6 +60,9 @@ CREATE FUNCTION trg_watch_events_due_delete() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM FROM users WHERE id IN (SELECT mi.user_id FROM old_events w JOIN media_items mi ON mi.id = w.media_item_id
+            WHERE w.date_origin = 'marked')
+        ORDER BY id FOR NO KEY UPDATE;
     INSERT INTO badge_dues (user_id)
     SELECT DISTINCT mi.user_id FROM old_events w JOIN media_items mi ON mi.id = w.media_item_id
     WHERE w.date_origin = 'marked' ORDER BY mi.user_id
@@ -65,6 +76,8 @@ CREATE FUNCTION trg_watch_events_due_change() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
+    PERFORM FROM users WHERE id IN (SELECT user_id FROM media_items WHERE id IN (OLD.media_item_id, NEW.media_item_id))
+        ORDER BY id FOR NO KEY UPDATE;
     INSERT INTO badge_dues (user_id)
     SELECT DISTINCT user_id FROM media_items WHERE id IN (OLD.media_item_id, NEW.media_item_id) ORDER BY user_id
     ON CONFLICT (user_id) DO UPDATE SET first_event = NULL;
@@ -78,6 +91,7 @@ CREATE FUNCTION trg_media_items_due_move() RETURNS trigger
     AS $$
 BEGIN
     IF EXISTS (SELECT FROM watch_events WHERE media_item_id = NEW.id AND date_origin = 'marked') THEN
+        PERFORM FROM users WHERE id = NEW.user_id FOR NO KEY UPDATE;
         INSERT INTO badge_dues (user_id) VALUES (NEW.user_id)
         ON CONFLICT (user_id) DO UPDATE SET first_event = NULL;
     END IF;

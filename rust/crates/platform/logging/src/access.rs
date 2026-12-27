@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.361208
-+ Revised: 	2026/12/25 14:35:55.361208
++ Revised: 	2026/12/27 21:29:41.721097
 */
 
 //! The lines that say which requests came in.
@@ -9,27 +9,53 @@
 /// The target of request lines: `203.0.113.7:0 - "GET /health HTTP/1.1" 200`.
 pub const ACCESS: &str = "access";
 
-const SECRET: &str = "token=";
+/// What a query may carry that is nobody else's business: secrets, names, addresses, and what
+/// somebody looks for.
+const PRIVATE: [&str; 5] = ["token", "username", "email", "q", "search"];
 const HIDDEN: &str = "[redacted]";
+
+/// Whether a query's parameter is private, also when some of its letters are written as `%71`.
+fn is_private(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    let plain: Vec<u8> = std::iter::from_fn(|| {
+        let byte = bytes.next()?;
+        let mut ahead = bytes.clone();
+        let mut digit = || char::from(ahead.next()?).to_digit(16);
+        let code = (byte == b'%').then(|| Some(digit()? * 16 + digit()?));
+        let Some(code) = code.flatten().and_then(|code| u8::try_from(code).ok()) else {
+            return Some(byte);
+        };
+        bytes.nth(1);
+        Some(code)
+    })
+    .collect();
+    PRIVATE.iter().any(|private| private.as_bytes() == plain)
+}
 
 fn is_word(char: char) -> bool {
     char.is_alphanumeric() || char == '_'
 }
 
-/// The line without the value of any `token` in a query.
+/// The line without the values that a query has of anything private.
 #[must_use]
 pub fn redacted(line: &str) -> String {
     let mut shown = String::with_capacity(line.len());
     let mut rest = line;
-    while let Some(at) = rest.find(SECRET) {
-        let (before, value) = rest.split_at(at + SECRET.len());
+    while let Some(at) = rest.find(['?', '&']) {
+        let (before, parameter) = rest.split_at(at + 1);
         shown.push_str(before);
-        rest = value;
-        if before[..at].ends_with(['?', '&']) {
-            shown.push_str(HIDDEN);
-            let end = value.find(|char: char| char == '&' || char.is_whitespace());
-            rest = &value[end.unwrap_or(value.len())..];
+        let is_end = |char: char| char == '&' || char.is_whitespace();
+        let end = parameter.find(is_end).unwrap_or(parameter.len());
+        let (parameter, after) = parameter.split_at(end);
+        match parameter.split_once('=') {
+            Some((name, _)) if is_private(name) => {
+                shown.push_str(name);
+                shown.push('=');
+                shown.push_str(HIDDEN);
+            }
+            _ => shown.push_str(parameter),
         }
+        rest = after;
     }
     shown + rest
 }

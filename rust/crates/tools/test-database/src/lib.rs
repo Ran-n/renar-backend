@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.383920
-+ Revised: 	2026/12/27 19:34:07.385504
++ Revised: 	2026/12/27 21:29:42.103230
 */
 
 //! A throwaway schema for a test, in the same local database the Python tests use.
@@ -34,6 +34,12 @@ impl Session {
     pub async fn run(&mut self, statements: &str) {
         let run = sqlx::raw_sql(AssertSqlSafe(statements.to_owned()));
         self.0.execute(run).await.expect("the statements run");
+    }
+
+    /// The same for one that may be refused. Whether it wasn't.
+    pub async fn tries(&mut self, statements: &str) -> bool {
+        let run = sqlx::raw_sql(AssertSqlSafe(statements.to_owned()));
+        self.0.execute(run).await.is_ok()
     }
 
     /// As [`TestSchema::lines`], over this connection.

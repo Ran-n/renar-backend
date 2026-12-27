@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:45:59.522225
-+ Revised: 	2026/12/27 18:04:52.929459
++ Revised: 	2026/12/27 21:29:41.272126
 */
 
 //! Whose badges have to be looked at, and what was looked at last.
@@ -34,9 +34,13 @@ pub struct Evaluation {
 
 /// A title may have changed in a transaction that began a while before it could be seen. Looking at
 /// a history once more changes nothing.
-const FACTS: &str =
-    "SELECT EXISTS (SELECT FROM media_items JOIN title_fact_changes USING (title_id)
-    WHERE user_id = $1 AND changed_at >= $2 - interval '15 minutes')";
+///
+/// It starts from the few titles that changed lately and asks of each whether the account has it. As
+/// a join, the database could read the whole library instead.
+const FACTS: &str = "SELECT EXISTS (SELECT FROM title_fact_changes AS changed
+    WHERE changed_at >= $2 - interval '15 minutes'
+    AND (SELECT true FROM media_items
+        WHERE user_id = $1 AND title_id = changed.title_id LIMIT 1))";
 const SAVE: &str = "INSERT INTO badge_evaluations (user_id, evaluated_at, whole_from)
     VALUES ($1, now(), $2)
     ON CONFLICT (user_id) DO UPDATE SET evaluated_at = excluded.evaluated_at,

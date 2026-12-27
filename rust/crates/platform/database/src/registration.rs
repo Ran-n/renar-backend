@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.394940
-+ Revised: 	2026/12/25 15:41:06.114807
++ Revised: 	2026/12/27 21:29:41.016942
 */
 
 //! Making accounts, and which names and addresses are free.
@@ -12,13 +12,14 @@ use crate::{Failure, Result, Work};
 
 /// The unique indexes behind a name.
 pub const NAME_INDEXES: &[&str] = &["ix_users_username", "ix_users_username_key"];
-/// The unique index behind an address.
-pub const EMAIL_INDEXES: &[&str] = &["ix_users_email"];
+/// The unique indexes behind an address.
+pub const EMAIL_INDEXES: &[&str] = &["ix_users_email", "ix_users_email_key"];
 /// Both.
 pub const IDENTITY_INDEXES: &[&str] = &[
     "ix_users_username",
     "ix_users_username_key",
     "ix_users_email",
+    "ix_users_email_key",
 ];
 
 /// An account to be made.
@@ -30,6 +31,8 @@ pub struct NewAccount<'a> {
     pub username_key: &'a str,
     /// Its address, in its stored form.
     pub email: &'a str,
+    /// The form of its address that no two accounts share.
+    pub email_key: &'a str,
     /// The hash of its password.
     pub password_hash: &'a str,
     /// Whether its address counts as confirmed though nobody proved it.
@@ -67,15 +70,15 @@ impl Work {
             .await?)
     }
 
-    /// Whether an account has this address.
+    /// Whether an account has an address with this key.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn email_is_taken(&mut self, email: &str) -> Result<bool> {
-        let taken = "SELECT EXISTS (SELECT FROM users WHERE email = $1)";
+    pub async fn email_is_taken(&mut self, key: &str) -> Result<bool> {
+        let taken = "SELECT EXISTS (SELECT FROM users WHERE email_key = $1)";
         Ok(sqlx::query_scalar(taken)
-            .bind(email)
+            .bind(key)
             .fetch_one(&mut *self.0)
             .await?)
     }
@@ -87,13 +90,14 @@ impl Work {
     /// When the database fails, or another request took the name or the address first
     /// ([`Failure::is_duplicate_of`]).
     pub async fn add_account(&mut self, new: &NewAccount<'_>) -> Result<i32, Failure> {
-        let add = "INSERT INTO users (username, username_key, email, password_hash, created_at,
-                email_confirmed, email_confirmation_bypassed, terms_accepted_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $6, $7) RETURNING id";
+        let add = "INSERT INTO users (username, username_key, email, email_key, password_hash,
+                created_at, email_confirmed, email_confirmation_bypassed, terms_accepted_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8) RETURNING id";
         let add = sqlx::query_scalar(add)
             .bind(new.username)
             .bind(new.username_key)
-            .bind(new.email);
+            .bind(new.email)
+            .bind(new.email_key);
         let add = add
             .bind(new.password_hash)
             .bind(Utc::now())

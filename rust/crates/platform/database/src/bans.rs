@@ -1,20 +1,29 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.288142
-+ Revised: 	2026/12/25 14:35:54.288142
++ Revised: 	2026/12/27 21:29:40.581420
 */
 
 //! Bans, stored so a restart forgets none.
+//!
+//! A ban for good keeps the address it was given for, as an operator and the website know it, and
+//! holds for its whole network (`network_of`). Offences are counted, so they are stored by network.
 
 use chrono::{DateTime, TimeDelta, Utc};
-use renar_model_guard::Limits;
+use renar_model_guard::{Limits, network_of};
 
-use crate::{Database, Result};
+use crate::{Database, Result, Work};
 
 /// The width of the columns that hold a reason.
 const REASON_CHARS: usize = 255;
 /// The longest temporary ban, in minutes.
 const LONGEST_BAN: i64 = 24 * 60;
+
+/// The addresses banned for good that may be of the network `$1`: that one, and every IPv6 one when it
+/// is one, which only a colon tells.
+const BANNED: &str = "SELECT ip FROM banned_ips WHERE ip = $1 OR ($1 LIKE '%:%' AND ip LIKE '%:%')";
+/// The same of those with offences. Older versions counted them by address.
+const STRUCK: &str = "SELECT ip FROM strikes WHERE ip = $1 OR ($1 LIKE '%:%' AND ip LIKE '%:%')";
 
 /// What an offence led to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +51,34 @@ fn ban_length(count: i32, limits: &Limits) -> TimeDelta {
     TimeDelta::minutes(minutes.min(LONGEST_BAN))
 }
 
+impl Work {
+    /// The addresses that `find` lists of the network of `ip`, as they are written.
+    async fn like(&mut self, find: &'static str, ip: &str) -> Result<Vec<String>> {
+        let network = network_of(ip);
+        let find = sqlx::query_scalar(find).bind(&network);
+        let found: Vec<String> = find.fetch_all(&mut *self.0).await?;
+        let holds = |stored: &String| network_of(stored) == network;
+        Ok(found.into_iter().filter(holds).collect())
+    }
+
+    /// Lifts every ban of an address and of its network, and forgets its offences: with them, the
+    /// next one would ban it for good again at once. How many bans and how many counts of offences
+    /// there were.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn unban_address(&mut self, ip: &str) -> Result<(u64, u64)> {
+        let bans = self.like(BANNED, ip).await?;
+        let lift = sqlx::query("DELETE FROM banned_ips WHERE ip = ANY($1)").bind(bans);
+        let bans = lift.execute(&mut *self.0).await?.rows_affected();
+        let strikes = self.like(STRUCK, ip).await?;
+        let forget = sqlx::query("DELETE FROM strikes WHERE ip = ANY($1)").bind(strikes);
+        let strikes = forget.execute(&mut *self.0).await?.rows_affected();
+        Ok((bans, strikes))
+    }
+}
+
 impl Database {
     /// The addresses banned for good.
     ///
@@ -64,12 +101,15 @@ impl Database {
         Ok(sqlx::query_as(bans).bind(now).fetch_all(&self.pool).await?)
     }
 
-    /// Stores a ban for good.
+    /// Stores a ban for good, unless there is one of the same network.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn ban_ip(&self, ip: &str, reason: &str) -> Result<()> {
+        if !self.begin().await?.like(BANNED, ip).await?.is_empty() {
+            return Ok(());
+        }
         let ban = "INSERT INTO banned_ips (ip, reason, created_at) VALUES ($1, $2, $3)
             ON CONFLICT (ip) DO NOTHING";
         let ban = sqlx::query(ban)
@@ -87,7 +127,7 @@ impl Database {
     ///
     /// When the database fails.
     pub async fn strike(&self, ip: &str, reason: &str, limits: &Limits) -> Result<Strike> {
-        let now = Utc::now();
+        let (ip, now) = (network_of(ip), Utc::now());
         let offend =
             "INSERT INTO strikes (ip, count, reason, last_offense_at) VALUES ($1, 1, $2, $3)
             ON CONFLICT (ip) DO UPDATE SET reason = $2, last_offense_at = $3, count =
@@ -96,14 +136,14 @@ impl Database {
             RETURNING count";
         let mut work = self.begin_chore().await?;
         let offend = sqlx::query_scalar(offend)
-            .bind(ip)
+            .bind(&ip)
             .bind(storable(reason))
             .bind(now);
         let count: i32 = offend.fetch_one(&mut *work).await?;
         let until = (count < limits.strike_ban_threshold).then(|| now + ban_length(count, limits));
         let ban = "UPDATE strikes SET banned_until = $2 WHERE ip = $1";
         sqlx::query(ban)
-            .bind(ip)
+            .bind(&ip)
             .bind(until)
             .execute(&mut *work)
             .await?;

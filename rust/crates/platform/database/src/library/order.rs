@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.233175
-+ Revised: 	2026/12/25 17:01:23.233175
++ Revised: 	2026/12/27 21:29:40.771158
 */
 
 //! The home page's "watch next": which entries it shows and in what order. First what was watched
@@ -71,9 +71,9 @@ impl Work {
         Ok(page.fetch_all(&mut *self.0).await?)
     }
 
-    /// Sets when each of someone's entries that is in progress or finished was last watched to its
-    /// newest watch, where that is newer than what it has: imports write watches with their real
-    /// dates. No date goes back. Gives how many changed.
+    /// Sets when each of someone's entries was last watched to its newest watch, where that is newer
+    /// than what it has: imports write watches with their real dates. No date goes back. The event of
+    /// a planned film or book may be only its grade, so it doesn't count. Gives how many changed.
     ///
     /// # Errors
     ///
@@ -82,10 +82,9 @@ impl Work {
         let stamp = "UPDATE media_items SET last_watched_at = watched.latest, updated_at = $2
             FROM (SELECT id, greatest(
                     (SELECT max(watched_at) FROM episode_watches WHERE media_item_id = mine.id),
-                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = mine.id))
-                    AS latest
-                FROM media_items AS mine
-                WHERE user_id = $1 AND status IN ('watching', 'completed')) AS watched
+                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = mine.id
+                        AND mine.status <> 'want_to_watch')) AS latest
+                FROM media_items AS mine WHERE user_id = $1) AS watched
             WHERE media_items.id = watched.id
                 AND watched.latest > coalesce(media_items.last_watched_at, 'epoch'::timestamptz)";
         let stamp = sqlx::query(stamp).bind(user).bind(Utc::now());

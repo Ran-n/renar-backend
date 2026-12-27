@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.462647
-+ Revised: 	2026/12/26 01:26:05.968218
++ Revised: 	2026/12/27 21:29:37.763377
 */
 
 //! The fields of the settings form, each named as its column is. The order is that of the form's
@@ -10,8 +10,6 @@
 use renar_api_shared::{Fields, Flag, Problem, Rule, Text, Whole};
 use renar_model_auth::strip;
 use serde_json::Value;
-
-use crate::users::is_address;
 
 /// What a setting is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,6 +102,20 @@ impl Rule for Stripped {
     }
 }
 
+/// Whether it reads as an address: one `@`, a dot in what follows, and no space. Letters go out in its
+/// name and none come in, so the rule of an account's address isn't asked of it.
+fn is_address(text: &str) -> bool {
+    let is_part = |part: &str| !part.is_empty() && !part.contains(renar_model_auth::is_space);
+    text.split_once('@').is_some_and(|(name, place)| {
+        let dotted = place.char_indices().filter(|(_, sign)| *sign == '.');
+        let mut cuts = dotted.map(|(at, _)| (at, at + 1));
+        is_part(name)
+            && is_part(place)
+            && !place.contains('@')
+            && cuts.any(|(before, after)| before > 0 && after < place.len())
+    })
+}
+
 fn check_address(text: &str) -> Result<(), String> {
     if is_address(text) {
         Ok(())
@@ -182,6 +194,18 @@ mod tests {
         let told = serde_json::to_value(told).expect("problems serialise");
         assert_eq!(told[0]["input"], " nobody ");
         assert_eq!(told[0]["msg"], "Value error, not an e-mail address");
+    }
+
+    #[test]
+    fn an_address_has_a_name_and_a_dotted_place() {
+        for good in ["a@b.c", "a.b@c.d.e", "é@b.c", "a@.b.c"] {
+            assert!(is_address(good), "{good}");
+        }
+        for bad in [
+            "a", "a@b", "@b.c", "a@b.", "a@.b", "a b@c.d", "a@b@c.d", "a@b .c", "",
+        ] {
+            assert!(!is_address(bad), "{bad}");
+        }
     }
 
     #[test]

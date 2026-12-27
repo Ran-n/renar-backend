@@ -1,17 +1,21 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/27 18:12:52.769948
++ Revised: 	2026/12/27 21:49:22.427291
 -->
 
 # Environment variables
 
 [README](../README.md) · [User guide](user-guide.md) · [Development guide](development.md) · [API reference](api.md) · **Environment variables** · [Anti-abuse](anti-abuse.md) · [Design decisions](design-decisions.md) · [Data safety audit](data-safety-audit.md)
 
-All settings live in `.env` (copy `.env.example` to start) and are read by
-`src/renar_backend/config.py`. Most variables have a safe default baked
-into that file, so `.env` only needs to override what you care about;
-`DATABASE_URL` is the exception and must always be set.
+**The Rust server reads only the environment of its process, never a `.env`
+file.** Whatever starts it has to put the settings there: on a server, systemd
+does it from `/etc/renar/renar.env` ([user guide](user-guide.md)). The Python
+server reads `.env` (copy `.env.example` to start) through
+`src/renar_backend/config.py`. Where this page says `.env`, read the
+environment for the Rust server. Most variables have a safe default, so you
+only need to set what you care about; `DATABASE_URL` is the exception and must
+always be set.
 
 ## Core
 
@@ -47,6 +51,16 @@ Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 | Variable | Default | What it does |
 |---|---|---|
 | `MEDIA_DIR` | `./media` | Root folder for the content-addressed file store (avatars, cached posters/covers). |
+
+## Proxy for outgoing requests (Rust server)
+
+| Variable | Default | What it does |
+|---|---|---|
+| `HTTPS_PROXY` | unset | The proxy through which the Rust server asks other services over HTTPS (catalogues, mail, Turnstile, the forges), e.g. `http://proxy.example:3128` or `socks5h://127.0.0.1:9050`. |
+| `ALL_PROXY` | unset | The same for every address that `HTTPS_PROXY` doesn't cover. |
+| `NO_PROXY` | unset | Hosts asked directly all the same, separated by commas. |
+
+They aren't Renar's own: most programs that use the network know them. The updater's question to the server on the same computer never goes through a proxy.
 
 ## CAPTCHA
 
@@ -108,7 +122,7 @@ that point on the database owns them.  Quick reference:
 | Variable | Default | What it does |
 |---|---|---|
 | `ABUSE_GUARD_ENABLED` | `true` | Master switch for all rate limiting/banning. Tests turn it off since test traffic all comes from one IP. **Stays in `.env`** (infrastructure flag, not runtime-tunable). |
-| `ENABLE_DOCS` | `false` | Serves `/docs` and `/openapi.json` when `true`. Leave off in any internet-facing deployment — it hands a full API map to scanners. **Stays in `.env`**. |
+| `ENABLE_DOCS` | `false` | **Python server only**; the Rust server has no such pages and ignores it. Serves `/docs` and `/openapi.json` when `true`. Leave off in any internet-facing deployment — it hands a full API map to scanners. **Stays in `.env`**. |
 | `REGISTRATION_OPEN` | `true` | **Seed default only.** The live value is in `site_settings.registration_open`, editable from `{ADMIN_PATH}/settings`. |
 | `TRUST_PROXY_HEADERS` | `false` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings`. Set `true` **only** when running behind a reverse proxy/CDN (nginx, Caddy, Cloudflare) — it makes the app trust `X-Forwarded-For` for the real client IP and `X-Forwarded-Proto` for the scheme the browser used (the admin panel's origin check and its cookies' `Secure` flag). Leave `false` otherwise; that header is client-controlled and trusting it without a proxy lets anyone spoof their IP to dodge rate limits — the same caution applies whether it's set here or flipped in the panel. Even when `true`, the header counts only from a trusted peer (Cloudflare's ranges or loopback, `users/proxy_networks.py`). |
 | `EXEMPT_IPS` | `["127.0.0.1", "::1"]` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings` as a comma-separated list. IPs that skip rate limiting/banning entirely — for monitoring or local tooling only, never a shared/public IP. |
@@ -159,8 +173,8 @@ Read by the test suite and the integration test server (`_test_server.py`). Neve
 
 ## Notes
 
-- JSON-list variables (`CORS_ORIGINS`, `EXEMPT_IPS`) must be valid JSON in the
-  `.env` file, e.g. `CORS_ORIGINS=["https://app.example.com"]`.
+- JSON-list variables (`CORS_ORIGINS`, `EXEMPT_IPS`) must be valid JSON, e.g. `CORS_ORIGINS=["https://app.example.com"]`.
 - Lines starting with `#` in `.env` are comments and are ignored.
-- Changing a value requires restarting the process — `pydantic-settings`
-  reads `.env` once at startup.
+- Changing a value requires restarting the process. Both servers read their
+  settings once, at the start: the Rust server from its process environment
+  only, the Python one from the environment and `.env`.

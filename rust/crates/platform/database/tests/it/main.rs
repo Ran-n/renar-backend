@@ -1,13 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/27 19:56:24.083213
++ Revised: 	2026/12/27 21:29:41.531021
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
 
 mod bans;
+mod dues;
 mod failures;
+mod keys;
 mod library;
 mod migrations;
 mod ours;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.808994
-+ Revised: 	2026/12/27 18:07:55.318874
++ Revised: 	2026/12/27 21:29:41.656952
 */
 
 //! The place in the ranking, the search for people, and who is due for badges.
@@ -47,6 +47,12 @@ async fn people_are_found_by_a_part_of_their_name_the_shortest_first() {
         ("n_", vec![6]),
         ("%", vec![]),
         ("zzz", vec![]),
+        // However it is spelt: with a Cyrillic letter, with a space, with a sign nobody sees.
+        ("\u{430}na", vec![1, 3]),
+        ("HAN NAH", vec![2]),
+        ("jo\u{200b}ana", vec![3]),
+        (" ", vec![]),
+        ("\u{200b}", vec![]),
     ] {
         let people = work.search_accounts(99, text).await.expect("a search");
         assert_eq!(people, found, "{text}");
