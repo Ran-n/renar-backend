@@ -90,9 +90,9 @@ async fn two_scans_at_once_tell_of_an_episode_once() {
     };
     let tell = async || {
         let mut work = database.begin().await.expect("a transaction");
-        let told = work.announce(1, &aired).await.expect("it runs");
+        let told = work.announce((1, 0), &aired).await.expect("it runs");
         work.commit().await.expect("it is kept");
-        told.len()
+        told.users.len()
     };
     let (one, other) = tokio::join!(tell(), tell());
     assert_eq!(one + other, 1);

@@ -23,6 +23,8 @@ macro_rules! migration {
 const MIGRATIONS: &[Migration] = &[
     migration!("0001_ranking_index"),
     migration!("0002_name_search"),
+    migration!("0003_title_trackers"),
+    migration!("0004_shared_out_changes"),
 ];
 
 /// A change of the schema.

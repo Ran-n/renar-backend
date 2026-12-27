@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.974496
-+ Revised: 	2026/12/25 17:55:30.219855
++ Revised: 	2026/12/27 18:04:52.693949
 */
 
 //! An entry: what someone keeps about one title.
@@ -174,7 +174,7 @@ impl Work {
                 renar_trackers_at_add, tmdb_votes_at_add)
             SELECT $1, $2, $3::watchstatus, $4, $5, $6, $7, $8, $9, $10, $11, $12::editionsource,
                 $13, $14, $15, $15,
-                (SELECT count(*) FROM media_items WHERE title_id = $2 AND user_id <> $1),
+                coalesce((SELECT trackers FROM title_trackers WHERE title_id = $2), 0),
                 (SELECT tmdb_vote_count FROM titles WHERE id = $2)
             ON CONFLICT ON CONSTRAINT uq_user_title DO NOTHING RETURNING id";
         let add = sqlx::query_scalar(add)

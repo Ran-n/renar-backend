@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/27 02:03:31.710202
++ Revised: 	2026/12/27 18:04:51.757545
 */
 
 //! Listening, and the chores beside it.
@@ -15,7 +15,7 @@ use std::time::Duration;
 use axum::serve::Listener;
 use hyper_util::server::graceful::GracefulShutdown;
 use renar_api_shared::{
-    App, Routes, Server, keep_counts, keep_site_settings, keep_tidy, write_counts,
+    App, Routes, Server, keep_counts, keep_shared_out, keep_site_settings, keep_tidy, write_counts,
 };
 use renar_upkeep::Task;
 use tokio::sync::watch;
@@ -93,6 +93,7 @@ fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
     let mut chores = JoinSet::new();
     chores.spawn(keep_site_settings(app.clone()));
     chores.spawn(keep_counts(app.clone()));
+    chores.spawn(keep_shared_out(app.clone()));
     chores.spawn(renar_api_catalogue::keep_book_lists(app.clone()));
     if app.settings.abuse_guard_enabled {
         chores.spawn(keep_tidy(app.clone()));

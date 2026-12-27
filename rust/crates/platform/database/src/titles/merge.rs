@@ -133,6 +133,10 @@ impl Work {
             let moved = format!("UPDATE {table} SET title_id = $2 WHERE title_id = $1");
             self.between(pair, moved).await?;
         }
+        let unsettled = "INSERT INTO unsettled_titles (title_id, after_entry)
+            SELECT $2, 0 FROM unsettled_titles WHERE title_id = $1
+            ON CONFLICT (title_id) DO UPDATE SET after_entry = 0";
+        self.between(pair, unsettled.to_owned()).await?;
         let comments = "UPDATE comments SET title_id = $2 WHERE title_id = $1";
         self.between(pair, comments.to_owned()).await?;
         // Triggers moved each rating with its watch: these are down to zero.

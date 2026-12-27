@@ -878,6 +878,8 @@ user's total atomically, in the same transaction as the write. There is
 no "remember to call the recompute function" step for a future write
 path to omit — the column can't drift from `media_items`/`titles`
 because nothing can change those tables without the trigger running.
+(Since 2026-12-27 more than 1,000 people are not fanned out to in that same
+transaction: see "A change of a popular title is shared out in steps".)
 
 `title_id` was missing from that list until migration `c4f1a8d2e6b3`: the
 manual "Link to catalog" and a title merge repoint an entry at another
@@ -892,6 +894,26 @@ verify the trigger got it right, not called from request-time code).
 Adding a second ranking metric means writing its own trigger, not just a
 Python callable — more upfront cost than the derive-at-read-time default,
 justified here by how often `/stats` and `/stats/ranking` are hit.
+
+### A change of a popular title is shared out in steps (decided 2026-12-27)
+
+A catalogue that corrects the length of an episode changes the minutes of everyone who watched it, and a show that ends
+finishes the entries of everyone who saw it all. With 200,000 people that was one transaction of 14 to 100 seconds, which held
+all of their accounts: nobody of them could mark anything meanwhile.
+
+- **Up to 1,000 people have it at once**, in the transaction of the change, as before. That is every title of today.
+- **For more, what each is owed is written down** (`owed_watch_minutes`) in the transaction of the change, and
+  `keep_shared_out` adds it to the accounts, 250 at a time. The total and what is owed are always right together, so
+  nothing is lost when the server stops, and nothing is counted twice: a line is deleted in the transaction that adds it.
+  Until then a total is some seconds old. The profile and the ranking show it so; `/stats` counts from the library and is
+  right at once.
+- **`owed_watch_minutes` has no foreign key to the account**: a check of 200,000 accounts would hold each of them, which is what
+  this is for. What a deleted account was owed is dropped when its turn comes.
+- **The entries of a show that ends** are looked at a thousand at a time too, by number; `unsettled_titles` says up to which.
+  Each is written only if it is still as it was read, so what someone chooses meanwhile stands.
+- **The notices of a new episode** go out in transactions of a thousand entries, and a second scan finds what the first told.
+- **Measured** with a title of 200,000 people: a new length of the show took 101 s and takes 2.5 s, of a season's episodes 44 s and
+  1.9 s, the number of episodes 14 s and 1 s. What remains is writing down who is owed.
 
 ### `site_settings`: a singleton row for runtime-tunable settings
 
@@ -3628,7 +3650,9 @@ first says who came early, the second keeps out titles already famous elsewhere.
 - **Stored, not worked out later:** TMDB keeps no history, and `created_at` can
   come from an imported file. An import stores the numbers of its own moment.
 - **The title is locked while they are counted**, so two people adding it at once
-  don't both count zero. Nothing is asked of TMDB under the lock: the votes are
+  don't both count zero. They are counted in `title_trackers`, a row a title that triggers of
+  `media_items` keep (since 2026-12-27): counting the entries of a title that 200,000 people
+  have took 64 to 128 ms, with that title locked, so its next adds queued. Nothing is asked of TMDB under the lock: the votes are
   read from `titles.tmdb_vote_count`, which every details sync refreshes.
 - **NULL is unknown, not zero:** entries from before 2026-12-23, books, and titles
   TMDB doesn't have or hasn't answered for. Nothing backfills entries; the

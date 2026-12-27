@@ -17,8 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
 
 ### Changed
+- A catalogue's change to a title that more than 1,000 people have is shared out in steps (minutes of watching, finished shows, notices of new episodes): with 200,000 of them it held all their accounts for up to 101 s
 - The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
 - The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
+- How many people have a title is kept in a row of its own, instead of counted with the title locked each time someone adds it
 - Request counts are written every 5 seconds while few wait and otherwise every minute, with at most 5,000 rows of accounts at once; the totals of each route stay exact
 
 ### Removed
