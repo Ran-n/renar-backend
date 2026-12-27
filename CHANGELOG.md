@@ -17,14 +17,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
 
 ### Changed
+- A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
+- The database notes whose badges are due in the transaction of the watch, so a server that stops before working them out makes up for it at its next start
+- The titles of a year's badge are kept when it is given, also by hand, instead of counted from the whole history each time a shelf is read
 - A catalogue's change to a title that more than 1,000 people have is shared out in steps (minutes of watching, finished shows, notices of new episodes): with 200,000 of them it held all their accounts for up to 101 s
 - The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
 - The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
 - How many people have a title is kept in a row of its own, instead of counted with the title locked each time someone adds it
+- What somebody watched in some days is found by the day (indexes on `media_item_id, watched_at`): a month of a year ago took 48 ms for someone with 15,000 watches and takes 1.2 ms, and a mark costs the same as before
 - Request counts are written every 5 seconds while few wait and otherwise every minute, with at most 5,000 rows of accounts at once; the totals of each route stay exact
+- The count of episodes within 24 hours, for the badge Binge, takes time in proportion to the watches of the show, not to their square
 
 ### Removed
-- `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's
+- `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's: `baseline.sql` never changes again
 
 ## [0.34.0] - 2026-12-27
 

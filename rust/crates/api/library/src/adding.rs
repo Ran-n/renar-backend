@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/25 18:28:59.499777
++ Revised: 	2026/12/27 18:04:50.849647
 */
 
 //! Adding a title to a library.
@@ -138,7 +138,7 @@ pub async fn add(mut call: Call) -> Answer {
     let moment = Moment::now(call.asked.utc_offset());
     let id = make(app, (&account, &wanted, moment), (title.id, edition)).await?;
     app.events.publish(account.id, "library_changed");
-    app.watched(account.id).await;
+    app.watched(account.id);
     let mut work = app.database.begin().await?;
     let entry = work.entry(id.into()).await?.ok_or(NOT_FOUND)?;
     told(&mut work, &account, (entry, StatusCode::CREATED)).await

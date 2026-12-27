@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.236326
-+ Revised: 	2026/12/25 17:25:00.308599
++ Revised: 	2026/12/27 18:04:52.970760
 */
 
 //! A shelf of badges: what is on it, what was shown and what goes first.
@@ -38,28 +38,10 @@ const SHELF: &str = "SELECT user_badges.id, badge_code AS code, tier, title_id, 
     WHERE user_id = $1 AND badge_code = ANY($2)
     ORDER BY earned_at DESC, user_badges.id DESC";
 
-/// Every episode seen once and every film finished, by the watcher's own year; what only has a guessed date is left out.
-const MOST_WATCHED: &str = "WITH seen AS (
-        SELECT media_item_id, watched_at, utc_offset_minutes, date_origin FROM episode_watches
-        UNION ALL
-        SELECT media_item_id, watched_at, utc_offset_minutes, date_origin FROM watch_events
-        WHERE season IS NULL AND episode IS NULL
-    ), counted AS (
-        SELECT title_id, extract(year FROM watched_at AT TIME ZONE 'UTC'
-            + make_interval(mins => coalesce(utc_offset_minutes, 0)))::int AS year
-        FROM seen JOIN media_items ON media_items.id = media_item_id
-            JOIN titles ON titles.id = title_id
-        WHERE user_id = $1 AND date_origin IS DISTINCT FROM 'assumed'
-            AND coalesce(poster_url, '') <> ''
-    ), ranked AS (
-        SELECT year, title_id,
-            row_number() OVER (PARTITION BY year ORDER BY count(*) DESC, title_id) AS place
-        FROM counted WHERE year = ANY($2) GROUP BY year, title_id
-    )
-    SELECT year, title_id FROM ranked WHERE place <= $3 ORDER BY year, place";
-
-/// The posters in the picture of a year.
-const IN_A_YEAR: i64 = 6;
+/// Kept since the badge was given (`trg_user_badges_year`).
+const YEAR_TITLES: &str = "SELECT tier, user_badge_titles.title_id
+    FROM user_badges JOIN user_badge_titles ON badge_id = user_badges.id
+    WHERE user_id = $1 AND badge_code = 'year' AND tier = ANY($2) ORDER BY tier, place";
 
 const PLACE: &str = "UPDATE user_badges SET showcase_position = chosen.place
     FROM unnest($2::int[]) WITH ORDINALITY AS chosen (id, place)
@@ -76,14 +58,28 @@ impl Work {
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
-    /// The titles with a poster an account watched most in each of these years, as year and title, the most watched first.
+    /// The titles in the pictures of an account's badges of these years, as year and title, the most
+    /// watched first.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn most_watched(&mut self, user: i32, years: &[i32]) -> Result<Vec<(i32, i32)>> {
-        let list = sqlx::query_as(MOST_WATCHED).bind(user).bind(years);
-        Ok(list.bind(IN_A_YEAR).fetch_all(&mut *self.0).await?)
+    pub async fn year_titles(&mut self, user: i32, years: &[i32]) -> Result<Vec<(i32, i32)>> {
+        let list = sqlx::query_as(YEAR_TITLES).bind(user).bind(years);
+        Ok(list.fetch_all(&mut *self.0).await?)
+    }
+
+    /// Works out again which titles an account watched most in the year of a badge it has.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn picture_year(&mut self, user: i32, year: i32) -> Result<()> {
+        let again = "SELECT _picture_year_badge(id) FROM user_badges
+            WHERE user_id = $1 AND badge_code = 'year' AND tier = $2";
+        let again = sqlx::query(again).bind(user).bind(year);
+        again.execute(&mut *self.0).await?;
+        Ok(())
     }
 
     /// Which of these badges are the account's.

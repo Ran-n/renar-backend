@@ -4192,14 +4192,24 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
   be anything, so it earns none of them.
 - **One computation per badge.** Each rule gives the moment every further step was reached (`Tally.reached`): its length
   is the progress, and entry n is the date of the tier that needs n. The tiers and the progress can't disagree.
-- **Every save works the badges out from the whole history** instead of keeping counters: one query per save, and no
-  counter that can drift. The user's row is locked meanwhile, so two saves at once take turns.
-- **The badge of a year needs a tapped watch in 10 of its 12 months**, on the watcher's own clock, and its tier is the year.
-  It is worked out with the others, at the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so
-  it needs no nightly job. `badge-backfill` gives it to whoever hasn't come back. It is separate from Wrapped, which can
-  come later.
+- **A save doesn't wait for the badges, and only what is new is looked at** (since 2026-12-27; before, every save read the
+  whole history before it answered). There are still no counters that can drift: `badges/news.rs` looks at the new watches
+  with the same rules, reads the other watches of their titles for On air and Binge, and goes on from the stored streak.
+  When that isn't enough to know what the whole history gives, the whole history is read: a premiere or a finale, a day
+  before the last one of the streak, a watch taken away or dated otherwise, a title whose show ended or whose episodes got
+  another day, a year that is over, an account never evaluated. A test lives random lives both ways and compares every badge.
+- **The database writes down whose badges are due** (`badge_dues`), by triggers, in the transaction of the watch. The server
+  is only woken: one evaluation at a time per person, four at once, at most 10,000 waiting. So a full queue or a server that
+  stops loses nothing: the next watch or, within two minutes, `keep_overdue` makes up for it. The live event
+  `badge_earned` tells the app, as it did.
+- **The badge of a year needs a tapped watch in every one of its 12 months**, on the watcher's own clock, and its tier is
+  the year (owner's decision, 2026-12-27; Wrapped, which isn't a badge, will need 10). It is worked out with the others, at
+  the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so it needs no nightly job.
+  `badge-backfill` gives it to whoever hasn't come back.
 - **A year's badge names the titles watched most in it** (up to 6 with a poster, by episodes and films), and the app
-  makes its picture of their posters. Whoever may see the profile sees them, as they see the titles of the other badges.
+  makes its picture of their posters. They are kept in `user_badge_titles` when the badge is given, by a trigger, so one given
+  by hand has them too; one given before its year is over gets them again when it is. Working them out at each look read
+  everything the person ever watched. Whoever may see the profile sees them, as they see the titles of the other badges.
 - **A badge is never revoked**, and the longest streak never goes down, when a watch is unmarked later. The current run
   does follow the watches.
 - **The local day is the watch's own clock.** A watch without one (the web app until frontend backlog B68) uses UTC.
@@ -4210,8 +4220,8 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
 - **What the backfill gives arrives already seen and without a notification**, and so does everything older than a day
   the first time an account's badges are worked out (a watch saved before the backfill reached it). Otherwise the first start after the
   update would open with a queue of cards for things done months ago.
-- **A failure while working badges out never refuses the watch.** It is logged at ERROR under `renar_backend.badges`,
-  and the next save or backfill makes up for it.
+- **A failure while working badges out never refuses the watch.** It is logged at ERROR, the account stays due, and
+  `keep_overdue` tries again.
 - **The statistics page has its own streak.** It counts edited and imported days too, through the same
   `badges/streak.py`, so the two numbers can differ.
 

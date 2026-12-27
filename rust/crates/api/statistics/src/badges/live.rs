@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.642492
-+ Revised: 	2026/12/25 17:24:58.895436
++ Revised: 	2026/12/27 18:04:51.547366
 */
 
 //! The rules of the live badges. Each turns someone's tapped watches into tallies: for a badge and
@@ -90,20 +90,36 @@ fn on_air(watches: &[Tapped]) -> Vec<Tally> {
     live.into_iter().map(one).collect()
 }
 
+/// The watches of the last hours, with how often each episode is among them: every watch enters
+/// and leaves once, however many are inside.
+#[derive(Default)]
+struct Window<'a> {
+    watches: VecDeque<&'a Tapped>,
+    times: HashMap<(Option<i32>, Option<i32>), usize>,
+}
+
+impl<'a> Window<'a> {
+    fn add(&mut self, watch: &'a Tapped) {
+        *self.times.entry(episode(watch)).or_default() += 1;
+        self.watches.push_back(watch);
+        let is_past = |first: &mut &Tapped| watch.at - first.at > TimeDelta::hours(BINGE_HOURS);
+        while let Some(gone) = self.watches.pop_front_if(is_past) {
+            let left = self.times.entry(episode(gone)).or_default();
+            *left = left.saturating_sub(1);
+            if *left == 0 {
+                self.times.remove(&episode(gone));
+            }
+        }
+    }
+}
+
 /// The most episodes of one show seen inside any 24 hours.
 fn binge_steps(seen: &[&Tapped]) -> Vec<DateTime<Utc>> {
-    let mut window: VecDeque<&Tapped> = VecDeque::new();
+    let mut window = Window::default();
     let mut steps = Vec::new();
     for watch in seen {
-        window.push_back(watch);
-        while window
-            .front()
-            .is_some_and(|first| watch.at - first.at > TimeDelta::hours(BINGE_HOURS))
-        {
-            window.pop_front();
-        }
-        let distinct: HashSet<_> = window.iter().map(|watch| episode(watch)).collect();
-        if distinct.len() > steps.len() {
+        window.add(watch);
+        if window.times.len() > steps.len() {
             steps.push(watch.at);
         }
     }
@@ -163,11 +179,24 @@ pub fn seen_on_air(watches: &[Tapped]) -> Vec<i32> {
     titles.into_iter().collect()
 }
 
+/// The tallies of the badges about a title, which only the watches of that title count for.
+pub fn of_titles(watches: &[Tapped]) -> Vec<Tally> {
+    let mut tallies = on_air(watches);
+    tallies.extend(binge(watches));
+    tallies
+}
+
+/// Whether any of these watches counts for a badge about many shows, a premiere or a finale.
+/// `last` is as in [`tallies`].
+pub fn has_premiere_or_finale(watches: &[Tapped], last: &[(i32, i32, i32)]) -> bool {
+    let tallies = [premiere_night(watches), finale(watches, last)];
+    tallies.iter().any(|tally| !tally.reached.is_empty())
+}
+
 /// Every live badge's tallies for one account's watches, oldest first. `last` is the last episode
 /// of each ended show among [`seen_on_air`].
 pub fn tallies(watches: &[Tapped], last: &[(i32, i32, i32)]) -> Vec<Tally> {
-    let mut tallies = on_air(watches);
-    tallies.extend(binge(watches));
+    let mut tallies = of_titles(watches);
     tallies.push(premiere_night(watches));
     tallies.push(finale(watches, last));
     tallies.push(daily_streak(watches));

@@ -25,6 +25,9 @@ const MIGRATIONS: &[Migration] = &[
     migration!("0002_name_search"),
     migration!("0003_title_trackers"),
     migration!("0004_shared_out_changes"),
+    migration!("0005_year_badge_titles"),
+    migration!("0006_badge_dues"),
+    migration!("0007_watch_days"),
 ];
 
 /// A change of the schema.

@@ -402,7 +402,8 @@ A piece two areas need goes in a shared crate. These are there:
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
 | Telling a person's open apps | `App::events` |
-| After a watch changed | `App::watched`, awaited before the answer; what listens is in `renar_api_statistics::WATCHERS` |
+| After a watch changed | `App::watched`, once it is committed: it wakes what listens and returns at once. The badges are worked out after the answer, and the live event `badge_earned` tells the app |
+| Something a change of a title means for everyone who has it | A thousand at once, the rest by `keep_shared_out`: `Work::settle_entries` and `Work::announce` do it in steps, the triggers of `0004_shared_out_changes.sql` for the minutes |
 | Work for after the answer | `App::later` |
 | Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
@@ -439,7 +440,8 @@ What other areas call:
 - **Panel:** publishing, listing and deleting app releases are `store_upload`, `all_by_platform` and `delete` of
   `renar_api_statistics::releases`.
 - **Upkeep:** the badge backfill command calls `renar_api_statistics::badges::evaluate` with
-  `Telling::Nothing`, one account at a time.
+  `Telling::Nothing`, one account at a time. It always reads the whole history; a watch only has what is new looked at
+  (`badges/news.rs`).
 
 ### Transfers
 

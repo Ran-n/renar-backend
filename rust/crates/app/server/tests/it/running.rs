@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/27 14:30:38.295810
++ Revised: 	2026/12/27 18:04:51.793238
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -31,6 +31,7 @@ pub struct Running {
     pub address: SocketAddr,
     stop: oneshot::Sender<()>,
     serving: JoinHandle<std::io::Result<()>>,
+    app: App,
     /// Where its files are, those of `media` among them.
     pub folder: PathBuf,
 }
@@ -143,12 +144,13 @@ impl Running {
         let address = port.local_addr().expect("its address");
         let (stop, stopped) = oneshot::channel();
         let stopped = async { drop(stopped.await) };
-        let serving = tokio::spawn(serve(app, (port, Vec::new()), stopped));
+        let serving = tokio::spawn(serve(app.clone(), (port, Vec::new()), stopped));
         Self {
             schema: ground.schema,
             address,
             stop,
             serving,
+            app,
             folder: ground.folder,
         }
     }
@@ -192,6 +194,11 @@ impl Running {
              Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
         );
         self.send(request.as_bytes()).await
+    }
+
+    /// Waits until it did what it does after its answers, such as working out badges.
+    pub async fn settled(&self) {
+        self.app.settled().await;
     }
 
     /// Stops it and gives back the schema, with everything it wrote.

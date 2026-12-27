@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:42:53.191914
-+ Revised: 	2026/12/25 17:42:53.191914
++ Revised: 	2026/12/27 18:04:51.119968
 */
 
 //! An entry held while its watches change, and the answer that follows.
@@ -61,7 +61,7 @@ impl Held {
     pub async fn commit_watched(self, call: &Call) -> Result<i32, ApiError> {
         let account = self.account.id;
         let id = self.commit(call).await?;
-        call.app.watched(account).await;
+        call.app.watched(account);
         Ok(id)
     }
 }

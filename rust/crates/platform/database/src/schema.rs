@@ -1,16 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.585367
-+ Revised: 	2026/12/26 03:14:42.923089
++ Revised: 	2026/12/27 18:43:39.151991
 */
 
 //! The schema: made from the baseline and the changes since in an empty database, recognised in
 //! one that has them, and refused in any other. [`Database::migrate`] brings an older one up to
 //! date.
 //!
-//! `migrations/baseline.sql` is written by `scripts/baseline.py` from the Python server's
-//! migrations, never by hand. The version table is still alembic's, so that server finds its own
-//! schema until the first change here.
+//! `migrations/baseline.sql` is what the Python server's migrations made, and never changes. The
+//! version table is still alembic's: a database that server used is taken over as it is.
 
 mod history;
 mod ownership;

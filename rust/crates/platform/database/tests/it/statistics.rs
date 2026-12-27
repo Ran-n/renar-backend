@@ -4,7 +4,9 @@
 + Revised: 	2026/12/27 18:07:55.318874
 */
 
-//! The place in the ranking and the search for people.
+//! The place in the ranking, the search for people, and who is due for badges.
+
+use renar_platform_database::statistics::Due;
 
 use crate::{done, made};
 
@@ -50,5 +52,64 @@ async fn people_are_found_by_a_part_of_their_name_the_shortest_first() {
         assert_eq!(people, found, "{text}");
     }
     drop(work);
+    done((schema, database)).await;
+}
+
+const WATCHES: &str = "INSERT INTO titles (id, media_type, title, created_at, updated_at)
+        VALUES (1, 'film', 'One', now(), now()), (2, 'film', 'Two', now(), now());
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+        updated_at) VALUES (1, 1, 1, 'watching', 0, false, now(), now());
+    INSERT INTO watch_events (id, media_item_id, watched_at, date_origin)
+        VALUES (7, 1, now(), 'imported'), (8, 1, now(), 'marked'), (9, 1, now(), 'marked');";
+
+/// What each change of a history leaves to be looked at.
+#[tokio::test]
+async fn a_new_watch_is_due_by_itself_and_any_other_change_asks_for_everything() {
+    let (schema, database) = made().await;
+    schema.run(&format!("{PEOPLE}{WATCHES}")).await;
+    let due = async |change: &str| {
+        schema.run(change).await;
+        let mut work = database.begin().await.expect("a transaction");
+        let due = work.badge_due(1).await.expect("a look");
+        if due.is_some() {
+            work.settle_badge_due(1).await.expect("it is done with");
+        }
+        work.commit().await.expect("it is kept");
+        due
+    };
+    assert_eq!(due("SELECT 1").await, Some(Due::Since(8)));
+    let add = "INSERT INTO watch_events (id, media_item_id, watched_at, date_origin) VALUES";
+    let bulk = format!("{add} (10, 1, now(), 'bulk')");
+    assert_eq!(due(&bulk).await, None, "it earns nothing");
+    let graded = "UPDATE watch_events SET rating = 5, screen = 'tv' WHERE id = 9";
+    assert_eq!(due(graded).await, None);
+    let taps = format!("{add} (12, 1, now(), 'marked'); {add} (11, 1, now(), 'marked')");
+    assert_eq!(due(&taps).await, Some(Due::Since(11)));
+    for change in [
+        "UPDATE watch_events SET date_origin = 'edited' WHERE id = 9",
+        "UPDATE watch_events SET watched_at = '2020-01-01Z' WHERE id = 8",
+        "DELETE FROM watch_events WHERE id = 8",
+        "UPDATE media_items SET title_id = 2",
+        &format!("DELETE FROM watch_events WHERE id = 11; {add} (13, 1, now(), 'marked')"),
+    ] {
+        assert_eq!(due(change).await, Some(Due::Everything), "{change}");
+    }
+    done((schema, database)).await;
+}
+
+/// Whoever evaluates holds the account and must not wait for a watch that waits for the account.
+#[tokio::test]
+async fn a_watch_that_isnt_kept_yet_is_left_for_later() {
+    let (schema, database) = made().await;
+    schema.run(&format!("{PEOPLE}{WATCHES}")).await;
+    let writer = schema
+        .stay(
+            "BEGIN; INSERT INTO watch_events (media_item_id, watched_at, date_origin)
+            VALUES (1, now(), 'marked')",
+        )
+        .await;
+    let mut work = database.begin().await.expect("a transaction");
+    assert_eq!(work.badge_due(1).await, Ok(None));
+    drop((work, writer));
     done((schema, database)).await;
 }

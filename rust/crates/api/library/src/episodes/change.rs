@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:42:53.029786
-+ Revised: 	2026/12/25 17:42:53.029786
++ Revised: 	2026/12/27 18:04:51.052600
 */
 
 //! The entry of a change to a season's episodes, and what follows the change.
@@ -108,7 +108,7 @@ impl Change {
         self.work.commit().await?;
         call.app.events.publish(self.account.id, "library_changed");
         if rows == Rows::Changed {
-            call.app.watched(self.account.id).await;
+            call.app.watched(self.account.id);
         }
         let mut work = call.app.database.begin().await?;
         let is_complete = !work

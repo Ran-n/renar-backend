@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/25 21:08:14.245553
++ Revised: 	2026/12/27 18:04:51.176685
 */
 
 //! The server's parts, shared by every request.
@@ -9,7 +9,6 @@
 use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
-use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use renar_model_auth::{Hasher, Spent};
@@ -27,6 +26,7 @@ use crate::counter::Counter;
 use crate::events::Events;
 use crate::outside::{Catalogues, Outside};
 use crate::site::Site;
+use crate::watched::Watched;
 
 /// How many wrong passwords may be answered late at once: past that, waiting would only pile up
 /// requests.
@@ -47,9 +47,6 @@ pub struct Options {
     /// What it reaches outside itself.
     pub outside: Outside,
 }
-
-/// What is called when someone's watches changed: with the server's parts and their number.
-pub type WatchListener = fn(App, i32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
 
 /// The server's parts. Cloning it is cheap.
 #[derive(Clone)]
@@ -84,7 +81,7 @@ pub struct Parts {
     /// Tells open sessions of changes.
     pub events: Events,
     memories: Mutex<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
-    listeners: Mutex<Vec<WatchListener>>,
+    pub(crate) watched: Watched,
     after: TaskTracker,
     pub(crate) gate: Access,
     pub(crate) door: Door,
@@ -124,7 +121,7 @@ impl App {
             pictures: Pictures::new(&options.settings.media_dir),
             events: Events::default(),
             memories: Mutex::default(),
-            listeners: Mutex::default(),
+            watched: Watched::default(),
             after,
             gate: options.outside.access,
             door: Door::default(),
@@ -145,29 +142,6 @@ impl App {
             .entry(TypeId::of::<T>())
             .or_insert_with(|| Arc::new(T::default()));
         Arc::clone(memory).downcast().unwrap_or_default()
-    }
-
-    /// Has a function called each time someone's watches changed ([`App::watched`]).
-    pub fn on_watch(&self, listener: WatchListener) {
-        let mut listeners = self
-            .listeners
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        listeners.push(listener);
-    }
-
-    /// Tells those who asked for it that someone's watches changed. Call it once the change is
-    /// committed, before the answer: what they do with it, such as giving a badge, is there by the
-    /// time the app looks. What fails there never undoes the watch.
-    pub async fn watched(&self, user_id: i32) {
-        // The lock is let go before any of them runs.
-        let listeners = {
-            let held = self.listeners.lock();
-            held.unwrap_or_else(PoisonError::into_inner).clone()
-        };
-        for listener in listeners {
-            listener(self.clone(), user_id).await;
-        }
     }
 
     /// Leaves work for after the answer, such as sending an e-mail.

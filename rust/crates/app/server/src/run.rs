@@ -94,6 +94,7 @@ fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
     chores.spawn(keep_site_settings(app.clone()));
     chores.spawn(keep_counts(app.clone()));
     chores.spawn(keep_shared_out(app.clone()));
+    chores.spawn(renar_api_statistics::badges::keep_overdue(app.clone()));
     chores.spawn(renar_api_catalogue::keep_book_lists(app.clone()));
     if app.settings.abuse_guard_enabled {
         chores.spawn(keep_tidy(app.clone()));

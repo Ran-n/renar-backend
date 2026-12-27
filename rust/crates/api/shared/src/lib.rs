@@ -43,10 +43,11 @@ mod server;
 mod session;
 mod site;
 mod unread;
+mod watched;
 mod web_page;
 
 pub use answer::{Answer, bare, empty, json, not_kept, page, plain, retry_after, see_other};
-pub use app::{App, Options, WatchListener};
+pub use app::{App, Options};
 pub use asked::{Asked, Call};
 pub use body_limit::{FILES, MaySend, PICTURES};
 pub use chores::{
@@ -67,4 +68,5 @@ pub use rules::{
     Choice, Day, Email, Flag, List, Number, Rule, Text, Whole, Written, WrittenMoment,
 };
 pub use server::Server;
+pub use watched::WatchListener;
 pub use web_page::{escaped, filled};

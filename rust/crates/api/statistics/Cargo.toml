@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:00.026826
-#+ Revised: 	2026/12/25 20:36:56.222170
+#+ Revised: 	2026/12/27 18:04:51.385284
 # ------------------------------------------------------------------------------
 
 [package]
@@ -28,6 +28,10 @@ sha2.workspace = true
 subtle.workspace = true
 tokio = { workspace = true, features = ["io-util"] }
 tracing.workspace = true
+
+[dev-dependencies]
+renar-platform-settings.workspace = true
+renar-test-database.workspace = true
 
 [lints]
 workspace = true

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.672363
-+ Revised: 	2026/12/25 18:30:31.672363
++ Revised: 	2026/12/27 18:04:53.168054
 */
 
 //! Deleting the titles that an answer showed and nobody kept, and the people of no title.
@@ -31,6 +31,8 @@ macro_rules! is_kept {
             ") OR EXISTS (SELECT FROM episode_rating_aggregates WHERE title_id = ",
             $title,
             ") OR EXISTS (SELECT FROM user_badges WHERE title_id = ",
+            $title,
+            ") OR EXISTS (SELECT FROM user_badge_titles WHERE title_id = ",
             $title,
             ") OR EXISTS (SELECT FROM title_redirects WHERE new_id = ",
             $title,

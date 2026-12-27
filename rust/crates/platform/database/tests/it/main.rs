@@ -10,6 +10,7 @@ mod bans;
 mod failures;
 mod library;
 mod migrations;
+mod ours;
 mod panel;
 mod pictures;
 mod schema;
@@ -22,6 +23,7 @@ mod trackers;
 mod transfers;
 mod upkeep;
 mod usage;
+mod year_titles;
 
 use renar_platform_database::{Database, History};
 use renar_platform_settings::{DatabaseLimits, Env, Seeds, Settings};
