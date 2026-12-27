@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 18:17:03.874327
++ Revised: 	2026/12/27 18:17:58.997993
 -->
 
 # Changelog
@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
 - The Rust server's lists of entries read the current and next episode of each series and the size of their seasons, instead of every episode, and count the episodes shown and left series by series, never over the whole table: 90 ms became 4 on a page of 60 when PostgreSQL misjudged it
 - The Rust server's search in a library looks at the translated names of that library's titles only, not of every title it has stored: over 1.5 s became 25 ms with 20,000 titles
+- The Rust server's feed reads the newest entries of each account followed, as many as the page needs, instead of all their libraries, and only the fields it shows: 0.7 s became 50 ms for 500 accounts of 300 entries
+- The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
 
 ## [0.34.0] - 2026-12-27
 

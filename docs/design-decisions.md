@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:17:03.941278
++ Revised: 	2026/12/27 18:17:59.036772
 -->
 
 # Design decisions
@@ -5553,3 +5553,10 @@ someone's history or however popular a title is. What was measured is in the cha
 - **A search in a library** asks for each of its titles whether a stored name fits. It takes time by the size of that
   library, which one person fills, and not by the number of titles stored. A table of names with an index would only
   pay for libraries of many thousands.
+- **The feed** takes the newest entries of each account followed, no more than the page and those before it, and merges
+  them. Each account's come from an index in order, so the size of a library doesn't count, but the number of accounts
+  followed and how far down the page is do. A feed written in advance for each reader would cost a write per follower at
+  every change. It has a row of its own with the fields it shows; before, it made the whole answer of an entry, with
+  genres, authors and episodes, to pick fifteen of its fields.
+- **Profiles show the stored watch time** (`users.total_watch_minutes`), which the triggers keep. They used to add it up
+  from the library at each view, a second way to say the same.
