@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:52:27.710177
-+ Revised: 	2026/12/27 14:52:27.710177
++ Revised: 	2026/12/27 18:04:51.718420
 */
 
-//! The badge of a whole year: given once the year is over to whoever tapped a watch in most of its
-//! months. Its tier is the year itself. Nothing here reads anything.
+//! The badge of a whole year: given once the year is over to whoever tapped a watch in every one of
+//! its months. Its tier is the year itself. Nothing here reads anything.
 
 use std::collections::HashMap;
 
@@ -99,9 +99,9 @@ mod tests {
     }
 
     #[test]
-    fn ten_months_earn_the_year_once_it_is_over_everywhere() {
+    fn all_twelve_months_earn_the_year_once_it_is_over_everywhere() {
         let over = moment("2027-01-01T12:00:00Z");
-        let given = earned(&year(10), over);
+        let given = earned(&year(12), over);
         assert_eq!(
             given
                 .iter()
@@ -109,7 +109,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [(2026, over)]
         );
-        assert!(earned(&year(9), over).is_empty(), "nine months");
+        assert!(earned(&year(11), over).is_empty(), "eleven months");
         let before = over - TimeDelta::seconds(1);
         assert!(earned(&year(12), before).is_empty(), "still 2026 somewhere");
     }

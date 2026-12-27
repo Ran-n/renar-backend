@@ -47,7 +47,7 @@
       {
         "code": "year",
         "count": 1,
-        "next_threshold": 10,
+        "next_threshold": 12,
         "title": null
       }
     ],

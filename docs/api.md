@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/27 05:44:19.993728
++ Revised: 	2026/12/27 18:04:50.224006
 -->
 
 # API reference
@@ -209,7 +209,7 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   newest first, [paged](#paging)
 - `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
   shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see. The badge of a year (`year`,
-  its tier is the year) also has `most_watched`, the ids of up to 6 titles its picture is made of
+  its tier is the year, for a watch tapped in each of its 12 months) also has `most_watched`, the ids of up to 6 titles its picture is made of
 - `GET /badges/unseen`, `POST /badges/seen` — the badges whose full-screen card is still to show, and marking them shown
 - `GET /badges/progress`, `PUT /badges/showcase` — premium: how close every next tier is, and up to 6 badges to show first
 - `GET /events` — server-sent events for the caller's other sessions; the

@@ -1,12 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 12:18:33.636383
-+ Revised: 	2026/12/23 15:00:39.995559
++ Revised: 	2026/12/27 18:04:50.265720
 -->
 
 # Badges and Wrapped (proposal)
 
-Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak), and the badge of a year; the rest is planned in `TODO.md`.
+Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak), and the badge of a year (All year round); the rest is planned in `TODO.md`.
 
 Two features the owner loved in TV Time: a yearly **Wrapped** (the year in numbers, shown as cards) and
 **badges** earned by watching. The rule that shapes both: a badge rewards how someone watches, never a
@@ -33,7 +33,7 @@ without meaning it, so Renar has none of those.
 
 ### Kinds
 
-A badge is either **per title** (gold "On air" for *Breaking Bad*) or **once** (a streak milestone, a Year badge). Tiers are
+A badge is either **per title** (gold "On air" for *Breaking Bad*) or **once** (a streak milestone, All year round). Tiers are
 bronze, silver and gold where a count makes sense.
 
 | Badge | Earned by | Tiers | Can't be farmed because |
@@ -46,6 +46,7 @@ bronze, silver and gold where a count makes sense.
 | **Long haul** | finished a show of 100+ / 250+ / 500+ episodes | 3 | real episodes, any date origin |
 | **Faithful** | watched every season of a show live, premiere to finale | per show | live only |
 | **Daily streak** | a `marked` watch on consecutive local days; one missed day resets it | 7 / 30 / 100 / 365, then every year | live only |
+| **All year round** (one a year) | a `marked` watch in every one of the 12 local months, given once the year is over | the year itself | live only |
 | **The Book Was Better** | finished a book, then watched its adaptation, and graded the book higher | count | dates and both grades; Renar knows the adaptation link |
 | **Actually, the Movie Was Better** | the same order, with the adaptation graded higher (the rare twin) | count | same |
 | **Why Not Both?** | the same order, with the book and the adaptation graded the same | count | same |
@@ -130,7 +131,7 @@ Decided 2026-12-23:
   that already had many TMDB votes when it was added (Breaking Bad added in 2026) never counts, however
   early that user was on Renar. So two facts are stored when a title is added: the Renar tracker count and
   TMDB's `vote_count`. Awarded by the nightly job once the show is big on Renar.
-- **Year badge**: given with the full Wrapped, as TV Time did; its rule is below.
+- **Year badge**: All year round; its rule is below.
 - **Daily habit badge**: for coming back and logging a watch day after day; most people watch an episode a
   day, not marathons, and that deserves recognition. A **strict streak** of consecutive local days with a
   `marked` watch: one missed day starts it again. It is a **forever count**, not capped at a year: the
@@ -140,7 +141,11 @@ Decided 2026-12-23:
 - **Visionary before a premiere**: Renar's own order decides. For a show added before it airs, only the
   first few per cent of all its eventual Renar trackers count, so adding a hyped franchise early is not
   enough on its own.
-- **Year badge** needs real use: a `marked` watch in at least 10 of the year's 12 months.
+- **Year badge** (decided 2026-12-27, instead of 10 months and of coming with Wrapped): one badge a year, "All year round", for
+  a `marked` watch in every one of the 12 months. It is given by itself once the year is over, from 2026 on.
+- **Wrapped is not a badge** (decided 2026-12-27): someone gets a year's Wrapped with a `marked` watch in at least 10 of its 12
+  months. It opens from its own place in Stats, and also from that year's All year round badge: 12 months include the 10, so
+  whoever has the badge has the Wrapped.
 - **Premium extras**: Wrapped card themes, Wrapped of past years (free users see the latest one), a badge
   showcase (choose which badges come first on the profile), and progress details (how close every next tier
   is). Earning badges and seeing the latest Wrapped stay free.
@@ -160,7 +165,6 @@ Decided 2026-12-23:
 - **Earning one**: a short full-screen card in the app plus a notification; bronze tiers only as a
   notification.
 - **First Wrapped: December 2027.** Prod data is pre-release and is wiped at 1.0, so there's no rushed 2026.
-  On 2026-12-27 the owner wanted the badge of the year without waiting for Wrapped: it exists from 2026 on, by itself.
 
 Settled after review (2026-12-23):
 

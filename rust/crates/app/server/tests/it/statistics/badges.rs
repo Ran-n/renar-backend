@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:45.821517
-+ Revised: 	2026/12/25 17:24:59.895632
++ Revised: 	2026/12/27 18:04:51.826972
 */
 
 //! Badges: what the recorded contract can't show, since it has no watches that earn one. The
@@ -106,7 +106,7 @@ async fn the_shelf_its_cards_and_how_far_the_next_tiers_are() {
         {"code": "premiere_night", "count": 1, "next_threshold": 5, "title": null},
         {"code": "finale", "count": 2, "next_threshold": 5, "title": null},
         {"code": "daily_streak", "count": 1, "next_threshold": 30, "title": null},
-        {"code": "year", "count": 1, "next_threshold": 10, "title": null}
+        {"code": "year", "count": 1, "next_threshold": 12, "title": null}
     ]);
     assert_eq!(progress, expected);
     server.stop().await.remove().await;

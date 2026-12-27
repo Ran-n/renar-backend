@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:21:12.563321
-+ Revised: 	2026/12/25 17:25:00.005596
++ Revised: 	2026/12/27 18:04:51.863450
 */
 
 //! What is shown of the badges already held, and what an evaluation leaves of them.
@@ -88,7 +88,7 @@ async fn the_badge_of_a_year_names_what_was_watched_most_in_it() {
     for call in ["GET /badges/mine", "GET /users/1/badges"] {
         let shelf = asked(&server, (call, 1)).await;
         let year = &shelf["badges"][0];
-        assert_eq!((&year["tier"], &year["count"]), (&json!(2020), &json!(10)));
+        assert_eq!((&year["tier"], &year["count"]), (&json!(2020), &json!(12)));
         assert_eq!(year["most_watched"], json!([32, 31, 35]), "{call}");
     }
     server.stop().await.remove().await;

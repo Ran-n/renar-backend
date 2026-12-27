@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/24 11:34:40.239751
++ Revised: 	2026/12/27 18:04:50.178074
 -->
 
 # TODO
@@ -926,7 +926,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - Visionary is never revoked: a show that later drops below the threshold keeps its earners.
 - `earned_at` is the time the nightly job awards it, so the shelf shows when Renar recognised the early add.
 - Each award is the item 95 `award` call, so a second run creates nothing and sends one notification.
-- The nightly job is a periodic task: `TaskSpec("badge_nightly", "Badge nightly", "Award Visionary and the Year badge, and re-check every badge for every user.", "Badges", 1440)` in `src/renar_backend/task_runs.py` `TASKS`, its loop `_badge_nightly_loop` in `src/renar_backend/badges/nightly.py` (new), started from `start_periodic_tasks` in `src/renar_backend/social/notifier.py` (line 716). It obeys `task_runs.is_enabled("badge_nightly")` and records its run with `record_run`, like `strike_cleanup` does (`users/security.py` line 346).
+- The nightly job is a periodic task: `TaskSpec("badge_nightly", "Badge nightly", "Award Visionary, and re-check every badge for every user.", "Badges", 1440)` in `src/renar_backend/task_runs.py` `TASKS`, its loop `_badge_nightly_loop` in `src/renar_backend/badges/nightly.py` (new), started from `start_periodic_tasks` in `src/renar_backend/social/notifier.py` (line 716). It obeys `task_runs.is_enabled("badge_nightly")` and records its run with `record_run`, like `strike_cleanup` does (`users/security.py` line 346).
 - The nightly run also re-checks all live and history evaluators for each user (a safety net for the save hook), so a missed award is made up within a day.
 
 ### Out of scope
@@ -938,7 +938,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 2. `src/renar_backend/config.py`: the three defaults next to the other site defaults; `src/renar_backend/site_settings.py` `_make_defaults` (line 47) and `snapshot` (line 114) carry them; `src/renar_backend/site_settings_edit.py`: validators for the three (following the `email_sender_address` pattern, line 103).
 3. New Alembic revision (after item 94's and item 95's): the three site-settings columns with defaults, and `visionary_rounds` (`title_id` primary key, FK titles, `reached_at` timestamptz, `total_trackers` Integer, `cutoff` Integer). BCNF: the title determines the round.
 4. `src/renar_backend/badges/visionary.py` (new): `reached_title_ids(db, big)`, `freeze_round(db, title_id, big, percent)`, `eligible_entries(db, title_id, round)`, and `award_visionary(db) -> int`; each under 40 lines.
-5. `src/renar_backend/badges/nightly.py` (new): `run_once(db) -> int` (Visionary, then the Year badge of item 101 on or after 1 January, then the re-check of every user's evaluators), and `_badge_nightly_loop` with the same loop shape as `_title_gc_loop` in `social/notifier.py`.
+5. `src/renar_backend/badges/nightly.py` (new): `run_once(db) -> int` (Visionary, then the re-check of every user's evaluators), and `_badge_nightly_loop` with the same loop shape as `_title_gc_loop` in `social/notifier.py`.
 6. `src/renar_backend/task_runs.py` `TASKS` (line 47 onward): add the `badge_nightly` TaskSpec.
 7. `src/renar_backend/social/notifier.py` `start_periodic_tasks` (line 716): start `_badge_nightly_loop()`.
 8. `src/renar_backend/site_cli.py` `task_main` lists it automatically through `task_runs.TASKS`; `tests/test_cli_site.py` updated for the new key.
@@ -1140,13 +1140,14 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Behaviour
 - Windows: the preview covers 1 January to 30 November of the current year and is offered from 1 December. The full result covers 1 January to 31 December and is offered from 1 January of the next year. The local year is the user's, from `utc_offset_minutes` (UTC when NULL).
+- Who gets it (owner's decision, 2026-12-27): someone with a `marked` watch in at least 10 of the year's 12 local months. It opens from its own place in Stats, and also from that year's All year round badge (`year`, all 12 months): whoever has the badge has that year's Wrapped.
 - Watches with `date_origin = assumed` are left out; NULL, marked, bulk, edited and imported count.
 - Cards (the data, one key each in the stored payload): minutes watched, episodes, films, books; the busiest month, weekday and hour; the top 5 shows and films by minutes; top genres; top actors by minutes of their titles (`title_people`, `PersonRole.cast`); the longest binge (item 95 rule, any real date); the longest streak of days (any real date, the `_streaks` logic moved in item 95); first and last watch of the year; platforms as a percentage of watches (`provider_id`) and screens (`screen`); the average rating, the highest rated new show, and ratings against the community's (`Title.rating_sum`/`rating_count`); new shows started, shows finished and shows dropped in the year (from `status_changes`, NULL dates excluded); badges earned in the year (`user_badges` with `earned_at` in the window); the rank card (the ranking of `_compute_ranking` in `routers/stats.py` line 332), shown only to premium users, since the ranking itself is a premium feature.
 - Caching: the first open of a window computes the result once and stores it; a later open reads the stored result. The preview result is replaced by the full one on the first open after 31 December (or by the nightly job, item 97). The stored result never changes after the full one is stored.
 - Access: `GET /wrapped` answers the latest Wrapped the user may see (the current preview in December, else the last full year), free for everyone. `GET /wrapped/years` answers the years the user may see: the latest one for a free user, every stored year for a premium user. `GET /wrapped/{year}` answers a year: the latest is free; an earlier year needs premium (403 for a free user, the refusal of item 95). A year with no data answers 404.
 - Themes: `PUT /wrapped/theme` (premium, feature `wrapped_themes`) stores the theme name in `user_wrapped_settings`; the theme names come from the frontend's list (frontend item 97), validated against a backend constant.
 - Premium features: `wrapped_themes` and `wrapped_past` are added to `PremiumFeature` (`users/premium.py` line 93).
-- A user with no watches in the window gets a Wrapped with empty cards (no error).
+- A user with fewer months than that has no Wrapped: 404 with why (no error screen).
 - Logging: each computation logs its user id, year and window at INFO under `renar_backend.wrapped`; a failed computation logs at ERROR and the route answers 503 with a retry message, never a half-filled result.
 
 ### Out of scope
