@@ -47,7 +47,7 @@ Next item number: 103
 - [98. Let users save another user's list](#98-let-users-save-another-users-list)
 - [99. Record where a library entry was added from](#99-record-where-a-library-entry-was-added-from)
 - [100. Award the social badges with high bars](#100-award-the-social-badges-with-high-bars)
-- [101. Build Wrapped and award the Year badge](#101-build-wrapped-and-award-the-year-badge)
+- [101. Build Wrapped](#101-build-wrapped)
 
 ## Adding an item
 
@@ -1131,23 +1131,22 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] Blocked and banned users never count.
 - [ ] The full suite passes with the 100% branch coverage gate.
 
-## 101. Build Wrapped and award the Year badge
+## 101. Build Wrapped
 
 [Blocking for 1.0]
 
-**Why:** Wrapped is the year in numbers, shown as cards (frontend items 96 and 97). The owner's decisions (2026-12-23, `docs/badges-and-wrapped.md`): a preview in early December covering January to November, and the full year after 31 December; the local year (from `utc_offset_minutes`, UTC for web watches until B68); assumed dates left out and imported ones counted; free users see the latest Wrapped and premium users past years and card themes; the Year badge needs a marked watch in at least 10 of 12 months (settled after review: that is its only condition). First real Wrapped: December 2027, since prod data is pre-release until 1.0 (item 68).
-**Goal:** a user opens Wrapped and sees the year's cards at once from a stored result; on 1 January the full year replaces the preview; the Year badge is earned when the year's months qualify.
+**Why:** Wrapped is the year in numbers, shown as cards (frontend items 96 and 97). The owner's decisions (2026-12-23, `docs/badges-and-wrapped.md`): a preview in early December covering January to November, and the full year after 31 December; the local year (from `utc_offset_minutes`, UTC for web watches until B68); assumed dates left out and imported ones counted; free users see the latest Wrapped and premium users past years and card themes. First real Wrapped: December 2027, since prod data is pre-release until 1.0 (item 68).
+**Goal:** a user opens Wrapped and sees the year's cards at once from a stored result; on 1 January the full year replaces the preview.
 
 ### Behaviour
 - Windows: the preview covers 1 January to 30 November of the current year and is offered from 1 December. The full result covers 1 January to 31 December and is offered from 1 January of the next year. The local year is the user's, from `utc_offset_minutes` (UTC when NULL).
 - Watches with `date_origin = assumed` are left out; NULL, marked, bulk, edited and imported count.
 - Cards (the data, one key each in the stored payload): minutes watched, episodes, films, books; the busiest month, weekday and hour; the top 5 shows and films by minutes; top genres; top actors by minutes of their titles (`title_people`, `PersonRole.cast`); the longest binge (item 95 rule, any real date); the longest streak of days (any real date, the `_streaks` logic moved in item 95); first and last watch of the year; platforms as a percentage of watches (`provider_id`) and screens (`screen`); the average rating, the highest rated new show, and ratings against the community's (`Title.rating_sum`/`rating_count`); new shows started, shows finished and shows dropped in the year (from `status_changes`, NULL dates excluded); badges earned in the year (`user_badges` with `earned_at` in the window); the rank card (the ranking of `_compute_ranking` in `routers/stats.py` line 332), shown only to premium users, since the ranking itself is a premium feature.
 - Caching: the first open of a window computes the result once and stores it; a later open reads the stored result. The preview result is replaced by the full one on the first open after 31 December (or by the nightly job, item 97). The stored result never changes after the full one is stored.
-- Year badge: awarded by the nightly job on or after 1 January to every user with at least 10 distinct local months (of 12) containing a `marked` watch in that year. Tier = the year (one row per year, `badge_code = wrapped_year`). It is awarded with the full result, for every user, whether or not they open Wrapped. Earned at: the time of the award job's run.
 - Access: `GET /wrapped` answers the latest Wrapped the user may see (the current preview in December, else the last full year), free for everyone. `GET /wrapped/years` answers the years the user may see: the latest one for a free user, every stored year for a premium user. `GET /wrapped/{year}` answers a year: the latest is free; an earlier year needs premium (403 for a free user, the refusal of item 95). A year with no data answers 404.
 - Themes: `PUT /wrapped/theme` (premium, feature `wrapped_themes`) stores the theme name in `user_wrapped_settings`; the theme names come from the frontend's list (frontend item 97), validated against a backend constant.
 - Premium features: `wrapped_themes` and `wrapped_past` are added to `PremiumFeature` (`users/premium.py` line 93).
-- A user with no watches in the window gets a Wrapped with empty cards (no error), and no year badge.
+- A user with no watches in the window gets a Wrapped with empty cards (no error).
 - Logging: each computation logs its user id, year and window at INFO under `renar_backend.wrapped`; a failed computation logs at ERROR and the route answers 503 with a retry message, never a half-filled result.
 
 ### Out of scope
@@ -1155,26 +1154,23 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - Wrapped for any year before the feature exists (the first full one is 2028; there is no 2026 Wrapped).
 
 ### Implementation
-1. `src/renar_backend/wrapped/` (new package): `windows.py` (preview and full windows, local year), `compute.py` (the cards, each a function under 40 lines), `store.py` (read or compute-and-store), `cards.py` (the card keys and their order, as one constant used by the tests and the contract), `year_badge.py` (the Year badge rule), `routes` in `src/renar_backend/routers/wrapped.py` (new).
+1. `src/renar_backend/wrapped/` (new package): `windows.py` (preview and full windows, local year), `compute.py` (the cards, each a function under 40 lines), `store.py` (read or compute-and-store), `cards.py` (the card keys and their order, as one constant used by the tests and the contract), `routes` in `src/renar_backend/routers/wrapped.py` (new).
 2. New tables, in `src/renar_backend/wrapped/models.py` (new; the wrapped tables are not badge tables):
    - `wrapped_results`: `user_id`, `year`, `covers` (`preview` or `full`), `computed_at`, `payload` (JSONB). Primary key `(user_id, year)`. BCNF exception: `payload` is a stored snapshot of derived data; `(user_id, year)` determines it, and it can't be re-derived once a watch is edited after the year ends. This is the documented exception (`docs/design-decisions.md`, "Wrapped snapshot").
    - `user_wrapped_settings`: `user_id` (PK), `theme` (String 40, NULL).
-3. `src/renar_backend/badges/catalog.py`: add `wrapped_year` (subject none, tier = year, card rule: card and notification).
-4. `src/renar_backend/badges/nightly.py` (item 97): the Year badge call on or after 1 January, for each user, through `award`.
-5. `src/renar_backend/users/premium.py` line 93: `wrapped_themes`, `wrapped_past`.
-6. `src/renar_backend/main.py`: register the router.
-7. `src/renar_backend/schemas/wrapped.py` (new): `WrappedOut` with one field per card key, and `response_model` on every route.
-8. `src/renar_backend/users/accounts.py` `delete_account` (line 169) and the item 68 wipe list: `wrapped_results` and `user_wrapped_settings` are per-user data, so they are deleted with the account and listed in `docs/release-1.0-wipe.sql` (item 68).
-9. `src/renar_backend/wrapped/export` is not changed; item 89 decides whether an export restores Wrapped (it doesn't: it is derived).
-10. `docs/design-decisions.md`: "Wrapped": the windows, the local-year rule, the stored snapshot and its BCNF exception, the Year badge rule, the rank card premium gate, and "no 2026 Wrapped".
-11. `docs/api.md`: the endpoints.
+3. `src/renar_backend/users/premium.py` line 93: `wrapped_themes`, `wrapped_past`.
+4. `src/renar_backend/main.py`: register the router.
+5. `src/renar_backend/schemas/wrapped.py` (new): `WrappedOut` with one field per card key, and `response_model` on every route.
+6. `src/renar_backend/users/accounts.py` `delete_account` (line 169) and the item 68 wipe list: `wrapped_results` and `user_wrapped_settings` are per-user data, so they are deleted with the account and listed in `docs/release-1.0-wipe.sql` (item 68).
+7. `src/renar_backend/wrapped/export` is not changed; item 89 decides whether an export restores Wrapped (it doesn't: it is derived).
+8. `docs/design-decisions.md`: "Wrapped": the windows, the local-year rule, the stored snapshot and its BCNF exception, the rank card premium gate, and "no 2026 Wrapped".
+9. `docs/api.md`: the endpoints.
 
 ### Tests
 - `tests/test_wrapped_windows.py` (unit): the preview opens 1 December and not 30 November; the full result opens 1 January; a `utc_offset_minutes` of +540 moves a watch at 23:30 UTC on 31 December into the next local year; NULL uses UTC.
 - `tests/test_wrapped_compute.py` (integration): each card key with a small fixed history (minutes, episodes, films, months, top 5, platforms, screens, the rating comparisons, new/finished/dropped shows); an `assumed` watch is excluded; an imported one is included; an empty history gives empty cards.
 - `tests/test_wrapped_api.py` (integration): `GET /wrapped` for a free user in December gives the preview; a free user gets 403 for an earlier year; a premium user gets every stored year; a year with no data is 404; `PUT /wrapped/theme` is 403 for free and stores the theme for premium; an unknown theme is 422.
 - `tests/test_wrapped_store.py`: the first open computes and stores; a second open reads the stored row (the compute function is not called again: monkeypatch and assert the call count); the first open after 31 December replaces the preview with the full result; a stored full result is never overwritten.
-- `tests/test_wrapped_year_badge.py`: 10 months with a marked watch earn the badge; 9 don't; an assumed watch doesn't count; the row's tier is the year.
 - `tests/test_wrapped_contract.py` (contract): every route's `response_model` matches the handler; the card keys match `cards.py`.
 - `tests/test_wrapped_property.py` (property): the monthly count equals a brute-force count over random watch dates and offsets.
 - `tests/test_wrapped_failure.py`: a failing computation logs at ERROR under `renar_wrapped` and the route answers 503 with nothing stored.
@@ -1185,11 +1181,10 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - `docs/design-decisions.md`: the entry in Implementation 10.
 - `docs/badges-and-wrapped.md`: no change in this item.
 - `docs/api.md`: the endpoints.
-- Changelog: "Wrapped: the year in numbers, previewed in December and complete after 31 December; the Year badge".
+- Changelog: "Wrapped: the year in numbers, previewed in December and complete after 31 December".
 
 ### Done when
 - [ ] The windows are right on 30 November, 1 December, 31 December and 1 January, with a local-offset case.
 - [ ] A stored Wrapped is read, not recomputed, on the second open.
-- [ ] The Year badge needs 10 of 12 months and is awarded to every qualifying user.
 - [ ] Free users get the latest Wrapped only; premium users get past years and themes.
 - [ ] The full suite passes with the 100% branch coverage gate.

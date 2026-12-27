@@ -6,7 +6,7 @@
 
 # Badges and Wrapped (proposal)
 
-Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak); the rest is planned in `TODO.md`.
+Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak), and the badge of a year; the rest is planned in `TODO.md`.
 
 Two features the owner loved in TV Time: a yearly **Wrapped** (the year in numbers, shown as cards) and
 **badges** earned by watching. The rule that shapes both: a badge rewards how someone watches, never a
@@ -160,6 +160,7 @@ Decided 2026-12-23:
 - **Earning one**: a short full-screen card in the app plus a notification; bronze tiers only as a
   notification.
 - **First Wrapped: December 2027.** Prod data is pre-release and is wiped at 1.0, so there's no rushed 2026.
+  On 2026-12-27 the owner wanted the badge of the year without waiting for Wrapped: it exists from 2026 on, by itself.
 
 Settled after review (2026-12-23):
 

@@ -4162,6 +4162,12 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
   is the progress, and entry n is the date of the tier that needs n. The tiers and the progress can't disagree.
 - **Every save works the badges out from the whole history** instead of keeping counters: one query per save, and no
   counter that can drift. The user's row is locked meanwhile, so two saves at once take turns.
+- **The badge of a year needs a tapped watch in 10 of its 12 months**, on the watcher's own clock, and its tier is the year.
+  It is worked out with the others, at the first watch saved after the year is over everywhere (1 January, 12:00 UTC), so
+  it needs no nightly job. `badge-backfill` gives it to whoever hasn't come back. It is separate from Wrapped, which can
+  come later.
+- **A year's badge names the titles watched most in it** (up to 6 with a poster, by episodes and films), and the app
+  makes its picture of their posters. Whoever may see the profile sees them, as they see the titles of the other badges.
 - **A badge is never revoked**, and the longest streak never goes down, when a watch is unmarked later. The current run
   does follow the watches.
 - **The local day is the watch's own clock.** A watch without one (the web app until frontend backlog B68) uses UTC.

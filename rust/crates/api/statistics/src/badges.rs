@@ -12,6 +12,7 @@ mod catalog;
 mod live;
 mod shelf;
 mod texts;
+mod year;
 
 pub use award::{Award, Telling, after_watch, evaluate};
 pub use catalog::Badge;

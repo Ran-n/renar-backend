@@ -12,6 +12,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The Rust server gives a badge for a whole year, `year`: a watch tapped in at least 10 of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
+
 ## [0.34.0] - 2026-12-27
 
 ### Added

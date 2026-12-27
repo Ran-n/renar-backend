@@ -208,7 +208,8 @@ Interactive API docs: http://127.0.0.1:8000/docs, with `ENABLE_DOCS=true` in `.e
   `DELETE /{id}`, `DELETE /notifications` for all of them) — new-episode notifications for tracked shows,
   newest first, [paged](#paging)
 - `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
-  shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see
+  shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see. The badge of a year (`year`,
+  its tier is the year) also has `most_watched`, the ids of up to 6 titles its picture is made of
 - `GET /badges/unseen`, `POST /badges/seen` — the badges whose full-screen card is still to show, and marking them shown
 - `GET /badges/progress`, `PUT /badges/showcase` — premium: how close every next tier is, and up to 6 badges to show first
 - `GET /events` — server-sent events for the caller's other sessions; the

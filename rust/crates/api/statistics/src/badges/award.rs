@@ -16,7 +16,7 @@ use renar_platform_database::{Database, Failure, Notice, Work};
 
 use super::catalog::Badge;
 use super::live::{self, Tally};
-use super::texts;
+use super::{texts, year};
 use crate::streak::last_run;
 
 const KIND: &str = "badge_earned";
@@ -85,7 +85,8 @@ pub(super) async fn read_tallies(
     let watches = work.tapped_watches(user, (first, last)).await?;
     let candidates = live::seen_on_air(&watches);
     let finales = work.last_episodes(&candidates, &ENDED).await?;
-    let tallies = live::tallies(&watches, &finales);
+    let mut tallies = live::tallies(&watches, &finales);
+    tallies.push(year::so_far(&watches, Utc::now()));
     Ok((watches, tallies))
 }
 
@@ -170,7 +171,8 @@ pub async fn evaluate(
     let held = work.held_badges(user).await?;
     let held: HashSet<_> = held.into_iter().collect();
     let mut given = Vec::new();
-    for award in tallies.iter().flat_map(reached) {
+    let years = year::earned(&watches, Utc::now());
+    for award in tallies.iter().flat_map(reached).chain(years) {
         let key = (award.badge.code.to_owned(), award.title_id, award.tier);
         if !held.contains(&key) && give(&mut work, &owner, &award).await? {
             given.push(award);

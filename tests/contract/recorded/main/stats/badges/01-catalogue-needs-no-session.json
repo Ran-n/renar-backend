@@ -57,6 +57,13 @@
           30,
           100
         ]
+      },
+      {
+        "code": "year",
+        "subject": "none",
+        "thresholds": [
+          10
+        ]
       }
     ],
     "status": 200

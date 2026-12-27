@@ -105,7 +105,8 @@ async fn the_shelf_its_cards_and_how_far_the_next_tiers_are() {
         {"code": "binge", "count": 11, "next_threshold": 20, "title": saltmarsh},
         {"code": "premiere_night", "count": 1, "next_threshold": 5, "title": null},
         {"code": "finale", "count": 2, "next_threshold": 5, "title": null},
-        {"code": "daily_streak", "count": 1, "next_threshold": 30, "title": null}
+        {"code": "daily_streak", "count": 1, "next_threshold": 30, "title": null},
+        {"code": "year", "count": 1, "next_threshold": 10, "title": null}
     ]);
     assert_eq!(progress, expected);
     server.stop().await.remove().await;

@@ -12,7 +12,8 @@ use serde::Serialize;
 const STREAK_MILESTONES: [i32; 3] = [7, 30, 100];
 const DAYS_PER_YEAR: i32 = 365;
 
-/// One badge. The daily streak has no thresholds of its own: its tiers are its milestones.
+/// One badge. The daily streak has no thresholds of its own: its tiers are its milestones. The tier of a whole year is
+/// the year, and its threshold the months it needs.
 #[derive(Debug, Serialize, PartialEq, Eq)]
 pub struct Badge {
     /// Its name in the database and in answers.
@@ -36,9 +37,10 @@ pub const BINGE: Badge = badge("binge", "title", &[5, 10, 20]);
 pub const PREMIERE_NIGHT: Badge = badge("premiere_night", "none", &[1, 5, 10]);
 pub const FINALE: Badge = badge("finale", "none", &[1, 5, 10]);
 pub const DAILY_STREAK: Badge = badge("daily_streak", "none", &[]);
+pub const YEAR: Badge = badge("year", "none", &[10]);
 
 /// All of them, in the order they are told.
-pub const CATALOG: [Badge; 5] = [ON_AIR, BINGE, PREMIERE_NIGHT, FINALE, DAILY_STREAK];
+pub const CATALOG: [Badge; 6] = [ON_AIR, BINGE, PREMIERE_NIGHT, FINALE, DAILY_STREAK, YEAR];
 
 /// The badge of a code.
 pub fn by_code(code: &str) -> Option<&'static Badge> {
@@ -57,6 +59,11 @@ impl Badge {
         self.thresholds.is_empty()
     }
 
+    /// Whether it is the one of a whole year.
+    pub(super) fn is_year(&self) -> bool {
+        self.code == YEAR.code
+    }
+
     /// The thresholds as the catalogue of the apps shows them.
     pub(super) fn shown_thresholds(&self) -> &'static [i32] {
         if self.is_streak() {
@@ -66,11 +73,14 @@ impl Badge {
         }
     }
 
-    /// Each tier and the count it needs, lowest first; without end for the streak.
+    /// Each tier and the count it needs, lowest first; without end for the streak. A year has none: no count reaches one,
+    /// it has to end.
     pub(super) fn steps(&self) -> Box<dyn Iterator<Item = (i32, usize)> + Send> {
         let count = |days| usize::try_from(days).unwrap_or(usize::MAX);
         if self.is_streak() {
             Box::new(streak_milestones().map(move |days| (days, count(days))))
+        } else if self.is_year() {
+            Box::new(std::iter::empty())
         } else {
             let tiers = (1..).zip(self.thresholds);
             Box::new(tiers.map(move |(tier, needed)| (tier, count(*needed))))
@@ -81,6 +91,9 @@ impl Badge {
     pub(super) fn needed(&self, tier: i32) -> Option<i32> {
         if self.is_streak() {
             return Some(tier);
+        }
+        if self.is_year() {
+            return self.thresholds.first().copied();
         }
         let place = usize::try_from(tier.checked_sub(1)?).ok()?;
         self.thresholds.get(place).copied()
@@ -97,7 +110,7 @@ impl Badge {
 mod tests {
     use std::collections::HashSet;
 
-    use super::{BINGE, CATALOG, DAILY_STREAK};
+    use super::{BINGE, CATALOG, DAILY_STREAK, YEAR};
 
     #[test]
     fn every_code_is_its_own_and_the_streak_goes_on() {
@@ -110,5 +123,7 @@ mod tests {
             [None, Some(5), Some(20), None]
         );
         assert_eq!([1, 2].map(|tier| BINGE.opens_card(tier)), [false, true]);
+        assert_eq!((YEAR.needed(2026), YEAR.steps().count()), (Some(10), 0));
+        assert!(YEAR.opens_card(2026));
     }
 }

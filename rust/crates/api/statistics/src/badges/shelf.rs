@@ -14,7 +14,7 @@ use renar_platform_database::{Failure, Work};
 use serde::Serialize;
 
 use super::award::read_tallies;
-use super::catalog::{Badge, CATALOG, by_code, streak_milestones};
+use super::catalog::{Badge, CATALOG, YEAR, by_code, streak_milestones};
 use super::live::Tally;
 use crate::streak::Run;
 
@@ -38,6 +38,9 @@ pub struct Earned {
     #[serde(rename = "earned_at", serialize_with = "moment")]
     pub at: DateTime<Utc>,
     title: Option<Named>,
+    /// For a whole year, the titles watched most in it, which its picture is made of.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    most_watched: Vec<i32>,
 }
 
 /// The same as its owner sees it.
@@ -91,6 +94,7 @@ fn row(stored: OnShelf) -> Result<Mine, ApiError> {
             count,
             at: stored.earned_at,
             title: named(stored.title_id, stored.title),
+            most_watched: Vec::new(),
         },
         seen: stored.is_seen,
     })
@@ -114,7 +118,26 @@ pub async fn shelf(work: &mut Work, (user, order): (i32, Order)) -> Result<Vec<M
         // A stable sort: the rest stays newest first.
         stored.sort_by_key(|badge| badge.showcase_position.unwrap_or(last));
     }
-    stored.into_iter().map(row).collect()
+    let mut shelf: Vec<Mine> = stored.into_iter().map(row).collect::<Result<_, _>>()?;
+    picture_years(work, user, &mut shelf).await?;
+    Ok(shelf)
+}
+
+/// Puts the titles most watched in it on the badge of each year.
+async fn picture_years(work: &mut Work, user: i32, shelf: &mut [Mine]) -> Result<(), Failure> {
+    let years = shelf.iter_mut().filter(|mine| mine.badge.code == YEAR.code);
+    let mut years: Vec<&mut Mine> = years.collect();
+    if years.is_empty() {
+        return Ok(());
+    }
+    let asked: Vec<i32> = years.iter().map(|mine| mine.badge.tier).collect();
+    for (year, title) in work.most_watched(user, &asked).await? {
+        let of_year = years.iter_mut().find(|mine| mine.badge.tier == year);
+        if let Some(mine) = of_year {
+            mine.badge.most_watched.push(title);
+        }
+    }
+    Ok(())
 }
 
 /// The streak as of `today`, the reader's local day.

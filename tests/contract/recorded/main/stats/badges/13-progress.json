@@ -43,6 +43,12 @@
         "count": 1,
         "next_threshold": 7,
         "title": null
+      },
+      {
+        "code": "year",
+        "count": 1,
+        "next_threshold": 10,
+        "title": null
       }
     ],
     "status": 200

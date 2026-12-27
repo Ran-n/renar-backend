@@ -14,7 +14,7 @@ struct Language {
     earned: &'static str,
     days: &'static str,
     tiers: [&'static str; 3],
-    names: [&'static str; 5],
+    names: [&'static str; 6],
 }
 
 const ENGLISH: Language = Language {
@@ -28,6 +28,7 @@ const ENGLISH: Language = Language {
         "Premiere night",
         "Finale",
         "Daily streak",
+        "All year round",
     ],
 };
 
@@ -43,6 +44,7 @@ const OTHERS: [Language; 4] = [
             "Noite de estrea",
             "Gran final",
             "Racha diaria",
+            "Todo o ano",
         ],
     },
     Language {
@@ -56,6 +58,7 @@ const OTHERS: [Language; 4] = [
             "Noite de estreia",
             "Grande final",
             "Sequência diária",
+            "O ano inteiro",
         ],
     },
     Language {
@@ -69,6 +72,7 @@ const OTHERS: [Language; 4] = [
             "Noche de estreno",
             "Gran final",
             "Racha diaria",
+            "Todo el año",
         ],
     },
     Language {
@@ -82,6 +86,7 @@ const OTHERS: [Language; 4] = [
             "Premiera nokto",
             "Granda finalo",
             "Ĉiutaga sinsekvo",
+            "La tutan jaron",
         ],
     },
 ];
@@ -107,6 +112,8 @@ pub fn message(
     let title = format!("{}: {}", words.earned, name.copied().unwrap_or(badge.code));
     let level = if badge.is_streak() {
         format!("{tier} {}", words.days)
+    } else if badge.is_year() {
+        tier.to_string()
     } else {
         let tier = usize::try_from(tier - 1).ok();
         let tier = tier.and_then(|tier| words.tiers.get(tier));
@@ -122,7 +129,7 @@ pub fn message(
 #[cfg(test)]
 mod tests {
     use super::{ENGLISH, OTHERS, message};
-    use crate::badges::catalog::{BINGE, DAILY_STREAK};
+    use crate::badges::catalog::{BINGE, DAILY_STREAK, YEAR};
 
     #[test]
     fn a_language_nobody_wrote_is_english() {
@@ -132,6 +139,9 @@ mod tests {
         let said = message("fr", (&DAILY_STREAK, 30), None);
         let english = ("Badge earned: Daily streak", "30 days in a row");
         assert_eq!((said.0.as_str(), said.1.as_str()), english);
+        let said = message("gl", (&YEAR, 2026), None);
+        let galician = ("Conseguiches unha insignia: Todo o ano", "2026");
+        assert_eq!((said.0.as_str(), said.1.as_str()), galician);
     }
 
     #[test]
