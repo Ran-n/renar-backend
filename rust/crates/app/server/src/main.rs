@@ -101,7 +101,8 @@ async fn run(
 fn begin(given: Vec<String>, root: &Path) -> Result<(), Box<dyn Error>> {
     let settings = Settings::read(Env::of_process(), root)?;
     let address = address(given.into_iter(), settings.listen)?;
-    start(level(settings.log_level), &root.join(Path::new("logs")))?;
+    // Let go last, once nothing logs any more.
+    let _writing = start(level(settings.log_level), &root.join(Path::new("logs")))?;
     let threads = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;

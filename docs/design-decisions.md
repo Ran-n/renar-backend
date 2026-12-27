@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/27 18:17:59.036772
++ Revised: 	2026/12/27 18:18:15.580739
 -->
 
 # Design decisions
@@ -5560,3 +5560,7 @@ someone's history or however popular a title is. What was measured is in the cha
   genres, authors and episodes, to pick fifteen of its fields.
 - **Profiles show the stored watch time** (`users.total_watch_minutes`), which the triggers keep. They used to add it up
   from the library at each view, a second way to say the same.
+- **The log has a thread of its own**, with room for 10,000 lines. A full queue loses lines, and says how many, because
+  a slow disk must not hold up answers; waiting would stop all of them at once. At the end the server gives the last lines
+  5 seconds. A line is dated when it is made, not when it is written. Commands still write to the console directly: they have
+  nobody to hold up and may end right after a line.
