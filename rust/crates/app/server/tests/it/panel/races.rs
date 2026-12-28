@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:54:10.322419
-+ Revised: 	2026/12/28 04:41:25.891707
++ Revised: 	2026/12/28 06:30:07.686215
 */
 
 //! Two requests at the same moment, where the second must find what the first left.
@@ -56,6 +56,28 @@ async fn a_password_changed_during_the_code_step_ends_the_sign_in() {
     );
     assert_eq!(browser.get("/admin").await.status, 303);
     database.close().await;
+    server.stop().await.remove().await;
+}
+
+/// The code was of the authenticator before: it opens nothing for the account of the new one.
+#[tokio::test]
+async fn an_authenticator_changed_during_the_code_step_ends_the_sign_in() {
+    let server = server("").await;
+    let browser = Browser::new(&server);
+    browser.sign_in("seed_code").await;
+    let form = format!("code={}", fresh_code(&server).await);
+    let change = "BEGIN; UPDATE user_authenticators SET version = version + 1 WHERE user_id = 9";
+    let mut change = server.schema.stay(change).await;
+    let finish = async {
+        until_one_waits_for(&server.schema, "'user_authenticators'::regclass").await;
+        assert!(change.tries("COMMIT").await, "it is changed");
+    };
+    let (answer, ()) = tokio::join!(browser.post(STEP, &form), finish);
+    assert_eq!(
+        (answer.status, header(&answer, "location")),
+        (303, "/admin/login")
+    );
+    assert_eq!(browser.get("/admin").await.status, 303);
     server.stop().await.remove().await;
 }
 

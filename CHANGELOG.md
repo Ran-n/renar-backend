@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 06:04:27.952676
++ Revised: 	2026/12/28 07:30:42.234681
 -->
 
 # Changelog
@@ -32,7 +32,8 @@ All of this is about the Rust server, unless it says otherwise.
 - Made a name that somebody gives up by changing it stay closed to others as long as a deleted account's, 30 days unless set otherwise. Its owner may take it back meanwhile, and an account keeps its last five
 - Made two names that differ only by spaces count as the same. The update stops, and says the numbers of the accounts, if two of them would now have one name
 - Let the search for people find a name written with look-alike letters, other spaces or invisible characters
-- Limited mailed codes to 10 a day for an account and 5 for an address, also after a restart. A sign-up refused so makes no account
+- Limited mailed codes to 10 a day for an account and 8 for an address, also after a restart. Of those 8, an account that hasn't proven the address gets 3, and all accounts that want to move to it 3, so that strangers can't use up what its owner needs. A sign-up refused so makes no account
+- Began to delete, every day in `title_gc`, pictures that nothing shows and picture files that the database doesn't know, and in `export_cleanup` export files that no export has. Those that a stopped server left stayed for good
 - Limited bodies with pictures over 1 MB to sessions the database still knows, 2 at once from an account and 5 in all, for 3 minutes at most. Without a free place the answer is a 503 that says when to come back
 - Limited an import to 100,000 titles, 20,000 comments and 6 hours. One that runs out of time says so and keeps what it has imported
 - Let `EXEMPT_IPS` hold IP addresses only, in any of their forms, no ranges or names. An update says so before it stops the server
@@ -47,7 +48,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Sped up lists of entries (90 ms became 4 for a page of 60), the search in a library (1.5 s became 25 ms with 20,000 titles), the feed (0.7 s became 50 ms for 500 accounts) and lists of people (5 s became 65 ms for 500)
 - Sped up the diary (48 ms became 1.2 for a month of someone with 15,000 watches), the statistics (3.2 ms became 1.0 for 5,000 watches) and the badge Binge
 - Stored the numbers of followers, followed accounts and people who have a title, and the calls of each route, instead of counting them each time
-- Made the panel read comments, sign-ups, bans and legal notices by indexes. Counts of very many rows are estimated and say "about", the list of bans has the 500 newest, and the page of a route the 200 accounts that called it most
+- Made the panel read comments, sign-ups, bans and legal notices by indexes. Counts of very many rows are estimated and say "about", the list of bans has the 500 newest and says when there are more, and the page of a route the 200 accounts that called it most
 - Made a network have one ban only, and joined those that older versions stored
 - Limited writing a title or a person to when it is new, changed or wasn't seen for a day, instead of each time an answer shows it, so people who open the same list don't wait for each other
 - Changed the writing of request counts to every 5 seconds while few wait and otherwise every minute
@@ -74,6 +75,8 @@ All of this is about the Rust server, unless it says otherwise.
 - Closed names to letters that count as `@` (U+FF20, U+FE6B), with which a name could pass for an address at the sign-in
 - Made "Email already taken" use up one of the three codes in five minutes, so that nobody can try addresses without end to learn who has an account
 - Made renames count as checks of a username, and beginning to set an authenticator up and asking for a code while signed in as guesses
+- Called off a change to an address that somebody else got meanwhile, with "Email already taken". Its codes went on being mailed there
+- Made a sign-in to the panel start over when its authenticator is replaced or turned off after the code was checked
 - Stopped strangers who know the number of a paired phone from keeping it from signing in or having its address banned
 - Made requests from other sites' pages count before they are refused, and gave that refusal and the answers to preflights the security headers
 - Stopped giving other origins CORS headers in the panel, so that a script on the web app's page can't read it
@@ -99,6 +102,9 @@ All of this is about the Rust server, unless it says otherwise.
 - Stopped using up a title's number each time a known title is shown
 - Ended the deadlocks between suspensions, refreshes of titles, counts of calls, grades, imports and the deletion of accounts that happen at the same moment
 - Stopped looking a book up by its ISBN from failing when two books are joined at that moment
+- Made the deletion of an account in the panel go on to its end when the page is closed. Its export and pictures stayed on the disk
+- Stopped a change of a picture whose caller hung up, two changes of a profile at once, and a change refused for its mailed codes from leaving a picture on the disk
+- Made the sending of the legal notices pass over an account that is being deleted, instead of ending there for everybody after it
 - Made deleting an account work also when one of its comments is being answered at that moment. The answer stays
 - Made titles that nobody has go also when they once had grades of episodes
 - Stopped a book whose edition can't be stored from holding up the others
@@ -108,6 +114,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Stopped counting dislikes and suspended accounts in the "Likes" of the panel's list of comments
 - Made a title's page name its poster with `https` behind a proxy such as Cloudflare, so that chats show it
 - Made a title's page show its stored name also without a TMDB key, instead of a 503. A page with only the name because TMDB is away isn't kept for an hour any more
+- Refused `nan` as a side of a picture's crop, with a 422
 - Limited validation errors to the start of an input over 1 KB, and to 100 problems
 - Made `renar-server migrate` and `schema` answer `--help` and refuse anything else. `migrate --help` changed the database
 - Made the message about an update that couldn't be undone name the unit that ends it, and let `sudo renar update --recover` start that unit. The command `renar` does so once `units --replace` has renewed it

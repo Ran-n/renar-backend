@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.251088
-+ Revised: 	2026/12/28 04:43:50.484470
++ Revised: 	2026/12/28 07:24:32.812061
 */
 
 //! How many codes an account may have mailed, and an address may get.
@@ -11,21 +11,32 @@
 //! somebody asks, also when nothing is mailed in the end. The codes of a day are in the database, so
 //! they are counted there too when one is mailed: a restart forgets none, and an address has one
 //! count whichever accounts ask.
+//!
+//! Anybody can ask for a code to an address that isn't theirs. So a part of what an address gets is kept
+//! for whoever signs up with it or has it: moves to it can't use that up, and nor can one account.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
-use renar_platform_database::{MailLimits, Work};
+use renar_model_auth::email_hash;
+use renar_platform_database::{MailLimits, Mailing, Work};
+
+use super::{Purpose, Recipient};
 
 const DAY: TimeDelta = TimeDelta::days(1);
 /// The most codes of one account in a day. Confirming an address takes one and changing it two.
 const MOST_A_DAY: usize = 10;
 /// So many of an account within so long.
 const LIMITS: [(usize, TimeDelta); 2] = [(3, TimeDelta::minutes(5)), (MOST_A_DAY, DAY)];
-/// The most codes to one address in a day, whoever asks for them.
-const MOST_TO_ADDRESS: i64 = 5;
+/// The most codes to one address in a day, whoever asks for them and whatever for.
+const MOST_TO_ADDRESS: i64 = 8;
+/// Of those, the most that one account asks for before it has proven that the address is its owner's.
+const MOST_UNPROVEN: i64 = 3;
+/// Of those, the most for accounts with another address that want to move to it, all together. The
+/// others stay for the account that has the address and for a sign-up with it.
+const MOST_OF_MOVES: i64 = 3;
 /// More codes than this in a day, of the whole site, are worth a look: the mail service's free plan
 /// sends 300 e-mails a day.
 const MANY_IN_ALL: i64 = 200;
@@ -121,27 +132,37 @@ pub fn claim_send_slot(app: &App, user_id: i32) -> Result<(), ApiError> {
 }
 
 /// Refuses a code that would be one too many of a day, for its account or for the address it goes
-/// to. Call it in the transaction that stores the code.
+/// to. Call it in the transaction that stores the code; [`super::mail_code`] does.
 ///
 /// # Errors
 ///
 /// The refusal, or the database's failure.
-pub(super) async fn check_day(
+pub async fn check_day(
     app: &App,
     work: &mut Work,
-    to: (i32, &[u8]),
+    (to, purpose): (&Recipient, Purpose),
 ) -> Result<(), ApiError> {
     if !app.settings.abuse_guard_enabled {
         return Ok(());
     }
     let now = Utc::now();
+    let address_hash = email_hash(&to.address);
+    let mailing = Mailing {
+        user_id: to.user_id,
+        address_hash: &address_hash,
+        purpose: purpose.name(),
+    };
+    let or_all = |is_limited, most| if is_limited { most } else { MOST_TO_ADDRESS };
     let limits = MailLimits {
         since: now - DAY,
         of_account: i64::try_from(MOST_A_DAY).unwrap_or(i64::MAX),
         to_address: MOST_TO_ADDRESS,
+        to_address_of_account: or_all(!to.is_proven, MOST_UNPROVEN),
+        to_address_for_purpose: or_all(purpose == Purpose::ChangeConfirm, MOST_OF_MOVES),
     };
-    if let Some(first) = work.mail_spent_since(to, limits).await? {
-        tracing::warn!("a code of account {} isn't mailed: too many in a day", to.0);
+    if let Some(first) = work.mail_spent_since(mailing, limits).await? {
+        let id = to.user_id;
+        tracing::warn!("a code of account {id} isn't mailed: too many in a day");
         return Err(ApiError::Throttled(REFUSED, wait_s(first, DAY, now)));
     }
     Ok(())

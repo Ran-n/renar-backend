@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/28 04:41:18.791104
++ Revised: 	2026/12/28 06:30:06.871027
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -16,7 +16,7 @@ use renar_platform_database::Work;
 use renar_platform_database::panel::{Action, Person, Reported};
 
 use super::{Measure, Ruling, close, record};
-use crate::acting::Acting;
+use crate::acting::{Acting, Actor};
 use crate::route::{Visit, button, form};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
@@ -171,12 +171,28 @@ impl Acting<'_> {
     }
 
     /// Deletes the account with everything of its; with a reason it is a measure, and its owner
-    /// and whoever reported the profile are told.
+    /// and whoever reported the profile are told. It is done to its end, also when whoever asked closes
+    /// the page: once the account is gone, nothing else knows of its files.
     ///
     /// # Errors
     ///
     /// When it isn't there or is the last admin's, or the reason doesn't fit.
     pub async fn delete_account(self, id: i64, ruling: &Ruling) -> Result<(), Stop> {
+        let (app, name, ruling) = (self.app.clone(), self.who.name.to_owned(), ruling.clone());
+        let by = self.who.id;
+        let deletion = async move {
+            let who = Actor {
+                id: by,
+                name: &name,
+            };
+            let acting = Acting { app: &app, who };
+            acting.delete_whole(id, &ruling).await
+        };
+        self.app.to_the_end(deletion).await
+    }
+
+    /// The account, and then its files.
+    async fn delete_whole(self, id: i64, ruling: &Ruling) -> Result<(), Stop> {
         // It holds the account before its library, the other way round than a request of its owner.
         let (user, pictures) = patiently(|| self.close_account(id, ruling)).await?;
         self.app.drop_pictures(pictures).await;

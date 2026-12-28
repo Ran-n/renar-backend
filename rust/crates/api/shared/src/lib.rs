@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.882252
-+ Revised: 	2026/12/28 04:43:52.049033
++ Revised: 	2026/12/28 06:30:07.090192
 */
 
 //! What every route shares: how a request is read, how it is refused, and what happens to it
@@ -64,7 +64,7 @@ pub use json::Sent;
 pub use moment::{moment, some_moment};
 pub use outside::{Catalogues, Outside};
 pub use paging::Page;
-pub use pictures::{Upload, aside};
+pub use pictures::{Swept, Upload, aside};
 pub use routes::{Route, Routes};
 pub use rules::{
     Choice, Day, Email, Flag, List, Number, Rule, Text, Whole, Written, WrittenMoment,

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.340653
-+ Revised: 	2026/12/28 04:21:22.442185
++ Revised: 	2026/12/28 06:30:07.435819
 */
 
 //! Importing and exporting someone's data.
@@ -32,7 +32,7 @@ mod values;
 use axum::http::Method;
 use renar_api_shared::{App, FILES, Route};
 
-pub use exporting::{delete_export, purge_expired_exports};
+pub use exporting::{delete_export, drop_lost_exports, purge_expired_exports};
 
 /// The routes of this area.
 #[must_use]

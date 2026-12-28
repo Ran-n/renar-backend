@@ -1140,6 +1140,76 @@
   [
    3,
    []
+  ],
+  [
+   "nan",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "nan",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "-nan",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "-nan",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "inf",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "inf",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "-inf",
+   [
+    {
+     "type": "greater_than_equal",
+     "loc": [],
+     "msg": "Input should be greater than or equal to 0.5",
+     "input": "-inf",
+     "ctx": {
+      "ge": 0.5
+     }
+    }
+   ]
+  ],
+  [
+   "1e999",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "1e999",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
   ]
  ],
  "steps of 0.5": [
@@ -1164,6 +1234,76 @@
   [
    3,
    []
+  ],
+  [
+   "nan",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "nan",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "-nan",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "-nan",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "inf",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "inf",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
+  ],
+  [
+   "-inf",
+   [
+    {
+     "type": "greater_than_equal",
+     "loc": [],
+     "msg": "Input should be greater than or equal to 0.5",
+     "input": "-inf",
+     "ctx": {
+      "ge": 0.5
+     }
+    }
+   ]
+  ],
+  [
+   "1e999",
+   [
+    {
+     "type": "less_than_equal",
+     "loc": [],
+     "msg": "Input should be less than or equal to 10",
+     "input": "1e999",
+     "ctx": {
+      "le": 10.0
+     }
+    }
+   ]
   ]
  ],
  "flag": [

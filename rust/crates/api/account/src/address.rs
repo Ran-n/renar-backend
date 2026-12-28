@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.059965
-+ Revised: 	2026/12/27 23:59:15.243043
++ Revised: 	2026/12/28 06:30:04.247834
 */
 
 //! Mending the address of an account that never confirmed one.
@@ -16,7 +16,7 @@ use renar_platform_database::{Account, EMAIL_INDEXES, Failure, Work};
 use serde::Serialize;
 
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
-use crate::confirming::{Code, Purpose, claim_send_slot, mail_code, typed};
+use crate::confirming::{Code, Purpose, Recipient, claim_send_slot, mail_code, typed};
 use crate::credentials::{authenticate, hold};
 
 const TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Email already taken");
@@ -76,7 +76,7 @@ async fn replace(app: &App, account: &Account, email: &str) -> Answer {
     let replaced = work.replace_email(account.id, (&email, &key)).await;
     replaced.map_err(taken_or_failed)?;
     let code = Code::or_new(code, app).await?;
-    let to = (account.id, email.clone());
+    let to = Recipient::unproven(account.id, email.clone());
     mail_code(app, work, to, (Purpose::Register, code)).await?;
     json(StatusCode::OK, &Changed { email })
 }

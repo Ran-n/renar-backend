@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.271015
-+ Revised: 	2026/12/25 20:36:58.271906
++ Revised: 	2026/12/28 06:30:08.347662
 */
 
 //! The rows of stored pictures. Six columns point at them, so everything that hangs a picture up
@@ -22,6 +22,27 @@ fn lock_of(hash: &str) -> i64 {
     u64::from_str_radix(start, 16)
         .unwrap_or_default()
         .cast_signed()
+}
+
+/// Whether nothing shows a picture: every column that points at one has its index.
+macro_rules! hangs_nowhere {
+    ($id:literal) => {
+        concat!(
+            "NOT EXISTS (SELECT FROM users WHERE avatar_id = ",
+            $id,
+            ") AND NOT EXISTS (SELECT FROM users WHERE background_id = ",
+            $id,
+            ") AND NOT EXISTS (SELECT FROM media_items WHERE custom_poster_image_id = ",
+            $id,
+            ") AND NOT EXISTS (SELECT FROM media_items WHERE custom_backdrop_image_id = ",
+            $id,
+            ") AND NOT EXISTS (SELECT FROM episode_custom_stills WHERE still_image_id = ",
+            $id,
+            ") AND NOT EXISTS (SELECT FROM external_images WHERE image_id = ",
+            $id,
+            ")"
+        )
+    };
 }
 
 /// A picture whose row goes with [`Unhung::release`], as does its lock: delete the file first.
@@ -160,13 +181,72 @@ impl Database {
             .await?;
         let hold = sqlx::query("SELECT pg_advisory_xact_lock($1)").bind(lock_of(&hash));
         hold.execute(&mut *lock).await?;
-        let delete = "DELETE FROM images WHERE id = $1
-            AND NOT EXISTS (SELECT FROM users WHERE avatar_id = $1 OR background_id = $1)
-            AND NOT EXISTS (SELECT FROM media_items
-                WHERE custom_poster_image_id = $1 OR custom_backdrop_image_id = $1)
-            AND NOT EXISTS (SELECT FROM episode_custom_stills WHERE still_image_id = $1)
-            AND NOT EXISTS (SELECT FROM external_images WHERE image_id = $1)";
+        let delete = concat!(
+            "DELETE FROM images WHERE id = $1 AND ",
+            hangs_nowhere!("$1")
+        );
         let gone = sqlx::query(delete).bind(id).execute(&mut *lock).await?;
         Ok((gone.rows_affected() == 1).then_some(Unhung { hash, lock }))
+    }
+
+    /// Whether any picture is known.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn has_pictures(&self) -> Result<bool> {
+        let any = "SELECT EXISTS (SELECT FROM images)";
+        Ok(sqlx::query_scalar(any).fetch_one(&self.pool).await?)
+    }
+
+    /// Looks at the first so many pictures after one: the last of them, and those that hang nowhere.
+    /// None when there is none after it.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn unhung_pictures(&self, after: i32, most: u16) -> Result<Option<(i32, Vec<i32>)>> {
+        let look = concat!(
+            "SELECT id, ",
+            hangs_nowhere!("looked.id"),
+            " FROM (SELECT id FROM images WHERE id > $1 ORDER BY id LIMIT $2) AS looked ORDER BY id"
+        );
+        let look = sqlx::query_as(look).bind(after).bind(i64::from(most));
+        let mut work = self.begin().await?;
+        let looked: Vec<(i32, bool)> = look.fetch_all(&mut *work.0).await?;
+        let unhung = looked.iter().filter(|(_, is_unhung)| *is_unhung);
+        let unhung = unhung.map(|(id, _)| *id).collect();
+        Ok(looked.last().map(|(last, _)| (*last, unhung)))
+    }
+
+    /// Those of the hashes that no picture has.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn unknown_pictures(&self, hashes: &[String]) -> Result<Vec<String>> {
+        let find = "SELECT hash FROM unnest($1::text[]) AS given (hash)
+            WHERE NOT EXISTS (SELECT FROM images WHERE images.hash = given.hash)";
+        let mut work = self.begin().await?;
+        let find = sqlx::query_scalar(find).bind(hashes);
+        Ok(find.fetch_all(&mut *work.0).await?)
+    }
+
+    /// Holds the lock of a file that no picture has, for it to be deleted. None when one has it by now,
+    /// or somebody is storing it: whoever does holds the lock, and their row isn't seen yet.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn hold_unknown_picture(&self, hash: &str) -> Result<Option<Unhung>> {
+        let mut lock = self.pool.begin().await?;
+        let hold = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)").bind(lock_of(hash));
+        let is_held: bool = hold.fetch_one(&mut *lock).await?;
+        // A statement of its own: it sees the row of whoever had the lock before.
+        let known = "SELECT EXISTS (SELECT FROM images WHERE hash = $1)";
+        let known = sqlx::query_scalar(known).bind(hash);
+        let is_known: bool = known.fetch_one(&mut *lock).await?;
+        let hash = hash.to_owned();
+        Ok((is_held && !is_known).then_some(Unhung { hash, lock }))
     }
 }

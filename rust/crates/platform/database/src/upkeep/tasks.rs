@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.807279
-+ Revised: 	2026/12/28 00:58:59.470636
++ Revised: 	2026/12/28 06:30:08.470751
 */
 
 //! Which periodic tasks there are, and what an operator chose for them. How a run went is written
@@ -73,7 +73,7 @@ pub const TASKS: [TaskSpec; 12] = [
         ("export_cleanup", "Export cleanup"),
         ("Security", 360),
         "Delete ready personal-data exports past their account's expiry window (free: 7 days, \
-         premium: 1 day) so the files don't sit on disk indefinitely.",
+         premium: 1 day) so the files don't sit on disk indefinitely, and files that no export has.",
     ),
     task(
         ("tmdb_metadata_resync", "TMDB metadata resync"),
@@ -94,7 +94,7 @@ pub const TASKS: [TaskSpec; 12] = [
         ("General", 1440),
         "Delete stub titles that an answer showed (search, trending, details) and that no library \
          entry, comment, review, list, rating or link keeps, once they were not seen for 30 days; \
-         then forget people no title references.",
+         then forget people no title references, and delete pictures that nothing shows.",
     ),
     task(
         ("unmatched_title_retry", "Unmatched title retry"),

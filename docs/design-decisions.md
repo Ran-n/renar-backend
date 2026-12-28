@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 06:04:29.275955
++ Revised: 	2026/12/28 07:24:32.751744
 -->
 
 # Design decisions
@@ -1579,7 +1579,16 @@ the collection holds it alone, so the same bytes uploaded at that moment
 are either seen by the collection or stored again after it. The collection
 waits for one lock at a time, holding no other, so collections need no
 ordering between them. If it fails, or the server stops in between, an
-unused image stays stored, which is harmless.
+unused image stays stored.
+
+**The Rust server looks for what stayed, once a day** (decided 2026-12-28). An unused image was called harmless here, but
+it may be all that is left on the disk of an account that was deleted, for good. So a picture is stored, hung up and its
+predecessor dropped in one piece of work that goes on when the caller hangs up (`App::to_the_end`), with the account held, so
+that the second of two changes takes down what the first hung up. `title_gc` then finds what a stopped server or a full disk
+leaves all the same (`api/shared/src/pictures/sweep.rs`): rows that hang nowhere, by id, and files without a row, folder by
+folder, 1000 at a time, so neither the table nor the folder is ever read whole into memory. Each is looked at again under
+the image's lock. A file whose lock somebody holds is being stored right now and waits for the next day. With no image in
+the database at all no file is touched: whoever moves to a new server may copy the files before restoring the dump.
 
 ### Uploaded images are checked before they are decoded
 
@@ -3702,6 +3711,11 @@ streams that handle (`routers/export.py`), so a purge after the readiness check
 answers 404; `FileResponse` is not used because it opens the path again later.
 Downloads therefore do not support HTTP range requests.
 
+**A file without its job** (decided 2026-12-28) can only be of an account that was deleted when the server stopped, or one
+that the disk refused to delete. The Rust server's `export_cleanup` deletes those (`exporting/leftovers.rs`), once they are
+an hour old: the job is written before its file is made, but an account deleted meanwhile takes the job along, and the
+export then deletes its file itself.
+
 ### Export format 3: titles by neutral source and ref, older exports refused (decided 2026-12-10)
 
 Format 3 (2026-12-20) is format 2 with a watch's `place` replaced by `screen` and a `provider_id` that stands on its
@@ -5561,7 +5575,22 @@ minutes at most while the body comes in: the connection's own limit only ends on
 
 ### Mailed codes are counted in their own table (decided 2026-12-28)
 
-An account has 10 codes mailed a day and an address gets 5, whichever accounts ask. The day's count reads
+An account has 10 codes mailed a day and an address gets 8, whichever accounts ask and whatever for: that is the hard most
+that keeps an inbox from being flooded. By itself it would let a stranger use up all eight every day, and the owner of the
+address could neither sign up nor confirm it. So two more limits are inside it:
+
+- **An account asks for 3 codes a day to an address it hasn't proven**, whatever it wants there. One account alone can't use an
+  address up, also not by naming it as its own unconfirmed one again and again.
+- **Moves to an address get 3 of its 8, all accounts together.** Whoever wants to move there has another address and may be
+  anybody. The other 5 are for the account that has the address and for a sign-up with it, however many accounts ask to move.
+
+A move whose address another account has by now can never end. It is called off before a code is mailed for it (409), so it
+takes none from the owner. What is left: several accounts that each sign up with the address, or name it as their own
+unconfirmed one, and leave it again can use up all eight for a day. Nothing tells such a claim from the owner's, and every one
+of those accounts had to pass the sign-up's own checks and limits. The price is that somebody who signs up can have the code
+mailed twice more that day. With fewer than eight in all, two such strangers would be enough.
+
+The day's count reads
 `email_confirmation_codes`, which has each code anyway and keeps it a day after it expired. In memory a restart would forget
 it, and a second server would have its own. Another table would keep more about people for longer. The one new column,
 `address_hash`, is a BLAKE3 hash of the address's key, and goes with the code. The short limit (3 in five minutes) stays in

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.555319
-+ Revised: 	2026/12/28 04:41:26.508092
++ Revised: 	2026/12/28 06:30:07.874222
 */
 
 //! Whether a task runs, and what is written down of it.
@@ -25,7 +25,9 @@ async fn a_task_that_is_off_does_nothing() {
         .run("UPDATE periodic_task_runs SET enabled = true")
         .await;
     let turn = bench.turn("title_gc").await;
-    assert_eq!(turn, "ok: 1 titles and 0 people deleted");
+    let told =
+        "ok: 1 titles and 0 people deleted, 0 pictures that hung nowhere and 0 files without one";
+    assert_eq!(turn, told);
     bench.has("SELECT title FROM titles", &[]).await;
     bench.end().await;
 }
@@ -39,7 +41,8 @@ async fn a_failure_is_written_down_without_its_reason() {
         .schema
         .run("ALTER TABLE lost RENAME TO export_jobs")
         .await;
-    assert_eq!(bench.turn("export_cleanup").await, "ok: 0 exports purged");
+    let told = "ok: 0 exports purged, 0 files without one deleted";
+    assert_eq!(bench.turn("export_cleanup").await, told);
     let times = "SELECT (last_started_at <= last_finished_at)::text FROM periodic_task_runs";
     bench.has(times, &["true"]).await;
     bench.end().await;

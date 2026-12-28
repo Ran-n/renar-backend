@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.732959
-+ Revised: 	2026/12/25 19:45:14.025466
++ Revised: 	2026/12/28 06:30:08.411521
 */
 
 //! The export each account asked for last. Its file is on the disk.
@@ -100,6 +100,18 @@ impl Work {
         let delete = sqlx::query("DELETE FROM export_jobs WHERE user_id = $1").bind(user);
         delete.execute(&mut *self.0).await?;
         Ok(())
+    }
+
+    /// Those of the accounts that have no export, among them any that is gone.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn without_export_job(&mut self, users: &[i32]) -> Result<Vec<i32>> {
+        let find = "SELECT id FROM unnest($1::integer[]) AS given (id)
+            WHERE NOT EXISTS (SELECT FROM export_jobs WHERE user_id = given.id)";
+        let find = sqlx::query_scalar(find).bind(users);
+        Ok(find.fetch_all(&mut *self.0).await?)
     }
 
     /// The accounts whose export ended, well or not, before a moment.

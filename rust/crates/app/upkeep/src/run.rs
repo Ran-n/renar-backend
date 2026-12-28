@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.898625
-+ Revised: 	2026/12/28 04:41:26.982934
++ Revised: 	2026/12/28 06:30:08.003491
 */
 
 //! Doing each task again and again, and writing down how it went.
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 use futures_util::FutureExt;
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, Swept};
 use renar_platform_database::upkeep::TaskSpec;
 use renar_platform_database::{Failure, Outcome, TaskState};
 use tokio::time::Instant;
@@ -69,8 +69,14 @@ macro_rules! failed {
 
 async fn drop_leftovers(app: App) -> Done {
     let since = Utc::now() - TITLES_KEPT;
-    let (titles, people) = app.database.drop_leftovers(since).await?;
-    Ok(format!("{titles} titles and {people} people deleted"))
+    let titles = app.database.drop_leftovers(since).await;
+    // Titles that can't be deleted keep no picture.
+    let pictures = app.sweep_pictures().await;
+    let ((titles, people), Swept { unhung, unknown }) = (titles?, pictures?);
+    Ok(format!(
+        "{titles} titles and {people} people deleted, {unhung} pictures that hung nowhere and \
+         {unknown} files without one"
+    ))
 }
 
 /// Every task, in the order they start: its name, how the panel words a failure, and its work.

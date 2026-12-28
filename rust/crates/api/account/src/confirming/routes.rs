@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.433846
-+ Revised: 	2026/12/27 23:59:15.670717
++ Revised: 	2026/12/28 06:30:04.506682
 */
 
 //! The routes that take a code or mail a new one.
@@ -15,8 +15,8 @@ use renar_api_shared::{Answer, ApiError, App, Call, Fields, Text, empty, json};
 use renar_platform_database::Account;
 use serde::Serialize;
 
-use super::claim::confirm_code;
-use super::{Code, Purpose, claim_send_slot, mail_code};
+use super::claim::{confirm_code, require_still_free};
+use super::{Code, Purpose, Recipient, claim_send_slot, mail_code};
 use crate::credentials::{Typed, authenticate, hold};
 
 const CODE_LENGTH: usize = 6;
@@ -83,19 +83,21 @@ async fn mail_again(app: &App, account: &Account) -> Answer {
     let account = hold(&mut work, account).await?;
     refuse_confirmed(&account)?;
     claim_send_slot(app, account.id)?;
-    let (purpose, to) = match account.pending_email {
-        None => (Purpose::Register, account.email),
+    let (purpose, to) = match &account.pending_email {
+        None => (Purpose::Register, Recipient::present(&account)),
         Some(pending) => {
             let newest = work.newest_code_purpose(account.id).await?;
             if newest.as_deref() == Some(Purpose::ChangeConfirm.name()) {
-                (Purpose::ChangeConfirm, pending)
+                work = require_still_free(work, (&account, pending)).await?;
+                let to = Recipient::unproven(account.id, pending.clone());
+                (Purpose::ChangeConfirm, to)
             } else {
-                (Purpose::ChangeAuthorize, account.email)
+                (Purpose::ChangeAuthorize, Recipient::present(&account))
             }
         }
     };
     let code = Code::or_new(code, app).await?;
-    mail_code(app, work, (account.id, to), (purpose, code)).await?;
+    mail_code(app, work, to, (purpose, code)).await?;
     Ok(empty())
 }
 

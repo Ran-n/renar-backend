@@ -1,10 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.253965
-+ Revised: 	2026/12/28 04:43:52.109775
++ Revised: 	2026/12/28 06:30:07.157014
 */
 
 //! Keeping the pictures people send, and letting go of those nothing shows any more.
+
+mod sweep;
+
+pub use sweep::Swept;
 
 use std::sync::Arc;
 
@@ -154,22 +158,35 @@ impl App {
     }
 
     /// Lets go of pictures that were taken down, unless they hang somewhere else. Call it once
-    /// that change is committed. A failure is only logged: a picture is left over.
-    pub async fn drop_pictures(&self, ids: impl IntoIterator<Item = i32>) {
-        for id in ids {
-            if let Err(error) = self.drop_picture(id).await {
-                tracing::error!("picture {id} may be left over: {error:?}");
-            }
+    /// that change is committed. It goes on when whoever waits for it hangs up. A failure is only
+    /// logged: a picture is left over, until [`App::sweep_pictures`] finds it. Gives how many went.
+    pub async fn drop_pictures(&self, ids: impl IntoIterator<Item = i32>) -> usize {
+        let ids: Vec<i32> = ids.into_iter().collect();
+        if ids.is_empty() {
+            return 0;
         }
+        let app = self.clone();
+        let drop_all = async move {
+            let mut gone = 0;
+            for id in ids {
+                match app.drop_picture(id).await {
+                    Ok(is_gone) => gone += usize::from(is_gone),
+                    Err(error) => tracing::error!("picture {id} may be left over: {error:?}"),
+                }
+            }
+            gone
+        };
+        self.to_the_end(drop_all).await
     }
 
-    async fn drop_picture(&self, id: i32) -> Result<(), ApiError> {
+    async fn drop_picture(&self, id: i32) -> Result<bool, ApiError> {
         let Some(gone) = self.database.unhang_picture(id).await? else {
-            return Ok(());
+            return Ok(false);
         };
         let (pictures, hash) = (self.pictures.clone(), gone.hash.clone());
         aside(move || pictures.delete(&hash)).await?;
-        Ok(gone.release().await?)
+        gone.release().await?;
+        Ok(true)
     }
 }
 

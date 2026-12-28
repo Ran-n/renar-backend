@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/25 15:36:24.784311
-Revised: 2026/12/25 15:41:07.493767
+Revised: 2026/12/28 06:30:08.722511
 
 What the Python server says of a field, for fields of every shape its bodies have: contract/vectors/fields.json,
 which the rules of ``crates/api/shared`` must say word for word.
@@ -23,6 +23,8 @@ class _Kind(enum.Enum):
 
 
 _NUMBERS = [True, 1.0, 1.5, "5", " 5 ", "5.0", "5.5", "x", "", None, [], 2**62, "1_000", "+5", "-0", 0, 9]
+# Texts that are read as floats and are no number to count with.
+_ENDLESS = ["nan", "-nan", "inf", "-inf", "1e999"]
 _DAYS = [
     "2020-01-02", "2020-13-02", "x", "", 5, "2020-01-02T00:00:00", "2020-01-02T01:00:00", 1577923200, None, "2020-1-2",
     "0000-01-01", "2020-02-30", "2020-01-02x", " 2020-01-02", True, [],
@@ -55,8 +57,8 @@ def _shapes() -> dict[str, tuple[object, object, list]]:
         "code": (str, Field(pattern=r"^[a-z]{2,10}$", max_length=10), ["en", "E", "a" * 11, "en\n"]),
         "whole": (int, Field(), _NUMBERS),
         "whole 1 to 5": (int, Field(ge=1, le=5), _NUMBERS),
-        "number 0.5 to 10": (float, Field(ge=0.5, le=10), [0.3, 11, "0.7", "x", True, None, [], 3]),
-        "steps of 0.5": (float, Field(ge=0.5, le=10, multiple_of=0.5), [0.7, 1.5, 3]),
+        "number 0.5 to 10": (float, Field(ge=0.5, le=10), [0.3, 11, "0.7", "x", True, None, [], 3, *_ENDLESS]),
+        "steps of 0.5": (float, Field(ge=0.5, le=10, multiple_of=0.5), [0.7, 1.5, 3, *_ENDLESS]),
         "flag": (bool, Field(), [1, 0, 2, 1.0, "yes", "maybe", "", None, [], "TRUE", " true", "off", "t"]),
         "kind": (_Kind, Field(), ["film", "x", 1, None, "Film"]),
         "side": (Literal["a", "b"], Field(), ["a", "x", 1, None]),
