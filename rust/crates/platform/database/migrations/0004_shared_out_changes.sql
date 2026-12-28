@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.470127
-+ Revised: 	2026/12/27 21:29:40.326124
++ Revised: 	2026/12/28 00:57:39.933127
 */
 
--- What a catalogue changes of a title is felt by everyone who has it. A few are brought up to date at once; for more, what
--- each is owed waits in a table, and the server hands it out in batches (Database::hand_out_minutes).
+-- What a catalogue changes of a title is felt by everyone who has it. What each is owed waits in a table, and the server
+-- hands it out in batches (Database::hand_out_minutes). Never at once, however few they are: whoever changes a title holds
+-- it, and whoever grades it holds their account and waits for the title.
 
 -- Minutes to add to an account's total. It has no foreign key: checking it would lock every one of the accounts, which is
 -- what this avoids. What is owed to an account that is gone goes to nobody.
@@ -14,6 +15,28 @@ CREATE TABLE owed_watch_minutes (
     user_id integer NOT NULL,
     minutes bigint NOT NULL,
     CONSTRAINT owed_watch_minutes_pkey PRIMARY KEY (id)
+);
+
+CREATE INDEX ix_owed_watch_minutes_user_id ON owed_watch_minutes USING btree (user_id);
+
+-- The titles whose lengths changed while people may have been watching them. Whoever marked an episode at that moment
+-- counted it with the old length, and the change didn't see their mark: neither can wait for the other without the two
+-- blocking each other. So once everyone who was at it then is done, those whose entry was written since are counted anew
+-- (Database::find_racers).
+CREATE TABLE new_lengths (
+    title_id integer NOT NULL,
+    -- The oldest transaction that was under way.
+    since xid8 NOT NULL,
+    -- One that began after the change could be seen: when none older is under way, everyone is done.
+    until xid8,
+    CONSTRAINT new_lengths_pkey PRIMARY KEY (title_id),
+    CONSTRAINT new_lengths_title_id_fkey FOREIGN KEY (title_id) REFERENCES titles(id) ON DELETE CASCADE
+);
+
+-- The accounts to be counted anew. No foreign key: one that is gone is only forgotten.
+CREATE TABLE accounts_to_recount (
+    user_id integer NOT NULL,
+    CONSTRAINT accounts_to_recount_pkey PRIMARY KEY (user_id)
 );
 
 -- The titles of which some entries may still need another status, those after this one.
@@ -42,11 +65,6 @@ $$;
 CREATE INDEX IF NOT EXISTS ix_media_items_title_id_id ON media_items USING btree (title_id, id);
 DROP INDEX IF EXISTS ix_media_items_title_id;
 
--- How many accounts are brought up to date at once.
-CREATE FUNCTION _shared_at_once() RETURNS integer
-    LANGUAGE sql IMMUTABLE
-    AS $$ SELECT 1000; $$;
-
 -- It takes the accounts in order, so two of these wait for each other instead of blocking each other.
 CREATE FUNCTION _add_watch_minutes(p_users integer[], p_minutes bigint[]) RETURNS void
     LANGUAGE plpgsql
@@ -69,11 +87,42 @@ BEGIN
     IF p_users IS NULL THEN
         RETURN;
     END IF;
-    IF cardinality(p_users) <= _shared_at_once() THEN
-        PERFORM _add_watch_minutes(p_users, p_minutes);
-    ELSE
-        INSERT INTO owed_watch_minutes (user_id, minutes) SELECT * FROM unnest(p_users, p_minutes);
-    END IF;
+    INSERT INTO owed_watch_minutes (user_id, minutes) SELECT * FROM unnest(p_users, p_minutes);
+END;
+$$;
+
+-- A title that nobody has can't be watched meanwhile: whoever adds it holds it.
+CREATE FUNCTION _note_new_lengths(p_titles integer[]) RETURNS void
+    LANGUAGE sql
+    AS $$
+    INSERT INTO new_lengths (title_id, since)
+    SELECT id, pg_snapshot_xmin(pg_current_snapshot()) FROM titles
+    WHERE id = ANY(p_titles) AND EXISTS (SELECT FROM media_items WHERE title_id = titles.id) ORDER BY id
+    ON CONFLICT (title_id) DO UPDATE SET until = NULL;
+$$;
+
+-- Makes an account's total what its library adds up to, less what it is still owed. Whether it was another. The account is
+-- held first, and everything is read after that in one statement: whoever changes one of them meanwhile adds to the total
+-- later.
+CREATE FUNCTION _recount_watch_minutes(p_user_id integer) RETURNS boolean
+    LANGUAGE plpgsql
+    AS $$
+DECLARE
+    minutes bigint;
+BEGIN
+    PERFORM FROM users WHERE id = p_user_id FOR NO KEY UPDATE;
+    SELECT coalesce((SELECT sum(_watch_minutes_contribution(mi.status::text, mi.episodes_watched, t.media_type::text,
+                    t.runtime_minutes, t.total_episodes))
+                FROM media_items mi JOIN titles t ON t.id = mi.title_id WHERE mi.user_id = p_user_id), 0)
+        + coalesce((SELECT sum(_watch_correction(e.runtime_minutes, t.runtime_minutes))
+                FROM media_items mi JOIN titles t ON t.id = mi.title_id
+                JOIN episode_watches ew ON ew.media_item_id = mi.id
+                JOIN episodes e ON e.title_id = mi.title_id AND e.season = ew.season AND e.episode_number = ew.episode
+                WHERE mi.user_id = p_user_id AND e.runtime_minutes IS NOT NULL), 0)
+        - coalesce((SELECT sum(owed.minutes) FROM owed_watch_minutes owed WHERE owed.user_id = p_user_id), 0)
+    INTO minutes;
+    UPDATE users SET total_watch_minutes = minutes WHERE id = p_user_id AND total_watch_minutes <> minutes;
+    RETURN FOUND;
 END;
 $$;
 
@@ -99,6 +148,7 @@ BEGIN
     ) AS d
     WHERE d.delta <> 0;
     PERFORM _share_watch_minutes(owners, changes);
+    PERFORM _note_new_lengths(ARRAY[NEW.id]);
     RETURN NEW;
 END;
 $$;
@@ -158,6 +208,7 @@ BEGIN
     ) AS d
     WHERE d.delta <> 0;
     PERFORM _share_watch_minutes(owners, changes);
+    PERFORM _note_new_lengths(p_titles);
 END;
 $$;
 
@@ -188,16 +239,16 @@ CREATE FUNCTION trg_episodes_minutes_update() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM _share_corrections(array_agg(side.title_id), array_agg(side.season), array_agg(side.number),
-        array_agg(side.runtime), array_agg(side.sign))
-    FROM old_episodes AS o JOIN new_episodes AS n USING (id)
-    CROSS JOIN LATERAL (VALUES
-        (o.title_id, o.season, o.episode_number, o.runtime_minutes, -1),
-        (n.title_id, n.season, n.episode_number, n.runtime_minutes, 1)
-    ) AS side (title_id, season, number, runtime, sign)
-    WHERE (o.title_id, o.season, o.episode_number, o.runtime_minutes)
-            IS DISTINCT FROM (n.title_id, n.season, n.episode_number, n.runtime_minutes)
-        AND side.runtime IS NOT NULL;
+    -- What is in one of the two and not in the other. Not a join of them: its plan is kept, and may be one for a single row.
+    PERFORM _share_corrections(array_agg(changed.title_id), array_agg(changed.season), array_agg(changed.number),
+        array_agg(changed.runtime), array_agg(changed.sign))
+    FROM (
+        SELECT title_id, season, number, runtime, sum(sign)::integer AS sign FROM (
+            SELECT title_id, season, episode_number, runtime_minutes, -1 FROM old_episodes
+            UNION ALL SELECT title_id, season, episode_number, runtime_minutes, 1 FROM new_episodes
+        ) AS side (title_id, season, number, runtime, sign)
+        WHERE runtime IS NOT NULL GROUP BY title_id, season, number, runtime HAVING sum(sign) <> 0
+    ) AS changed;
     RETURN NULL;
 END;
 $$;
@@ -216,5 +267,5 @@ CREATE TRIGGER episodes_minutes_update AFTER UPDATE ON episodes
     REFERENCING OLD TABLE AS old_episodes NEW TABLE AS new_episodes
     FOR EACH STATEMENT EXECUTE FUNCTION trg_episodes_minutes_update();
 
--- It would count twice what an account is still owed, and nothing calls it.
+-- It would count twice what an account is still owed: _recount_watch_minutes takes its place.
 DROP FUNCTION recompute_user_watch_minutes(integer);

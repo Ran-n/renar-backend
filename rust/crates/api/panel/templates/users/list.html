@@ -1,13 +1,13 @@
 {% extends "document.html" %}
 {% import "parts/badges.html" as badges %}
 {% macro total(label, id, value) %}<div class="stat"><div class="stat-label">{{ label }}</div><div class="stat-value" id="{{ id }}">{{ value }}</div></div>{% endmacro %}
-{% block body %}<div class="stats">{% call total("Users", "stat-users", totals.users) %}{% endcall %}{% call total("Media Items", "stat-items", totals.items) %}{% endcall %}{% call total("Episode Watches", "stat-watches", totals.watches) %}{% endcall %}{% call total("Comments", "stat-comments", totals.comments) %}{% endcall %}{% call total("Active Today", "stat-active-today", totals.active_today) %}{% endcall %}{% call total("Active (7d)", "stat-active-7d", totals.active_week) %}{% endcall %}{% call total("Hero on", "stat-home-hero", totals.home_hero_on) %}{% endcall %}{% call total("Opens on Home", "stat-home-launch", totals.home_on_launch_on) %}{% endcall %}{% call total("Bypassed Confirmation", "stat-bypassed-confirmation", totals.bypassed_confirmation) %}{% endcall %}</div>
+{% block body %}<div class="stats">{% call total("Users", "stat-users", crate::usage::about(totals.users, totals.is_estimate)) %}{% endcall %}{% call total("Media Items", "stat-items", crate::usage::about(totals.items, totals.is_estimate)) %}{% endcall %}{% call total("Episode Watches", "stat-watches", crate::usage::about(totals.watches, totals.is_estimate)) %}{% endcall %}{% call total("Comments", "stat-comments", crate::usage::about(totals.comments, totals.is_estimate)) %}{% endcall %}{% call total("Active Today", "stat-active-today", crate::usage::about(totals.active_today, totals.is_estimate)) %}{% endcall %}{% call total("Active (7d)", "stat-active-7d", crate::usage::about(totals.active_week, totals.is_estimate)) %}{% endcall %}{% call total("Hero on", "stat-home-hero", crate::usage::about(totals.home_hero_on, totals.is_estimate)) %}{% endcall %}{% call total("Opens on Home", "stat-home-launch", crate::usage::about(totals.home_on_launch_on, totals.is_estimate)) %}{% endcall %}{% call total("Bypassed Confirmation", "stat-bypassed-confirmation", crate::usage::about(totals.bypassed_confirmation, totals.is_estimate)) %}{% endcall %}</div>
 
     <div class="card">
       <div class="card-header">
         {% let refresh = "Refresh users" %}{% include "parts/refresh.html" %}
         <h2 class="card-title">Users</h2>
-        <span class="pill" id="pill-users">{{ totals.users }} registered</span>
+        <span class="pill" id="pill-users">{{ crate::usage::about(totals.users, totals.is_estimate) }} registered</span>
       </div>
       <div style="overflow-x:auto">
       <table id="users-table">
@@ -17,8 +17,8 @@
             <th data-col="1" data-type="text">Email</th>
             <th data-col="2" data-type="num">Items</th>
             <th data-col="3" data-type="num">Comments</th>
-            <th data-col="4" data-type="num">Logins</th>
-            <th data-col="5" data-type="num">Requests</th>
+            <th data-col="4" data-type="num">Logins (400d)</th>
+            <th data-col="5" data-type="num">Requests (400d)</th>
             <th data-col="6" data-type="text">Joined</th>
             <th data-col="7" data-type="text">Last login</th>
             <th data-col="8" data-type="text">Last active</th>
@@ -55,5 +55,5 @@
       return refreshParts(stats.concat('users-tbody', 'pill-users'), resortUsers);
     }
   </script>
-  {% if pages > 1 %}<div style="display:flex;gap:.5rem;justify-content:center;padding:1rem 0">{% if page > 1 %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page - 1 }}">&laquo; Prev</a>{% else %}<span class="admin-pill" style="opacity:.4">&laquo; Prev</span>{% endif %} <span>Page {{ page }} / {{ pages }}</span> {% if page < pages %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page + 1 }}">Next &raquo;</a>{% else %}<span class="admin-pill" style="opacity:.4">Next &raquo;</span>{% endif %}</div>{% endif %}
+  {% if pages > 1 %}<div style="display:flex;gap:.5rem;justify-content:center;padding:1rem 0">{% if page > 1 %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page - 1 }}">&laquo; Prev</a>{% else %}<span class="admin-pill" style="opacity:.4">&laquo; Prev</span>{% endif %} <span>Page {{ page }} / {% if totals.is_estimate %}about {% endif %}{{ pages }}</span> {% if page < pages %}<a class="admin-pill" href="{{ frame.root }}/users?page={{ page + 1 }}">Next &raquo;</a>{% else %}<span class="admin-pill" style="opacity:.4">Next &raquo;</span>{% endif %}</div>{% endif %}
 {% endblock %}

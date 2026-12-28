@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/27 23:59:15.043836
++ Revised: 	2026/12/28 00:56:43.248088
 -->
 
 # User guide
@@ -466,7 +466,7 @@ unban needs a restart (`sudo systemctl restart renar-server`).
 | `user-create` | Make an account with the register form's rules but none of a stranger's gates (human check, invite, closed registration, e-mailed code); the address counts as confirmed (shown as bypassed), no Terms acceptance is recorded | `sudo renar user-create ada ada@example.com` |
 | `user-password` | Set a new password (paired admin phones go with the old one) | `sudo renar user-password ada --generate-password` |
 | `user-edit` | Change the username and/or e-mail; with `--reason` a rename is a moderation measure | `sudo renar user-edit ada --username ada_l` |
-| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `sudo renar user-list --unused` |
+| `user-list` | Every account with its titles, reviews, comments, lists, sign-ins of the last 400 days, last activity, role and state; `--unused` keeps only accounts holding nothing and with no role (test accounts to tidy before `user-delete`) | `sudo renar user-list --unused` |
 | `user-delete` | Delete the account and all its data; with `--reason` it is closed for a breach; never the last admin | `sudo renar user-delete ada --reason spam` |
 | `user-cancel-deletion` | Stop a pending self-deletion | `sudo renar user-cancel-deletion ada` |
 | `user-reset-onboarding` | Show the welcome screens again | `sudo renar user-reset-onboarding ada` |

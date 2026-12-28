@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 00:01:06.318669
++ Revised: 	2026/12/28 00:56:36.897653
 -->
 
 # Privacy Policy — Renar
@@ -230,6 +230,10 @@ own privacy policies govern those requests.
   usage records, images and preferences.
 - **Unconfirmed accounts:** deleted after 14 days if the email address is
   never confirmed.
+- **Login times and daily request counts:** deleted after 400 days, or with
+  your account if that is earlier. The count of requests to each part of the
+  service is kept while your account exists.
+- **One-time codes** we email you: deleted within two days after they expire.
 - **Data exports** you request: deleted automatically after 7 days (1 day
   for premium accounts).
 - **Reports:** until the reporter withdraws them, the reported content is

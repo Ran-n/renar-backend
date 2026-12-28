@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:33.424615
-+ Revised: 	2026/12/27 21:29:41.211779
++ Revised: 	2026/12/28 00:58:12.559675
 */
 
 //! Accounts as others see them.
@@ -83,17 +83,15 @@ macro_rules! author_columns {
 }
 
 /// The profiles of the accounts bound as `$2`, as the reader bound as `$1` sees them. The
-/// database's triggers keep the minutes watched.
+/// database's triggers keep the minutes watched and the numbers of follows.
 macro_rules! select_profiles {
     () => {
         concat!(
             "SELECT ",
             author_columns!(),
             ", u.created_at,
-            (SELECT count(*) FROM follows AS f JOIN users AS other ON other.id = f.follower_id
-                WHERE f.followed_id = u.id AND NOT other.banned) AS followers,
-            (SELECT count(*) FROM follows AS f JOIN users AS other ON other.id = f.followed_id
-                WHERE f.follower_id = u.id AND NOT other.banned) AS following,
+            coalesce((SELECT followers FROM follow_counts WHERE user_id = u.id), 0)::bigint AS followers,
+            coalesce((SELECT following FROM follow_counts WHERE user_id = u.id), 0)::bigint AS following,
             (SELECT count(*) FROM media_items WHERE user_id = u.id) AS items,
             u.total_watch_minutes,
             EXISTS (SELECT FROM follows WHERE follower_id = $1 AND followed_id = u.id)

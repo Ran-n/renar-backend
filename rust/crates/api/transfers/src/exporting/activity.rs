@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.343017
-+ Revised: 	2026/12/25 19:45:11.900327
++ Revised: 	2026/12/28 00:57:18.038587
 */
 
 //! What the server noted down of an account's doings.
@@ -99,7 +99,7 @@ struct DayOut {
 struct PathOut {
     method: String,
     path: String,
-    count: i32,
+    count: i64,
     #[serde(serialize_with = "iso")]
     last_at: DateTime<Utc>,
 }

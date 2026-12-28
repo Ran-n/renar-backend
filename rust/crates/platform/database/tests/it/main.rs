@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/27 21:29:41.531021
++ Revised: 	2026/12/28 00:59:03.681259
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -9,12 +9,18 @@
 mod bans;
 mod dues;
 mod failures;
+mod follows;
+mod giving_way;
+mod joining;
 mod keys;
+mod large;
 mod library;
 mod migrations;
+mod numbers;
 mod ours;
 mod panel;
 mod pictures;
+mod recounts;
 mod schema;
 mod shared_out;
 mod site;

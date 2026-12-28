@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.143859
-+ Revised: 	2026/12/27 23:59:23.033182
++ Revised: 	2026/12/28 00:57:47.543321
 */
 
 //! The dates of watches, which can be given or corrected. The newest watch decides two things:
@@ -74,7 +74,7 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn date_one_event(&mut self, event: i32, moment: &Moment) -> Result<()> {
+    pub async fn date_one_event(&mut self, event: i64, moment: &Moment) -> Result<()> {
         let date = "UPDATE watch_events SET watched_at = $2, utc_offset_minutes = $3,
             date_origin = $4::dateorigin WHERE id = $1";
         let date = sqlx::query(date)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.838429
-+ Revised: 	2026/12/27 18:12:53.980218
++ Revised: 	2026/12/28 00:58:39.561590
 */
 
 //! The people behind films and series.
@@ -38,7 +38,9 @@ impl Role {
 impl Work {
     /// The numbers of people by theirs at the film catalogue. New ones are made, and known ones
     /// take the name and the photo the catalogue has now. The cleanup keeps whoever was seen
-    /// lately; who was today and hasn't changed is only read. Nobody may be named twice.
+    /// lately; who was today and hasn't changed is only read. They are written by number, so two
+    /// answers with the same people wait for each other instead of blocking each other. Nobody may be
+    /// named twice.
     ///
     /// # Errors
     ///
@@ -57,7 +59,7 @@ impl Work {
                 WHERE last_seen_at >= $5 AND people.name = given.name
                     AND profile_path IS NOT DISTINCT FROM photo),
             written AS (INSERT INTO people (tmdb_id, name, profile_path, last_seen_at)
-            SELECT key, name, photo, $4 FROM given WHERE key NOT IN (SELECT key FROM known)
+            SELECT key, name, photo, $4 FROM given WHERE key NOT IN (SELECT key FROM known) ORDER BY key
             ON CONFLICT (tmdb_id) DO UPDATE SET name = excluded.name,
                 profile_path = excluded.profile_path, last_seen_at = excluded.last_seen_at
             RETURNING tmdb_id, id)

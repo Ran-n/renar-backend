@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:07.384409
-+ Revised: 	2026/12/25 17:42:53.466246
++ Revised: 	2026/12/28 00:57:48.629117
 */
 
 //! The times something was watched, one row each: the first time of an episode or of a whole
@@ -19,7 +19,7 @@ use crate::{Result, Work};
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub struct WatchEvent {
     /// Its number.
-    pub id: i32,
+    pub id: i64,
     /// The season; none for a whole title.
     pub season: Option<i32>,
     /// The episode.
@@ -107,7 +107,7 @@ impl Work {
         let find = "SELECT id, season, episode, watched_at, rating, is_initial,
                 utc_offset_minutes::int AS utc_offset_minutes, date_origin::text AS date_origin, screen::text AS screen,
                 provider_id
-            FROM watch_events WHERE id = $2::bigint::integer AND media_item_id = $1";
+            FROM watch_events WHERE id = $2 AND media_item_id = $1";
         let find = sqlx::query_as(find).bind(entry).bind(event);
         Ok(find.fetch_optional(&mut *self.0).await?)
     }

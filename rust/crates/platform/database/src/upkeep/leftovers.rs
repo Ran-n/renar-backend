@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.672363
-+ Revised: 	2026/12/27 18:04:53.168054
++ Revised: 	2026/12/28 00:58:52.515132
 */
 
 //! Deleting the titles that an answer showed and nobody kept, and the people of no title.
@@ -120,22 +120,22 @@ impl Work {
 }
 
 impl Database {
-    /// The first stale titles, at most a batch of them.
+    /// The first stale titles after one, at most a batch of them.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn stale_titles(&self, since: DateTime<Utc>) -> Result<Vec<i32>> {
-        let find = sqlx::query_scalar(stale_titles!(" ORDER BY id LIMIT $2"));
+    pub async fn stale_titles(&self, since: DateTime<Utc>, after: i32) -> Result<Vec<i32>> {
+        let find = sqlx::query_scalar(stale_titles!(" AND id > $3 ORDER BY id LIMIT $2"));
         let mut work = self.begin().await?;
-        let find = find.bind(since).bind(BATCH);
+        let find = find.bind(since).bind(BATCH).bind(after);
         Ok(find.fetch_all(&mut *work.0).await?)
     }
 
-    async fn stale_people(&self, since: DateTime<Utc>) -> Result<Vec<i32>> {
-        let find = sqlx::query_scalar(stale_people!(" ORDER BY id LIMIT $2"));
+    async fn stale_people(&self, since: DateTime<Utc>, after: i32) -> Result<Vec<i32>> {
+        let find = sqlx::query_scalar(stale_people!(" AND id > $3 ORDER BY id LIMIT $2"));
         let mut work = self.begin().await?;
-        let find = find.bind(since).bind(BATCH);
+        let find = find.bind(since).bind(BATCH).bind(after);
         Ok(find.fetch_all(&mut *work.0).await?)
     }
 
@@ -147,23 +147,25 @@ impl Database {
     /// When the database fails.
     pub async fn drop_leftovers(&self, since: DateTime<Utc>) -> Result<(usize, usize)> {
         let (mut titles, mut people) = (0, 0);
-        loop {
-            let batch = self.stale_titles(since).await?;
-            if batch.is_empty() {
-                break;
-            }
+        // Each batch goes on after the last: all those before it are kept.
+        let mut after = 0;
+        while let batch = self.stale_titles(since, after).await?
+            && let Some(last) = batch.last()
+        {
+            after = *last;
             let mut work = self.begin().await?;
             titles += work.drop_stale_titles(&batch, since).await?;
             work.commit().await?;
         }
-        loop {
-            let batch = self.stale_people(since).await?;
-            if batch.is_empty() {
-                return Ok((titles, people));
-            }
+        after = 0;
+        while let batch = self.stale_people(since, after).await?
+            && let Some(last) = batch.last()
+        {
+            after = *last;
             let mut work = self.begin().await?;
             people += work.drop_stale_people(&batch, since).await?;
             work.commit().await?;
         }
+        Ok((titles, people))
     }
 }

@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:51.047761
-+ Revised: 	2026/12/27 18:04:54.344082
++ Revised: 	2026/12/28 00:59:12.998186
 */
 
 //! What the periodic tasks and the commands ask of the database.
+
+mod forgotten;
 
 use chrono::{TimeDelta, Utc};
 use renar_platform_database::upkeep::{Aired, INTERVALS, TASKS, TaskSpec};
@@ -61,8 +63,9 @@ async fn a_title_somebody_took_meanwhile_stays() {
     let (schema, database) = made().await;
     schema.run(TITLES).await;
     let since = Utc::now() - TimeDelta::days(30);
-    let batch = database.stale_titles(since).await.expect("a batch");
+    let batch = database.stale_titles(since, 0).await.expect("a batch");
     assert_eq!(batch, [5, 8, 10, 13]);
+    assert_eq!(database.stale_titles(since, 8).await, Ok(vec![10, 13]));
     let taken = "INSERT INTO list_items (list_id, title_id, position, created_at)
         VALUES (1, 5, 2, now());
         UPDATE titles SET last_seen_at = now() WHERE id = 8;";
@@ -99,6 +102,10 @@ async fn two_scans_at_once_tell_of_an_episode_once() {
     assert_eq!(one + other, 1);
     let count = "SELECT count(*)::text FROM notifications";
     assert_eq!(schema.lines(count).await, ["1"]);
+    // Whoever deletes it knows of the episode all the same.
+    schema.run("DELETE FROM notifications").await;
+    assert_eq!(tell().await, 0);
+    assert_eq!(schema.lines(count).await, ["0"]);
     done((schema, database)).await;
 }
 

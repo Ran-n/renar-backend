@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.118030
-+ Revised: 	2026/12/27 18:04:52.737200
++ Revised: 	2026/12/28 00:57:51.954355
 */
 
 //! What a change of a series makes of the entries of everyone who has it, a thousand at a time: one
@@ -79,16 +79,16 @@ impl Work {
         Ok((known > 0).then_some(shown))
     }
 
-    /// Looks again at the status of those who are watching a series or have finished it, after the
-    /// catalogue said that it ended or goes on. The first thousand; the rest are noted down, for
-    /// [`Database::settle_more`].
+    /// Has the status of those who are watching a series or have finished it looked at again, after the
+    /// catalogue said that it ended or goes on. It only notes the title, for [`Database::settle_step`]:
+    /// whoever tells of the series holds it, and an owner who grades it holds their entry and waits for
+    /// the title.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn settle_entries(&mut self, title: &Title) -> Result<()> {
-        let last = self.settle_after(title, 0).await?;
-        self.note_unsettled(title.id, last).await
+    pub async fn settle_entries(&mut self, title: i32) -> Result<()> {
+        self.note_unsettled(title, Some(0)).await
     }
 
     /// Writes down from where on a title's entries are still to be looked at, or that none are.
@@ -118,10 +118,25 @@ impl Work {
         let shown = self.shown_episodes(title.id).await?;
         let changed = Settled::of(rows, title, shown.or(title.total_episodes));
         if !changed.ids.is_empty() {
+            self.hold_owners(&changed.ids).await?;
             let count = self.set_statuses(&changed).await?;
             tracing::info!("{count} entries of title {} have another status", title.id);
         }
         Ok(last)
+    }
+
+    /// Holds entries and then the accounts they are of, each by number: in the order requests do, and all
+    /// that write to many of them.
+    pub(crate) async fn hold_owners(&mut self, entries: &[i32]) -> Result<()> {
+        for hold in [
+            "SELECT FROM media_items WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE",
+            "SELECT FROM users WHERE id IN (SELECT user_id FROM media_items WHERE id = ANY($1))
+                ORDER BY id FOR NO KEY UPDATE",
+        ] {
+            let hold = sqlx::query(hold).bind(entries);
+            hold.execute(&mut *self.0).await?;
+        }
+        Ok(())
     }
 
     /// One that its owner changed since it was looked at stays: it was settled then, by itself.
@@ -139,18 +154,32 @@ impl Work {
 }
 
 impl Database {
-    /// Goes on with the entries that [`Work::settle_entries`] left, one title's next thousand. False
-    /// when there are none, or another server is at them.
+    /// The next title after one of which entries are to be looked at ([`Work::settle_entries`]).
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn settle_more(&self) -> Result<bool> {
+    pub async fn next_unsettled(&self, after: i32) -> Result<Option<i32>> {
         let mut work = self.begin().await?;
-        let next = "SELECT title_id, after_entry FROM unsettled_titles ORDER BY title_id LIMIT 1
+        let next =
+            "SELECT title_id FROM unsettled_titles WHERE title_id > $1 ORDER BY title_id LIMIT 1";
+        let next = sqlx::query_scalar(next).bind(after);
+        Ok(next.fetch_optional(&mut *work.0).await?)
+    }
+
+    /// Looks at the next thousand entries of such a title. Whether there are more; none also when
+    /// another server is at them.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails, or it gave way to a request ([`crate::Failure::gave_way`]).
+    pub async fn settle_step(&self, title: i32) -> Result<bool> {
+        let mut work = self.begin_giving_way().await?;
+        let from = "SELECT after_entry FROM unsettled_titles WHERE title_id = $1
             FOR UPDATE SKIP LOCKED";
-        let next: Option<(i32, i32)> = sqlx::query_as(next).fetch_optional(&mut *work.0).await?;
-        let Some((title, after)) = next else {
+        let from = sqlx::query_scalar(from).bind(title);
+        let from: Option<i32> = from.fetch_optional(&mut *work.0).await?;
+        let Some(after) = from else {
             return Ok(false);
         };
         let last = match work.title(title).await? {
@@ -159,6 +188,6 @@ impl Database {
         };
         work.note_unsettled(title, last).await?;
         work.commit().await?;
-        Ok(true)
+        Ok(last.is_some())
     }
 }

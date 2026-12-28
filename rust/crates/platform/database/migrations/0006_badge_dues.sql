@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.633480
-+ Revised: 	2026/12/27 21:29:40.389507
++ Revised: 	2026/12/28 00:57:41.982930
 */
 
 -- Working out badges from what is new. A tapped watch leaves its owner a line here in its own transaction, so a server that
@@ -10,7 +10,7 @@
 -- Whose badges have to be looked at: for the watches from this event on, or for the whole history.
 CREATE TABLE badge_dues (
     user_id integer NOT NULL,
-    first_event integer,
+    first_event bigint,
     since timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
     CONSTRAINT badge_dues_pkey PRIMARY KEY (user_id),
     CONSTRAINT badge_dues_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
@@ -145,12 +145,15 @@ CREATE FUNCTION trg_episodes_days_update() RETURNS trigger
     LANGUAGE plpgsql
     AS $$
 BEGIN
-    PERFORM _note_episode_days(array_agg(side.title_id), array_agg(side.air_date))
-    FROM old_episodes AS o JOIN new_episodes AS n USING (id)
-    CROSS JOIN LATERAL (VALUES (o.title_id, o.air_date), (n.title_id, n.air_date)) AS side (title_id, air_date)
-    WHERE (o.title_id, o.season, o.episode_number, o.air_date)
-            IS DISTINCT FROM (n.title_id, n.season, n.episode_number, n.air_date)
-        AND side.air_date IS NOT NULL;
+    -- What is in one of the two and not in the other. Not a join of them: its plan is kept, and may be one for a single row.
+    PERFORM _note_episode_days(array_agg(changed.title_id), array_agg(changed.air_date))
+    FROM (
+        SELECT title_id, air_date FROM (
+            SELECT title_id, season, episode_number, air_date, -1 FROM old_episodes
+            UNION ALL SELECT title_id, season, episode_number, air_date, 1 FROM new_episodes
+        ) AS side (title_id, season, number, air_date, sign)
+        WHERE air_date IS NOT NULL GROUP BY title_id, season, number, air_date HAVING sum(sign) <> 0
+    ) AS changed;
     RETURN NULL;
 END;
 $$;

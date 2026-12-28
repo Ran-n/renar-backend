@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 00:01:06.353219
++ Revised: 	2026/12/28 00:56:34.946479
 -->
 
 # Política de privacidad — Renar
@@ -178,6 +178,8 @@ peticiones.
 
 - **Cuenta, biblioteca, contenido social y preferencias:** mientras exista tu cuenta. Al eliminar tu cuenta (en la aplicación, en nuestra página web de eliminación de cuentas o mediante una solicitud a privacy@renar.app) se inicia un período de gracia de 30 días, durante el cual tu cuenta permanece activa y visible para los demás, y volver a iniciar sesión cancela la eliminación. Después, eliminamos tu registro de usuario y todas las entradas de biblioteca, el historial de visionado, las valoraciones, las reseñas, los comentarios (uno con respuestas de otras personas queda como «comentario eliminado» vacío y sin tu nombre, para conservar esas respuestas), las listas, los seguimientos, los bloqueos, las denuncias hechas por ti o sobre ti, las notificaciones, los registros de inicio de sesión y de uso, las imágenes y las preferencias.
 - **Cuentas no confirmadas:** se eliminan a los 14 días si la dirección de correo electrónico nunca se confirma.
+- **Horas de inicio de sesión y recuentos diarios de peticiones:** se eliminan a los 400 días, o con tu cuenta si es antes. El recuento de peticiones a cada parte del servicio se conserva mientras exista tu cuenta.
+- **Códigos de un solo uso** que te enviamos por correo: se eliminan en los dos días siguientes a su caducidad.
 - **Exportaciones de datos** que solicites: se eliminan automáticamente a los 7 días (1 día para las cuentas premium).
 - **Denuncias:** hasta que la persona denunciante las retire, se elimine el contenido denunciado o se elimine cualquiera de las dos cuentas.
 - **Registros de moderación** (decisiones, motivos, textos eliminados, reclamaciones): mientras la medida sea aplicable y durante hasta 6 meses después, para que pueda ser impugnada, o más tiempo si es necesario para una reclamación judicial.

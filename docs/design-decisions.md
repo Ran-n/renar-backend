@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 00:01:06.385883
++ Revised: 	2026/12/28 02:00:23.626015
 -->
 
 # Design decisions
@@ -769,6 +769,8 @@ genres are `genres` rows linked through the `title_genres` association table
 and per-user usage counters (`login_count`, `last_login_at`,
 `request_count`) do not exist as columns — they are derived from
 `login_events` / `request_days` / `endpoint_stats` at read time.
+Since 2026-12-27 the first two are kept for 400 days, so those counts are of that
+time: a year, and what it takes to compare it with the one before.
 
 **Why:** every one of those denormalizations existed once and caused the
 classic anomalies — genre stats needed string-splitting, a comment thread
@@ -878,8 +880,9 @@ user's total atomically, in the same transaction as the write. There is
 no "remember to call the recompute function" step for a future write
 path to omit — the column can't drift from `media_items`/`titles`
 because nothing can change those tables without the trigger running.
-(Since 2026-12-27 more than 1,000 people are not fanned out to in that same
-transaction: see "A change of a popular title is shared out in steps".)
+(Since 2026-12-27 a change of a title is not fanned out to anyone in that same
+transaction, and one mistake can happen and is put right: see "A change of a
+title is shared out in steps".)
 
 `title_id` was missing from that list until migration `c4f1a8d2e6b3`: the
 manual "Link to catalog" and a title merge repoint an entry at another
@@ -895,15 +898,17 @@ Adding a second ranking metric means writing its own trigger, not just a
 Python callable — more upfront cost than the derive-at-read-time default,
 justified here by how often `/stats` and `/stats/ranking` are hit.
 
-### A change of a popular title is shared out in steps (decided 2026-12-27)
+### A change of a title is shared out in steps (decided 2026-12-27)
 
 A catalogue that corrects the length of an episode changes the minutes of everyone who watched it, and a show that ends
 finishes the entries of everyone who saw it all. With 200,000 people that was one transaction of 14 to 100 seconds, which held
 all of their accounts: nobody of them could mark anything meanwhile.
 
-- **Up to 1,000 people have it at once**, in the transaction of the change, as before. That is every title of today.
-- **For more, what each is owed is written down** (`owed_watch_minutes`) in the transaction of the change, and
-  `keep_shared_out` adds it to the accounts, 250 at a time. The total and what is owed are always right together, so
+- **Nobody has it in the transaction of the change, however few they are.** Whoever refreshes a title holds the title, and
+  whoever grades it holds their entry and account and waits for the title: when the first also wanted the accounts, the two
+  blocked each other and the database ended one of them, often the person's.
+- **What each is owed is written down** (`owed_watch_minutes`) in the transaction of the change, and
+  `keep_shared_out` adds it to the accounts within some 5 seconds, 250 at a time. The total and what is owed are always right together, so
   nothing is lost when the server stops, and nothing is counted twice: a line is deleted in the transaction that adds it.
   Until then a total is some seconds old. The profile and the ranking show it so; `/stats` counts from the library and is
   right at once.
@@ -912,8 +917,50 @@ all of their accounts: nobody of them could mark anything meanwhile.
 - **The entries of a show that ends** are looked at a thousand at a time too, by number; `unsettled_titles` says up to which.
   Each is written only if it is still as it was read, so what someone chooses meanwhile stands.
 - **The notices of a new episode** go out in transactions of a thousand entries, and a second scan finds what the first told.
+  `told_episodes` remembers it for 30 days: the notice itself doesn't, because its owner may delete it, and was then told
+  again at each check.
+- **A mark made at the very moment a length changes** counts with the old length, and the change doesn't see the mark. Neither
+  can hold the title for the other: a mark that shared the title and then graded it would block another that did the same.
+  So the change notes the title and the oldest transaction under way (`new_lengths`), and once all of those are done the
+  accounts whose entry was written since are counted anew from their library (`find_racers`, `recount_next`). An entry that was
+  deleted or moved to another title at that moment isn't found so, and waits for the count of every total below.
+- **Every total is counted anew once a day at most**, ten accounts every 5 seconds, less what is still owed. One that was wrong
+  is corrected and a warning in the log names the account by number. It should never happen; until 2026-12-27 nothing would
+  have told. With very many accounts a round takes longer than a day.
+- **Each part of these chores fails by itself**: a title that can't be settled is logged and keeps no other waiting.
 - **Measured** with a title of 200,000 people: a new length of the show took 101 s and takes 2.5 s, of a season's episodes 44 s and
   1.9 s, the number of episodes 14 s and 1 s. What remains is writing down who is owed.
+
+### Bulk work gives way to requests (decided 2026-12-27)
+
+Joining two titles, deleting an account, telling of an episode, settling a show and handing out minutes hold hundreds or
+thousands of rows, some in another order than a request can. PostgreSQL ends one of two transactions that block each other after a second,
+and it was as likely the person's. Now bulk work waits 400 ms for a lock at most (`Database::begin_giving_way`), so it is always
+the one that stops, before the database looks. It is tried again up to four times (`renar_api_shared::patiently`), and what is left
+is done by the next turn of its task.
+
+- **Joining a title that many have** goes 250 entries at a time (`Database::join_step`). Between steps an owner has
+  the entry on one of the two titles, both of which are whole. A page that finds two such titles answers at once, and they
+  are joined after the answer; so are two that few have when somebody is at one of them.
+- **Deleting many rows writes each total once** (`0011_statements_not_rows`): one update of the account, one of each title. Row
+  by row, deleting an account with 200,000 watched episodes wrote its total 200,000 times.
+- **Measured** (`tests/it/large.rs`, on a busy computer): a title with 50,000 people of ten graded episodes each goes over in 200
+  steps, of half a second when it is new to them and an eighth when they have both titles. An account with 20,000 entries and
+  200,000 graded episodes is deleted in 13 s.
+- The order everybody else follows is in [rust-server.md](rust-server.md#the-order-of-locks).
+
+### Followers are counted in a row of their own (decided 2026-12-27)
+
+A profile and every list of people showed two counts that read each follower to leave out the suspended. `follow_counts` has both
+numbers, kept by triggers on `follows` and on `users.banned`. A follow depends on whether either is suspended, and a suspension on who
+follows whom, so those who change follows share a lock and a suspension takes it alone; suspensions are rare. An account that was never followed and
+follows nobody has no row.
+
+### What the panel counts of large tables is estimated (decided 2026-12-27)
+
+`endpoint_totals` has the calls and callers of each route, kept by triggers, so the page about use never adds up
+`endpoint_stats`. Accounts, entries, watches, comments and sign-ins are counted from a part of the table once it has more than about 50,000
+rows (`TABLESAMPLE SYSTEM`), and the page says "about". Below that the counts are exact, as before.
 
 ### `site_settings`: a singleton row for runtime-tunable settings
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.126383
-+ Revised: 	2026/12/27 18:04:52.893042
++ Revised: 	2026/12/28 00:58:15.643454
 */
 
 //! What the badges are worked out from, and the awards themselves.
@@ -136,7 +136,7 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn tapped_since(&mut self, user: i32, event: i32) -> Result<Vec<Tapped>> {
+    pub async fn tapped_since(&mut self, user: i32, event: i64) -> Result<Vec<Tapped>> {
         let list = sqlx::query_as(tapped!("watch_events.id >= $2"));
         Ok(list.bind(user).bind(event).fetch_all(&mut *self.0).await?)
     }

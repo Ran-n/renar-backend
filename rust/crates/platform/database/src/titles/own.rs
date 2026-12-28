@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 01:26:02.374418
-+ Revised: 	2026/12/27 18:04:53.086232
++ Revised: 	2026/12/28 02:13:35.201392
 */
 
 //! What one account has on a title that others may use too.
@@ -53,9 +53,10 @@ const MOVED: [&str; 5] = [
 /// The totals that the moved grades left at nobody's: they would keep the title from the clean-up of
 /// the leftovers. One that somebody writes to at this moment stays, and isn't waited for: they may
 /// be waiting for what this holds.
-const NOBODYS: &str = "DELETE FROM episode_rating_aggregates WHERE id IN (
-    SELECT id FROM episode_rating_aggregates WHERE title_id = $1 AND rating_count = 0
-    FOR UPDATE SKIP LOCKED)";
+const NOBODYS: &str = "DELETE FROM episode_rating_aggregates
+    WHERE (title_id, season, episode) IN (
+        SELECT title_id, season, episode FROM episode_rating_aggregates
+        WHERE title_id = $1 AND rating_count = 0 FOR UPDATE SKIP LOCKED)";
 
 impl Work {
     /// Whether anyone but this account has an entry, a review, a list with it or a comment on a

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.095581
-+ Revised: 	2026/12/25 18:44:02.095581
++ Revised: 	2026/12/28 00:56:50.018138
 */
 
 //! `/admin/usage`: how the whole site is used, and who calls a route.
@@ -9,7 +9,7 @@
 use askama::Template;
 use chrono::Utc;
 use renar_api_shared::{Route, Text};
-use renar_platform_database::panel::{Caller, SiteUsage};
+use renar_platform_database::panel::{Caller, RouteUsage, SiteUsage};
 
 use crate::charts::{Breakdown, Counted, Daily, Endpoints, since};
 use crate::html::{Back, Frame, show_ok};
@@ -19,6 +19,8 @@ use crate::stop::Shown;
 
 /// How many routes the page shows.
 const SHOWN: i64 = 25;
+/// How many callers of a route.
+const CALLERS_SHOWN: i64 = 200;
 
 #[derive(Template)]
 #[template(path = "site/usage.html")]
@@ -37,7 +39,21 @@ struct CallersPage<'a> {
     frame: Frame<'a>,
     back: Back<'a>,
     callers: Breakdown,
-    distinct: usize,
+    route: RouteUsage,
+    is_cut: bool,
+}
+
+/// A count as it is shown. One that was made from a part of the rows says so.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "templates pass references"
+)]
+pub fn about(count: &i64, is_estimate: &bool) -> String {
+    if *is_estimate {
+        format!("about {count}")
+    } else {
+        count.to_string()
+    }
 }
 
 pub fn routes() -> [Route; 2] {
@@ -100,13 +116,13 @@ async fn endpoint(visit: Visit, _admin: Admin) -> Shown {
     query.finish()?;
     let root = visit.root();
     let mut work = visit.app.database.begin().await?;
-    let callers = work.callers((&method, &path)).await?;
+    let usage = work.route_usage((&method, &path)).await?;
+    let callers = work.callers((&method, &path), CALLERS_SHOWN).await?;
     let callers: Vec<Counted> = callers
         .into_iter()
         .map(|caller| counted(root, caller))
         .collect();
     let title = format!("{method} {path}");
-    let distinct = callers.len();
     let mut callers = Breakdown::new(("Callers", "requests"), callers);
     callers.empty = "No requests recorded";
     callers.is_capped = false;
@@ -118,13 +134,20 @@ async fn endpoint(visit: Visit, _admin: Admin) -> Shown {
         },
         back: Back::to(&title, format!("{root}/usage"), "Usage"),
         callers,
-        distinct,
+        is_cut: usage.callers > CALLERS_SHOWN,
+        route: usage,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_made_from_a_part_says_so() {
+        assert_eq!(about(&7, &false), "7");
+        assert_eq!(about(&7000, &true), "about 7000");
+    }
 
     #[test]
     fn the_summary_says_when_routes_are_left_out() {
@@ -135,6 +158,7 @@ mod tests {
             users: 0,
             active_today: 0,
             active_week: 0,
+            is_estimate: false,
         };
         let whole = "90 requests across 25 endpoints";
         assert_eq!(summary(&totals, 25), whole);

@@ -1,3 +1,3 @@
 {% extends "subpage.html" %}
 {% import "parts/charts.html" as charts %}
-{% block body %}<div class="detail-head"><div class="detail-id"><div class="detail-name">{{ frame.title }}</div><div class="detail-meta">{{ callers.total }} requests &middot; {{ distinct }} distinct callers</div></div></div>{% call charts::rows(callers) %}{% endcall %}{% endblock %}
+{% block body %}<div class="detail-head"><div class="detail-id"><div class="detail-name">{{ frame.title }}</div><div class="detail-meta">{{ route.count }} requests &middot; {{ route.callers }} distinct callers{% if is_cut %}, the {{ callers.rows.len() }} who called most shown{% endif %}</div></div></div>{% call charts::rows(callers) %}{% endcall %}{% endblock %}

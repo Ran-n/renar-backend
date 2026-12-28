@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.685878
-+ Revised: 	2026/12/25 17:50:58.131008
++ Revised: 	2026/12/28 00:56:47.721673
 */
 
 //! Watching something again: noting it, listing the times, grading one and taking one away.
@@ -127,7 +127,7 @@ pub async fn undo(mut call: Call) -> Answer {
 /// One time something was watched.
 #[derive(Serialize)]
 struct Time {
-    id: i32,
+    id: i64,
     #[serde(serialize_with = "moment")]
     watched_at: DateTime<Utc>,
     rating: Option<i32>,

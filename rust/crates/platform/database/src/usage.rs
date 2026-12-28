@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.824290
-+ Revised: 	2026/12/27 18:04:53.286405
++ Revised: 	2026/12/28 00:59:01.366886
 */
 
 //! How often each route is called, and by whom.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::PgConnection;
@@ -71,40 +71,53 @@ fn columns(calls: &BTreeMap<Calls, Usage>) -> Columns {
     columns
 }
 
-/// What each account called. Sorted, as all of these are, so two servers writing at once take the
-/// locks in the same order.
+/// Holds the accounts that called, by number, so that none goes away meanwhile. Whoever deletes one
+/// holds it first too.
+const HOLD: &str = "SELECT id FROM users WHERE id = ANY($1) ORDER BY id FOR KEY SHARE";
+/// Then the totals of the routes: writing the counts adds to them (`0013_what_was_done`).
+const HOLD_TOTALS: &str = "SELECT FROM endpoint_totals
+    WHERE (method, path) IN (SELECT * FROM unnest($1::text[], $2::text[]))
+    ORDER BY method, path FOR NO KEY UPDATE";
+/// What each account called, and with no account what nobody did: they weren't signed in, or their
+/// account was deleted meanwhile. Sorted, as all of these are, so two servers writing at once take
+/// the locks in the same order.
 const ADD_CALLS: &str = "INSERT INTO endpoint_stats (method, path, user_id, count, last_at)
-    SELECT method, path, users.id, sum(calls.count), max(calls.last_at)
+    SELECT method, path, user_id, sum(calls.count), max(calls.last_at)
     FROM unnest($1::text[], $2::text[], $3::int[], $4::int[], $5::timestamptz[])
         AS calls (method, path, user_id, count, last_at)
-    JOIN users ON users.id = calls.user_id
-    GROUP BY method, path, users.id ORDER BY method, path, users.id
-    ON CONFLICT ON CONSTRAINT uq_endpoint_stat DO UPDATE SET
-        count = endpoint_stats.count + excluded.count,
-        last_at = greatest(endpoint_stats.last_at, excluded.last_at)";
-/// The calls of no one: nobody was signed in, or their account was deleted meanwhile. Every server
-/// adds to the same few rows, so they come last and are held only until the commit.
-const ADD_NOBODYS: &str = "INSERT INTO endpoint_stats (method, path, user_id, count, last_at)
-    SELECT method, path, NULL, sum(calls.count), max(calls.last_at)
-    FROM unnest($1::text[], $2::text[], $3::int[], $4::int[], $5::timestamptz[])
-        AS calls (method, path, user_id, count, last_at)
-    WHERE NOT EXISTS (SELECT FROM users WHERE users.id = calls.user_id)
-    GROUP BY method, path ORDER BY method, path
+    GROUP BY method, path, user_id ORDER BY method, path, user_id
     ON CONFLICT ON CONSTRAINT uq_endpoint_stat DO UPDATE SET
         count = endpoint_stats.count + excluded.count,
         last_at = greatest(endpoint_stats.last_at, excluded.last_at)";
 const ADD_DAYS: &str = "INSERT INTO request_days (user_id, day, count)
-    SELECT users.id, day, sum(calls.count)
+    SELECT user_id, day, sum(calls.count)
     FROM unnest($1::int[], $2::date[], $3::int[]) AS calls (user_id, day, count)
-    JOIN users ON users.id = calls.user_id
-    GROUP BY users.id, day ORDER BY users.id, day
+    WHERE user_id IS NOT NULL GROUP BY user_id, day ORDER BY user_id, day
     ON CONFLICT ON CONSTRAINT uq_request_day DO UPDATE SET
         count = request_days.count + excluded.count";
 
 impl Columns {
-    async fn add_calls(&self, work: &mut PgConnection, statement: &'static str) -> Result<()> {
-        let add = sqlx::query(statement).bind(&self.methods).bind(&self.paths);
+    /// Leaves out the accounts that aren't among these.
+    fn only(&mut self, there: &HashSet<i32>) {
+        for user in &mut self.users {
+            *user = user.filter(|user| there.contains(user));
+        }
+    }
+
+    async fn add_calls(&self, work: &mut PgConnection) -> Result<()> {
+        let hold = sqlx::query(HOLD_TOTALS)
+            .bind(&self.methods)
+            .bind(&self.paths);
+        hold.execute(&mut *work).await?;
+        let add = sqlx::query(ADD_CALLS).bind(&self.methods).bind(&self.paths);
         let add = add.bind(&self.users).bind(&self.counts).bind(&self.last);
+        add.execute(work).await?;
+        Ok(())
+    }
+
+    async fn add_days(&self, work: &mut PgConnection) -> Result<()> {
+        let add = sqlx::query(ADD_DAYS).bind(&self.users);
+        let add = add.bind(&self.days).bind(&self.counts);
         add.execute(work).await?;
         Ok(())
     }
@@ -117,13 +130,15 @@ impl Database {
     ///
     /// When the database fails.
     pub async fn add_usage(&self, calls: &BTreeMap<Calls, Usage>) -> Result<()> {
-        let rows = columns(calls);
+        let mut rows = columns(calls);
         let mut work = self.begin_chore().await?;
-        rows.add_calls(&mut work, ADD_CALLS).await?;
-        let add = sqlx::query(ADD_DAYS).bind(&rows.users);
-        let add = add.bind(&rows.days).bind(&rows.counts);
-        add.execute(&mut *work).await?;
-        rows.add_calls(&mut work, ADD_NOBODYS).await?;
+        let there = sqlx::query_scalar(HOLD).bind(&rows.users);
+        let there: Vec<i32> = there.fetch_all(&mut *work).await?;
+        rows.only(&there.into_iter().collect());
+        rows.add_days(&mut work).await?;
+        // Every server adds to the same few totals, so they come last and are held only until the
+        // commit.
+        rows.add_calls(&mut work).await?;
         Ok(work.commit().await?)
     }
 }

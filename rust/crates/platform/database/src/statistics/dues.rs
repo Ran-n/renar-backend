@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:45:59.522225
-+ Revised: 	2026/12/27 21:29:41.272126
++ Revised: 	2026/12/28 00:58:18.671962
 */
 
 //! Whose badges have to be looked at, and what was looked at last.
@@ -18,7 +18,7 @@ use crate::{Database, Result, Work};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Due {
     /// The watches from this event on.
-    Since(i32),
+    Since(i64),
     /// Something was taken away or changed: all of it has to be looked at.
     Everything,
 }
@@ -57,7 +57,7 @@ impl Work {
     pub async fn badge_due(&mut self, user: i32) -> Result<Option<Due>> {
         let find = "SELECT first_event FROM badge_dues WHERE user_id = $1 FOR UPDATE SKIP LOCKED";
         let find = sqlx::query_scalar(find).bind(user);
-        let found: Option<Option<i32>> = find.fetch_optional(&mut *self.0).await?;
+        let found: Option<Option<i64>> = find.fetch_optional(&mut *self.0).await?;
         Ok(found.map(|event| event.map_or(Due::Everything, Due::Since)))
     }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.218594
-+ Revised: 	2026/12/27 23:59:22.976966
++ Revised: 	2026/12/28 00:57:46.089113
 */
 
 //! Writing what an owner changed about an entry.

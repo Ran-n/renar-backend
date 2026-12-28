@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.181741
-+ Revised: 	2026/12/25 19:06:52.948041
++ Revised: 	2026/12/28 00:56:53.312669
 */
 
 //! `GET /admin/users`: every account, a page of them at a time.
@@ -54,6 +54,15 @@ pub async fn read(visit: Visit, _admin: Admin) -> Shown {
     // capitals together.
     users.sort_by_cached_key(|user| user.username.to_lowercase());
     let now = Utc::now();
+    // The number of accounts may be only about right: a full page has another after it.
+    let is_full = i64::try_from(users.len()).is_ok_and(|count| count == PAGE);
+    let least = page.saturating_add(i64::from(is_full && totals.is_estimate));
+    let pages = ((totals.users + PAGE - 1) / PAGE).max(1);
+    let pages = if totals.is_estimate {
+        pages.max(least)
+    } else {
+        pages
+    };
     let row = |user| Row {
         badges: Badges::of_listed(&user, now),
         user,
@@ -65,7 +74,7 @@ pub async fn read(visit: Visit, _admin: Admin) -> Shown {
             icon: "&#x1F465;",
         },
         rows: users.into_iter().map(row).collect(),
-        pages: ((totals.users + PAGE - 1) / PAGE).max(1),
+        pages,
         totals,
         page,
     })

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.759075
-+ Revised: 	2026/12/27 18:04:53.246377
++ Revised: 	2026/12/28 00:58:57.227667
 */
 
 //! The titles that the periodic tasks go through, and telling who follows a series of a new
@@ -130,8 +130,8 @@ impl Work {
     }
 
     /// Adds a notification of an episode for those who follow its series, unless they watched it or
-    /// were told before. Whoever had finished the series goes on with it: once, so that finishing
-    /// it again afterwards isn't overruled.
+    /// were told before, also when they deleted what told them. Whoever had finished the series goes
+    /// on with it: once, so that finishing it again afterwards isn't overruled.
     ///
     /// It looks at the thousand entries after `after` and gives where to go on. Commit each time: a
     /// series that very many people follow would hold them all at once and run into the time limit,
@@ -172,9 +172,8 @@ impl Work {
             WHERE title_id = $1 AND id > $4 AND id <= $5 AND status <> 'dropped'
                 AND NOT EXISTS (SELECT FROM episode_watches
                     WHERE media_item_id = media_items.id AND season = $2 AND episode = $3)
-                AND NOT EXISTS (SELECT FROM notifications
-                    WHERE media_item_id = media_items.id AND kind = 'new_episode'
-                        AND season = $2 AND episode = $3)
+                AND NOT EXISTS (SELECT FROM told_episodes
+                    WHERE media_item_id = media_items.id AND season = $2 AND episode = $3)
             ORDER BY id FOR NO KEY UPDATE";
         let waiting = sqlx::query_scalar(waiting).bind(title);
         let waiting = waiting.bind(aired.season).bind(aired.number);
@@ -183,9 +182,17 @@ impl Work {
     }
 
     async fn tell_of(&mut self, entries: &[i32], aired: &Aired) -> Result<Vec<i32>> {
+        // Another check may have told some of them while this one waited for their entries.
+        let note = "INSERT INTO told_episodes (media_item_id, season, episode)
+            SELECT entry, $2, $3 FROM unnest($1::int[]) AS given (entry) ORDER BY entry
+            ON CONFLICT DO NOTHING RETURNING media_item_id";
+        let note = sqlx::query_scalar(note).bind(entries);
+        let note = note.bind(aired.season).bind(aired.number);
+        let entries: Vec<i32> = note.fetch_all(&mut *self.0).await?;
+        self.hold_owners(&entries).await?;
         let resume = "UPDATE media_items SET status = 'watching', updated_at = $2
             WHERE id = ANY($1) AND status = 'completed'";
-        let resume = sqlx::query(resume).bind(entries).bind(Utc::now());
+        let resume = sqlx::query(resume).bind(&entries).bind(Utc::now());
         resume.execute(&mut *self.0).await?;
         let add = "INSERT INTO notifications (user_id, media_item_id, kind, title, body, season,
                 episode, read, created_at)
@@ -193,7 +200,7 @@ impl Work {
             FROM media_items WHERE id = ANY($1) ORDER BY id
             ON CONFLICT ON CONSTRAINT uq_notification_event DO NOTHING RETURNING user_id";
         let add = sqlx::query_scalar(add)
-            .bind(entries)
+            .bind(&entries)
             .bind(&aired.title)
             .bind(&aired.body)
             .bind(aired.season)

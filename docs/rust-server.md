@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/27 23:59:14.906796
++ Revised: 	2026/12/28 00:56:40.074372
 -->
 
 # The Rust server
@@ -381,6 +381,11 @@ On purpose, and only where no client can depend on it:
 - A name with a letter that counts as `@` (`＠`, `﹫`) is refused like one with `@`.
 - An import stops when its account is banned, and says so. The Python server's goes on to its end.
 - The log names whoever acts in the panel by the number of their account.
+- The number of a time something was watched (`event_id`) may be larger than four bytes hold. One that is larger and that nobody has
+  answers 404, not 422.
+- What a catalogue changes of a title, its length or that the show ended, reaches the watch time and the status of those who have it
+  some 5 seconds later, not at once.
+- The sign-ins and the daily requests that the panel and `user-list` count are those of the last 400 days.
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
 - **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
   app then shows no calendar.
@@ -433,7 +438,8 @@ A piece two areas need goes in a shared crate. These are there:
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, once it is committed: it wakes what listens and returns at once. The badges are worked out after the answer, and the live event `badge_earned` tells the app |
-| Something a change of a title means for everyone who has it | A thousand at once, the rest by `keep_shared_out`: `Work::settle_entries` and `Work::announce` do it in steps, the triggers of `0004_shared_out_changes.sql` for the minutes |
+| Something a change of a title means for everyone who has it | Never in the transaction that changes the title: note it, and have `keep_shared_out` do it in steps, as `Work::settle_entries` and the triggers of `0004_shared_out_changes.sql` do |
+| Work that holds very many rows | `Database::begin_giving_way` within `patiently`, which tries again: see [the order of locks](#the-order-of-locks) |
 | Work for after the answer | `App::later` |
 | Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
@@ -443,6 +449,25 @@ A piece two areas need goes in a shared crate. These are there:
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
+
+### The order of locks
+
+Two transactions that take the same rows in opposite order block each other, and the database ends one of them. So
+everything takes them in this order, and several of a kind by number (`ORDER BY id`, in a statement of its own before an `UPDATE` of many):
+
+1. the entry (`media_items`, `Work::lock_entry`)
+2. the account (`users`)
+3. the title (`titles`)
+4. counts that many share: `title_trackers`, `episode_rating_aggregates`, `follow_counts`, `badge_dues`, and last `endpoint_totals`
+
+- **Triggers count too.** Writing a watch or an entry's status writes the account, a grade writes the title, a call writes the
+  totals of its route.
+- **Whoever holds a title takes no entry and no account of others.** A refresh writes down what they are owed or that they have to
+  be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
+- **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
+- **What can't follow the order gives way**: `merge_titles` holds two titles and then their last 250 entries, and
+  deleting an account holds the account first. They use `Database::begin_giving_way`, which stops with
+  `Failure::gave_way` before the database would end a request.
 
 ### To change the schema
 
@@ -456,6 +481,10 @@ ASCII, in the same transaction. It also refuses a database with two accounts who
 and says their numbers: rename one of them with the version you had (`renar user-edit`), then update again.
 
 The Python server doesn't start on a database with any of these changes: alembic doesn't know their names.
+
+`0010_large_numbers` writes `episode_watches`, `watch_events` and `status_changes` anew with numbers of eight bytes, which takes as long as
+copying them and as much disk, once (all the changes took 14 s with two million rows of each of the first two). The last change has PostgreSQL look at the tables that the others filled (`ANALYZE`): one
+that fills a table adds it to that list, or to one of its own.
 
 An index on a table of millions of rows takes seconds to build, and the server is stopped meanwhile (18 s for the first
 six changes with a million accounts and 1.5 million entries, and up to a minute and a half more on a busy computer for
@@ -560,6 +589,10 @@ What others call or need to know:
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
   (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`.
 - **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `renar_api_transfers::purge_expired_exports`, once a day.
+- **What is kept for a time:** `email_confirmation_cleanup` forgets mailed codes a day after they expired, `account_purge` sign-ins
+  and daily request counts after 400 days, the check for new episodes what it told 30 days ago. Notifications are kept.
+- **Lists of what waits** are kept by triggers, so a task never looks for its work in every entry: `unguessed_books` (books whose
+  edition nobody looked for), `unsettled_titles`, `owed_watch_minutes`, `new_lengths`, `accounts_to_recount`.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
 - **A new command** needs an entry in the `COMMANDS` of a file in `app/upkeep/src/commands/`; a new file of them, one in
   `AREAS` (`commands.rs`). A test compares the names with those of `pyproject.toml`. What changes something calls

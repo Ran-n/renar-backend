@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.985118
-+ Revised: 	2026/12/27 21:29:39.519016
++ Revised: 	2026/12/28 00:57:32.181675
 */
 
 //! New episodes of the series people follow, and the episodes of before.
 
 use chrono::{TimeDelta, Utc};
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, patiently};
 use renar_api_titles::{sync_announced_seasons, sync_seasons};
 use renar_model_titles::fields::{count, day, object, text};
 use renar_outside_tmdb::Payload;
@@ -19,6 +19,8 @@ use crate::run::Done;
 
 /// An episode older than this isn't news.
 const RECENT: TimeDelta = TimeDelta::days(7);
+/// How long it is remembered who was told of an episode: well past the last check that would tell.
+const TOLD_KEPT: TimeDelta = TimeDelta::days(30);
 
 /// The last episode of a series, if it was shown lately.
 fn recent(title: &Title, told: &Payload) -> Option<Aired> {
@@ -66,9 +68,13 @@ async fn check(app: &App, series: Tracked) -> Result<usize, ApiError> {
 async fn announce(app: &App, title: i32, aired: &Aired) -> Result<usize, Failure> {
     let (mut told, mut after) = (0, Some(0));
     while let Some(from) = after {
-        let mut work = app.database.begin().await?;
-        let Announced { users, next } = work.announce((title, from), aired).await?;
-        work.commit().await?;
+        let step = || async move {
+            let mut work = app.database.begin_giving_way().await?;
+            let told = work.announce((title, from), aired).await?;
+            work.commit().await?;
+            Ok::<_, Failure>(told)
+        };
+        let Announced { users, next } = patiently(step).await?;
         for user in &users {
             app.events.publish(*user, "notification_changed");
         }
@@ -86,6 +92,7 @@ pub async fn check_episodes(app: App) -> Done {
         let done = check(&app, one).await;
         created += passed(&app, ("new-episode check", one.id), done).unwrap_or(0);
     }
+    app.database.forget_told(Utc::now() - TOLD_KEPT).await?;
     Ok(format!("{created} new notifications"))
 }
 

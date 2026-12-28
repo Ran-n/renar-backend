@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.410712
-+ Revised: 	2026/12/27 23:59:18.618284
++ Revised: 	2026/12/28 02:13:32.197112
 */
 
 //! Writing down what the film catalogue says of a title, and who is in it.
@@ -28,24 +28,31 @@ fn directors(credits: &Payload) -> Vec<Credited> {
     credited(crew.filter(is_director), usize::MAX)
 }
 
+/// Sees everybody at once before their roles are written: role by role, two titles with the same people
+/// in different ones could block each other.
 async fn store_people(
     work: &mut Work,
     title: &Title,
     (details, credits): (&Payload, Option<&Payload>),
 ) -> Result<(), Failure> {
-    if let Some(credits) = credits {
-        let cast = credited(objects(credits.get("cast")), MOST_CAST);
-        work.set_people((title.id, Role::Cast), &cast).await?;
-        if title.kind == Kind::Film {
-            let directors = directors(credits);
-            work.set_people((title.id, Role::Director), &directors)
-                .await?;
+    let cast = credits.map(|credits| credited(objects(credits.get("cast")), MOST_CAST));
+    let makers = match title.kind {
+        Kind::Film => credits.map(|credits| (Role::Director, directors(credits))),
+        Kind::Series => {
+            let creators = credited(objects(details.get("created_by")), usize::MAX);
+            Some((Role::Creator, creators))
         }
-    }
-    if title.kind == Kind::Series {
-        let creators = credited(objects(details.get("created_by")), usize::MAX);
-        work.set_people((title.id, Role::Creator), &creators)
-            .await?;
+        Kind::Book => None,
+    };
+    let cast = cast.map(|cast| (Role::Cast, cast));
+    let roles: Vec<(Role, Vec<Credited>)> = cast.into_iter().chain(makers).collect();
+    let everyone = roles.iter().flat_map(|(_, people)| people.iter().cloned());
+    let mut everyone: Vec<Credited> = everyone.collect();
+    everyone.sort_by_key(|one| one.tmdb_id);
+    everyone.dedup_by_key(|one| one.tmdb_id);
+    work.see_people(&everyone).await?;
+    for (role, people) in &roles {
+        work.set_people((title.id, *role), people).await?;
     }
     Ok(())
 }

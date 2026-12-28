@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.844625
-+ Revised: 	2026/12/25 20:16:44.275128
++ Revised: 	2026/12/28 00:57:26.623398
 */
 
 //! Deleting the accounts whose time is over, and what is kept of deleted ones for a while.
 
 use chrono::{DateTime, TimeDelta, Utc};
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, patiently};
 use renar_api_transfers::delete_export;
 use renar_platform_database::Failure;
 use renar_platform_database::upkeep::Leaving;
@@ -17,16 +17,21 @@ use crate::run::{Done, Failed};
 
 /// Half a year, as the privacy policy says.
 const DECISIONS_KEPT: TimeDelta = TimeDelta::days(183);
+/// Sign-ins and daily counts of requests, as the privacy policy says: a year and what it takes to
+/// compare it with the one before.
+const ACTIVITY_KEPT: TimeDelta = TimeDelta::days(400);
+/// Mailed codes, once they can't be used any more.
+const CODES_KEPT: TimeDelta = TimeDelta::days(1);
 
 fn days_ago(days: i32) -> DateTime<Utc> {
     Utc::now() - TimeDelta::days(days.into())
 }
 
-/// Deletes one account with its pictures and its export, if its time is still over.
-async fn delete(app: App, id: i32, why: Leaving) -> Result<bool, ApiError> {
-    let mut work = app.database.begin().await?;
+/// Deletes one account, if its time is still over. Gives the pictures that were only its.
+async fn remove(app: &App, id: i32, why: Leaving) -> Result<Option<Vec<i32>>, ApiError> {
+    let mut work = app.database.begin_giving_way().await?;
     if !work.hold_leaving(id, why).await? {
-        return Ok(false);
+        return Ok(None);
     }
     if work.is_last_admin(id).await? {
         let reason = "nobody else is an admin of the panel".to_owned();
@@ -34,6 +39,14 @@ async fn delete(app: App, id: i32, why: Leaving) -> Result<bool, ApiError> {
     }
     let pictures = work.remove_account(id).await?;
     work.commit().await?;
+    Ok(Some(pictures))
+}
+
+/// The same with its pictures and its export. Whether it went.
+async fn delete(app: App, id: i32, why: Leaving) -> Result<bool, ApiError> {
+    let Some(pictures) = patiently(|| remove(&app, id, why)).await? else {
+        return Ok(false);
+    };
     app.drop_pictures(pictures).await;
     delete_export(&app, id).await;
     tracing::info!("deleted account id={id}");
@@ -62,11 +75,16 @@ async fn delete_all(app: &App, why: Leaving) -> Result<usize, Failed> {
 }
 
 /// Deletes the accounts that never confirmed their address, so nobody holds a name for ever with
-/// one that isn't theirs.
+/// one that isn't theirs. And forgets the codes that nobody can use any more.
 pub async fn drop_unconfirmed(app: App) -> Done {
     let before = days_ago(app.site().unconfirmed_account_cleanup_days);
-    let deleted = delete_all(&app, Leaving::NeverConfirmed(before)).await?;
-    Ok(format!("{deleted} accounts removed"))
+    let deleted = delete_all(&app, Leaving::NeverConfirmed(before)).await;
+    // One that can't be deleted keeps no codes.
+    let codes = app.database.forget_codes(Utc::now() - CODES_KEPT).await?;
+    Ok(format!(
+        "{} accounts removed, {codes} codes forgotten",
+        deleted?
+    ))
 }
 
 /// The number, or a note in the log of what failed.
@@ -81,7 +99,8 @@ fn counted<T>(app: &App, what: &str, done: Result<T, Failed>) -> Option<T> {
 }
 
 /// Deletes the accounts whose owners asked for it long enough ago, the names of deleted ones that
-/// may be taken again, and old decisions. One of the three that fails holds no other up.
+/// may be taken again, old decisions, and old sign-ins and counts of requests. One of them that fails
+/// holds no other up.
 pub async fn purge(app: App) -> Done {
     let site = app.site();
     let asked = Leaving::Asked(days_ago(site.deletion_grace_days));
@@ -93,11 +112,16 @@ pub async fn purge(app: App) -> Done {
     let decisions = app.database.forget_decisions(Utc::now() - DECISIONS_KEPT);
     let decisions: Result<u64, Failure> = decisions.await;
     let decisions = counted(&app, "decisions", decisions.map_err(Failed::from));
-    let (Some(accounts), Some(names), Some(decisions)) = (accounts, names, decisions) else {
+    let activity = app.database.forget_activity(Utc::now() - ACTIVITY_KEPT);
+    let activity = counted(&app, "activity", activity.await.map_err(Failed::from));
+    let (Some(accounts), Some(names), Some(decisions), Some((logins, days))) =
+        (accounts, names, decisions, activity)
+    else {
         return Err(Failed::Told("a part of it failed".to_owned()));
     };
     Ok(format!(
         "{accounts} accounts removed, {names} released usernames forgotten, \
-         {decisions} moderation decisions deleted"
+         {decisions} moderation decisions deleted, {logins} sign-ins and {days} days of requests \
+         forgotten"
     ))
 }

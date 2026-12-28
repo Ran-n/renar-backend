@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.006546
-+ Revised: 	2026/12/27 18:04:51.221859
++ Revised: 	2026/12/28 00:57:10.989638
 */
 
 //! What the server does on its own, beside answering.
@@ -24,8 +24,6 @@ const BUSY: i64 = 100;
 const COUNTS_AT_LEAST: Duration = Duration::from_mins(1);
 /// How many rows about accounts one write has.
 const ACCOUNT_ROWS: usize = 5000;
-/// How often what is owed to many accounts is looked for.
-const SHARED_EVERY: Duration = Duration::from_secs(5);
 /// The chore's name in the panel, where an admin can turn it off or change how often it is done.
 const STRIKE_CLEANUP: &str = "strike_cleanup";
 const STRIKES_EVERY_MINUTES: i32 = 60;
@@ -99,25 +97,6 @@ pub async fn keep_counts(app: App) {
             write_counts(&app).await;
             last = Instant::now();
         }
-    }
-}
-
-/// Goes on with what a change of a title meant for more accounts than fit in one transaction, until
-/// nothing is left.
-async fn share_out(app: &App) -> Result<(), Failure> {
-    while app.database.settle_more().await? {}
-    while app.database.hand_out_minutes().await? > 0 {}
-    Ok(())
-}
-
-/// The same for ever. What fails is still written down, and tried again.
-pub async fn keep_shared_out(app: App) {
-    loop {
-        if let Err(failure) = share_out(&app).await {
-            app.database.heal(&failure);
-            tracing::error!("what many accounts are owed can't be handed out now: {failure}");
-        }
-        tokio::time::sleep(SHARED_EVERY).await;
     }
 }
 

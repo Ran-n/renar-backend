@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.442386
-+ Revised: 	2026/12/26 03:15:00.233301
++ Revised: 	2026/12/28 00:57:44.531242
 */
 
 //! Errors of the database, told apart by what a client is answered and safe to log.
@@ -66,6 +66,12 @@ impl Failure {
     #[must_use]
     pub const fn is_lock_timeout(&self) -> bool {
         self.is_lock_timeout
+    }
+
+    /// Whether it failed only because others worked on the same rows, so that it may be tried again.
+    #[must_use]
+    pub fn gave_way(&self) -> bool {
+        self.is_lock_timeout || self.kind == Kind::LostLock
     }
 
     /// Something was taken by other requests each time it was looked for.
