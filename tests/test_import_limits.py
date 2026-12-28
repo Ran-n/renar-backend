@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/25 10:12:07.709970
-Revised: 2026/12/24 20:21:41.721834
+Revised: 2026/12/28 19:16:33.064796
 
 Uploaded imports are hostile input: archives that unpack to far more than
 they weigh, damaged ones, cells asking for billions of rows, and values the
@@ -176,7 +176,7 @@ def test_7z_listing_too_many_files_is_not_opened(caplog):
 
 @pytest.mark.regression
 @pytest.mark.parametrize(("hard", "memory"), [(-1, 512 * 2**20), (2**40, 512 * 2**20), (2**20, 2**20)])
-def test_reading_a_7z_is_bounded_in_memory_and_time(monkeypatch, hard, memory):
+def test_reading_a_7z_is_bounded_in_memory_and_time(monkeypatch, seconds_for_a_7z, hard, memory):
     fake = SimpleNamespace(
         RLIMIT_AS="memory",
         RLIMIT_CPU="cpu",
@@ -187,7 +187,7 @@ def test_reading_a_7z_is_bounded_in_memory_and_time(monkeypatch, hard, memory):
     monkeypatch.setattr(archive_worker, "resource", fake)
     for cap in ("MAX_NUMFILES", "MAX_HEADER_SIZE"):
         monkeypatch.setattr(archiveinfo, cap, None)
-    archive_worker.restrict(archive_reader.LIMITS)
+    archive_worker.restrict(archive_reader.LIMITS | {"seconds": seconds_for_a_7z})
     assert [call.args for call in fake.setrlimit.call_args_list] == [("memory", (memory, memory)), ("cpu", (60, 60))]
     assert (archiveinfo.MAX_NUMFILES, archiveinfo.MAX_HEADER_SIZE) == (50_000, 2**24)
     monkeypatch.setattr(archive_worker, "resource", None)  # Windows

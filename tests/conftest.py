@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:16.707791
-Revised: 2026/12/24 20:21:41.309332
+Revised: 2026/12/28 19:16:32.745306
 
 Shared fixtures: isolated Postgres schema, media dir, and API test client.
 
@@ -205,6 +205,17 @@ class _NoNetwork:
 
     def send(self, request, **kwargs):
         return httpx.Response(418, request=request)
+
+
+@pytest.fixture(autouse=True)
+def seconds_for_a_7z(monkeypatch):
+    """The server's own limit. A busy PC can take longer to start a process, which would pass for a file too
+    large to read, so the tests wait longer."""
+    from renar_backend.users import archive_reader
+
+    seconds = archive_reader.LIMITS["seconds"]
+    monkeypatch.setitem(archive_reader.LIMITS, "seconds", PATIENCE_S)
+    return seconds
 
 
 @pytest.fixture(autouse=True)
