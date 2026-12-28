@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/28 04:43:50.857163
++ Revised: 	2026/12/28 06:30:04.584356
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -17,7 +17,9 @@ use renar_model_auth::{NameProblem, normalize_email, username_key};
 use renar_platform_database::{Account, Failure, NAME_INDEXES, OwnPicture, Work};
 
 use crate::address::require_free;
-use crate::confirming::{Code, Purpose, cancel_change, claim_send_slot, mail_code};
+use crate::confirming::{
+    Code, Purpose, Recipient, cancel_change, check_day, claim_send_slot, mail_code,
+};
 use crate::credentials::{WRONG, hold};
 use crate::me::account_as_stored;
 use crate::sign_up::name_is_held;
@@ -70,10 +72,49 @@ pub async fn update(mut call: Call) -> Answer {
     let avatar = Change::of((app, account.id), wishes.avatar.take()).await?;
     let background = Change::of((app, account.id), wishes.background.take()).await?;
     let code = code_to_move(app, (&account, &wishes)).await?;
+    let id = account.id;
+    let wanted = Wanted {
+        wishes,
+        avatar,
+        background,
+        code,
+    };
+    // To its end: a picture is a file, which no transaction takes back.
+    app.to_the_end(change(app.clone(), account, wanted)).await?;
+    json(StatusCode::OK, &account_as_stored(app, id).await?)
+}
+
+/// What a request wants, as far as that is known without holding the account.
+struct Wanted {
+    wishes: Wishes,
+    avatar: Change,
+    background: Change,
+    /// The code that a move to another address needs.
+    code: Option<Code>,
+}
+
+/// Writes all of it down, or nothing. The pictures come after everything that can be refused: whatever
+/// is on the disk by then stays there when the rest fails.
+async fn change(app: App, seen: Account, wanted: Wanted) -> Result<(), ApiError> {
+    let app = &app;
     let mut work = app.database.begin().await?;
-    let account = present(&mut work, (&account, &wishes)).await?;
+    let account = present(&mut work, (&seen, &wanted)).await?;
+    let Wanted {
+        wishes,
+        avatar,
+        background,
+        code,
+    } = wanted;
     rename(app, &mut work, (&account, wishes.username.as_deref())).await?;
-    let is_moving = move_address(app, &mut work, (&account, &wishes)).await?;
+    let letter = if move_address(app, &mut work, (&account, &wishes)).await? {
+        let to = Recipient::present(&account);
+        check_day(app, &mut work, (&to, Purpose::ChangeAuthorize)).await?;
+        Some((to, Code::or_new(code, app).await?))
+    } else {
+        None
+    };
+    work.save_preferences(account.id, &wishes.preferences)
+        .await?;
     let taken_down = [
         hang(app, &mut work, (&account, OwnPicture::Avatar), avatar).await?,
         hang(
@@ -84,30 +125,27 @@ pub async fn update(mut call: Call) -> Answer {
         )
         .await?,
     ];
-    work.save_preferences(account.id, &wishes.preferences)
-        .await?;
-    if is_moving {
-        let to = (account.id, account.email);
-        let code = Code::or_new(code, app).await?;
-        mail_code(app, work, to, (Purpose::ChangeAuthorize, code)).await?;
-    } else {
-        work.commit().await?;
+    match letter {
+        Some((to, code)) => mail_code(app, work, to, (Purpose::ChangeAuthorize, code)).await?,
+        None => work.commit().await?,
     }
     app.drop_pictures(taken_down.into_iter().flatten()).await;
-    let answer = json(StatusCode::OK, &account_as_stored(app, account.id).await?);
     if wishes.is_shown_elsewhere {
         app.events.publish(account.id, "settings_changed");
     }
-    answer
+    Ok(())
 }
 
-/// The account as it is by now. Only another address needs it held, and the password it had: the
+/// The account as it is by now. Another address needs it held, with the password it had. So does
+/// another picture: of two changes at once, the second has to take down what the first hung up. The
 /// rest is written over whatever is there.
 async fn present(
     work: &mut Work,
-    (seen, wishes): (&Account, &Wishes),
+    (seen, wanted): (&Account, &Wanted),
 ) -> Result<Account, ApiError> {
-    if wishes.email.is_some() {
+    let mut pictures = [&wanted.avatar, &wanted.background].into_iter();
+    let has_picture = pictures.any(|change| !matches!(change, Change::None));
+    if wanted.wishes.email.is_some() || has_picture {
         return hold(work, seen).await;
     }
     work.account(seen.id).await?.ok_or(WRONG)

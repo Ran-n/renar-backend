@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.964243
-+ Revised: 	2026/12/26 01:26:05.724761
++ Revised: 	2026/12/28 06:30:07.025048
 */
 
 //! Who a request to the panel comes from.
@@ -33,6 +33,8 @@ pub struct Admin {
     pub phone_id: Option<i32>,
     /// The hash of the password the session depends on.
     password_hash: String,
+    /// The version of the authenticator the session depends on.
+    pub version: i32,
     /// What the session was opened with ([`fingerprint`]).
     pub fingerprint: String,
 }
@@ -128,6 +130,7 @@ pub async fn any_session(
         stage: session.stage,
         phone_id: session.device_id,
         password_hash: holder.password_hash,
+        version: holder.version,
         fingerprint: session.fingerprint,
     }))
 }

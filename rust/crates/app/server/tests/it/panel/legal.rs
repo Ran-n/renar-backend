@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.413844
-+ Revised: 	2026/12/25 18:39:09.413844
++ Revised: 	2026/12/28 06:30:07.622869
 */
 
 //! Telling the accounts that the legal texts changed.
@@ -10,6 +10,7 @@ use super::accounts::went_to;
 use super::browser::{Browser, beside, server, text};
 use super::moderation::until;
 use super::post::Post;
+use crate::held;
 
 /// Only four accounts are left with anything to be told, one of them banned and one of them
 /// without a confirmed address, and a fifth is from after the texts.
@@ -68,5 +69,27 @@ async fn each_account_is_told_once_and_a_failed_letter_goes_later() {
     let notices = "SELECT user_id::text FROM notifications WHERE kind = 'legal_update'
         ORDER BY user_id";
     assert_eq!(server.schema.lines(notices).await, ["1", "2", "5"]);
+    server.stop().await.remove().await;
+}
+
+/// An account goes after the run read its name and before its turn: the others are told all the same.
+#[tokio::test]
+async fn an_account_deleted_during_the_run_keeps_nobody_from_being_told() {
+    let (_post, outside) = Post::new();
+    let server = beside(outside, PEOPLE).await;
+    let browser = Browser::admin(&server).await;
+    let database = held::beside(&server.schema);
+    let mut deletion = database.begin().await.expect("a connection");
+    deletion.remove_account(1).await.expect("it is deleted");
+    went_to(&browser.post(SEND, "confirm=yes").await, PAGE);
+    held::until_one_waits_for(&server.schema, "'users'::regclass").await;
+    deletion.commit().await.expect("it is gone");
+    let shown = page_after_a_run(&browser).await;
+    let last = "Last run: 3 accounts told (2 in the app), 2 e-mails sent, 0 failed.";
+    assert!(
+        shown.contains(last) && shown.contains("0 to tell"),
+        "{shown}"
+    );
+    database.close().await;
     server.stop().await.remove().await;
 }

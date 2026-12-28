@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.527883
-+ Revised: 	2026/12/28 04:43:51.131213
++ Revised: 	2026/12/28 06:30:04.706586
 */
 
 //! Premium: someone's own poster and backdrop for a title of their library, and pictures for
@@ -12,7 +12,7 @@ use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, App, Call, Fields, Text, Upload, Whole, json};
 use renar_api_titles::download_artwork;
 use renar_model_titles::{Kind, artwork_of_source, artwork_path};
-use renar_platform_database::library::Slot;
+use renar_platform_database::library::{Slot, Still};
 use renar_platform_database::{Account, Entry, Work};
 use renar_platform_pictures::{BACKDROP, Fit, POSTER, PictureError, normal_jpeg};
 use serde::Serialize;
@@ -94,6 +94,41 @@ async fn hold(app: &App, account: &Account, id: i32) -> Result<(Work, Entry), Ap
     Ok((work, entry))
 }
 
+/// A picture to keep, and the address it was fetched from.
+type Kept = (Vec<u8>, Option<String>);
+
+/// Hangs a picture up on an entry in place of the one there. Done to its end, as the file is on the disk
+/// before the database knows of it, and the old one goes after.
+async fn hang(
+    app: App,
+    (account, id): (Account, i32),
+    (slot, (bytes, address)): (Slot, Kept),
+) -> Result<(), ApiError> {
+    let (mut work, entry) = hold(&app, &account, id).await?;
+    let kept = (bytes, address.as_deref());
+    let row = app.keep_picture(&mut work, kept).await?;
+    let old = work.set_entry_picture(&entry, (slot, Some(row))).await?;
+    work.commit().await?;
+    app.drop_pictures(old).await;
+    Ok(())
+}
+
+/// The same for an episode. Gives the stills of the series.
+async fn hang_still(
+    app: App,
+    (account, id): (Account, i32),
+    (episode, (bytes, address)): ((i32, i32), Kept),
+) -> Result<Vec<Still>, ApiError> {
+    let (mut work, entry) = hold(&app, &account, id).await?;
+    let kept = (bytes, address.as_deref());
+    let row = app.keep_picture(&mut work, kept).await?;
+    let old = work.set_still(entry.id, (episode, row)).await?;
+    let stills = work.stills(entry.id).await?;
+    work.commit().await?;
+    app.drop_pictures(old).await;
+    Ok(stills)
+}
+
 async fn answer_entry(call: &Call, account: &Account, id: i32) -> Answer {
     let mut work = call.app.database.begin().await?;
     let entry = owned(&mut work, account, id.into()).await?;
@@ -120,13 +155,10 @@ async fn set(mut call: Call, slot: Slot) -> Answer {
     let entry = owned(&mut work, &account, id).await?;
     drop(work);
     let (size, fit) = kept_as(slot);
-    let (bytes, address) = picture((&call.app, account.id), (source, size, fit)).await?;
-    let (mut work, entry) = hold(&call.app, &account, entry.id).await?;
-    let kept = (bytes, address.as_deref());
-    let row = call.app.keep_picture(&mut work, kept).await?;
-    let old = work.set_entry_picture(&entry, (slot, Some(row))).await?;
-    work.commit().await?;
-    call.app.drop_pictures(old).await;
+    let app = &call.app;
+    let picture = picture((app, account.id), (source, size, fit)).await?;
+    let change = hang(app.clone(), (account.clone(), entry.id), (slot, picture));
+    app.to_the_end(change).await?;
     answer_entry(&call, &account, entry.id).await
 }
 
@@ -191,14 +223,10 @@ pub async fn set_still(mut call: Call) -> Answer {
         return Err(unprocessable("Only a TV show has episodes"));
     }
     drop(work);
-    let (bytes, address) = picture((&call.app, account.id), (source, "original", BACKDROP)).await?;
-    let (mut work, entry) = hold(&call.app, &account, entry.id).await?;
-    let kept = (bytes, address.as_deref());
-    let row = call.app.keep_picture(&mut work, kept).await?;
-    let old = work.set_still(entry.id, (episode, row)).await?;
-    let stills = work.stills(entry.id).await?;
-    work.commit().await?;
-    call.app.drop_pictures(old).await;
+    let app = &call.app;
+    let picture = picture((app, account.id), (source, "original", BACKDROP)).await?;
+    let change = hang_still(app.clone(), (account, entry.id), (episode, picture));
+    let stills = app.to_the_end(change).await?;
     let still = stills
         .into_iter()
         .find(|still| (still.season, still.episode) == episode)

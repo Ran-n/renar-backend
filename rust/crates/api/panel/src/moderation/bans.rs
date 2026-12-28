@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.264596
-+ Revised: 	2026/12/28 04:43:51.327450
++ Revised: 	2026/12/28 06:30:06.949869
 */
 
 //! `GET /admin/bans`: the addresses banned for good, and lifting a ban.
@@ -15,9 +15,6 @@ use crate::route::{Visit, button, page};
 use crate::session::Admin;
 use crate::stop::Shown;
 use crate::target::{not_there, number};
-
-/// The database lists so many, the newest, and leaves out the rest.
-const LISTED: usize = 500;
 
 #[derive(Template)]
 #[template(path = "moderation/bans.html")]
@@ -43,8 +40,8 @@ async fn read(visit: Visit, _admin: Admin) -> Shown {
             title: "Banned IPs",
             icon: include_str!("../../templates/icons/shield_off.svg"),
         },
-        are_all: bans.len() < LISTED,
-        bans,
+        are_all: bans.are_all,
+        bans: bans.newest,
     })
 }
 

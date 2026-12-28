@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.236807
-+ Revised: 	2026/12/28 04:43:51.202199
++ Revised: 	2026/12/28 06:30:04.836208
 */
 
 //! "Set up your authenticator": the one page an account with a role and without an authenticator
@@ -97,7 +97,9 @@ async fn submit(mut visit: Visit) -> Shown {
         }
         Enrolled::Done(codes) => {
             let page: Response = codes_page(&visit, &admin, &codes)?;
-            Ok(strengthened(&visit, &admin, page).await?)
+            // Turning it on made it the next version.
+            let proven = admin.version + 1;
+            Ok(strengthened(&visit, (&admin, proven), page).await?)
         }
     }
 }

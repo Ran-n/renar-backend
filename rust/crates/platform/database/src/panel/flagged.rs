@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:15.541861
-+ Revised: 	2026/12/28 04:43:54.610269
++ Revised: 	2026/12/28 06:30:08.223291
 */
 
 //! The lists that moderators work through: comments, reported reviews, reported profiles and
@@ -156,6 +156,15 @@ pub struct FlaggedProfile {
     pub reasons: Vec<String>,
 }
 
+/// The addresses banned for good.
+#[derive(Debug, Clone)]
+pub struct BannedAddresses {
+    /// The newest of them.
+    pub newest: Vec<BannedAddress>,
+    /// Whether there are no others.
+    pub are_all: bool,
+}
+
 /// An address banned for good.
 #[derive(Debug, Clone, FromRow)]
 pub struct BannedAddress {
@@ -248,11 +257,16 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn banned_addresses(&mut self) -> Result<Vec<BannedAddress>> {
+    pub async fn banned_addresses(&mut self) -> Result<BannedAddresses> {
+        // One more than is shown tells whether there are more.
         let list = "SELECT id, ip, reason, created_at FROM banned_ips
-            ORDER BY created_at DESC, id LIMIT $1";
+            ORDER BY created_at DESC, id LIMIT $1 + 1";
         let list = sqlx::query_as(list).bind(MOST);
-        Ok(list.fetch_all(&mut *self.0).await?)
+        let mut newest: Vec<BannedAddress> = list.fetch_all(&mut *self.0).await?;
+        let most = usize::try_from(MOST).unwrap_or(usize::MAX);
+        let are_all = newest.len() <= most;
+        newest.truncate(most);
+        Ok(BannedAddresses { newest, are_all })
     }
 
     /// One of them.

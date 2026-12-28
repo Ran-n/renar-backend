@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.432286
-+ Revised: 	2026/12/28 00:57:23.127927
++ Revised: 	2026/12/28 06:30:07.811922
 */
 
 //! Accounts and exports whose time is over.
@@ -101,7 +101,7 @@ async fn an_export_goes_after_the_days_of_its_owners_plan() {
         std::fs::write(exports.join(format!("{user}.7z")), b"x").expect("an export");
     }
     let turn = bench.turn("export_cleanup").await;
-    assert_eq!(turn, "ok: 2 exports purged");
+    assert_eq!(turn, "ok: 2 exports purged, 0 files without one deleted");
     let left = "SELECT user_id::text FROM export_jobs ORDER BY user_id";
     bench.has(left, &["1", "4"]).await;
     assert!(exports.join("1.7z").exists() && !exports.join("2.7z").exists());

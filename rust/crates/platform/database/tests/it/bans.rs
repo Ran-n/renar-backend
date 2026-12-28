@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.901873
-+ Revised: 	2026/12/28 04:43:54.812439
++ Revised: 	2026/12/28 06:30:08.529579
 */
 
 use chrono::{TimeDelta, Utc};
@@ -233,7 +233,8 @@ async fn a_ban_is_lifted_without_reading_the_others() {
     let lifted = database.lift_bans("2001:db8:7::99").await;
     assert_eq!(lifted.expect("it is lifted").bans, 1);
     let mut work = database.begin().await.expect("a transaction");
-    assert_eq!(work.banned_addresses().await.expect("a list").len(), 500);
+    let shown = work.banned_addresses().await.expect("a list");
+    assert_eq!((shown.newest.len(), shown.are_all), (500, false));
     drop(work);
     done((schema, database)).await;
 }

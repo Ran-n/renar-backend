@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/28 04:43:49.847844
++ Revised: 	2026/12/28 07:24:32.719882
 -->
 
 # API reference
@@ -40,8 +40,10 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   credential route also takes `code`, needed when the account has an authenticator: 401 "Wrong authenticator code"
   without it). An address that somebody has is 409 "Email already taken", here and in `PATCH /auth/profile`, and each try
   uses up one of the three codes in five minutes, so the fourth is 429. The Rust server also mails an account at most 10
-  codes a day and an address at most 5, with the same 429 and `Retry-After`; signing up can get it too, and then makes no
-  account
+  codes a day and an address at most 8 (3 of them for one account that hasn't proven the address, and 3 for all accounts that
+  want to move there), with the same 429 and `Retry-After`; signing up can get it too, and then makes no account. When the
+  address that an account is moving to was taken meanwhile, `resend-confirmation` and the code that agrees to the move answer
+  409 "Email already taken" there and call the move off
 - `POST /auth/login` — get JWT token (form fields: username, password; username also accepts email,
   and matches in any case). An account with an authenticator gets
   `401 {"detail": "code_required", "challenge": …}` instead, and one with a role but no authenticator

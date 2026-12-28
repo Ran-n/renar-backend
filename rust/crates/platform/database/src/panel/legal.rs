@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.266839
-+ Revised: 	2026/12/28 04:43:54.677983
++ Revised: 	2026/12/28 06:30:08.282958
 */
 
 //! Who was told that the legal texts changed.
@@ -82,7 +82,8 @@ impl Work {
     }
 
     /// Writes down that an account is told, in the app too unless it is banned. False when
-    /// another run did it first.
+    /// another run did it first, or the account was deleted since it was read. One that is there is
+    /// held against its deletion until the transaction ends.
     ///
     /// # Errors
     ///
@@ -94,7 +95,8 @@ impl Work {
     ) -> Result<bool> {
         let note = "INSERT INTO legal_notices
                 (user_id, document_date, applies_on, notified_at, created_at)
-            VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING";
+            SELECT id, $2, $3, $4, $5 FROM users WHERE id = $1 FOR KEY SHARE
+            ON CONFLICT DO NOTHING";
         let now = Utc::now();
         let note = sqlx::query(note)
             .bind(person.id)

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 05:19:21.214403
++ Revised: 	2026/12/28 07:24:32.782943
 -->
 
 # The Rust server
@@ -419,6 +419,9 @@ On purpose, and only where no client can depend on it:
 - What a catalogue changes of a title, its length or that the show ended, reaches the watch time and the status of those who have it
   some 5 seconds later, not at once.
 - The sign-ins and the daily requests that the panel and `user-list` count are those of the last 400 days.
+- Of the 8 codes a day to one address, one account that hasn't proven it gets 3, and all that want to move there 3
+  ([why](design-decisions.md#mailed-codes-are-counted-in-their-own-table-decided-2026-12-28)). A move to an address that was
+  taken meanwhile is called off when its next code is asked for (409). The Python server mails it there all the same.
 - The panel's list of comments counts as likes what the app does: no dislikes, and nobody who is suspended. The Python server
   counts every reaction there. With more than about 50,000 comments the number of all of them is estimated and says "about".
 - A periodic task that is turned on, or gets another interval, follows within 5 seconds. In the Python server it does
@@ -485,7 +488,7 @@ A piece two areas need goes in a shared crate. These are there:
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
 | A body over 1 MB | With pictures, read into memory: `Route::with_pictures()`, 20 MB, which checks the session and takes a place. A file, written to the disk as it comes: `Route::long_bodies(most, may)`, where `may` says who, before the body is read (`App::has_token`, `App::may_upload_to_panel`), and the route asks the database before it reads; `FILES` is 210 MB |
-| A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
+| A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork`. From the first to the second in `App::to_the_end`, with the row it hangs on held and everything that can be refused checked before |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
 
@@ -555,7 +558,7 @@ What other areas call:
 
 What other areas call, and what they should know:
 
-- **Upkeep:** the daily clean-up calls `renar_api_transfers::purge_expired_exports`; whoever deletes an account calls
+- **Upkeep:** the regular clean-up calls `renar_api_transfers::purge_expired_exports` and `drop_lost_exports`; whoever deletes an account calls
   `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
   the folders that imports and exports of a killed server left in `<media>/transfers/`.
 - **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
@@ -635,7 +638,10 @@ What others call or need to know:
 
 - **Panel:** `renar_platform_database::upkeep` has the list of tasks with their names, headings and usual intervals
   (`TASKS`, `INTERVALS`), the statements that switch them, and `lift_bans`.
-- **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `renar_api_transfers::purge_expired_exports`, once a day.
+- **Transfers:** the export of an account is `media/exports/<id>.7z`, deleted with its row by `renar_api_transfers::purge_expired_exports`,
+  every 6 hours. `drop_lost_exports` then deletes files over an hour old that have no row.
+- **Pictures:** `title_gc` also deletes pictures that hang nowhere and files without a row (`App::sweep_pictures`). A new column that
+  points at `images` gets an index and a line in `hangs_nowhere!` (`platform/database/src/pictures.rs`), or its pictures are deleted.
 - **What is kept for a time:** `email_confirmation_cleanup` forgets mailed codes a day after they expired, `account_purge` sign-ins
   and daily request counts after 400 days, the check for new episodes what it told 30 days ago. Notifications are kept.
 - **Lists of what waits** are kept by triggers, so a task never looks for its work in every entry: `unguessed_books` (books whose

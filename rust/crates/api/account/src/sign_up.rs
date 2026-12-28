@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.917431
-+ Revised: 	2026/12/28 04:43:50.985734
++ Revised: 	2026/12/28 06:30:04.646290
 */
 
 //! Making an account.
@@ -15,7 +15,7 @@ use renar_model_auth::{email_key, normalize_email, username_key};
 use renar_platform_database::{IDENTITY_INDEXES, Invite, NewAccount, SiteSettings, Work};
 use serde::Serialize;
 
-use crate::confirming::{Code, Purpose, mail_code};
+use crate::confirming::{Code, Purpose, Recipient, mail_code};
 use crate::credentials::{hashed, new_password};
 use crate::human;
 use crate::me::account_as_stored;
@@ -151,7 +151,10 @@ pub async fn register(mut call: Call) -> Answer {
     }
     // An address that can't be mailed another code today gets no account that waits for one.
     match mailed {
-        Some(code) => mail_code(app, work, (id, who.email), (Purpose::Register, code)).await?,
+        Some(code) => {
+            let to = Recipient::unproven(id, who.email);
+            mail_code(app, work, to, (Purpose::Register, code)).await?;
+        }
         None => work.commit().await?,
     }
     let invite = invite.map(|invite| invite.id);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.424099
-+ Revised: 	2026/12/25 19:30:16.142844
++ Revised: 	2026/12/28 06:30:06.799896
 */
 
 //! Moderation: what a moderator decides, why, and the people who are told.
@@ -62,6 +62,7 @@ pub const fn reason_label(reason: Reason) -> &'static str {
 }
 
 /// The reason and the facts that a form brings.
+#[derive(Debug, Clone)]
 pub struct Ruling {
     /// The reason's name, or nothing for routine work.
     pub reason: String,

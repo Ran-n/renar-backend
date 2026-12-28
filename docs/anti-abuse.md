@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/28 05:19:21.246273
++ Revised: 	2026/12/28 07:24:32.691683
 -->
 
 # Anti-abuse system
@@ -114,7 +114,10 @@ There a rename (`PATCH /auth/profile` with another name) also draws on this
 budget, since its answer tells the same.
 
 **Mailed codes** have limits of their own in the Rust server, whichever route asks for one: 3 in five minutes and 10 a day
-for an account, and 5 a day to one address, whichever accounts ask. Past any of them the answer is the same `429` with
+for an account, and 8 a day to one address, whichever accounts ask. Of those 8, one account may ask for 3 as long as it hasn't
+proven that the address is its owner's, and accounts that want to move there from another address for 3 all together: so
+strangers can't use up what the address's owner needs to sign up or to confirm it. A move to an address that another account
+got meanwhile is called off (409) and mails nothing. Past any limit the answer is the same `429` with
 `Retry-After`; a sign-up refused so makes no account. The day's codes are counted in the database, so a restart forgets
 none ([why](design-decisions.md#mailed-codes-are-counted-in-their-own-table-decided-2026-12-28)). Over 200 codes in a day of
 the whole site leave one warning in the log.

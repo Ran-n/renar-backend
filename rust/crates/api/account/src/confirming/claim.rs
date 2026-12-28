@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.314536
-+ Revised: 	2026/12/27 23:59:15.589612
++ Revised: 	2026/12/28 06:30:04.433254
 */
 
 //! What a right code does.
@@ -12,7 +12,8 @@ use renar_api_shared::{ApiError, App, aside};
 use renar_model_auth::{email_key, password_fits};
 use renar_platform_database::{Account, EMAIL_INDEXES, Work};
 
-use super::{Code, Purpose, mail_code};
+use super::{Code, Purpose, Recipient, mail_code};
+use crate::address::require_free;
 use crate::credentials::hold;
 
 /// Guesses at one code. After them it is spent, however long it was good for.
@@ -87,9 +88,11 @@ pub async fn confirm_code(
         }
         Some(Purpose::ChangeAuthorize) => {
             // The present address agreed. The new one must still prove itself.
-            let to = account.pending_email.ok_or(NOTHING_PENDING)?;
+            let to = account.pending_email.clone().ok_or(NOTHING_PENDING)?;
+            let work = require_still_free(work, (&account, &to)).await?;
             let next = Code::or_new(next, app).await?;
-            mail_code(app, work, (id, to), (Purpose::ChangeConfirm, next)).await?;
+            let to = Recipient::unproven(id, to);
+            mail_code(app, work, to, (Purpose::ChangeConfirm, next)).await?;
             Ok("change_pending_new_email")
         }
         Some(Purpose::ChangeConfirm) => {
@@ -130,6 +133,31 @@ async fn move_address(
         }
         Err(failure) => Err(failure.into()),
     }
+}
+
+/// Refuses to mail anything to the address an account is moving to once another account has it: that
+/// move can never end, and its codes would only use up what the owner of the address gets. So it is
+/// called off, which is kept. Gives the transaction back when the address is free.
+///
+/// # Errors
+///
+/// The refusal, or the database's failure.
+pub async fn require_still_free(
+    mut work: Work,
+    (account, to): (&Account, &str),
+) -> Result<Work, ApiError> {
+    let Err(refusal) = require_free(&mut work, account, to).await else {
+        return Ok(work);
+    };
+    if matches!(refusal, ApiError::Refused(..)) {
+        cancel_change(&mut work, account.id).await?;
+        work.commit().await?;
+        tracing::info!(
+            "account {} moves nowhere: the address was taken",
+            account.id
+        );
+    }
+    Err(refusal)
 }
 
 /// Forgets the address an account was moving to, and the codes that could have ended the move.

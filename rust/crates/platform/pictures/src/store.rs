@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.803993
-+ Revised: 	2026/12/25 20:36:58.846735
++ Revised: 	2026/12/28 06:30:08.661614
 */
 
 //! The folder of pictures. A file's name is the BLAKE3 hash of its bytes, so the same picture is
@@ -10,6 +10,8 @@
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
+
+use crate::Listing;
 
 /// The name a picture's bytes give it.
 #[must_use]
@@ -68,6 +70,12 @@ impl Pictures {
             _ => Err(error),
         });
         written.map(|()| hash)
+    }
+
+    /// Every picture that is there, a part at a time.
+    #[must_use]
+    pub fn listing(&self) -> Listing {
+        Listing::of(&self.root)
     }
 
     /// How many bytes the disk of the folder still has room for.

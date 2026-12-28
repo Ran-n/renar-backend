@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 02:57:57.335436
-+ Revised: 	2026/12/28 04:43:55.303474
++ Revised: 	2026/12/28 07:24:32.839957
 */
 
 //! How many codes are mailed in a day: of an account, to an address, and of the whole site.
@@ -71,10 +71,10 @@ fn wait_s(answer: &Answer) -> i64 {
 }
 
 #[tokio::test]
-async fn an_address_gets_five_codes_a_day_whoever_asks() {
+async fn an_address_gets_eight_codes_a_day_whoever_asks() {
     let letters = Letters::default();
     let to = "target@example.org";
-    let sent = mailed(3, (1, to)) + &mailed(2, (2, to));
+    let sent = mailed(5, (1, to)) + &mailed(3, (2, to));
     let server = server(&letters, &sent).await;
     let hour = 60 * 60;
     let wait = wait_s(&sign_up(&server, "Target@Example.org").await);
@@ -113,5 +113,82 @@ async fn very_many_codes_of_the_whole_site_are_told_to_the_log_once() {
     }
     assert_eq!(heard.with("over 200 confirmation codes").len(), 1);
     heard.keeps(&["seed_fresh@example.com"]);
+    server.stop().await.remove().await;
+}
+
+const TARGET: &str = "target@example.org";
+const PENDING: &str = "SELECT coalesce(pending_email, '') FROM users WHERE id = 3";
+
+/// Two accounts had codes for a move to somebody's address mailed there.
+fn moves() -> String {
+    let sent = mailed(1, (1, TARGET)) + &mailed(2, (2, TARGET));
+    sent.replace("'register'", "'change_confirm'")
+}
+
+/// A third one is about to do the same.
+const MOVING: &str = "UPDATE users SET pending_email = 'target@example.org' WHERE id = 3;
+    INSERT INTO email_confirmation_codes
+        (user_id, code_hash, purpose, attempts, created_at, expires_at)
+    VALUES (3, 'x', 'change_confirm', 0, now() - interval '1 hour', now());";
+
+/// Whoever wants to move to an address may not own it, so they leave what its owner needs. Once the owner
+/// has the address there is nothing left to move to.
+#[tokio::test]
+async fn strangers_who_move_to_an_address_leave_room_for_its_owner() {
+    let letters = Letters::default();
+    let server = server(&letters, &format!("{}{MOVING}", moves())).await;
+    let token = access_token(3, KEY, (Utc::now(), 5));
+    wait_s(&server.ask(RESEND, &token, "").await);
+    assert_eq!(server.schema.lines(PENDING).await, [TARGET]);
+    assert_eq!(sign_up(&server, TARGET).await.status, 201);
+    assert_eq!(letters.last().0, TARGET);
+    let answer = server.ask(RESEND, &token, "").await;
+    assert_eq!(answer.status, 409);
+    let told: Value = serde_json::from_slice(&answer.body).expect("JSON");
+    assert_eq!(told, json!({ "detail": "Email already taken" }));
+    assert_eq!(server.schema.lines(PENDING).await, [""]);
+    let good = "SELECT count(*)::text FROM email_confirmation_codes
+        WHERE user_id = 3 AND consumed_at IS NULL";
+    assert_eq!(server.schema.lines(good).await, ["0"]);
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn one_account_gets_three_codes_to_an_address_it_hasnt_proven() {
+    let letters = Letters::default();
+    let (fresh, plain) = ("seed_fresh@example.com", "seed_plain@example.com");
+    let sent = mailed(3, (FRESH, fresh)) + &mailed(7, (1, plain));
+    let server = server(&letters, &sent).await;
+    let token = access_token(FRESH, KEY, (Utc::now(), 5));
+    wait_s(&server.ask(RESEND, &token, "").await);
+    // It is held to them also when it says that it wants to leave the address.
+    let leave = json!({ "email": "new@example.org" }).to_string();
+    wait_s(&server.ask("PATCH /auth/profile", &token, &leave).await);
+    // An address that was proven gets as many as any.
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let answer = server.ask("PATCH /auth/profile", &token, &leave).await;
+    assert_eq!(answer.status, 200);
+    assert_eq!(letters.last().0, plain);
+    server.stop().await.remove().await;
+}
+
+/// The present address agrees to a move to one that somebody got meanwhile.
+#[tokio::test]
+async fn no_code_goes_to_an_address_that_was_taken_before_the_move_was_agreed_to() {
+    let letters = Letters::default();
+    let server = server(&letters, "").await;
+    let token = access_token(3, KEY, (Utc::now(), 5));
+    let to = json!({ "email": TARGET }).to_string();
+    let begun = server.ask("PATCH /auth/profile", &token, &to).await;
+    assert_eq!(begun.status, 200);
+    let (from, code) = letters.last();
+    let take = "UPDATE users SET email = 'target@example.org', email_key = 'target@example.org'
+        WHERE id = 2";
+    server.schema.run(take).await;
+    let code = json!({ "code": code }).to_string();
+    let confirm = "POST /auth/confirm-email-session";
+    assert_eq!(server.ask(confirm, &token, &code).await.status, 409);
+    assert_eq!(letters.last().0, from, "a letter went out");
+    assert_eq!(server.schema.lines(PENDING).await, [""]);
     server.stop().await.remove().await;
 }

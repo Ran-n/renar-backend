@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.439390
-+ Revised: 	2026/12/25 20:06:18.463427
++ Revised: 	2026/12/28 06:30:06.734682
 */
 
 //! Telling every account that wasn't told yet, after the answer to whoever asked for it.
@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use chrono::{NaiveDate, Utc};
-use renar_api_shared::App;
+use renar_api_shared::{App, patiently};
 use renar_outside_mail::{Letter, MailStatus, Sender};
 use renar_platform_database::panel::{Person, UnmailedNotice};
 use renar_platform_database::{Failure, Notice};
@@ -79,16 +79,12 @@ impl LastRun {
     }
 }
 
-/// Writes down that one account is told, with its notification.
-async fn tell(
-    app: &App,
-    (person, applies_on): (&Person, NaiveDate),
-    outcome: &mut Outcome,
-) -> Result<(), Failure> {
-    let mut work = app.database.begin().await?;
+/// Writes down that one account is told, with its notification. Whether it was: another run may
+/// have been first, and the account may be gone.
+async fn note(app: &App, (person, applies_on): (&Person, NaiveDate)) -> Result<bool, Failure> {
+    let mut work = app.database.begin_giving_way().await?;
     if !work.note_legal_notice(person, (DATED, applies_on)).await? {
-        // Another run was first.
-        return Ok(());
+        return Ok(false);
     }
     if !person.banned {
         let message = Message::new(&person.language, &person.username, applies_on);
@@ -102,8 +98,25 @@ async fn tell(
         work.notify(person.id, &notice).await?;
     }
     work.commit().await?;
-    outcome.told += 1;
-    outcome.notified += u32::from(!person.banned);
+    Ok(true)
+}
+
+/// Tells one account. One that somebody else holds for long, as its deletion does, holds the others
+/// up no longer than that: the next run tells it, if it is still there.
+async fn tell(app: &App, to: (&Person, NaiveDate), outcome: &mut Outcome) -> Result<(), Failure> {
+    let person = to.0;
+    match patiently(|| note(app, to)).await {
+        Ok(true) => {
+            outcome.told += 1;
+            outcome.notified += u32::from(!person.banned);
+        }
+        Ok(false) => {}
+        Err(failure) if failure.gave_way() => {
+            let id = person.id;
+            tracing::warn!("user id={id} isn't told of the legal texts yet: {failure}");
+        }
+        Err(failure) => return Err(failure),
+    }
     Ok(())
 }
 

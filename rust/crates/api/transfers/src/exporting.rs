@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.202944
-+ Revised: 	2026/12/25 22:37:53.012529
++ Revised: 	2026/12/28 06:30:07.375355
 */
 
 //! The routes of exports. Anyone may take their data along, also a banned account; premium only
@@ -10,6 +10,7 @@
 mod account;
 mod activity;
 mod build;
+mod leftovers;
 mod library;
 mod people;
 mod queue;
@@ -27,6 +28,7 @@ use renar_platform_database::transfers::ExportJob;
 use serde::Serialize;
 use tokio::fs::File;
 
+pub use leftovers::drop_lost_exports;
 use queue::{Exports, Live};
 
 const IN_PROGRESS: ApiError =

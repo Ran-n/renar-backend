@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.581800
-+ Revised: 	2026/12/28 04:43:52.533162
++ Revised: 	2026/12/28 06:30:07.235032
 */
 
 //! Numbers.
@@ -18,6 +18,7 @@ struct Side(&'static str, &'static str, &'static str);
 const AT_LEAST: Side = Side("greater_than_equal", "greater than or equal to", "ge");
 const AT_MOST: Side = Side("less_than_equal", "less than or equal to", "le");
 const OVER: Side = Side("greater_than", "greater than", "gt");
+const FINITE: &str = "Input should be a finite number";
 
 fn past(Side(kind, words, name): Side, limit: (String, Value), given: &Value) -> Vec<Problem> {
     let (written, limit) = limit;
@@ -167,23 +168,31 @@ impl Number {
         self
     }
 
+    /// What is no number at all (`nan`) is past every limit, as pydantic has it, and endless ones past one
+    /// of them. Without a limit to name they are refused all the same: nothing can be done with either.
     fn check(&self, number: f64, given: &Value) -> Result<(), Vec<Problem>> {
         let limit = |limit: f64| (limit.to_string(), Value::from(limit));
-        if let Some(step) = self.step.filter(|step| number % step != 0.0) {
+        let is_broken = |step: &f64| number.is_finite() && number % step != 0.0;
+        if let Some(step) = self.step.filter(is_broken) {
             let msg = format!("Input should be a multiple of {step}");
             let problem = Problem::new("multiple_of", msg, given);
             return wrong(problem.with("multiple_of", step));
         }
-        if let Some(most) = self.most.filter(|most| number > *most) {
+        let is_none = number.is_nan();
+        if let Some(most) = self.most.filter(|most| is_none || number > *most) {
             return Err(past(AT_MOST, limit(most), given));
         }
-        if let Some(least) = self.least.filter(|least| number < *least) {
+        if let Some(least) = self.least.filter(|least| is_none || number < *least) {
             return Err(past(AT_LEAST, limit(least), given));
         }
-        if let Some(over) = self.over.filter(|over| number <= *over) {
+        if let Some(over) = self.over.filter(|over| is_none || number <= *over) {
             return Err(past(OVER, limit(over), given));
         }
-        Ok(())
+        if number.is_finite() {
+            Ok(())
+        } else {
+            wrong(Problem::new("finite_number", FINITE, given))
+        }
     }
 }
 

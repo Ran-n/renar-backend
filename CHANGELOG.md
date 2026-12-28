@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 05:19:21.120332
++ Revised: 	2026/12/28 07:24:32.663567
 -->
 
 # Changelog
@@ -63,7 +63,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
 - The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
 - The Rust server reads a body with pictures over 1 MB only from a session the database still knows, 2 at once of an account and 5 in all, and for 3 minutes at most. Without a free place it answers 503 and says when to come back
-- In the Rust server an account has at most 10 codes mailed a day and an address gets at most 5, also after a restart, with the answer the short limit has. A sign-up refused so makes no account, and over 200 codes of the whole site in a day leave a warning in the log
+- In the Rust server an account has at most 10 codes mailed a day and an address gets at most 8, also after a restart, with the answer the short limit has. Of those 8, an account that hasn't proven the address gets 3, and all accounts that want to move to it 3, so strangers can't use up what its owner needs to sign up or confirm. A sign-up refused so makes no account, and over 200 codes of the whole site in a day leave a warning in the log
 - Turning an authenticator on ends every other session of the account in the Rust server. The device it was turned on with stays signed in
 - The Rust server keeps one ban for a network and finds it by an index, and joins those older versions stored (`0015_bans_codes_sessions`). The panel lists the 500 newest bans
 - The panel's chart of sign-ups reads an index, and the page of legal notices estimates the count of very many accounts and says "about"
@@ -139,6 +139,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An account whose watch time can't be counted anew is named in the log and passed, without counting the ones before it again, and while the database is away none is passed
 - `renar-server migrate --help` changed the database, because `migrate` and `schema` ignored what they were given. Both answer `--help` and refuse anything else
 - When going back from an update failed, the server's message named a command that lacks the server's settings and rights. It names the unit that does it, and `sudo renar update --recover` starts that one
+- A code was mailed again to an address that somebody else had got since the change to it began. That change is called off, with "Email already taken"
+- Deleting an account in the panel stopped halfway when the page was closed, and its export and pictures stayed on the disk for good. It goes on to its end
+- Export files that no export has are deleted by `export_cleanup`, once they are an hour old
+- Changing the profile's picture, or an entry's or an episode's, left the old or the new one on the disk when the caller hung up, and so did two changes of the profile at once. A change refused for its mailed codes stores no picture any more
+- The daily `title_gc` deletes pictures that nothing shows and picture files that the database doesn't know. Those that a stopped server left stayed for good
+- An account deleted while the legal notices were being sent ended the run for everybody after it. It is passed, and so is one that somebody holds for long, until the next run
+- `nan` as a side of a picture's crop passed the limits of the Rust server. It is refused with 422, as in the Python server
+- The panel's page of bans said that there were more when there were exactly 500
+- A sign-in to the panel whose authenticator is replaced or turned off after its code was checked starts over, as one whose password changes does
 
 ## [0.34.0] - 2026-12-27
 

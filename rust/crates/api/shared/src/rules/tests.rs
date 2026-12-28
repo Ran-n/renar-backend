@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.646486
-+ Revised: 	2026/12/25 15:41:04.159979
++ Revised: 	2026/12/28 06:30:07.311831
 */
 
 //! What the rules say, against what pydantic says (`scripts/field_vectors.py`).
@@ -95,4 +95,14 @@ fn problems_are_told_as_pydantic_tells_them() {
         }
     }
     assert!(differences.is_empty(), "{}", differences.join("\n"));
+}
+
+/// No field is without limits today; pydantic would let these through.
+#[test]
+fn a_number_without_limits_is_still_one_to_count_with() {
+    for given in ["nan", "inf", "-inf"] {
+        let told = json!(said(&Number::any(), &json!(given)));
+        assert_eq!(told[0]["type"], "finite_number", "{given}");
+    }
+    assert!(said(&Number::any(), &json!("-1e300")).is_empty());
 }

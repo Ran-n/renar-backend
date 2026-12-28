@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:54.813365
-+ Revised: 	2026/12/27 23:59:16.653394
++ Revised: 	2026/12/28 06:30:04.763743
 */
 
 //! The panel's sign-in, second step: a code of the account's authenticator, or a recovery code.
@@ -114,20 +114,26 @@ async fn signed_in(
         tracing::info!("admin {id} signed in from {ip}");
         see_other(next)
     };
-    strengthened(visit, admin, response).await
+    strengthened(visit, (admin, admin.version), response).await
 }
 
-/// Gives the browser the full session of an account that proved its authenticator.
+/// Gives the browser the full session of an account that proved its authenticator, which was of the
+/// version `proven` then.
 pub async fn strengthened(
     visit: &Visit,
-    admin: &Admin,
+    (admin, proven): (&Admin, i32),
     response: Response,
 ) -> Result<Response, ApiError> {
     let mut work = visit.app.database.begin().await?;
-    // The role may be gone since the step began, or the password that opened it changed.
+    // The role may be gone since the step began, the password that opened it changed, or the
+    // authenticator that was proven replaced or turned off.
     let holder = work.holder(admin.user_id).await?;
-    let same = |holder: &Holder| holder.password_hash == admin.seen().password_hash;
+    let same = |holder: &Holder| {
+        holder.password_hash == admin.seen().password_hash && holder.version == proven
+    };
     let Some(holder) = holder.filter(same) else {
+        let id = admin.user_id;
+        tracing::info!("the sign-in of admin {id} ends: its role, password or codes just changed");
         return Ok(visit.go_to("/login"));
     };
     let session = (&holder, Opening::at(PanelStage::Full));
