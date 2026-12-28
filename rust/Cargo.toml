@@ -1,10 +1,10 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/26 01:58:44.156666
+#+ Revised: 	2026/12/28 03:19:20.254614
 # ------------------------------------------------------------------------------
 
-# Renar's server in Rust, being ported from the Python one in ../src (docs/rust-server.md).
+# Renar's server (docs/rust-server.md). The Python one it was ported from is in ../src until it is removed.
 [workspace]
 resolver = "3"
 members = ["crates/*/*"]

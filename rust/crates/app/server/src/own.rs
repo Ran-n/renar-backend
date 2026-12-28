@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.313198
-+ Revised: 	2026/12/26 00:47:28.776859
++ Revised: 	2026/12/28 03:19:20.298391
 */
 
 //! What the program does for itself instead of serving: its database, and its next version. These
@@ -18,6 +18,13 @@ use tracing::level_filters::LevelFilter;
 
 use crate::units::units;
 use crate::update::update;
+
+const MIGRATE_USAGE: &str = "usage: renar-server migrate\n\n\
+    Brings the database in DATABASE_URL up to date. Back it up and stop the server first: there is\n\
+    no way back but the backup. `renar-server update` does all of that by itself.";
+const SCHEMA_USAGE: &str = "usage: renar-server schema\n\n\
+    Says, as JSON, which revision of the database this program needs and from which ones it can\n\
+    bring one there. It asks no database.";
 
 /// How one ends: with something to say, or with why it did nothing.
 pub type Ended = Result<String, String>;
@@ -38,7 +45,7 @@ pub const OWN: &[Own] = &[
     Own {
         name: "schema",
         about: "Say which database this program needs, for the updater",
-        run: |_, _| Ok(schema()),
+        run: schema,
     },
     Own {
         name: "units",
@@ -52,8 +59,24 @@ pub const OWN: &[Own] = &[
     },
 ];
 
+/// How one that takes nothing is called, when that is what was asked. Whatever else it is given is
+/// refused: somebody wanted another thing than it does.
+fn takes_nothing(given: &[String], usage: &str) -> Result<Option<String>, String> {
+    let asks = |word: &String| ["--help", "-h"].contains(&word.as_str());
+    if given.iter().any(asks) {
+        return Ok(Some(usage.to_owned()));
+    }
+    given
+        .first()
+        .map_or(Ok(None), |word| Err(format!("{word}?\n{usage}")))
+}
+
+fn schema(given: &[String], _: &Path) -> Ended {
+    Ok(takes_nothing(given, SCHEMA_USAGE)?.unwrap_or_else(needed_database))
+}
+
 /// The updater of another version reads this: names are only ever added.
-fn schema() -> String {
+fn needed_database() -> String {
     let ours = History::OURS;
     let revisions: Vec<_> = ours.revisions().collect();
     json!({"version": version(), "revision": ours.newest(), "from": revisions}).to_string()
@@ -74,7 +97,10 @@ pub fn with_settings<F: Future<Output = Ended>>(
         .block_on(work(settings))
 }
 
-fn migrate(_: &[String], root: &Path) -> Ended {
+fn migrate(given: &[String], root: &Path) -> Ended {
+    if let Some(usage) = takes_nothing(given, MIGRATE_USAGE)? {
+        return Ok(usage);
+    }
     with_settings(root, async |settings| {
         let database = Database::new(&settings.database_url, settings.database_limits);
         let database = database.map_err(|error| error.to_string())?;

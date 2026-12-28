@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 02:00:23.539459
++ Revised: 	2026/12/28 03:01:06.012001
 -->
 
 # Changelog
@@ -18,6 +18,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server tells the days behind the daily streak, `GET /badges/streak/days`: for up to 42 days, how many lines of the diary each one has and whether it counts for the streak, and whether there is anything earlier. It reads the days asked for only
 - The Rust server gives a badge for a whole year, `year` (All year round): a watch tapped in every one of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
 - The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
+- `scripts/deploy/certbot-renar.timer`, which starts the renewal of the certificate every night. The unit named a timer that the repository lacked
+- A check on GitHub in which the released 0.34.0 updates itself to the current build: what people have must survive, also when the new version doesn't start and 0.34.0 comes back (`rust/scripts/released_update_check.sh`)
+- `scripts/ci.sh` looks for known holes in the Rust crates (`cargo audit`); the two notices it lets pass, both of crates without a maintainer, have their reasons in `rust/.cargo/audit.toml`
 
 ### Changed
 - A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
@@ -58,6 +61,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
 - The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
 - The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
+- `renar-update-recover.service` tries every 2 minutes without a limit, until the update is finished or undone. After 20 attempts systemd had refused it, also by hand
+- `deploy-prod` refuses where the Rust server runs, before it changes or asks anything else. It would have run alembic on that server's database and started the Python one beside it
+- The user guide tells how to go back to 0.34.0 after a good update and what that loses, restores a dump with its ownership and with `pg_trgm`, quotes what an update says of two accounts that count as one, and says that nobody can sign up without Turnstile's keys until its check is switched off
+- The README installs the Rust server, and the documents no longer call it the one to come
 
 ### Removed
 - Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -93,6 +100,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An import stops at once when its account is banned. It went on writing reviews, comments and follows
 - The Rust server's message about the retired admin login names `/etc/renar/renar.env` and `renar admin-grant`, not `.env` and `uv run`
 - `.env.example` lacked `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR`, and said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
+- `renar-server migrate --help` changed the database, because `migrate` and `schema` ignored what they were given. Both answer `--help` and refuse anything else
+- When going back from an update failed, the server's message named a command that lacks the server's settings and rights. It names the unit that does it, and `sudo renar update --recover` starts that one
 
 ## [0.34.0] - 2026-12-27
 

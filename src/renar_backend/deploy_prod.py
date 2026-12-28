@@ -2,9 +2,13 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.055036
-Revised: 2026/12/14 22:54:58.401332
+Revised: 2026/12/28 03:01:16.143556
 
-Deploy a release tag to the prod VPS by hand: ``uv run deploy-prod v1.2.3``.
+Deploy a release tag of the Python server to a VPS by hand: ``uv run deploy-prod v1.2.3``.
+
+Only for a VPS that still runs the Python server. Where the Rust one runs, as on prod today, it
+refuses before anything else: it would run alembic on a database that may already have changes alembic
+doesn't know, and start a second server. There, ``sudo renar update`` or the panel's button updates.
 
 The admin panel's Update button is the normal way to update prod. This is
 for the releases it can't install (a ``.env`` change that has to land in the
@@ -18,8 +22,8 @@ The order makes neither possible again:
 
 1. prepare   (this PC) the tag exists and carries its own version; ``git
              archive`` of it, with none of the server's own files in it
-2. preflight (prod, read-only) the server answers ``GET /``; the app's role
-             owns every database object (alembic/preflight.py's check);
+2. preflight (prod, read-only) it isn't the Rust server that runs there; the
+             server answers ``GET /``; the app's role owns every database object (alembic/preflight.py's check);
              the current migration revision is noted
 3. backup    ``pg_dump`` and a code tarball (``.env`` included) in
              /root/renar-backups
@@ -113,7 +117,16 @@ class Deployer:
         except DeployError as exc:
             raise DeployError(f"{name}: {exc}") from None
 
+    def refuse_rust_server(self) -> None:
+        if cmd.is_rust_server(self.step("preflight", cmd.rust_service_state())):
+            raise DeployError(
+                f"the Rust server runs there ({cmd.RUST_SERVICE}), and this command deploys the Python one. "
+                "Update it with `sudo renar update` on the server or the Update button of its panel; "
+                "nothing was changed."
+            )
+
     def preflight(self) -> None:
+        self.refuse_rust_server()
         self.old_version = cmd.version_of(self.step("preflight", cmd.health()))
         if _parts(self.old_version) >= _parts(self.release.version):
             # An older release's migrations don't know prod's newer revision.
@@ -250,7 +263,9 @@ class Deployer:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="deploy-prod", description="Deploy a release tag to the prod VPS.")
+    parser = argparse.ArgumentParser(
+        prog="deploy-prod", description="Deploy a release tag of the Python server to a VPS that runs it."
+    )
     parser.add_argument("tag", help="the release tag, e.g. v1.2.3")
     parser.add_argument("--host", default=os.environ.get("RENAR_PROD_HOST", DEFAULT_HOST))
     parser.add_argument("--repo", type=Path, default=Path.cwd(), help="the renar-backend checkout")

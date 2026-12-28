@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.259907
-Revised: 2026/12/09 00:06:38.318376
+Revised: 2026/12/28 03:01:16.876066
 
 The prod VPS as seen by ``deploy-prod``: where things are, the shell command
 for each step, and the real server reached with the system ``ssh``. Kept
@@ -21,6 +21,8 @@ PROJECT = "/opt/renar-backend"
 BACKUP_DIR = "/root/renar-backups"
 STAGE_ROOT = "/root/renar-deploy"
 SERVICE = "renar-backend"
+# The Rust server's, which took the Python one's place. It has its own updater.
+RUST_SERVICE = "renar-server"
 DATABASE = "renar"
 APP_ROLE = "renar"
 # Loopback probe: the certificate is for the public name, never 127.0.0.1.
@@ -86,6 +88,18 @@ def psql_as_app(sql: str) -> str:
 
 def health() -> str:
     return f"curl -sk --max-time 5 {HEALTH_URL}"
+
+
+def rust_service_state() -> str:
+    """The command that says whether the Rust server runs and whether it starts with the machine. It
+    never fails: systemctl exits non-zero for a service that is off or that nobody knows."""
+    return f"systemctl is-active {RUST_SERVICE}; systemctl is-enabled {RUST_SERVICE}; true"
+
+
+def is_rust_server(states: str) -> bool:
+    """Whether rust_service_state's answer is that of a machine the Rust server serves. One that is
+    stopped for a moment, or being started, counts: its database is the Rust server's all the same."""
+    return not {"active", "activating", "reloading", "enabled", "enabled-runtime"}.isdisjoint(states.split())
 
 
 ENV_FILE = f"{PROJECT}/.env"

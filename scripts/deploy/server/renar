@@ -2,23 +2,40 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:02.881669
-#+ Revised: 	2026/12/26 00:37:02.881669
+#+ Revised: 	2026/12/28 03:19:20.486676
 # ------------------------------------------------------------------------------
 
 # Runs a command of Renar's server with the server's own account and settings:
 #
 #   sudo renar user-create ada ada@example.com
 #   sudo renar update                              the newest release, as the panel's button does
+#   sudo renar update --recover                    finishes or undoes an update that was cut off
 #
 # Installed at /usr/local/bin/renar.
 set -eu
 
-if [ "${1:-}" = update ] && [ "$#" -eq 1 ]; then
+# Has a unit do it, which has the rights that the server's account lacks, and shows what it said.
+start() {
     ended=0
-    systemctl start renar-update.service || ended=$?
-    journalctl --unit renar-update.service --lines 15 --output cat --no-pager
+    systemctl start "$1" || ended=$?
+    journalctl --unit "$1" --lines 15 --output cat --no-pager
     exit "$ended"
-fi
+}
+
+case "$*" in
+update) start renar-update.service ;;
+"update --recover")
+    # As the unit's ConditionPathExists=: without it there is nothing to do, and systemd wouldn't say so.
+    if [ ! -e /var/lib/renar-update/journal.json ]; then
+        echo "no update was cut off"
+        exit 0
+    fi
+    # An older unit isn't started any more once it was tried too often.
+    systemctl reset-failed renar-update-recover.service 2>/dev/null || true
+    echo "It tries again until it works. Ctrl+C only ends the waiting; journalctl -u renar-update-recover says how it goes." >&2
+    start renar-update-recover.service
+    ;;
+esac
 exec systemd-run --quiet --collect --wait --pty --pipe --uid=renar --gid=renar \
     --property=EnvironmentFile=/etc/renar/renar.env --property=UMask=0077 --working-directory=/var/lib/renar \
     -- /opt/renar/renar-server "$@"

@@ -1,0 +1,20 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/28 03:01:01.406081
+#+ Revised: 	2026/12/28 03:01:01.406081
+# ------------------------------------------------------------------------------
+
+# Starts certbot-renar.service every night. Installed at /etc/systemd/system/certbot-renar.timer.
+# Certbot asks for a new certificate only when the old one is near its end, so most nights nothing happens. The hour is
+# another one than the backup's (03:30 UTC), and each server adds a while of its own, so that they don't all ask at once.
+# Persistent: a run missed while the computer was off happens when it starts.
+[Unit]
+Description=Renew the renar API certificate every night
+
+[Timer]
+OnCalendar=*-*-* 04:10:00 UTC
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

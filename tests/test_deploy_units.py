@@ -2,11 +2,12 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:54:00.092323
-Revised: 2026/12/27 23:59:23.979242
+Revised: 2026/12/28 03:01:20.472278
 
 The systemd units kept in scripts/deploy: the certificate renewal runs as
 ``renar``, and its one root step restarts the server only after a renewal
-(the marker the deploy hook leaves), then removes the marker.
+(the marker the deploy hook leaves), then removes the marker. A timer starts
+it every night. The command ``renar`` hands an update to its unit.
 """
 
 import configparser
@@ -17,16 +18,23 @@ from pathlib import Path
 
 import pytest
 
-UNIT = Path(__file__).resolve().parents[1] / "scripts" / "deploy" / "certbot-renar.service"
+DEPLOY = Path(__file__).resolve().parents[1] / "scripts" / "deploy"
+UNIT = DEPLOY / "certbot-renar.service"
+COMMAND = DEPLOY / "server" / "renar"
+JOURNAL = "/var/lib/renar-update/journal.json"
 FOLDER = "/var/lib/renar"
 MARKER = f"{FOLDER}/certs/renewed"
 
 
-def _service() -> configparser.SectionProxy:
+def _unit(path: Path) -> configparser.ConfigParser:
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.optionxform = str  # systemd keys are case-sensitive
-    parser.read_string(UNIT.read_text(encoding="utf-8"))
-    return parser["Service"]
+    parser.read_string(path.read_text(encoding="utf-8"))
+    return parser
+
+
+def _service() -> configparser.SectionProxy:
+    return _unit(UNIT)["Service"]
 
 
 def test_the_renewal_runs_as_renar():
@@ -77,3 +85,59 @@ def test_nothing_renewed_means_no_restart(tmp_path):
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
 def test_a_renewal_restarts_once_and_clears_the_marker(tmp_path):
     assert _run_restart_step(tmp_path, renewed=True) == (["restart renar-server"], False)
+
+
+def test_a_timer_renews_every_night_also_after_a_night_off():
+    timer = _unit(DEPLOY / "certbot-renar.timer")
+    # A timer without Unit= starts the service of its own name.
+    assert "Unit" not in timer["Timer"]
+    assert timer["Timer"]["OnCalendar"].startswith("*-*-* ")
+    assert timer["Timer"]["Persistent"] == "true"
+    assert timer["Install"]["WantedBy"] == "timers.target"
+
+
+# ---------- the command `renar` ----------
+
+
+def _run_command(tmp_path: Path, *arguments: str, journal: bool = False) -> tuple[list[str], str]:
+    """Runs the command with programs of systemd's that only record how they were called, and with
+    the updater's journal in ``tmp_path``. What was called, and what it printed."""
+    calls, file = tmp_path / "calls", tmp_path / "journal.json"
+    if journal:
+        file.touch()
+    script = COMMAND.read_text(encoding="utf-8").replace(JOURNAL, file.as_posix())
+    script = script.replace("exec systemd-run", "systemd-run")  # `exec` looks for a program, never for a function
+    fakes = "".join(
+        f'{name}() {{ echo "{name} $*" >> "{calls.as_posix()}"; }}\n'
+        for name in ("systemctl", "journalctl", "systemd-run")
+    )
+    # Read by bash, because a POSIX sh takes no function with a dash in its name.
+    argv = [shutil.which("bash"), "-c", fakes + script, "renar", *arguments]
+    result = subprocess.run(argv, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    return (calls.read_text().splitlines() if calls.exists() else []), result.stdout
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_an_update_and_its_recovery_run_in_their_units(tmp_path):
+    called, _ = _run_command(tmp_path, "update")
+    assert called[0] == "systemctl start renar-update.service"
+    (tmp_path / "calls").unlink()
+    called, _ = _run_command(tmp_path, "update", "--recover", journal=True)
+    assert called[:2] == [
+        "systemctl reset-failed renar-update-recover.service",
+        "systemctl start renar-update-recover.service",
+    ]
+    assert called[2].startswith("journalctl --unit renar-update-recover.service ")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_without_an_update_that_was_cut_off_nothing_is_started(tmp_path):
+    assert _run_command(tmp_path, "update", "--recover") == ([], "no update was cut off\n")
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_any_other_command_runs_as_the_servers_account(tmp_path):
+    (called,), _ = _run_command(tmp_path, "user-list", "--unused")
+    assert called.startswith("systemd-run ") and "--uid=renar" in called
+    assert called.endswith("-- /opt/renar/renar-server user-list --unused")
