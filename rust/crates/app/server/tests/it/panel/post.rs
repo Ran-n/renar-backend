@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.803984
-+ Revised: 	2026/12/28 16:13:09.129804
++ Revised: 	2026/12/28 20:04:19.349433
 */
 
 //! A post office that keeps the letters it was given.
@@ -13,6 +13,10 @@ use renar_api_shared::Outside;
 use renar_outside_mail::{Letter, MailStatus, Mailer, Sending};
 
 use crate::around::nobody;
+
+fn name_of(address: &str) -> String {
+    address.split('@').next().unwrap_or_default().to_owned()
+}
 
 /// See the module.
 #[derive(Default)]
@@ -40,15 +44,20 @@ impl Post {
         *self.everyone.lock().expect("a status") = status;
     }
 
+    /// Whom the first letter since the last time was for.
+    pub fn first(&self) -> Option<String> {
+        let letters = self.letters.lock().expect("letters");
+        letters.first().map(|letter| name_of(&letter.to))
+    }
+
     /// The letters since the last time, by whom they were for.
     pub fn taken(&self) -> Vec<(String, String)> {
         let letters = std::mem::take(&mut *self.letters.lock().expect("letters"));
-        let name = |to: &str| to.split('@').next().unwrap_or_default().to_owned();
         let mut taken: Vec<_> = letters
             .into_iter()
             .map(|letter| {
                 (
-                    name(&letter.to),
+                    name_of(&letter.to),
                     format!("{}\n{}\n{}", letter.subject, letter.text, letter.html),
                 )
             })
@@ -60,7 +69,7 @@ impl Post {
 
 impl Mailer for Post {
     fn send(&self, letter: Letter) -> Sending<'_> {
-        let name = letter.to.split('@').next().unwrap_or_default().to_owned();
+        let name = name_of(&letter.to);
         self.letters.lock().expect("letters").push(letter);
         let is_refused = self.refused.lock().expect("a list").contains(name.as_str());
         let named = if is_refused {

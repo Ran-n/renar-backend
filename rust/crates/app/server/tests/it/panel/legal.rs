@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.413844
-+ Revised: 	2026/12/28 16:13:09.337697
++ Revised: 	2026/12/28 20:04:19.311608
 */
 
 //! Telling the accounts that the legal texts changed.
@@ -106,11 +106,16 @@ async fn a_mail_service_that_takes_nothing_ends_the_run() {
         "0 e-mails sent, 20 failed. the mail service refuses",
     )
     .await;
-    assert_eq!(post.taken().len(), 20);
+    let tried = post.taken();
+    assert_eq!(tried.len(), 20);
 
     post.answer_everyone(None);
     went_to(&browser.post(SEND, "confirm=yes").await, PAGE);
     page_that_says(&browser, "33 e-mails sent, 0 failed.").await;
+    // or addresses that are never taken would keep everybody after them from being told
+    let first = post.first().expect("a letter");
+    let is_new = tried.iter().all(|(name, _)| *name != first);
+    assert!(is_new, "it began with {first}, tried before");
     assert_eq!(post.taken().len(), 33);
     server.stop().await.remove().await;
 }

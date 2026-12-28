@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.439390
-+ Revised: 	2026/12/28 16:13:07.503456
++ Revised: 	2026/12/28 20:04:19.282072
 */
 
 //! Telling every account that wasn't told yet, after the answer to whoever asked for it.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use chrono::{NaiveDate, Utc};
@@ -20,8 +20,7 @@ use super::{DATED, NOTICE};
 
 const KIND: &str = "legal_update";
 const BATCH: i64 = 200;
-/// After so many refused letters in a row the service is taken to refuse them all. High enough that
-/// a few addresses it never takes don't end every run at the same place.
+/// After so many refused letters in a row the service is taken to refuse them all.
 const MOST_REFUSED: u32 = 20;
 const NO_SERVICE: &str = "e-mail isn't set up on this server, so none was sent";
 const ALL_REFUSED: &str =
@@ -39,6 +38,16 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// Counts the letter to the account `id`.
+    fn count(&mut self, id: i32, status: MailStatus) {
+        if status == MailStatus::Sent {
+            self.mailed += 1;
+        } else {
+            self.failed += 1;
+            tracing::warn!("legal notice e-mail to user id={id} not sent; next run tries it");
+        }
+    }
+
     /// The same in words.
     pub fn told(&self) -> String {
         let error = self.error.map(|error| format!(" {error}."));
@@ -57,6 +66,10 @@ impl Outcome {
 #[derive(Default)]
 pub struct LastRun {
     is_running: AtomicBool,
+    /// The last account whose letter was refused when a run stopped for that; 0 after any other end.
+    /// The next run begins after it, or addresses that are never taken would stop each at the same
+    /// place.
+    stopped_at: AtomicI32,
     outcome: Mutex<Option<Outcome>>,
 }
 
@@ -160,37 +173,52 @@ async fn mail(app: &App, due: &UnmailedNotice) -> MailStatus {
     app.mailer.send(letter).await
 }
 
-/// Sends the e-mails that are due, one row held at a time, so two runs never write to the same
-/// account. The one place where a row is held while an outside service is asked, so it stops when
-/// there is no use in going on.
+/// Sends the first e-mail due to an account after `last` and up to `end`. Whose it was and how it
+/// went; nothing when none is due. The one place where a row is held while an outside service is
+/// asked, so that two runs never write to the same account.
+async fn mail_next(
+    app: &App,
+    (last, end): (i32, i32),
+) -> Result<Option<(i32, MailStatus)>, Failure> {
+    let mut work = app.database.begin().await?;
+    let due = work.hold_unmailed_after(last, DATED).await?;
+    let Some(due) = due.filter(|due| due.person.id <= end) else {
+        return Ok(None);
+    };
+    let id = due.person.id;
+    let status = mail(app, &due).await;
+    if status == MailStatus::Sent {
+        work.note_legal_mail(id, DATED).await?;
+        work.commit().await?;
+    }
+    Ok(Some((id, status)))
+}
+
+/// Sends the e-mails that are due, first to the accounts after the one the last run stopped at and
+/// then to those before. It stops when there is no use in going on.
 async fn mail_all(app: &App, outcome: &mut Outcome) -> Result<(), Failure> {
-    let mut last = 0;
+    let last_run = app.memory::<LastRun>();
+    let start = last_run.stopped_at.swap(0, Ordering::SeqCst);
     let mut refused = 0;
-    while refused < MOST_REFUSED {
-        let mut work = app.database.begin().await?;
-        let Some(due) = work.hold_unmailed_after(last, DATED).await? else {
-            return Ok(());
-        };
-        last = due.person.id;
-        match mail(app, &due).await {
-            MailStatus::Sent => {
-                work.note_legal_mail(last, DATED).await?;
-                work.commit().await?;
-                outcome.mailed += 1;
-                refused = 0;
-            }
-            MailStatus::Failed => {
-                outcome.failed += 1;
-                refused += 1;
-                tracing::warn!("legal notice e-mail to user id={last} not sent; next run tries it");
-            }
-            MailStatus::NotConfigured => {
-                outcome.error = Some(NO_SERVICE);
+    for (mut last, end) in [(start, i32::MAX), (0, start)] {
+        while let Some((id, status)) = mail_next(app, (last, end)).await? {
+            last = id;
+            refused = match status {
+                MailStatus::Sent => 0,
+                MailStatus::Failed => refused + 1,
+                MailStatus::NotConfigured => {
+                    outcome.error = Some(NO_SERVICE);
+                    return Ok(());
+                }
+            };
+            outcome.count(id, status);
+            if refused == MOST_REFUSED {
+                last_run.stopped_at.store(id, Ordering::SeqCst);
+                outcome.error = Some(ALL_REFUSED);
                 return Ok(());
             }
         }
     }
-    outcome.error = Some(ALL_REFUSED);
     Ok(())
 }
 
