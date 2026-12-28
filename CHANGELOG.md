@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 20:04:19.250479
++ Revised: 	2026/12/28 20:34:02.274325
 -->
 
 # Changelog
@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-## [0.35.0] - 2026-12-27
+## [0.35.0] - 2026-12-28
 
 All of this is about the Rust server, unless it says otherwise.
 
