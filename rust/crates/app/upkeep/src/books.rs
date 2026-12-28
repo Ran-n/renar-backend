@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.921642
-+ Revised: 	2026/12/25 18:37:26.921642
++ Revised: 	2026/12/28 04:41:26.771173
 */
 
 //! Finding an edition for the books that were added while the book catalogue was away.
@@ -11,7 +11,7 @@ use renar_api_titles::{Chosen, edition_of_work, usual_edition};
 use renar_platform_database::Failure;
 use renar_platform_database::upkeep::WaitingBook;
 
-use crate::run::Done;
+use crate::run::{Done, Failed};
 
 const MOST_BOOKS: i64 = 200;
 
@@ -30,10 +30,15 @@ async fn edition_for(app: &App, book: &WaitingBook) -> Option<Chosen> {
     usual_edition(app, &book.work_id, &book.language).await
 }
 
-/// Keeps what was found. None is kept too, so nobody looks again.
+/// Keeps what was found. None is kept too, so nobody looks again. An entry that went to another title
+/// meanwhile waits for the next run.
 async fn settle(app: &App, book: &WaitingBook, (edition, source): Chosen) -> Result<(), Failure> {
     let mut work = app.database.begin().await?;
-    if work.lock_title(book.title).await?.is_none() {
+    // The entry before the title, as everywhere.
+    let entry = work.lock_entry(book.entry).await?;
+    if entry.is_none_or(|entry| entry.title.id != book.title)
+        || work.lock_title(book.title).await?.is_none()
+    {
         return Ok(());
     }
     let stored = match edition {
@@ -45,7 +50,7 @@ async fn settle(app: &App, book: &WaitingBook, (edition, source): Chosen) -> Res
 }
 
 /// Goes through the books that wait, the oldest first, until the catalogue fails: the rest wait
-/// for the next run.
+/// for the next run. One that can't be written keeps no other, but the run counts as failed.
 pub async fn guess_editions(app: App) -> Done {
     let waiting = app
         .database
@@ -53,13 +58,26 @@ pub async fn guess_editions(app: App) -> Done {
         .await?
         .waiting_books(MOST_BOOKS)
         .await?;
-    let mut done = 0;
+    let (mut done, mut failed) = (0, Vec::new());
     for book in &waiting {
         let Some(chosen) = edition_for(&app, book).await else {
             break;
         };
-        settle(&app, book, chosen).await?;
-        done += 1;
+        let Err(failure) = settle(&app, book, chosen).await else {
+            done += 1;
+            continue;
+        };
+        app.database.heal(&failure);
+        let entry = book.entry;
+        tracing::error!("the edition of entry id={entry} can't be kept: {failure}");
+        if !app.database.answers().await {
+            return Err(failure.into());
+        }
+        failed.push(entry);
+    }
+    if !failed.is_empty() {
+        let text = format!("entries without their edition: {failed:?}; {done} guessed");
+        return Err(Failed::Told(text));
     }
     Ok(format!("{done} editions guessed"))
 }

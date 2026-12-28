@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:54:10.322419
-+ Revised: 	2026/12/25 21:08:14.586525
++ Revised: 	2026/12/28 04:41:25.891707
 */
 
 //! Two requests at the same moment, where the second must find what the first left.
@@ -9,7 +9,7 @@
 use super::browser::{ROLES, fresh_code, header, text};
 use super::{Browser, server};
 use crate::around::nobody;
-use crate::held::{beside, during};
+use crate::held::{beside, during, until_one_waits_for};
 use crate::running::Running;
 
 const STEP: &str = "/admin/login/code";
@@ -95,5 +95,33 @@ async fn a_stolen_session_cant_try_every_code() {
             .await
             .is_empty()
     );
+    server.stop().await.remove().await;
+}
+
+/// Somebody grades a film while an admin deletes their account: the grade is kept, and then the account
+/// goes, with its letter.
+#[tokio::test]
+async fn an_account_is_deleted_beside_a_request_of_its_owner() {
+    let library = "INSERT INTO titles (id, media_type, title, created_at, updated_at)
+            VALUES (901, 'film', 'Salt Roads', now(), now());
+        INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+                updated_at) VALUES (901, 1, 901, 'watching', 0, false, now(), now());";
+    let server = server(library).await;
+    let browser = Browser::admin(&server).await;
+    let hold = "BEGIN; SELECT FROM media_items WHERE id = 901 FOR UPDATE";
+    let mut request = server.schema.stay(hold).await;
+    let grade = async {
+        until_one_waits_for(&server.schema, "'media_items'::regclass").await;
+        let grade = "UPDATE media_items SET rating = 80 WHERE id = 901; COMMIT";
+        request.tries(grade).await
+    };
+    let page = "/admin/users/1/delete";
+    let (deleted, graded) = tokio::join!(browser.post(page, "reason=spam"), grade);
+    assert!(graded, "the request isn't ended for it");
+    assert_eq!(deleted.status, 303);
+    let left = "SELECT (SELECT count(*) FROM users WHERE id = 1) || ' '
+        || (SELECT rating_count FROM titles WHERE id = 901) || ' '
+        || (SELECT count(*) FROM moderation_decisions)";
+    assert_eq!(server.schema.lines(left).await, ["0 0 1"]);
     server.stop().await.remove().await;
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 01:00:09.528423
-+ Revised: 	2026/12/28 01:00:09.528423
++ Revised: 	2026/12/28 04:41:29.398150
 */
 
 //! Watch time that a mark and a new length, written at the same moment, made wrong.
@@ -53,9 +53,14 @@ async fn an_episode_that_gets_its_length_meanwhile_is_counted_anew() {
 }
 
 async fn round(database: &Database) {
-    let mut after = Some(0);
-    while let Some(from) = after {
-        after = database.recount_after(from).await.expect("it runs");
+    let mut after = 0;
+    while let users = database.accounts_after(after).await.expect("a look")
+        && let Some(last) = users.last()
+    {
+        for user in &users {
+            database.recount_account(*user).await.expect("it runs");
+        }
+        after = *last;
     }
 }
 

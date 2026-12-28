@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.882252
-+ Revised: 	2026/12/28 00:57:15.786724
++ Revised: 	2026/12/28 04:41:23.636926
 */
 
 //! What every route shares: how a request is read, how it is refused, and what happens to it
@@ -16,6 +16,7 @@ mod app;
 mod asked;
 mod body_limit;
 mod chores;
+mod chosen;
 mod client;
 mod clock;
 mod cors;
@@ -52,6 +53,7 @@ pub use app::{App, Options};
 pub use asked::{Asked, Call};
 pub use body_limit::{FILES, MaySend, PICTURES};
 pub use chores::{keep_counts, keep_site_settings, keep_tidy, load_site_settings, write_counts};
+pub use chosen::{ChosenTask, keep_chosen_tasks, load_chosen_tasks};
 pub use events::{Events, Listening};
 pub use failure::{ApiError, BUSY, Problem};
 pub use fields::{Fields, Given, Nested};
@@ -67,6 +69,6 @@ pub use rules::{
     Choice, Day, Email, Flag, List, Number, Rule, Text, Whole, Written, WrittenMoment,
 };
 pub use server::Server;
-pub use sharing::{join_ahead, keep_shared_out, patiently, share_out};
+pub use sharing::{GaveWay, join_ahead, keep_shared_out, patiently, recount_some, share_out};
 pub use watched::WatchListener;
 pub use web_page::{escaped, filled};

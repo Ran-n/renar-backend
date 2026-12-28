@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.006546
-+ Revised: 	2026/12/28 00:57:10.989638
++ Revised: 	2026/12/28 04:41:23.355164
 */
 
 //! What the server does on its own, beside answering.
@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use renar_platform_database::{Failure, Outcome};
+use renar_platform_database::{Failure, Outcome, TaskState};
 
 use crate::App;
 use crate::counter::{narrowed, size};
@@ -101,23 +101,28 @@ pub async fn keep_counts(app: App) {
 }
 
 /// Forgets, for ever, what the guard no longer needs: old counts every minute, and offences
-/// nobody added to for a month every hour.
+/// nobody added to for a month every hour, unless an operator chose otherwise.
 pub async fn keep_tidy(app: App) {
     let mut last = None;
+    let mut chosen = app.chosen_task(STRIKE_CLEANUP);
     loop {
         let (site, now) = (app.site(), Utc::now());
         app.door.sweep(&site.limits, now);
         app.budgets.sweep(&site.limits, now);
-        if let Err(failure) = forget_strikes(&app, &mut last).await {
+        if let Err(failure) = forget_strikes(&app, chosen.now(), &mut last).await {
             app.database.heal(&failure);
             tracing::error!("old offences can't be forgotten: {failure}");
         }
-        tokio::time::sleep(TIDY_EVERY).await;
+        // Whichever comes first: the next minute, or another choice.
+        let _chosen = tokio::time::timeout(TIDY_EVERY, chosen.change()).await;
     }
 }
 
-async fn forget_strikes(app: &App, last: &mut Option<DateTime<Utc>>) -> Result<(), Failure> {
-    let state = app.database.task_state(STRIKE_CLEANUP).await?;
+async fn forget_strikes(
+    app: &App,
+    state: TaskState,
+    last: &mut Option<DateTime<Utc>>,
+) -> Result<(), Failure> {
     let pause = TimeDelta::minutes(
         state
             .interval_minutes

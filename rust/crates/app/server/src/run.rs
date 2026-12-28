@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/27 21:29:38.740566
++ Revised: 	2026/12/28 04:41:25.527118
 */
 
 //! Listening, and the chores beside it.
@@ -9,15 +9,17 @@
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::serve::Listener;
 use hyper_util::server::graceful::GracefulShutdown;
 use renar_api_shared::{
-    App, Routes, Server, keep_counts, keep_shared_out, keep_site_settings, keep_tidy, write_counts,
+    App, Routes, Server, keep_chosen_tasks, keep_counts, keep_shared_out, keep_site_settings,
+    keep_tidy, write_counts,
 };
-use renar_upkeep::Task;
+use renar_upkeep::{Task, unending};
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, JoinSet};
 
@@ -89,19 +91,40 @@ async fn receive<P: Listener<Addr = SocketAddr>>(
     graceful.shutdown().await;
 }
 
+type Chore = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// Everything the server does beside answering, each for ever, whatever goes wrong in it.
 fn start_chores(app: &App, tasks: Vec<Task>) -> JoinSet<()> {
     let mut chores = JoinSet::new();
-    chores.spawn(keep_site_settings(app.clone()));
-    chores.spawn(keep_counts(app.clone()));
-    chores.spawn(keep_shared_out(app.clone()));
-    chores.spawn(renar_api_statistics::badges::keep_overdue(app.clone()));
-    chores.spawn(renar_api_catalogue::keep_book_lists(app.clone()));
-    chores.spawn(renar_api_library::keep_late_seasons(app.clone()));
+    let mut keep = |what: &'static str, begin: fn(App) -> Chore| {
+        let app = app.clone();
+        chores.spawn(async move { unending(what, || begin(app.clone())).await });
+    };
+    keep("reading the site's settings", |app| {
+        Box::pin(keep_site_settings(app))
+    });
+    keep("reading which tasks are on", |app| {
+        Box::pin(keep_chosen_tasks(app))
+    });
+    keep("counting calls", |app| Box::pin(keep_counts(app)));
+    keep("sharing out what titles changed", |app| {
+        Box::pin(keep_shared_out(app))
+    });
+    keep("looking for overdue badges", |app| {
+        Box::pin(renar_api_statistics::badges::keep_overdue(app))
+    });
+    keep("fetching the lists of books", |app| {
+        Box::pin(renar_api_catalogue::keep_book_lists(app))
+    });
+    keep("marking late seasons", |app| {
+        Box::pin(renar_api_library::keep_late_seasons(app))
+    });
     if app.settings.abuse_guard_enabled {
-        chores.spawn(keep_tidy(app.clone()));
+        keep("tidying up after the guard", |app| Box::pin(keep_tidy(app)));
     }
     for task in tasks {
-        chores.spawn(task.keep(app.clone()));
+        let app = app.clone();
+        chores.spawn(async move { unending(task.key(), || task.keep(app.clone())).await });
     }
     chores
 }

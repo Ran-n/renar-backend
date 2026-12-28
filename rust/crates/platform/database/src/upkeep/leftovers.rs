@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.672363
-+ Revised: 	2026/12/28 00:58:52.515132
++ Revised: 	2026/12/28 04:41:28.728299
 */
 
 //! Deleting the titles that an answer showed and nobody kept, and the people of no title.
@@ -28,7 +28,7 @@ macro_rules! is_kept {
             $title,
             ") OR EXISTS (SELECT FROM list_items WHERE title_id = ",
             $title,
-            ") OR EXISTS (SELECT FROM episode_rating_aggregates WHERE title_id = ",
+            ") OR EXISTS (SELECT FROM episode_rating_aggregates WHERE rating_count > 0 AND title_id = ",
             $title,
             ") OR EXISTS (SELECT FROM user_badges WHERE title_id = ",
             $title,
@@ -70,7 +70,9 @@ macro_rules! stale_people {
 }
 
 /// What hangs from a title and doesn't go with it by itself.
-const PARTS: [&str; 7] = [
+const PARTS: [&str; 8] = [
+    // Totals of no grade at all: whoever gave one took it back, or is gone.
+    "DELETE FROM episode_rating_aggregates WHERE title_id = ANY($1)",
     "DELETE FROM tmdb_cache WHERE title_id = ANY($1)",
     "DELETE FROM episodes WHERE title_id = ANY($1)",
     "DELETE FROM title_people WHERE title_id = ANY($1)",

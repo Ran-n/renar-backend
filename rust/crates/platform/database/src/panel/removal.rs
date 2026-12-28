@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.500078
-+ Revised: 	2026/12/28 00:58:01.363722
++ Revised: 	2026/12/28 04:41:27.718260
 */
 
 //! Deleting an account with everything of its.
@@ -12,8 +12,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use sqlx::FromRow;
-
+use crate::social::comment_writes::HeldComment;
 use crate::{Result, Work};
 
 /// Before the comments: what the account did to other people's things, and what it is told.
@@ -69,15 +68,8 @@ const OWN: [&str; 21] = [
     "DELETE FROM users WHERE id = $1",
 ];
 
-#[derive(Debug, Clone, Copy, FromRow)]
-struct Node {
-    id: i32,
-    parent_id: Option<i32>,
-    user_id: Option<i32>,
-}
-
 /// The comments of an account, with every reply beneath them, by anyone.
-struct Tree(HashMap<i32, Node>);
+struct Tree(HashMap<i32, HeldComment>);
 
 impl Tree {
     /// Those that stay: other people's, and whatever they hang from.
@@ -149,15 +141,12 @@ impl Work {
         Ok(find.fetch_all(&mut *self.0).await?)
     }
 
+    /// They are held: an answer that somebody is writing is waited for and seen.
     async fn comment_tree(&mut self, user_id: i32) -> Result<Tree> {
-        let find = "WITH RECURSIVE tree AS (
-                SELECT id FROM comments WHERE user_id = $1
-                UNION
-                SELECT reply.id FROM comments reply JOIN tree ON reply.parent_id = tree.id
-            )
-            SELECT id, parent_id, user_id FROM comments WHERE id IN (SELECT id FROM tree)";
-        let find = sqlx::query_as::<_, Node>(find).bind(user_id);
-        let nodes = find.fetch_all(&mut *self.0).await?;
+        let own = "SELECT id::bigint FROM comments WHERE user_id = $1";
+        let own = sqlx::query_scalar(own).bind(user_id);
+        let own: Vec<i64> = own.fetch_all(&mut *self.0).await?;
+        let nodes = self.hold_threads(&own).await?;
         Ok(Tree(
             nodes.into_iter().map(|node| (node.id, node)).collect(),
         ))
@@ -211,7 +200,7 @@ mod tests {
 
     fn tree(nodes: &[(i32, Option<i32>, Option<i32>)]) -> Tree {
         let node = |&(id, parent_id, user_id)| {
-            let node = Node {
+            let node = HeldComment {
                 id,
                 parent_id,
                 user_id,

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.858196
-+ Revised: 	2026/12/26 03:16:37.473695
++ Revised: 	2026/12/28 04:41:25.387034
 */
 
 //! The lists of an export. One goes into the account's list of its name, or a new one. What is in
@@ -9,6 +9,7 @@
 
 use std::collections::HashMap;
 
+use renar_api_shared::patiently;
 use renar_model_titles::{Kind, title_key};
 use renar_platform_database::{Adopts, TitleSpec, Work};
 
@@ -66,13 +67,20 @@ impl Import<'_> {
         if spec.title.is_empty() {
             return Ok(None);
         }
-        let mut work = self.begin().await?;
+        let (title, gone) = patiently(|| self.store_numbered(&spec)).await?;
+        self.app.drop_pictures(gone).await;
+        Ok(Some(title))
+    }
+
+    /// Stores a title that may have either number, in a transaction that gives way. Gives the pictures
+    /// that nothing shows after it, too.
+    async fn store_numbered(&self, spec: &TitleSpec) -> Result<(i32, Vec<i32>), Refusal> {
+        let mut work = self.begin_giving_way().await?;
         // Only the film catalogue ties the two numbers here, never a name in the file.
         let whose = (self.user, Adopts::Anyones);
-        let (title, gone) = work.title_for(whose, &spec).await?;
+        let (title, gone) = work.title_for(whose, spec).await?;
         work.commit().await?;
-        self.app.drop_pictures(gone).await;
-        Ok(Some(title.id))
+        Ok((title.id, gone))
     }
 
     /// The same of a film.

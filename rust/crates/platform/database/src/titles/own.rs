@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 01:26:02.374418
-+ Revised: 	2026/12/28 02:13:35.201392
++ Revised: 	2026/12/28 05:07:06.538363
 */
 
 //! What one account has on a title that others may use too.
@@ -50,9 +50,8 @@ const MOVED: [&str; 5] = [
         UPDATE comments SET title_id = $2 WHERE title_id = $1
             AND id NOT IN (SELECT root FROM thread WHERE user_id IS DISTINCT FROM $3)",
 ];
-/// The totals that the moved grades left at nobody's: they would keep the title from the clean-up of
-/// the leftovers. One that somebody writes to at this moment stays, and isn't waited for: they may
-/// be waiting for what this holds.
+/// The totals that the moved grades left at nobody's, which say nothing any more. One that somebody
+/// writes to at this moment stays, and isn't waited for: they may be waiting for what this holds.
 const NOBODYS: &str = "DELETE FROM episode_rating_aggregates
     WHERE (title_id, season, episode) IN (
         SELECT title_id, season, episode FROM episode_rating_aggregates
@@ -105,6 +104,9 @@ impl Work {
     /// Moves what an account has on a title to the one a spec names, which is made if nobody has
     /// it yet. Gives that title, and the pictures that were taken down with an entry of a title the
     /// account has twice, for whoever ends the transaction to drop.
+    ///
+    /// It holds the titles before it knows which entries it writes, the other way round than a request: call
+    /// it in a transaction that gives way ([`crate::Database::begin_giving_way`]).
     ///
     /// # Errors
     ///

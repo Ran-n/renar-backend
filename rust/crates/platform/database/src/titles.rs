@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.620752
-+ Revised: 	2026/12/26 03:16:38.049632
++ Revised: 	2026/12/28 04:41:28.274247
 */
 
 //! Titles: the films, series and books everyone shares, and what is known of them.
@@ -192,5 +192,17 @@ impl Work {
         );
         let lock = sqlx::query_as(lock).bind(id);
         Ok(lock.fetch_optional(&mut *self.0).await?)
+    }
+
+    /// The same for several at once, by number, so that two who want the same ones never wait for each
+    /// other.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn lock_titles(&mut self, ids: &[i32]) -> Result<()> {
+        let lock = "SELECT FROM titles WHERE id = ANY($1) ORDER BY id FOR NO KEY UPDATE";
+        sqlx::query(lock).bind(ids).execute(&mut *self.0).await?;
+        Ok(())
     }
 }

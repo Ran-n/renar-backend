@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:31.936721
-+ Revised: 	2026/12/27 18:12:53.890370
++ Revised: 	2026/12/28 04:41:27.821613
 */
 
 //! The statements of this area: who may see whom, following and blocking, profiles, reviews,
@@ -68,7 +68,7 @@ macro_rules! reaction_columns {
     };
 }
 
-mod comment_writes;
+pub(crate) mod comment_writes;
 mod comments;
 mod follows;
 mod notifications;

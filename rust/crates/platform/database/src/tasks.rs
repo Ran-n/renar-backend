@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.744535
-+ Revised: 	2026/12/25 14:35:54.744535
++ Revised: 	2026/12/28 04:41:28.134065
 */
 
 //! The chores done every so often: whether an admin left them on, how often, and how they went.
+
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 
@@ -47,6 +49,25 @@ impl Database {
             enabled,
             interval_minutes,
         })
+    }
+
+    /// The states of all chores that were ever touched, by their names. The others are on.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn task_states(&self) -> Result<HashMap<String, TaskState>> {
+        let read = "SELECT task_key, enabled, interval_minutes FROM periodic_task_runs";
+        let states: Vec<(String, bool, Option<i32>)> =
+            sqlx::query_as(read).fetch_all(&self.pool).await?;
+        let states = states.into_iter().map(|(key, enabled, interval_minutes)| {
+            let state = TaskState {
+                enabled,
+                interval_minutes,
+            };
+            (key, state)
+        });
+        Ok(states.collect())
     }
 
     /// Writes down how a chore went.

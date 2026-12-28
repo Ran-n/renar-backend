@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:10:52.918366
-+ Revised: 	2026/12/25 17:44:04.857971
++ Revised: 	2026/12/28 04:41:25.733839
 */
 
 //! Two requests at the same moment.
 
 use super::{FILM, TITLES, token};
 use crate::around::nobody;
+use crate::held::until_one_waits_for;
 use crate::running::Running;
 
 /// The statuses of the same request sent twice at once, in order.
@@ -110,4 +111,38 @@ async fn a_relink_beside_an_add_of_the_same_title_leaves_one_entry_with_it() {
     let kept = "SELECT count(*)::text FROM media_items WHERE title_id = 9";
     assert_eq!(schema.lines(kept).await, ["1"]);
     schema.remove().await;
+}
+
+/// An entry moves from title 5 to title 9 beside what a suspension does: it holds the account and then
+/// the titles it graded, by number.
+#[tokio::test]
+async fn a_relink_waits_for_who_holds_the_account_or_its_titles() {
+    let linked = "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at)
+        VALUES (5, 'film', NULL, 'Salt Road', now(), now()), (9, 'film', 9, 'Salt Roads', now(), now());
+        INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, rating,
+            created_at, updated_at) VALUES (1, 1, 5, 'completed', 0, false, 80, now(), now());";
+    for (first, table) in [
+        ("SELECT FROM users WHERE id = 1", "'users'::regclass"),
+        ("SELECT FROM titles WHERE id = 5", "'titles'::regclass"),
+    ] {
+        let server = Running::beside(nobody(), linked).await;
+        let token = token(1);
+        // The session was just used, so the next request doesn't write that down.
+        assert_eq!(server.ask("GET /auth/me", &token, "").await.status, 200);
+        let hold = format!("BEGIN; {first} FOR NO KEY UPDATE");
+        let mut other = server.schema.stay(&hold).await;
+        let go_on = async {
+            until_one_waits_for(&server.schema, table).await;
+            let next = "SELECT FROM titles WHERE id = 9 FOR NO KEY UPDATE; COMMIT";
+            other.tries(next).await
+        };
+        let relink = server.ask("PATCH /media/1", &token, r#"{"title_id": 9}"#);
+        let (relinked, went_on) = tokio::join!(relink, go_on);
+        assert!(went_on, "{first}");
+        assert_eq!(relinked.status, 200, "{first}");
+        let schema = server.stop().await;
+        let grades = "SELECT concat_ws(' ', id, rating_sum, rating_count) FROM titles ORDER BY id";
+        assert_eq!(schema.lines(grades).await, ["5 0 0", "9 80 1"]);
+        schema.remove().await;
+    }
 }

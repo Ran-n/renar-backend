@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:15.541861
-+ Revised: 	2026/12/27 21:29:40.898432
++ Revised: 	2026/12/28 04:41:27.593189
 */
 
 //! The lists that moderators work through: comments, reported reviews, reported profiles and
@@ -14,6 +14,72 @@ use crate::{Result, Work};
 
 /// The most a list shows.
 const MOST: i64 = 500;
+
+/// What the page shows of the comments that a query gives as `shown`, with their `reports`.
+macro_rules! told {
+    ($shown:literal) => {
+        concat!(
+            "WITH shown AS (",
+            $shown,
+            ")
+            SELECT s.id, s.user_id, u.username, i.hash AS avatar_hash,
+                EXISTS (SELECT FROM admin_accounts a WHERE a.user_id = s.user_id) AS has_role,
+                s.text, s.created_at, s.parent_id IS NOT NULL AS is_reply,
+                t.title, t.media_type::text, root.season, root.episode,
+                (SELECT count(*) FROM comment_likes l JOIN users liker ON liker.id = l.user_id
+                    WHERE l.comment_id = s.id AND l.value > 0 AND NOT liker.banned) AS likes,
+                s.reports,
+                ARRAY(SELECT reason FROM comment_reports p
+                    WHERE p.comment_id = s.id AND reason <> ''
+                    ORDER BY p.created_at DESC, p.id DESC LIMIT 3) AS reasons
+            FROM shown s JOIN users u ON u.id = s.user_id
+            LEFT JOIN images i ON i.id = u.avatar_id
+            CROSS JOIN LATERAL (
+                WITH RECURSIVE above AS (
+                    SELECT s.parent_id, s.title_id, s.season, s.episode
+                    UNION ALL
+                    SELECT c.parent_id, c.title_id, c.season, c.episode
+                    FROM comments c JOIN above ON c.id = above.parent_id
+                )
+                SELECT title_id, season, episode FROM above WHERE parent_id IS NULL
+            ) root
+            LEFT JOIN titles t ON t.id = root.title_id
+            ORDER BY s.reports DESC, s.created_at DESC, s.id DESC"
+        )
+    };
+}
+
+/// Everybody's: the reported ones, and the newest of the others, which an index has in this order. All
+/// the comments there are would be too many to sort.
+const BY_ANYONE: &str = told!(
+    "SELECT * FROM (
+        (SELECT c.*, r.reports FROM (SELECT comment_id, count(*) AS reports FROM comment_reports
+                GROUP BY comment_id) r JOIN comments c ON c.id = r.comment_id
+            WHERE c.user_id IS NOT NULL
+            ORDER BY r.reports DESC, c.created_at DESC, c.id DESC LIMIT $1)
+        UNION ALL
+        (SELECT c.*, 0::bigint FROM comments c WHERE c.user_id IS NOT NULL
+                AND NOT EXISTS (SELECT FROM comment_reports WHERE comment_id = c.id)
+            ORDER BY c.created_at DESC, c.id DESC LIMIT $1)
+    ) AS found ORDER BY reports DESC, created_at DESC, id DESC LIMIT $1"
+);
+/// One account's.
+const BY_ONE: &str = told!(
+    "SELECT * FROM (SELECT c.*, (SELECT count(*) FROM comment_reports WHERE comment_id = c.id) AS reports
+            FROM comments c WHERE c.user_id = $2) AS theirs
+        ORDER BY reports DESC, created_at DESC, id DESC LIMIT $1"
+);
+
+/// The list of comments, and how many there are.
+#[derive(Debug, Clone)]
+pub struct FlaggedComments {
+    /// The first of them.
+    pub comments: Vec<FlaggedComment>,
+    /// How many there are in all.
+    pub total: i64,
+    /// Whether that was counted from a part of the rows, so that it is only about right.
+    pub is_estimate: bool,
+}
 
 /// A comment in the list.
 #[derive(Debug, Clone, FromRow)]
@@ -42,7 +108,7 @@ pub struct FlaggedComment {
     pub season: Option<i32>,
     /// The episode its thread is about.
     pub episode: Option<i32>,
-    /// The reactions to it.
+    /// Who likes it, as the app counts them: no dislikes, and nobody who is suspended.
     pub likes: i64,
     /// Its reports.
     pub reports: i64,
@@ -110,45 +176,32 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn flagged_comments(
-        &mut self,
-        author: Option<i32>,
-    ) -> Result<(Vec<FlaggedComment>, i64)> {
-        let count = "SELECT count(*) FROM comments
-            WHERE user_id IS NOT NULL AND ($1 IS NULL OR user_id = $1)";
-        let count = sqlx::query_scalar(count).bind(author);
-        let total = count.fetch_one(&mut *self.0).await?;
-        let list = "WITH shown AS (
-                SELECT c.*, coalesce(r.reports, 0) AS reports FROM comments c
-                LEFT JOIN (SELECT comment_id, count(*) AS reports FROM comment_reports
-                    GROUP BY comment_id) r ON r.comment_id = c.id
-                WHERE c.user_id IS NOT NULL AND ($1 IS NULL OR c.user_id = $1)
-                ORDER BY coalesce(r.reports, 0) DESC, c.created_at DESC, c.id DESC LIMIT $2
-            )
-            SELECT s.id, s.user_id, u.username, i.hash AS avatar_hash,
-                EXISTS (SELECT FROM admin_accounts a WHERE a.user_id = s.user_id) AS has_role,
-                s.text, s.created_at, s.parent_id IS NOT NULL AS is_reply,
-                t.title, t.media_type::text, root.season, root.episode,
-                (SELECT count(*) FROM comment_likes l WHERE l.comment_id = s.id) AS likes,
-                s.reports,
-                ARRAY(SELECT reason FROM comment_reports p
-                    WHERE p.comment_id = s.id AND reason <> ''
-                    ORDER BY p.created_at DESC, p.id DESC LIMIT 3) AS reasons
-            FROM shown s JOIN users u ON u.id = s.user_id
-            LEFT JOIN images i ON i.id = u.avatar_id
-            CROSS JOIN LATERAL (
-                WITH RECURSIVE above AS (
-                    SELECT s.parent_id, s.title_id, s.season, s.episode
-                    UNION ALL
-                    SELECT c.parent_id, c.title_id, c.season, c.episode
-                    FROM comments c JOIN above ON c.id = above.parent_id
-                )
-                SELECT title_id, season, episode FROM above WHERE parent_id IS NULL
-            ) root
-            LEFT JOIN titles t ON t.id = root.title_id
-            ORDER BY s.reports DESC, s.created_at DESC, s.id DESC";
-        let list = sqlx::query_as(list).bind(author).bind(MOST);
-        Ok((list.fetch_all(&mut *self.0).await?, total))
+    pub async fn flagged_comments(&mut self, author: Option<i32>) -> Result<FlaggedComments> {
+        let (total, is_estimate) = self.count_comments(author).await?;
+        let list = match author {
+            Some(author) => sqlx::query_as(BY_ONE).bind(MOST).bind(author),
+            None => sqlx::query_as(BY_ANYONE).bind(MOST),
+        };
+        Ok(FlaggedComments {
+            comments: list.fetch_all(&mut *self.0).await?,
+            total,
+            is_estimate,
+        })
+    }
+
+    /// How many there are, and whether that is only about right: everybody's are counted from a part
+    /// of a large table.
+    async fn count_comments(&mut self, author: Option<i32>) -> Result<(i64, bool)> {
+        if let Some(author) = author {
+            let count = "SELECT count(*) FROM comments WHERE user_id = $1";
+            let count = sqlx::query_scalar(count).bind(author);
+            return Ok((count.fetch_one(&mut *self.0).await?, false));
+        }
+        let shares = self.shares(&["comments"]).await?;
+        let count = "SELECT (count(user_id) * 100 / $1)::bigint
+            FROM comments TABLESAMPLE SYSTEM ($1)";
+        let count = sqlx::query_scalar(count).bind(shares.of(0));
+        Ok((count.fetch_one(&mut *self.0).await?, shares.is_partial()))
     }
 
     /// The reported reviews, the most reported first.

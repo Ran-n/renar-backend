@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.631146
-#+ Revised: 	2026/12/25 20:43:26.298650
+#+ Revised: 	2026/12/28 04:41:26.665899
 # ------------------------------------------------------------------------------
 
 [package]
@@ -30,6 +30,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

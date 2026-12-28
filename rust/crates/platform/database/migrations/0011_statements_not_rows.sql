@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:27.978123
-+ Revised: 	2026/12/28 00:59:27.978123
++ Revised: 	2026/12/28 04:41:27.195138
 */
 
 -- Taking away many entries or watches at once: an account's whole library, or the entries of whoever has two titles that
@@ -18,6 +18,53 @@ DROP FUNCTION trg_media_items_correction_delete();
 DROP TRIGGER episode_watches_rating_iud ON episode_watches;
 DROP TRIGGER episode_watches_correction_delete ON episode_watches;
 DROP FUNCTION trg_episode_watches_correction_delete();
+
+-- What one entry changes of its title. The deletion of entries has a function of its own below.
+CREATE OR REPLACE FUNCTION trg_media_items_rating() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    IF NOT _rating_owner_counts(NEW.user_id) THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.rating IS NOT NULL THEN
+            UPDATE titles SET rating_sum = rating_sum + NEW.rating, rating_count = rating_count + 1
+            WHERE id = NEW.title_id;
+        END IF;
+        RETURN NEW;
+    ELSIF OLD.title_id IS DISTINCT FROM NEW.title_id THEN
+        -- A relink or a join of two titles moved the entry: its grade and those of its episodes leave the old title for the
+        -- new one, the totals by number.
+        IF OLD.rating IS NOT NULL THEN
+            UPDATE titles SET rating_sum = rating_sum - OLD.rating, rating_count = rating_count - 1
+            WHERE id = OLD.title_id;
+        END IF;
+        IF NEW.rating IS NOT NULL THEN
+            UPDATE titles SET rating_sum = rating_sum + NEW.rating, rating_count = rating_count + 1
+            WHERE id = NEW.title_id;
+        END IF;
+        INSERT INTO episode_rating_aggregates (title_id, season, episode, rating_sum, rating_count)
+        SELECT moved.title_id, ew.season, ew.episode, moved.sign * ew.rating, moved.sign
+        FROM episode_watches ew
+        CROSS JOIN (VALUES (OLD.title_id, -1), (NEW.title_id, 1)) AS moved(title_id, sign)
+        WHERE ew.media_item_id = NEW.id AND ew.rating IS NOT NULL
+        ORDER BY moved.title_id, ew.season, ew.episode
+        ON CONFLICT (title_id, season, episode) DO UPDATE
+        SET rating_sum = episode_rating_aggregates.rating_sum + EXCLUDED.rating_sum,
+            rating_count = episode_rating_aggregates.rating_count + EXCLUDED.rating_count;
+        RETURN NEW;
+    ELSE -- The grade changed: the trigger's own condition says so.
+        UPDATE titles
+        SET rating_sum = rating_sum + COALESCE(NEW.rating, 0) - COALESCE(OLD.rating, 0),
+            rating_count = rating_count
+                + (CASE WHEN NEW.rating IS NOT NULL THEN 1 ELSE 0 END)
+                - (CASE WHEN OLD.rating IS NOT NULL THEN 1 ELSE 0 END)
+        WHERE id = NEW.title_id;
+        RETURN NEW;
+    END IF;
+END;
+$$;
 
 CREATE TRIGGER media_items_rating_insert AFTER INSERT ON media_items
     FOR EACH ROW EXECUTE FUNCTION trg_media_items_rating();

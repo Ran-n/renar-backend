@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.898625
-+ Revised: 	2026/12/25 18:39:39.351801
++ Revised: 	2026/12/28 04:41:26.982934
 */
 
 //! Doing each task again and again, and writing down how it went.
 //!
 //! Every task has a loop of its own: one that takes long or fails holds no other up, and is tried
-//! again after its interval.
+//! again after its interval. It is woken when an operator switches it or gives it another interval.
 
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
@@ -18,6 +18,7 @@ use futures_util::FutureExt;
 use renar_api_shared::{ApiError, App};
 use renar_platform_database::upkeep::TaskSpec;
 use renar_platform_database::{Failure, Outcome, TaskState};
+use tokio::time::Instant;
 
 use crate::{accounts, books, exports, films, links, series, unmatched};
 
@@ -126,41 +127,44 @@ impl Task {
         self.spec.key
     }
 
-    /// Does it for ever, from a moment after the start on.
+    /// Does it for ever, from a moment after the start on: at once, and then each time its interval has
+    /// passed since the last time, as it is chosen at that moment.
     pub async fn keep(self, app: App) {
-        let mut known = None;
+        let mut chosen = app.chosen_task(self.key());
+        let mut ended: Option<Instant> = None;
         tokio::time::sleep(AFTER_START).await;
         loop {
-            self.turn(&app, &mut known).await;
-            let minutes = self.state(&app, &mut known).await.interval_minutes;
-            let minutes = minutes.unwrap_or(self.spec.interval_minutes).max(1);
-            tokio::time::sleep(Duration::from_mins(minutes.unsigned_abs().into())).await;
+            let since = ended.map(|ended| ended.elapsed());
+            match self.left(chosen.now(), since) {
+                Some(Duration::ZERO) => {
+                    self.turn(&app).await;
+                    ended = Some(Instant::now());
+                }
+                Some(left) => {
+                    // Whichever comes first: its time, or another choice.
+                    let _chosen = tokio::time::timeout(left, chosen.change()).await;
+                }
+                None => chosen.change().await,
+            }
         }
     }
 
-    /// What an operator chose for it. While that can't be read the last answer counts; without
-    /// any, the task is off, so one that was turned off never runs for want of a database.
-    async fn state(&self, app: &App, known: &mut Option<TaskState>) -> TaskState {
-        match app.database.task_state(self.key()).await {
-            Ok(state) => *known = Some(state),
-            Err(failure) => {
-                app.database.heal(&failure);
-                tracing::error!(
-                    "whether {} is on can't be read, the last answer stays: {failure}",
-                    self.key()
-                );
-            }
+    /// How long until it is to be done, when it was last done so long ago. None while it is off.
+    fn left(&self, chosen: TaskState, since: Option<Duration>) -> Option<Duration> {
+        if !chosen.enabled {
+            return None;
         }
-        known.unwrap_or(TaskState {
-            enabled: false,
-            interval_minutes: None,
-        })
+        let minutes = chosen
+            .interval_minutes
+            .unwrap_or(self.spec.interval_minutes);
+        let interval = Duration::from_mins(minutes.max(1).unsigned_abs().into());
+        Some(since.map_or(Duration::ZERO, |since| interval.saturating_sub(since)))
     }
 
     /// One turn: does it, unless it is off, and writes down how it went.
-    pub async fn turn(&self, app: &App, known: &mut Option<TaskState>) {
+    pub async fn turn(&self, app: &App) {
         let key = self.key();
-        if !self.state(app, known).await.enabled {
+        if !app.chosen_task(key).now().enabled {
             tracing::info!("{key} skipped: disabled");
             return;
         }
@@ -198,7 +202,31 @@ impl Task {
 mod tests {
     use renar_platform_database::upkeep::TASKS;
 
-    use super::tasks;
+    use super::*;
+
+    const HOUR: Duration = Duration::from_hours(1);
+
+    #[test]
+    fn a_new_interval_counts_from_the_last_run_and_a_switch_at_once() {
+        let task = tasks().into_iter().find(|task| task.key() == "title_gc");
+        let task = task.expect("a task");
+        let chosen = |enabled, interval_minutes| TaskState {
+            enabled,
+            interval_minutes,
+        };
+        let usual = chosen(true, None);
+        assert_eq!(task.left(usual, None), Some(Duration::ZERO), "at the start");
+        assert_eq!(task.left(usual, Some(HOUR)), Some(HOUR * 23));
+        // Every week, and then every two hours.
+        let weekly = chosen(true, Some(10080));
+        assert_eq!(task.left(weekly, Some(HOUR)), Some(HOUR * 167));
+        let often = chosen(true, Some(120));
+        assert_eq!(task.left(often, Some(HOUR)), Some(HOUR));
+        assert_eq!(task.left(often, Some(HOUR * 3)), Some(Duration::ZERO));
+        let off = chosen(false, Some(120));
+        assert_eq!(task.left(off, Some(HOUR * 3)), None);
+        assert_eq!(task.left(off, None), None);
+    }
 
     #[test]
     fn every_task_but_the_guards_is_done_here() {

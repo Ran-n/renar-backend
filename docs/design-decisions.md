@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 02:00:23.626015
++ Revised: 	2026/12/28 04:41:14.243815
 -->
 
 # Design decisions
@@ -131,10 +131,11 @@ shows therefore has a `titles` row and a stable Renar id from the first answer t
   `old_id` is not a foreign key: its row is gone by design. `catalog/title_ids.py` `resolve_title(db, id)` follows one
   hop and raises 404 "Not found" otherwise.
 - **Cleanup.** The daily `title_gc` task (`catalog/title_gc.py`, 1440 minutes, batches of 1000) deletes a title when
-  nothing references it (library entry, comment, review, list item, episode rating aggregate, redirect into it, or a
+  nothing references it (library entry, comment, review, list item, grade of an episode, redirect into it, or a
   book <-> screen link to a title that is kept) and it was last seen, or created when never seen, 30 days ago. Rows
   without a cascade go first (cached TMDB payloads, episodes, genres, people, companies, networks, countries); editions,
-  authors and links cascade. People no title links are deleted in the same run once no answer has named them for 30
+  authors and links cascade. In the Rust server a total of episode grades that nobody gives any more
+  (`rating_count = 0`) keeps no title, and goes with it. People no title links are deleted in the same run once no answer has named them for 30
   days (`people.last_seen_at`, set by every upsert): a credits or season answer gives out person ids without linking
   them to a title, and deleting those at once would let the next answer hand out another id for the same person.
 - **Supplier ids stay.** `tmdb_id`, `tvdb_id`, `openlibrary_work_id`, `imdb_id` and `wikidata_id` remain in the database,
@@ -927,7 +928,8 @@ all of their accounts: nobody of them could mark anything meanwhile.
 - **Every total is counted anew once a day at most**, ten accounts every 5 seconds, less what is still owed. One that was wrong
   is corrected and a warning in the log names the account by number. It should never happen; until 2026-12-27 nothing would
   have told. With very many accounts a round takes longer than a day.
-- **Each part of these chores fails by itself**: a title that can't be settled is logged and keeps no other waiting.
+- **Each part of these chores fails by itself**: a title that can't be settled is logged and keeps no other waiting, and so is an
+  account that can't be counted. When the database doesn't answer at all, the round waits at that account.
 - **Measured** with a title of 200,000 people: a new length of the show took 101 s and takes 2.5 s, of a season's episodes 44 s and
   1.9 s, the number of episodes 14 s and 1 s. What remains is writing down who is owed.
 
@@ -949,6 +951,12 @@ is done by the next turn of its task.
   200,000 graded episodes is deleted in 13 s.
 - The order everybody else follows is in [rust-server.md](rust-server.md#the-order-of-locks).
 
+### The most popular titles are read from the count that is kept (decided 2026-12-28)
+
+While TMDB is away, Explore shows the titles most people here have. That counted every entry of every account at each
+request, just when many ask at once. Now it reads `title_trackers`, which has the count of each title, in the order of an index
+(`ix_title_trackers_trackers`). Each entry that is added or deleted writes that index too, which is little beside the rest.
+
 ### Followers are counted in a row of their own (decided 2026-12-27)
 
 A profile and every list of people showed two counts that read each follower to leave out the suspended. `follow_counts` has both
@@ -961,6 +969,10 @@ follows nobody has no row.
 `endpoint_totals` has the calls and callers of each route, kept by triggers, so the page about use never adds up
 `endpoint_stats`. Accounts, entries, watches, comments and sign-ins are counted from a part of the table once it has more than about 50,000
 rows (`TABLESAMPLE SYSTEM`), and the page says "about". Below that the counts are exact, as before.
+
+The list of comments estimates their number too, and reads the reported ones and then the newest of the others by an index
+(`ix_comments_created_at`), as many as it shows. It counted and sorted every comment there is. Those of one account are
+counted exactly.
 
 ### `site_settings`: a singleton row for runtime-tunable settings
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 02:50:52.717056
-+ Revised: 	2026/12/26 20:20:29.612161
++ Revised: 	2026/12/28 04:41:26.037999
 */
 
 //! What the numbers in a file may do to titles, which are everybody's, and what they must do for
@@ -267,4 +267,40 @@ async fn whoever_adds_a_name_that_is_being_numbered_gets_that_name() {
     let schema = server.stop().await;
     assert_eq!(schema.lines(TITLES).await, ["1 556 Severance", "11 Dark"]);
     schema.remove().await;
+}
+
+/// The import moves what the account has to the title with the number, while the account grades it, and
+/// while somebody who holds that title wants the other one too.
+#[tokio::test]
+async fn an_entry_moves_beside_others_who_hold_it_or_its_titles() {
+    let file = tv_time(&[series(&["200,Known now,0"]), episodes(&["200,1,2,"])]);
+    let others = [
+        (
+            "media_items",
+            "SELECT FROM media_items WHERE id = 1 FOR UPDATE",
+            "UPDATE media_items SET rating = 90 WHERE id = 1",
+        ),
+        (
+            "titles",
+            "SELECT FROM titles WHERE id = 2 FOR NO KEY UPDATE",
+            "SELECT FROM titles WHERE id = 1 FOR NO KEY UPDATE",
+        ),
+    ];
+    for (table, first, next) in others {
+        let catalogue = knows_it().await;
+        let server = beside(&catalogue, TWO).await;
+        let mut other = server.schema.stay(&format!("BEGIN; {first}")).await;
+        let go_on = async {
+            held::until_one_waits_for(&server.schema, &format!("'{table}'::regclass")).await;
+            other.tries(&format!("{next}; COMMIT")).await
+        };
+        let (done, went_on) = tokio::join!(import(&server, PLAIN, &file), go_on);
+        assert!(went_on, "{first}");
+        let expected = json!({"updated": 1, "episodes": 1, "unmatched": []});
+        assert_eq!(done, expected, "{first}");
+        let schema = server.stop().await;
+        let theirs = "SELECT title_id::text FROM media_items WHERE user_id = 1";
+        assert_eq!(schema.lines(theirs).await, ["2"], "{first}");
+        schema.remove().await;
+    }
 }

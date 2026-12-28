@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.092346
-+ Revised: 	2026/12/27 23:59:18.891183
++ Revised: 	2026/12/28 04:41:24.785311
 */
 
 //! Why a file isn't imported.
 
 use axum::http::StatusCode;
-use renar_api_shared::ApiError;
+use renar_api_shared::{ApiError, GaveWay};
 use renar_api_titles::Trouble;
 use renar_platform_database::Failure;
 
@@ -66,6 +66,12 @@ impl Refusal {
             Some(told) => told,
             None => FAILED,
         }
+    }
+}
+
+impl GaveWay for Refusal {
+    fn gave_way(&self) -> bool {
+        matches!(self, Self::Own(error) if error.gave_way())
     }
 }
 

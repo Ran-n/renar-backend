@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:30.953925
-+ Revised: 	2026/12/28 00:59:30.953925
++ Revised: 	2026/12/28 04:41:27.321639
 */
 
 -- How many follow each account and how many it follows, suspended ones left out, as a profile shows them: counting them at
@@ -94,7 +94,24 @@ CREATE TRIGGER follows_delete AFTER DELETE ON follows REFERENCING OLD TABLE AS o
 CREATE TRIGGER users_follows_banned AFTER UPDATE ON users FOR EACH ROW WHEN (old.banned IS DISTINCT FROM new.banned)
     EXECUTE FUNCTION trg_users_follows_banned();
 
+-- One made beforehand that failed halfway is still there under its name, and answers nothing: it goes first.
+DO $$
+DECLARE
+    broken name;
+BEGIN
+    FOR broken IN SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE NOT i.indisvalid AND n.nspname = current_schema() AND c.relname IN ('ix_follows_followed_id_created_at', 'ix_follows_follower_id_created_at', 'ix_comments_created_at')
+    LOOP
+        EXECUTE format('DROP INDEX %I', broken);
+    END LOOP;
+END
+$$;
+
 -- The lists of both, the newest first: a page of them, not all to be sorted.
-CREATE INDEX ix_follows_followed_id_created_at ON follows USING btree (followed_id, created_at, id);
-CREATE INDEX ix_follows_follower_id_created_at ON follows USING btree (follower_id, created_at, id);
-DROP INDEX ix_follows_followed_id;
+CREATE INDEX IF NOT EXISTS ix_follows_followed_id_created_at ON follows USING btree (followed_id, created_at, id);
+CREATE INDEX IF NOT EXISTS ix_follows_follower_id_created_at ON follows USING btree (follower_id, created_at, id);
+DROP INDEX IF EXISTS ix_follows_followed_id;
+
+-- The newest comments, for the panel's list of them. A placeholder is nobody's.
+CREATE INDEX IF NOT EXISTS ix_comments_created_at ON comments USING btree (created_at, id) WHERE user_id IS NOT NULL;
