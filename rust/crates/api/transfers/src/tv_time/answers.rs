@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.436471
-+ Revised: 	2026/12/25 19:45:13.032784
++ Revised: 	2026/12/28 15:01:07.037419
 */
 
 //! What the film catalogue answers, as far as an import uses it.
+
+use std::ops::RangeInclusive;
 
 use renar_model_titles::fields::{count, items, object, objects};
 use renar_model_titles::{Kind, POSTER_BASE};
@@ -35,12 +37,15 @@ pub struct Details {
     pub genres: Vec<String>,
 }
 
-/// The year at the start of a date.
+/// The years something can have come out. TV Time writes a date that it doesn't have as one of the year 1.
+const YEARS: RangeInclusive<i32> = 1870..=2100;
+
+/// The year at the start of a date, if a film or series can be of it.
 pub fn year_of(date: &str) -> Option<&str> {
     let year = date.get(..4)?;
-    year.bytes()
-        .all(|byte| byte.is_ascii_digit())
-        .then_some(year)
+    let is_number = year.bytes().all(|byte| byte.is_ascii_digit());
+    let is_year = is_number && year.parse().is_ok_and(|year| YEARS.contains(&year));
+    is_year.then_some(year)
 }
 
 fn poster(details: &Map<String, Value>) -> Option<String> {
@@ -102,5 +107,28 @@ pub fn details(answer: &Map<String, Value>) -> Details {
         runtime: runtime(answer),
         total_episodes: count(answer.get("number_of_episodes")),
         genres: genres.map(str::to_owned).collect(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::year_of;
+
+    #[test]
+    fn only_a_year_something_can_be_of_is_one() {
+        let read = |date| year_of(date);
+        assert_eq!(read("1995-12-15"), Some("1995"));
+        assert_eq!(read("1874-12-09"), Some("1874"));
+        for none in [
+            "",
+            "0001-01-01",
+            "0000-00-00",
+            "9999-12-31",
+            "20x5",
+            "+199",
+            "ñandú",
+        ] {
+            assert_eq!(read(none), None, "{none}");
+        }
     }
 }

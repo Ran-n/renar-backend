@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/28 10:09:20.739556
++ Revised: 	2026/12/28 15:01:06.085899
 -->
 
 # User guide
@@ -641,8 +641,8 @@ The phone side is the open-source Android app
 in behind the phone's fingerprint or screen lock.
 
 A `moderator` opens only Moderation, Reports, Moderation Decisions, Users and
-its own Security page; on a user it can ban, unban, manage review rights,
-verification and the sign-in limit, but not reset the password, change the
+its own Security and Phones pages; on a user it can ban, unban, manage review rights,
+verification and the sign-in limit, reset the onboarding and cancel a pending deletion, but not reset the password, change the
 username or e-mail, grant premium or delete the account, and it can do
 nothing to an account that holds a role, nor to its comments and reviews. Anything else answers 403 and is
 left off its dashboard.

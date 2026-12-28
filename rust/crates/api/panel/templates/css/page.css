@@ -42,6 +42,8 @@
       font-weight: 500; white-space: nowrap;
     }
     th[data-col] { cursor: pointer; user-select: none; }
+    .th-sort { all: unset; }
+    .th-sort:focus-visible, .chart svg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     th[data-col]:hover { color: var(--text-2); }
     th[data-col]::after { content: ' '; }
     th[data-col].sort-asc::after { content: ' \2191'; color: var(--accent); }

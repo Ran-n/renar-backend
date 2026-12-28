@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/28 06:04:29.365154
++ Revised: 	2026/12/28 15:01:05.931631
 -->
 
 # Environment variables
@@ -94,7 +94,7 @@ onward and are edited from `{ADMIN_PATH}/settings`, not `.env`.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` / `ADMIN_TOTP_SECRET` | — | **Removed.** The retired shared admin login. Only renar accounts granted a role (`uv run admin-grant <username> admin`) sign in, each with its own authenticator. Any of these lines stops the server at start-up: with no admin account yet, the message says to grant one first; then delete the lines. The commands still load with them, so the grant can be done before. |
+| `ADMIN_USERNAME` / `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` / `ADMIN_TOTP_SECRET` | — | **Removed.** The retired shared admin login. Only renar accounts granted a role (`sudo renar admin-grant <username> admin`) sign in, each with its own authenticator. Any of these lines stops the server at start-up: with no admin account yet, the message says to grant one first; then delete the lines. The commands still load with them, so the grant can be done before. |
 | `ADMIN_API_TOKEN` | empty | Bearer token for the admin routes a script calls (the APK upload and delete renar-frontend's `uv run build apk --split --publish` uses), since a script can't type an authenticator code. Empty means no token is accepted. Generate with `python -c "import secrets; print(secrets.token_urlsafe(32))"`. **Stays in `.env`**. |
 | `ADMIN_KEY_FILE` | `admin.key` | The 32-byte key that encrypts every account's authenticator secret (AES-256-GCM, `users/admin_crypto.py`), kept outside the database so a dump alone can't make codes. Relative paths are next to `.env`. Created on first use with mode 0600; if encrypted secrets exist and the file is missing, the server refuses with an error naming it instead of making a new key. Back it up apart from the database. Older releases reject unknown `.env` keys, so set it only after updating. **Stays in `.env`**. |
 | `ADMIN_PATH` | `/admin` | URL the admin panel is served at. Renaming it to something unguessable (e.g. `/nimda`, `/panel-x7k2`) is the main defense for this endpoint — see below, the *default* `/admin` path then automatically becomes a honeypot that permabans anyone who requests it. |

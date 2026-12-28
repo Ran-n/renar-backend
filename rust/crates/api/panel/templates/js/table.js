@@ -5,7 +5,8 @@
     }
 
     // Sorts `table` on header clicks; a right click on the sorted header
-    // restores the server's order. The listeners sit on the headers, which a
+    // restores the server's order. Each header has a button, so the keyboard
+    // does the same: Enter or the space bar, and the menu key. The listeners sit on the headers, which a
     // refresh never replaces, so this runs once per page. Returns the function
     // to call after the rows were replaced.
     function bindSort(table) {

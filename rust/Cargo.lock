@@ -2266,6 +2266,7 @@ dependencies = [
  "renar-outside-tvdb",
  "renar-platform-database",
  "renar-platform-pictures",
+ "renar-platform-updates",
  "serde",
  "serde_json",
  "sevenz-rust2",
@@ -2535,6 +2536,7 @@ dependencies = [
  "fs4",
  "image",
  "rand",
+ "renar-platform-updates",
  "thiserror",
  "tracing",
 ]

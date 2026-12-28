@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.909508
-+ Revised: 	2026/12/27 21:29:39.066582
++ Revised: 	2026/12/28 15:01:07.242898
 */
 
 //! What an admin changes in an account, and closing one.
@@ -273,6 +273,58 @@ async fn a_moderator_sees_no_form_that_they_may_not_send() {
         assert!(!moderator.contains(form), "{form}");
     }
     assert!(moderator.contains("seed_plain"));
+    server.stop().await.remove().await;
+}
+
+/// The row of an account in the list, by its id.
+fn row_of(page: &str, id: i32) -> &str {
+    let link = format!("/admin/users/{id}\"");
+    let row = page.split("<tr>").find(|row| row.contains(&link));
+    row.expect("its row")
+}
+
+#[tokio::test]
+async fn a_moderator_sees_no_link_to_what_they_may_not_do() {
+    let called = "DELETE FROM endpoint_stats;
+        INSERT INTO endpoint_stats (user_id, method, path, count, last_at)
+            VALUES (1, 'GET', '/media', 3, now());
+        INSERT INTO admin_accounts (user_id, role, granted_at) VALUES (2, 'moderator', now());
+        UPDATE users SET banned = true WHERE id = 2";
+    let server = server(called).await;
+    let (admin, moderator) = (
+        Browser::admin(&server).await,
+        Browser::moderator(&server).await,
+    );
+    let at = "/admin/users/1/endpoints";
+    let whole = text(&moderator.get("/admin/users").await);
+    let (own, other) = (row_of(&whole, 1), row_of(&whole, 2));
+    assert!(own.contains("Ban&hellip;") && !whole.contains("Delete&hellip;"));
+    assert!(!other.contains("/unban"), "an account with a role: {other}");
+    let shown = text(&moderator.get(at).await);
+    assert!(shown.contains("/media") && !shown.contains("/usage/endpoint"));
+    let whole = text(&admin.get("/admin/users").await);
+    let row = row_of(&whole, 1);
+    assert!(row.contains("Ban&hellip;") && row.contains("Delete&hellip;"));
+    assert!(row_of(&whole, 2).contains("/unban"));
+    assert!(text(&admin.get(at).await).contains("/usage/endpoint?method=GET"));
+    server.stop().await.remove().await;
+}
+
+/// Every column that a click sorts has a button, which the keyboard reaches.
+#[tokio::test]
+async fn every_sorted_column_has_a_button() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    for (page, count) in [("/admin/users", 9), ("/admin/invites", 6)] {
+        let shown = text(&browser.get(page).await);
+        let columns: Vec<&str> = shown.split("<th data-col=").skip(1).collect();
+        assert_eq!(columns.len(), count, "{page}");
+        for column in columns {
+            let head = column.split("</th>").next().unwrap_or_default();
+            assert!(head.contains("aria-sort=\"none\""), "{head}");
+            assert!(head.contains("<button type=\"button\""), "{head}");
+        }
+    }
     server.stop().await.remove().await;
 }
 

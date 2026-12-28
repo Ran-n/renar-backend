@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.111752
-+ Revised: 	2026/12/25 17:57:58.111752
++ Revised: 	2026/12/28 15:48:43.314097
 */
 
 //! What each role may open.
@@ -63,6 +63,29 @@ pub fn may_open(role: PanelRole, method: &Method, route: &str) -> bool {
         _ => &[],
     };
     role == PanelRole::Admin || open.contains(&route)
+}
+
+/// What somebody may do to an account. The rest isn't shown to them.
+pub struct Allowed {
+    role: PanelRole,
+    /// A moderator does nothing to an account with a role.
+    is_locked: bool,
+}
+
+impl Allowed {
+    /// What this role may do to an account that has this one itself, or none.
+    pub fn of<T>(role: PanelRole, theirs: Option<&T>) -> Self {
+        Self {
+            role,
+            is_locked: theirs.is_some() && role != PanelRole::Admin,
+        }
+    }
+
+    /// Whether they may send the form to this place below the account's page.
+    pub fn to(&self, action: &str) -> bool {
+        let route = format!("/users/{{user_id}}{action}");
+        !self.is_locked && may_open(self.role, &Method::POST, &route)
+    }
 }
 
 /// Whose a request acts on, by the name of the path's part that says it.

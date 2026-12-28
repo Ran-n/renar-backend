@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:58.964243
-+ Revised: 	2026/12/28 06:30:07.025048
++ Revised: 	2026/12/28 15:01:06.282598
 */
 
 //! Who a request to the panel comes from.
@@ -16,7 +16,7 @@ use renar_model_auth::{
 use renar_platform_database::Work;
 use renar_platform_database::panel::{Holder, PanelRole};
 
-const NOT_CONFIGURED: &str = "Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`";
+const NOT_CONFIGURED: &str = "Admin panel not configured: grant an account a role with `sudo renar admin-grant <username> admin`";
 
 /// Who is signed in.
 #[derive(Debug, Clone)]

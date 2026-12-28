@@ -1,16 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:08.791145
-+ Revised: 	2026/12/25 18:17:08.791145
++ Revised: 	2026/12/28 15:01:06.159451
 */
 
 //! The charts of the panel's pages, drawn on the server.
 
 use std::collections::HashMap;
 
+use axum::http::Method;
 use chrono::{DateTime, NaiveDate, NaiveTime, TimeDelta, Utc};
-use renar_platform_database::panel::{DayCount, EndpointCount};
+use renar_platform_database::panel::{DayCount, EndpointCount, PanelRole};
 
+use crate::roles::may_open;
 use crate::route::in_query;
 
 /// The days a daily chart shows.
@@ -166,7 +168,8 @@ pub struct Endpoint {
     pub path: String,
     pub count: i64,
     pub percent: String,
-    pub link: String,
+    /// Who called it, for those who may see that.
+    pub link: Option<String>,
 }
 
 /// The calls of each route.
@@ -187,8 +190,9 @@ fn class_of(method: &str) -> &'static str {
 }
 
 impl Endpoints {
-    /// The chart of these; `root` is where the panel is.
-    pub fn new(root: &str, counts: Vec<EndpointCount>) -> Self {
+    /// The chart of these; `root` is where the panel is, and `role` that of whoever looks.
+    pub fn new((root, role): (&str, PanelRole), counts: Vec<EndpointCount>) -> Self {
+        let is_linked = may_open(role, &Method::GET, "/usage/endpoint");
         let most = counts.iter().map(|(_, _, count)| *count).max().unwrap_or(0);
         let total: i64 = counts.iter().map(|(_, _, count)| count).sum();
         let summary = format!("{total} requests across {} endpoints", counts.len());
@@ -197,7 +201,7 @@ impl Endpoints {
             Endpoint {
                 class: class_of(&method),
                 percent: percent(count, most),
-                link: format!("{root}/usage/endpoint?method={asked}&path={at}"),
+                link: is_linked.then(|| format!("{root}/usage/endpoint?method={asked}&path={at}")),
                 method,
                 path,
                 count,
@@ -239,10 +243,10 @@ mod tests {
             ("GET".to_owned(), "/media/{id}".to_owned(), 3),
             ("POST".to_owned(), "/a&b".to_owned(), 1),
         ];
-        let chart = Endpoints::new("/admin", counts);
+        let chart = Endpoints::new(("/admin", PanelRole::Admin), counts);
         assert_eq!(chart.summary, "4 requests across 2 endpoints");
         let link = "/admin/usage/endpoint?method=GET&path=%2Fmedia%2F%7Bid%7D";
-        assert_eq!(chart.rows[0].link, link);
+        assert_eq!(chart.rows[0].link.as_deref(), Some(link));
         assert_eq!(
             (chart.rows[1].class, chart.rows[1].percent.as_str()),
             ("ep-post", "33")

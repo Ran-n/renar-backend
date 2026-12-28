@@ -13,5 +13,5 @@
       </form>{% endcall %}{% call cards::card("Authenticator", "on") %}<p>On. Every sign-in asks for its code after your password, and pairing a phone or making new
         recovery codes asks for one too.</p>
       <p>Lost it? Sign in with a recovery code. To set up a new one, run
-        <code>uv run admin-reset-totp {{ username }}</code> on the server: the next sign-in shows a
+        <code>sudo renar admin-reset-totp {{ username }}</code> on the server: the next sign-in shows a
         new QR code.</p>{% endcall %}</div>{% endblock %}

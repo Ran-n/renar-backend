@@ -1,18 +1,38 @@
-  <div class="chart-tip" id="chart-tip"></div>
+  <div class="chart-tip" id="chart-tip" role="status"></div>
   <script>
     (function () {
       var tip = document.getElementById('chart-tip');
       if (!tip) return;
-      document.querySelectorAll('[data-tip]').forEach(function (el) {
-        el.addEventListener('mouseenter', function () {
-          tip.textContent = el.getAttribute('data-tip');
-          tip.style.display = 'block';
+      function show(mark, x, y) {
+        tip.style.display = 'block';
+        tip.style.left = (x + 12) + 'px';
+        tip.style.top = (y + 12) + 'px';
+        if (tip.textContent !== mark.dataset.tip) tip.textContent = mark.dataset.tip;
+      }
+      function hide() { tip.style.display = 'none'; }
+      document.querySelectorAll('[data-tip]').forEach(function (mark) {
+        function follow(e) { show(mark, e.clientX, e.clientY); }
+        mark.addEventListener('mouseenter', follow);
+        mark.addEventListener('mousemove', follow);
+        mark.addEventListener('mouseleave', hide);
+      });
+      // In a chart that the keyboard has reached, the arrow keys go from bar to bar.
+      document.querySelectorAll('.chart svg').forEach(function (chart) {
+        var marks = chart.querySelectorAll('[data-tip]');
+        var last = marks.length - 1, at = last;
+        function tell(to) {
+          at = Math.max(0, Math.min(last, to));
+          var box = marks[at].getBoundingClientRect();
+          show(marks[at], box.right, box.top);
+        }
+        chart.addEventListener('focus', function () { if (chart.matches(':focus-visible')) tell(at); });
+        chart.addEventListener('blur', hide);
+        chart.addEventListener('keydown', function (e) {
+          var to = {ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: last}[e.key];
+          if (to === undefined) return;
+          e.preventDefault();
+          tell(to);
         });
-        el.addEventListener('mousemove', function (e) {
-          tip.style.left = (e.clientX + 12) + 'px';
-          tip.style.top = (e.clientY + 12) + 'px';
-        });
-        el.addEventListener('mouseleave', function () { tip.style.display = 'none'; });
       });
     })();
   </script>

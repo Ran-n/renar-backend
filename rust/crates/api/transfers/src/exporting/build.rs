@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.415308
-+ Revised: 	2026/12/25 19:45:11.930328
++ Revised: 	2026/12/28 15:01:06.969573
 */
 
 //! Makes an export: one JSON file for each kind of data, and the pictures its owner uploaded,
@@ -11,14 +11,15 @@
 //! text in it can pass for a formula.
 
 use std::collections::BTreeSet;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, BufReader, BufWriter};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use chrono::{DateTime, Utc};
 use renar_api_shared::{ApiError, App, aside};
 use renar_platform_database::transfers::NamedPicture;
 use renar_platform_pictures::Pictures;
+use renar_platform_updates::{make_folder, put_in_place};
 use serde::Serialize;
 use sevenz_rust2::encoder_options::Lzma2Options;
 use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod};
@@ -150,11 +151,11 @@ fn pack(contents: &Contents, pictures: &Pictures, to: &Path) -> Result<(), io::E
 }
 
 /// Packs next to the place, then renames: nobody ever downloads half an export.
-fn pack_beside(contents: &Contents, pictures: &Pictures, to: &PathBuf) -> Result<(), io::Error> {
-    fs::create_dir_all(to.parent().unwrap_or(to))?;
+fn pack_beside(contents: &Contents, pictures: &Pictures, to: &Path) -> Result<(), io::Error> {
+    make_folder(to.parent().unwrap_or(to))?;
     let part = contents.scratch.file("export.7z");
     pack(contents, pictures, &part)?;
-    fs::rename(&part, to)
+    put_in_place(&part, to)
 }
 
 /// Makes someone's export and writes down that it is ready. Of an account that is gone nothing

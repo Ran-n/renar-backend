@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.189804
-+ Revised: 	2026/12/26 02:13:44.320203
++ Revised: 	2026/12/28 15:01:08.101545
 */
 
 //! Writing a file so that a power cut leaves the old one or the new one, never a half.
@@ -67,7 +67,27 @@ const fn settle(_folder: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Moves a file, which is on the disk already, to the place of another of the same folder.
+/// Makes a folder and those above it that are missing, so that they stay after a power cut.
+///
+/// # Errors
+///
+/// When the disk refuses.
+pub fn make_folder(folder: &Path) -> io::Result<()> {
+    if folder.is_dir() {
+        return Ok(());
+    }
+    let above = folder.parent().filter(|above| *above != Path::new(""));
+    let above = above.unwrap_or(Path::new("."));
+    make_folder(above)?;
+    match fs::create_dir(folder) {
+        // Somebody else made it meanwhile.
+        Err(_) if folder.is_dir() => Ok(()),
+        Err(error) => Err(error),
+        Ok(()) => settle(above),
+    }
+}
+
+/// Moves a file, which is on the disk already, to the place of another on the same disk.
 ///
 /// # Errors
 ///

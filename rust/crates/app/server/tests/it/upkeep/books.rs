@@ -1,13 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.315498
-+ Revised: 	2026/12/28 13:19:17.956491
++ Revised: 	2026/12/28 15:01:07.629501
 */
 
 //! Editions that wait for the book catalogue, and links that wait for Wikidata.
 
 use renar_fake_service::{Canned, FakeService};
+use renar_outside_tmdb::Tmdb;
 use renar_outside_wikidata::Wikidata;
+use renar_platform_settings::Secret;
 use serde_json::json;
 
 use super::bench::{Bench, Catalogue};
@@ -117,6 +119,33 @@ async fn while_wikidata_is_away_the_run_ends_after_three_and_those_wait_a_day() 
     bench
         .has(AGES, &["1 29", "2 29", "3 2", "4 -", "5 29", "6 33"])
         .await;
+    bench.end().await;
+}
+
+/// Four films without a number at Wikidata yet, which TMDB has to tell first.
+const FILMS: &str = "INSERT INTO titles (id, media_type, tmdb_id, title, created_at, updated_at,
+        adaptations_checked_at)
+    SELECT n, 'film', 900 + n, 'F' || n, now(), now(), now() - (40 - n) * interval '1 day'
+    FROM generate_series(1, 4) AS n;";
+
+#[tokio::test]
+async fn while_tmdb_is_away_the_run_ends_after_three_and_those_wait_a_day() {
+    let bench = Bench::new(nobody(), FILMS).await;
+    let turn = bench.turn("adaptations_refresh").await;
+    assert_eq!(turn, "error: run failed, see server logs");
+    bench.has(AGES, &["1 29", "2 29", "3 29", "4 36"]).await;
+    bench.end().await;
+}
+
+/// Without a key TMDB is never asked: that is how the server is set up, not a failure.
+#[tokio::test]
+async fn without_a_key_for_tmdb_the_links_of_films_wait_and_nothing_fails() {
+    let mut outside = nobody();
+    outside.catalogues.tmdb = Tmdb::new(Secret::default());
+    let bench = Bench::new(outside, FILMS).await;
+    let turn = bench.turn("adaptations_refresh").await;
+    assert_eq!(turn, "ok: 0 titles refreshed");
+    bench.has(AGES, &["1 29", "2 29", "3 29", "4 29"]).await;
     bench.end().await;
 }
 

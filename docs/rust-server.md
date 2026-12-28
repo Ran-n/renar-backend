@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 13:19:15.958009
++ Revised: 	2026/12/28 15:01:06.004841
 -->
 
 # The Rust server
@@ -209,7 +209,8 @@ that. For the logos of `GET /streaming/providers`: the three files of `catalogue
 `tests/contract/recorded/main`. For the headers of refusals to another origin and of preflights: `rust/contract/origins.json`, and in
 `tests/contract/recorded/main` `admin/sign-in/15`, `server/basics/09`, `12` and `13`. For long inputs, quoted in part:
 `rust/contract/code_step.json`, and there `comments/reviews/09`, `comments/comments/10`, `library/save-and-list/14`,
-`library/custom-pictures/03` and `social/reporting-a-profile/05`.
+`library/custom-pictures/03` and `social/reporting-a-profile/05`. For the command that a panel without an admin names:
+`admin/sign-in/01` and `server/app-releases/09` there.
 
 `tests/contract/check.py` asks about a thousand requests more, of every area,
 against any server ([its README](../tests/contract/README.md)). It needs routes
@@ -275,6 +276,8 @@ On purpose, and only where no client can depend on it:
   5 in all at once (503 with `Retry-After`). It has 3 minutes to come in (408).
 - A validation error quotes an input of up to 1 KB. Of a longer one it quotes the start of its JSON as a text that ends in
   `…`, and it lists 100 problems at most.
+- The panel names this server's commands (`sudo renar …`) and its settings (`/etc/renar/renar.env`).
+- The panel's list of users and its charts of calls show a moderator no link to what only admins may do.
 - The panel's answers have no CORS headers and its preflights aren't approved, whatever `CORS_ORIGINS` lists.
 - Bans and limits come before the refusal of a foreign `Origin`, and that refusal and the answers to preflights have the
   security headers. A preflight itself isn't counted, since a browser sends one before each request that is.
@@ -366,12 +369,15 @@ On purpose, and only where no client can depend on it:
 - A series' number in a TV Time table is a number: `0100` is the series `100`.
 - `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
   unusable, wherever it is. The Python server takes some of it.
-- Films of one name in a TV Time export are told apart by their year, so "Dune" of 1984 and of 2021 stay two. A row without a
-  year is about the film that its id has elsewhere, or the only one of its name. What has only a name, a comment or a
+- Films of one name in a TV Time export are told apart by their year, so "Dune" of 1984 and of 2021 stay two. Rows of one name
+  and one id are one film, whose year is the first that any of them has. A film whose rows have no year is the only
+  one of its name, if there is only one. A year before 1870 or after 2100 is none: `0001-01-01` is how TV Time writes that it
+  has no date, and a watch with such a date counts as one without. What has only a name, a comment or a
   special, goes to the one that was watched. Two that TMDB doesn't know become one all the same, because a title without a
   number goes by its name alone. The Python server makes one of every name.
 - The search for editions passes a book that Open Library fails on, and looks for it again after all the others. It and the
-  refresh of links stop after three failures in a row. The Python server's stop at the first.
+  refresh of links, which asks Wikidata, Open Library and TMDB, stop after three failures in a row. The Python server's stop
+  at the first.
 - Publishing the same app release again puts its file back when that is gone or cut short.
 - A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
 - A series known only by its number at TheTVDB can't always be given its TMDB number: another title has that, or, for a

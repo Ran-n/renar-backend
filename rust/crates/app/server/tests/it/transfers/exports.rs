@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.274032
-+ Revised: 	2026/12/25 19:57:52.390274
++ Revised: 	2026/12/28 15:01:07.448573
 */
 
 //! When an export can be asked for and fetched, and how long it stays.
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::whole::exported;
 use super::{FULL, PLAIN, ask, server};
 use crate::around::nobody;
+use crate::held::until_it_waits_for;
 use crate::running::{Running, settings};
 
 const ASK: (&str, &str) = ("POST /export/data", "");
@@ -132,14 +133,11 @@ async fn an_export_lasts_a_week_or_a_day_with_premium() {
 async fn an_export_of_an_account_that_went_leaves_no_file() {
     let server = server("").await;
     // The export has to wait for the lists until the account is gone.
-    let gone = "BEGIN; LOCK TABLE lists; SELECT pg_sleep(2); DELETE FROM export_jobs
-        WHERE user_id = 8; DELETE FROM users WHERE id = 8; COMMIT;";
-    let asked = async {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        ask(&server, 8, ASK).await.0
-    };
-    let (status, ()) = tokio::join!(asked, server.schema.run(gone));
-    assert_eq!(status, 202);
+    let mut other = server.schema.stay("BEGIN; LOCK TABLE lists").await;
+    assert_eq!(ask(&server, 8, ASK).await.0, 202);
+    until_it_waits_for(&server.schema, "lists").await;
+    let gone = "DELETE FROM export_jobs WHERE user_id = 8; DELETE FROM users WHERE id = 8; COMMIT";
+    assert!(other.tries(gone).await, "the export holds nothing of it");
     // One is made after the other: when this one is there, the first is over.
     exported(&server, PLAIN).await;
     assert!(!file(&server, 8).exists());
@@ -159,13 +157,14 @@ async fn an_export_asked_for_again_during_the_clean_up_is_kept() {
     let settings = settings(&server.schema, &folder(&server.schema), &[]);
     let app = prepare_with(settings, nobody()).await.expect("it starts");
     let again = "BEGIN; UPDATE export_jobs SET queued_at = now(), finished = false,
-        completed_at = NULL; SELECT pg_sleep(2); COMMIT;";
-    let clean_up = async {
-        tokio::time::sleep(Duration::from_millis(500)).await;
-        purge_expired_exports(&app).await.expect("purged")
+        completed_at = NULL";
+    let mut other = server.schema.stay(again).await;
+    let asked = async {
+        until_it_waits_for(&server.schema, "export_jobs").await;
+        other.tries("COMMIT").await
     };
-    let (purged, ()) = tokio::join!(clean_up, server.schema.run(again));
-    assert_eq!(purged, 0);
+    let (purged, is_asked) = tokio::join!(purge_expired_exports(&app), asked);
+    assert_eq!((purged.expect("purged"), is_asked), (0, true));
     assert!(file(&server, PLAIN).exists());
     app.database.close().await;
     server.stop().await.remove().await;

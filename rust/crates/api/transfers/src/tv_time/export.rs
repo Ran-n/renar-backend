@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.621436
-+ Revised: 	2026/12/28 04:21:23.625044
++ Revised: 	2026/12/28 15:01:07.107578
 */
 
 //! What an import uses of an export of TV Time's, read out of its tables:
@@ -133,14 +133,15 @@ pub struct Export {
     by_name: HashMap<String, Option<i32>>,
 }
 
-/// A date in an export, which is in UTC. None for one still to come: nothing in one is.
+/// A date in an export, which is in UTC. None for one still to come, since nothing in one is, nor for one before
+/// anybody watched anything: TV Time writes a date that it doesn't have as one of the year 1.
 fn moment(cell: Option<&str>) -> Option<DateTime<Utc>> {
     let text = strip(cell?);
     let read = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S");
     if read.is_err() && !text.is_empty() {
         tracing::info!("a date of an import can't be read: its own time is used");
     }
-    let years = 1..=9999;
+    let years = 1900..=9999;
     let read = read.ok().filter(|moment| years.contains(&moment.year()));
     let read = read.map(|moment| moment.and_utc());
     read.filter(|moment| !is_ahead(*moment, Utc::now()))

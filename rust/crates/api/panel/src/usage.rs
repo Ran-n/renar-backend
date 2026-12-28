@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.095581
-+ Revised: 	2026/12/28 00:56:50.018138
++ Revised: 	2026/12/28 15:01:06.343333
 */
 
 //! `/admin/usage`: how the whole site is used, and who calls a route.
@@ -77,13 +77,13 @@ fn summary(totals: &SiteUsage, shown: usize) -> String {
     }
 }
 
-async fn read(visit: Visit, _admin: Admin) -> Shown {
+async fn read(visit: Visit, admin: Admin) -> Shown {
     let (root, now) = (visit.root(), Utc::now());
     let mut work = visit.app.database.begin().await?;
     let totals = work.site_usage().await?;
     let logins = work.logins_per_day(since(now)).await?;
     let sign_ups = work.sign_ups_per_day(since(now)).await?;
-    let mut endpoints = Endpoints::new(root, work.busiest_endpoints(SHOWN).await?);
+    let mut endpoints = Endpoints::new((root, admin.role), work.busiest_endpoints(SHOWN).await?);
     endpoints.summary = summary(&totals, endpoints.rows.len());
     let title = "Usage & Analytics";
     show_ok(&UsagePage {

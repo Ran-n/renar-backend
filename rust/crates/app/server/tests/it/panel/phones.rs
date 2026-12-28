@@ -1,12 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.248752
-+ Revised: 	2026/12/27 23:59:21.111047
++ Revised: 	2026/12/28 15:01:07.311487
 */
 
 //! Paired phones, from the QR code to a session.
-
-use std::time::Duration;
 
 use data_encoding::BASE64URL_NOPAD;
 use p256::ecdsa::signature::Signer;
@@ -17,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::browser::{fresh_code, header, text};
 use super::{Browser, server};
-use crate::held::beside;
+use crate::held::{beside, until_it_waits_for};
 use crate::running::{Answer, Running};
 
 const HOST: &str = "renar.test:8443";
@@ -287,7 +285,7 @@ async fn a_phone_paired_while_the_password_changes_opens_nothing() {
     changed.expect("a new password");
     let mut phone = Phone::new(7);
     let commit = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        until_it_waits_for(&server.schema, "users").await;
         change.commit().await.expect("the change is made");
     };
     let (status, ()) = tokio::join!(phone.pair(&server, &code), commit);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.181741
-+ Revised: 	2026/12/28 00:56:53.312669
++ Revised: 	2026/12/28 15:01:06.530462
 */
 
 //! `GET /admin/users`: every account, a page of them at a time.
@@ -13,6 +13,7 @@ use renar_platform_database::panel::{ListedUser, SiteTotals};
 
 use super::badges::Badges;
 use crate::html::{Frame, show_ok};
+use crate::roles::Allowed;
 use crate::route::Visit;
 use crate::session::Admin;
 use crate::stop::Shown;
@@ -22,6 +23,7 @@ const PAGE: i64 = 200;
 struct Row {
     user: ListedUser,
     badges: Badges,
+    allowed: Allowed,
 }
 
 impl Row {
@@ -42,7 +44,7 @@ struct ListPage<'a> {
     pages: i64,
 }
 
-pub async fn read(visit: Visit, _admin: Admin) -> Shown {
+pub async fn read(visit: Visit, admin: Admin) -> Shown {
     let mut query = visit.call.query();
     let page = query.or("page", &Whole::from(1), 1);
     query.finish()?;
@@ -63,8 +65,9 @@ pub async fn read(visit: Visit, _admin: Admin) -> Shown {
     } else {
         pages
     };
-    let row = |user| Row {
+    let row = |user: ListedUser| Row {
         badges: Badges::of_listed(&user, now),
+        allowed: Allowed::of(admin.role, user.role.as_ref()),
         user,
     };
     show_ok(&ListPage {

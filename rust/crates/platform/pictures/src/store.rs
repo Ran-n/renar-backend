@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.803993
-+ Revised: 	2026/12/28 13:19:18.281260
++ Revised: 	2026/12/28 15:01:07.974128
 */
 
 //! The folder of pictures. A file's name is the BLAKE3 hash of its bytes, so the same picture is
@@ -11,6 +11,8 @@ use std::fs::File;
 use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
+
+use renar_platform_updates::{make_folder, put_in_place};
 
 use crate::Listing;
 
@@ -119,12 +121,12 @@ fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Writes next to the place, then renames: nobody ever sees half a picture.
+/// Writes next to the place, then renames: nobody ever sees half a picture, and a power cut loses none.
 fn write_beside(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().unwrap_or(path);
-    fs::create_dir_all(folder)?;
+    make_folder(folder)?;
     let part = folder.join(format!(".{:032x}.part", rand::random::<u128>()));
-    let written = write_whole(&part, bytes).and_then(|()| fs::rename(&part, path));
+    let written = write_whole(&part, bytes).and_then(|()| put_in_place(&part, path));
     if written.is_err() {
         // The first failure is the one that counts.
         drop(fs::remove_file(&part));

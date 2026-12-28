@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.056386
-+ Revised: 	2026/12/25 18:17:14.056386
++ Revised: 	2026/12/28 15:01:06.466388
 */
 
 //! The titles of an account's library, and the calls it made.
@@ -76,7 +76,7 @@ pub async fn read(visit: Visit, _admin: Admin) -> Shown {
 }
 
 /// `GET /admin/users/{user_id}/endpoints`: every route the account called.
-pub async fn endpoints(mut visit: Visit, _admin: Admin) -> Shown {
+pub async fn endpoints(mut visit: Visit, admin: Admin) -> Shown {
     let id = number(&mut visit, "user_id")?;
     let mut work = visit.app.database.begin().await?;
     let user = person(&mut work, id).await?;
@@ -89,6 +89,9 @@ pub async fn endpoints(mut visit: Visit, _admin: Admin) -> Shown {
         },
         back: Back::to(&title, back(&visit, user.id), "Back to user"),
         username: &user.username,
-        chart: Endpoints::new(visit.root(), work.endpoints_of(user.id).await?),
+        chart: Endpoints::new(
+            (visit.root(), admin.role),
+            work.endpoints_of(user.id).await?,
+        ),
     })
 }

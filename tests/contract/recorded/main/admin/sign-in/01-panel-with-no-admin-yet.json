@@ -14,7 +14,7 @@
       "x-frame-options": "DENY"
     },
     "json": {
-      "detail": "Admin panel not configured: grant an account a role with `uv run admin-grant <username> admin`"
+      "detail": "Admin panel not configured: grant an account a role with `sudo renar admin-grant <username> admin`"
     },
     "status": 503
   }

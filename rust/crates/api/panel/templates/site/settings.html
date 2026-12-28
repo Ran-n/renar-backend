@@ -27,7 +27,7 @@
             <input type="hidden" id="{{ name }}" name="{{ name }}" value="{{ entries.join(", ") }}">
           </div>
         </div>{% endmacro %}
-{% macro no_mail_key() %}{% if !self.has_mail_key %}<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in this server's .env &mdash; no e-mail is sent (confirmation codes included; the log only says so, never the code). Set it in .env and restart to send real e-mails.</p>{% endif %}{% endmacro %}
+{% macro no_mail_key() %}{% if !self.has_mail_key %}<p class="settings-warning">&#x26A0; BREVO_API_KEY is not set in /etc/renar/renar.env &mdash; no e-mail is sent (confirmation codes included; the log only says so, never the code). Set it there and restart the server to send real e-mails.</p>{% endif %}{% endmacro %}
 {% block body %}{% if is_saved %}<div class="flash-banner">&#x2713; Settings saved &mdash; new values take effect immediately.</div>{% endif %}
     {%- if let Some(why) = refusal %}<div class="flash-banner refused" role="alert">&#x26A0; Nothing was saved. {{ why }}</div>{% endif %}
     <div class="status-row">
@@ -49,7 +49,7 @@
           When <em>invite only</em> is on, <em>registration open</em> must also be on &mdash;
           otherwise registration is closed entirely regardless of invite codes.
         </p>
-        {% if !has_turnstile_keys %}<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY are not set in this server's .env &mdash; turning this on has no effect until both are configured and the server is restarted.</p>{% endif %}
+        {% if !has_turnstile_keys %}<p class="settings-warning">&#x26A0; PROD_TURNSTILE_SITE_KEY / PROD_TURNSTILE_SECRET_KEY are not set in /etc/renar/renar.env &mdash; turning this on has no effect until both are configured and the server is restarted.</p>{% endif %}
         {% call tags("turnstile_dev_hostnames", "Turnstile dev hostnames", "Add a hostname, press Enter") %}{% endcall %}
         <p class="settings-hint">
           A request from this machine whose Host header exactly matches one of these gets DEV_TURNSTILE_SITE_KEY/

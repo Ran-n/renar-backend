@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.550612
-+ Revised: 	2026/12/28 13:19:17.860926
++ Revised: 	2026/12/28 15:01:07.542362
 */
 
 //! What an import of TV Time's makes of its series and films.
@@ -258,6 +258,35 @@ async fn films_are_found_by_name_and_year_and_dated_by_their_first_watch() {
             .await,
         ["170"]
     );
+    schema.remove().await;
+}
+
+/// The rows of one id are one film, whatever their dates say, and a date of the year 1 is none at all.
+#[tokio::test]
+async fn rows_of_one_id_are_one_film_whatever_years_they_have() {
+    let catalogue = FakeService::start(answer).await.expect("a service");
+    let server = beside(&catalogue, "").await;
+    let file = tv_time(&[films(&[
+        "Heat,towatch,,1995-12-15,,a",
+        "Heat,towatch,,1986-08-01,,b",
+        "Heat,watch,,0001-01-01,2020-01-01 10:00:00,a",
+        "Heat,rewatch,,1996-02-01,2021-01-01 10:00:00,a",
+        "Ran,watch,,0001-01-01,0001-01-01 00:00:00,c",
+    ])]);
+    let done = import(&server, PLAIN, &file).await;
+    assert_eq!(done, json!({"movies": 3, "unmatched": []}));
+    let schema = server.stop().await;
+    let entries = [
+        "film|949|Heat|1995|completed|f|0",
+        "film|950|Heat|1986|want_to_watch|f|0",
+        "film|951|Ran|1985|completed|f|0",
+    ];
+    assert_eq!(schema.lines(ENTRIES).await, entries);
+    let watches =
+        "SELECT concat_ws(' ', media_item_id, date_origin, extract(year FROM watched_at) > 2000)
+        FROM watch_events ORDER BY 1";
+    let dated = ["1 imported t", "3 assumed t"];
+    assert_eq!(schema.lines(watches).await, dated);
     schema.remove().await;
 }
 

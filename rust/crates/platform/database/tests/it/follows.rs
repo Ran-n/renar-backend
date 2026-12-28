@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:45.160743
-+ Revised: 	2026/12/28 00:59:45.160743
++ Revised: 	2026/12/28 15:01:07.846516
 */
 
 //! How many follow each account and how many it follows.
 
 use renar_test_database::TestSchema;
 
-use crate::{done, made};
+use crate::{done, made, until_one_waits_for};
 
 /// Account 4 is suspended.
 pub const PEOPLE: &str =
@@ -64,7 +64,7 @@ async fn a_follow_and_a_suspension_at_once_are_both_counted() {
         let mut one = schema.stay(&format!("BEGIN; {first}")).await;
         let mut other = schema.stay("SELECT 1").await;
         let end = async {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            until_one_waits_for(&schema, "users").await;
             one.tries("COMMIT").await
         };
         assert_eq!(tokio::join!(other.tries(second), end), (true, true));

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.128865
-+ Revised: 	2026/12/26 03:14:43.295618
++ Revised: 	2026/12/28 15:01:08.038540
 */
 
 //! The folder through which the server and its updater speak. They are two programs with different
@@ -25,7 +25,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-pub use replace::{Readers, create_private, put_in_place, replace};
+pub use replace::{Readers, create_private, make_folder, put_in_place, replace};
 pub use status::{Last, Outcome, Status};
 
 /// How often the updater shows that it is alive while it works.

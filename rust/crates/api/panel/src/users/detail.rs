@@ -1,13 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:13.860909
-+ Revised: 	2026/12/25 18:17:13.860909
++ Revised: 	2026/12/28 15:48:43.407336
 */
 
 //! `GET /admin/users/{user_id}`: what an account is and did, and the forms that act on it.
 
 use askama::Template;
-use axum::http::Method;
 use chrono::{DateTime, Utc};
 use renar_platform_database::panel::{Activity, Moments, PanelRole};
 use renar_platform_database::{Account, Work};
@@ -16,26 +15,11 @@ use super::badges::Badges;
 use super::premium::is_forever;
 use crate::charts::{Breakdown, Counted, Daily, since};
 use crate::html::{Back, Frame, show_ok, spaced, stamp};
-use crate::roles::may_open;
+use crate::roles::Allowed;
 use crate::route::Visit;
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
 use crate::target::{not_there, number, person};
-
-/// Which of the page's forms its reader may send. The others aren't shown.
-struct Allowed {
-    role: PanelRole,
-    /// A moderator does nothing to an account with a role.
-    is_locked: bool,
-}
-
-impl Allowed {
-    /// Whether they may send the form to this place below the account's page.
-    fn to(&self, action: &str) -> bool {
-        let route = format!("/users/{{user_id}}{action}");
-        !self.is_locked && may_open(self.role, &Method::POST, &route)
-    }
-}
 
 #[derive(Template)]
 #[template(path = "users/detail.html")]
@@ -134,10 +118,7 @@ pub async fn read(mut visit: Visit, admin: Admin) -> Shown {
         },
         badges: Badges::of(&user, Utc::now()),
         role: role.map(PanelRole::name),
-        allowed: Allowed {
-            role: admin.role,
-            is_locked: !is_admin && role.is_some(),
-        },
+        allowed: Allowed::of(admin.role, role.as_ref()),
         can_log_out: is_admin,
         premium: premium_state(&user, Utc::now()),
         activity: work.activity(user.id).await?,

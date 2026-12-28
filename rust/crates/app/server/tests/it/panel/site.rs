@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.351296
-+ Revised: 	2026/12/26 20:20:29.543860
++ Revised: 	2026/12/28 15:01:07.376440
 */
 
 //! What an admin sets for the whole site.
@@ -67,6 +67,20 @@ fn page_refused(answer: &Answer, status: u16, why: &str) -> String {
 async fn stored(server: &Running, column: &str) -> String {
     let read = format!("SELECT {column}::text FROM site_settings");
     server.schema.lines(&read).await.remove(0)
+}
+
+/// The server reads no `.env` file, and its commands are those of `renar`.
+#[tokio::test]
+async fn the_pages_say_what_works_on_this_server() {
+    let server = server("").await;
+    let browser = Browser::admin(&server).await;
+    let settings = text(&browser.get("/admin/settings").await);
+    assert!(settings.contains("BREVO_API_KEY is not set in /etc/renar/renar.env"));
+    assert!(settings.contains("PROD_TURNSTILE_SECRET_KEY are not set in /etc/renar/renar.env"));
+    assert!(!settings.contains("'s .env"));
+    let security = text(&browser.get("/admin/security").await);
+    assert!(security.contains("<code>sudo renar admin-reset-totp seed_code</code>"));
+    server.stop().await.remove().await;
 }
 
 #[tokio::test]

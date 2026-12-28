@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.847005
-+ Revised: 	2026/12/27 21:49:22.230451
++ Revised: 	2026/12/28 15:01:07.782730
 */
 
 //! Writing down whose badges are due, while others write to the same accounts, and finding what a
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use renar_test_database::TestSchema;
 
-use crate::{done, made};
+use crate::{done, made, until_one_waits_for};
 
 const WATCHED: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
         VALUES (1, 'ana', 'ana', 'ana@example.com', 'x', now()),
@@ -34,7 +34,7 @@ async fn interleaved(schema: &TestSchema, watch: &str) {
     let begin_with_the_account = format!("BEGIN; {MINUTES}; {add}; COMMIT");
     let end_with_it = async {
         // The other one is at its first wait by then.
-        tokio::time::sleep(Duration::from_millis(400)).await;
+        until_one_waits_for(schema, "users").await;
         one.tries(&format!("{MINUTES}; COMMIT")).await
     };
     let done = tokio::join!(other.tries(&begin_with_the_account), end_with_it);

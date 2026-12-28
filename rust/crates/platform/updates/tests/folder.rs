@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.277140
-+ Revised: 	2026/12/26 03:14:43.388494
++ Revised: 	2026/12/28 15:01:08.182809
 */
 
 //! What the panel makes of the folder.
@@ -10,7 +10,9 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use renar_platform_updates::{KEPT_DAYS, Last, Outcome, Phase, Status, Updates, create_private};
+use renar_platform_updates::{
+    KEPT_DAYS, Last, Outcome, Phase, Status, Updates, create_private, make_folder,
+};
 
 /// A folder of the test's own, gone at its end.
 struct Place(Updates, PathBuf);
@@ -143,4 +145,16 @@ fn a_private_file_takes_the_place_of_any_other() {
         let mode = private.metadata().expect("about it").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
+}
+
+#[test]
+fn a_folder_is_made_with_those_above_it_unless_something_is_in_its_place() {
+    let place = Place::new("made");
+    let deep = place.1.join("one/two/three");
+    make_folder(&deep).expect("it is made");
+    make_folder(&deep).expect("it is there");
+    assert!(deep.is_dir());
+    let file = place.1.join("file");
+    std::fs::write(&file, "x").expect("a file");
+    assert!(make_folder(&file).is_err() && make_folder(&file.join("below")).is_err());
 }

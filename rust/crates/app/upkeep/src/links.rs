@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.734805
-+ Revised: 	2026/12/28 13:19:18.048443
++ Revised: 	2026/12/28 15:01:07.716011
 */
 
 //! Asking Wikidata again which films and series are based on which books.
@@ -9,6 +9,7 @@
 use chrono::{TimeDelta, Utc};
 use renar_api_shared::App;
 use renar_api_titles::{Trouble, refresh_links};
+use renar_outside_tmdb::TmdbError;
 use renar_platform_database::Failure;
 
 use crate::books::MOST_IN_A_ROW;
@@ -60,7 +61,7 @@ impl Count {
                 passed::<()>(app, ("adaptations refresh", title), Err(error));
                 self.failed += 1;
             }
-            Trouble::Links(_) | Trouble::Books(_) => {
+            Trouble::Links(_) | Trouble::Books(_) | Trouble::Films(TmdbError::Unavailable) => {
                 tracing::warn!("the links of title {title} wait a day: {trouble:?}");
                 self.failed += 1;
                 self.in_a_row += 1;

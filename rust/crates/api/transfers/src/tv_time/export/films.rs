@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.692064
-+ Revised: 	2026/12/28 13:19:17.083513
++ Revised: 	2026/12/28 15:01:07.174111
 */
 
 //! The films of an export. Each has a row for everything its owner did with it.
@@ -55,13 +55,19 @@ impl Film {
     }
 }
 
-/// What tells the film of a row from the others: the key of its name, and its year. A row that has no year has
-/// its id for one, until all are read.
+/// What tells the film of a row from the others while they are read: the key of its name, and its id. A row that
+/// has no id has its year for one.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct Which {
-    key: String,
-    year: Option<String>,
-    id: String,
+enum Which {
+    Id(String, String),
+    Year(String, Option<String>),
+}
+
+impl Which {
+    const fn key(&self) -> &String {
+        let (Self::Id(key, _) | Self::Year(key, _)) = self;
+        key
+    }
 }
 
 /// The films of an export.
@@ -107,64 +113,54 @@ impl Rows {
         let film = self.film_of(name, (year, id));
         if cells.is(1, "watch") || cells.is(1, "rewatch") {
             film.is_watched = true;
-            film.at = film.at.or_else(|| moment(cells.get(2).as_deref()));
+            let at = moment(cells.get(2).as_deref());
+            film.at = [film.at, at].into_iter().flatten().min();
         }
         let runtime = seconds_cell(cells.get(3).as_deref()).and_then(minutes);
         film.runtime = runtime.or(film.runtime);
     }
 
+    /// The film of a row. Its year is the first that any of its rows has.
     fn film_of(&mut self, name: String, (year, id): (Option<String>, String)) -> &mut Film {
-        let which = Which {
-            key: title_key(&name),
-            id: if year.is_some() { String::new() } else { id },
-            year,
+        let key = title_key(&name);
+        let which = if id.is_empty() {
+            Which::Year(key, year.clone())
+        } else {
+            Which::Id(key, id)
         };
         let place = *self.places.entry(which.clone()).or_insert_with(|| {
-            let film = Film {
-                year: which.year.clone(),
-                ..Film::default()
-            };
-            self.films.push((which, name, film));
+            self.films.push((which, name, Film::default()));
             self.films.len() - 1
         });
-        &mut self.films[place].2
+        let film = &mut self.films[place].2;
+        film.year = film.year.take().or(year);
+        film
     }
 
-    /// The only film with a year of each name; none for a name that has several.
-    fn only_ones(&self) -> HashMap<&str, Option<&Which>> {
+    /// The only year that films of each name have; none for a name that has several.
+    fn only_years(&self) -> HashMap<&str, Option<&str>> {
         let mut only = HashMap::new();
-        for (which, ..) in self.films.iter().filter(|(which, ..)| which.year.is_some()) {
-            let known = only.entry(which.key.as_str());
-            known.and_modify(|one| *one = None).or_insert(Some(which));
+        for (which, _, film) in &self.films {
+            let Some(year) = film.year.as_deref() else {
+                continue;
+            };
+            let known = only.entry(which.key().as_str()).or_insert(Some(year));
+            *known = known.filter(|known| *known == year);
         }
         only
     }
 
-    /// The film that a row without a year is about: the one that another row with its id is about, or the
-    /// only one of its name. Else such rows are a film by themselves, since nothing says which of several.
-    fn home(&self, which: &Which, only: &HashMap<&str, Option<&Which>>) -> Which {
-        if which.year.is_some() {
-            return which.clone();
-        }
-        let of_year = |year| Which {
-            key: which.key.clone(),
-            year,
-            id: String::new(),
-        };
-        let told = self.ids.get(&which.id).and_then(|(_, year)| year.clone());
-        let told = told.map(|year| of_year(Some(year)));
-        let told = told.filter(|told| self.places.contains_key(told));
-        told.or_else(|| only.get(which.key.as_str()).copied().flatten().cloned())
-            .unwrap_or_else(|| of_year(None))
-    }
-
-    /// The films, each once.
+    /// The films, each once: by name and year. One without a year is the only one of its name. Else such are a
+    /// film by themselves, since nothing says which of several.
     fn joined(&self) -> Vec<(String, Film)> {
-        let only = self.only_ones();
+        let only = self.only_years();
         let mut every: Vec<(String, Film)> = Vec::new();
         let mut places = HashMap::new();
         for (which, name, film) in &self.films {
-            let place = *places.entry(self.home(which, &only)).or_insert(every.len());
+            let key = which.key().as_str();
+            let only = || only.get(key).copied().flatten();
+            let year = film.year.as_deref().or_else(only);
+            let place = *places.entry((key, year)).or_insert(every.len());
             match every.get_mut(place) {
                 Some((_, known)) => known.join(film),
                 None => every.push((name.clone(), film.clone())),

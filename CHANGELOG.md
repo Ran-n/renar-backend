@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 13:19:15.638981
++ Revised: 	2026/12/28 15:01:05.850940
 -->
 
 # Changelog
@@ -148,6 +148,13 @@ All of this is about the Rust server, unless it says otherwise.
 - Put `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR` in `.env.example`, and said that sign-ups are refused without a Turnstile key unless the check is off
 - Made the nightly backup (`renar-backup`) say at its start that `b3sum` is missing, delete old dumps also on a night that fails, and never delete the newest
 - Stopped the nightly renewal of the certificate from starting a server that an update has stopped, in the middle of its dump. Who has installed `certbot-renar.service` installs it again (`docs/user-guide.md`)
+- Made rows of one film in a TV Time export one film also when their years differ, and took a year that no film can have, such as `0001`, for none. The import could add another film of that name
+- Made a watch in a TV Time export with the date `0001-01-01` pass for one without a date
+- Made the refresh of links stop after three failures in a row also when it is TMDB that gives no answer, and say that it failed
+- Made the panel name `sudo renar` and `/etc/renar/renar.env` in its advice. It named commands and a file that only the Python server has
+- Stopped showing moderators links and buttons of the panel that they may not use: "Delete…" in the list of users, "Ban…" for an account with a role, and the callers of a route
+- Made the tables of the panel sortable, and its daily charts readable, with the keyboard
+- Settled the folder of a new picture or export on the disk too, so that a power cut doesn't lose the file after the database names it
 - Began to delete, at the start, the parts of app releases that a killed server left in `app-releases/`. They stayed for good
 - Kept the file of an app release that is published while the same one is deleted, or whose publication the database stored without its answer arriving
 - Left people's exports and the files of imports out of the copy that `backup-pull` makes. It kept an export on the operator's computer for up to 14 days after it was deleted; those copied before go within 14 days

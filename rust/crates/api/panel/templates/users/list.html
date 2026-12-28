@@ -13,15 +13,15 @@
       <table id="users-table">
         <thead>
           <tr>
-            <th data-col="0" data-type="text">User</th>
-            <th data-col="1" data-type="text">Email</th>
-            <th data-col="2" data-type="num">Items</th>
-            <th data-col="3" data-type="num">Comments</th>
-            <th data-col="4" data-type="num">Logins (400d)</th>
-            <th data-col="5" data-type="num">Requests (400d)</th>
-            <th data-col="6" data-type="text">Joined</th>
-            <th data-col="7" data-type="text">Last login</th>
-            <th data-col="8" data-type="text">Last active</th>
+            <th data-col="0" data-type="text" aria-sort="none"><button type="button" class="th-sort">User</button></th>
+            <th data-col="1" data-type="text" aria-sort="none"><button type="button" class="th-sort">Email</button></th>
+            <th data-col="2" data-type="num" aria-sort="none"><button type="button" class="th-sort">Items</button></th>
+            <th data-col="3" data-type="num" aria-sort="none"><button type="button" class="th-sort">Comments</button></th>
+            <th data-col="4" data-type="num" aria-sort="none"><button type="button" class="th-sort">Logins (400d)</button></th>
+            <th data-col="5" data-type="num" aria-sort="none"><button type="button" class="th-sort">Requests (400d)</button></th>
+            <th data-col="6" data-type="text" aria-sort="none"><button type="button" class="th-sort">Joined</button></th>
+            <th data-col="7" data-type="text" aria-sort="none"><button type="button" class="th-sort">Last login</button></th>
+            <th data-col="8" data-type="text" aria-sort="none"><button type="button" class="th-sort">Last active</button></th>
             <th></th>
           </tr>
         </thead>
@@ -36,10 +36,10 @@
           <td class="td-count">{{ user.requests }}</td>
           {% for at in row.moments() %}<td class="td-ts" data-sort="{{ crate::html::sortable(at.as_ref()) }}">{{ crate::html::some_stamp(at.as_ref()) }}</td>
           {% endfor %}<td><div class="td-actions">
-            {% if user.banned %}<form method="post" action="{{ own }}/users/{{ user.id }}/unban" style="display:contents">
+            {% if user.banned %}{% if row.allowed.to("/unban") %}<form method="post" action="{{ own }}/users/{{ user.id }}/unban" style="display:contents">
               <button class="btn-sm" type="submit">Unban</button>
-            </form>{% else %}<a class="btn-sm btn-warn" href="{{ own }}/users/{{ user.id }}#actions">Ban&hellip;</a>{% endif %}
-            <a class="btn-sm btn-purge" href="{{ own }}/users/{{ user.id }}#actions">Delete&hellip;</a>
+            </form>{% endif %}{% else if row.allowed.to("/ban") %}<a class="btn-sm btn-warn" href="{{ own }}/users/{{ user.id }}#actions">Ban&hellip;</a>{% endif %}
+            {% if row.allowed.to("/delete") %}<a class="btn-sm btn-purge" href="{{ own }}/users/{{ user.id }}#actions">Delete&hellip;</a>{% endif %}
           </div></td>
         </tr>{% else %}<tr><td colspan="10" class="empty">No users</td></tr>{% endfor %}
         </tbody>
