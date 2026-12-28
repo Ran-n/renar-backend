@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.931609
-+ Revised: 	2026/12/27 18:12:54.299718
++ Revised: 	2026/12/28 11:39:54.343591
 */
 
 //! The server's settings, read once from the environment: the names, defaults and refusals of the Python server.
@@ -46,6 +46,8 @@ pub enum LogLevel {
 pub struct DatabaseLimits {
     /// The most connections open at once.
     pub connections: u32,
+    /// How long a request waits for a connection, a new one or another request's, in seconds.
+    pub connect_s: u64,
     /// The longest one statement may run, in seconds.
     pub statement_s: i64,
     /// The longest a transaction may sit open without running anything, in seconds.
@@ -125,6 +127,7 @@ impl Settings {
             access_token_expire_minutes: env.number("ACCESS_TOKEN_EXPIRE_MINUTES", 60 * 24 * 7),
             database_limits: DatabaseLimits {
                 connections: env.count("DB_MAX_CONNECTIONS", 15),
+                connect_s: 5,
                 statement_s: env.positive("DB_STATEMENT_TIMEOUT_S", 30),
                 idle_transaction_s: env.positive("DB_IDLE_TRANSACTION_TIMEOUT_S", 600),
             },

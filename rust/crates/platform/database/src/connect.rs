@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/28 04:41:27.439356
++ Revised: 	2026/12/28 11:39:54.284565
 */
 
 //! Connections, and the transactions requests work in.
@@ -16,8 +16,6 @@ use sqlx::{PgPool, Postgres, Transaction};
 use crate::address::{ConnectError, options, sslmode};
 use crate::{Failure, Kind, Result};
 
-/// How long a request waits for a connection, a new one or another request's.
-const CONNECT_LIMIT: Duration = Duration::from_secs(5);
 /// How long [`Database::begin_giving_way`] waits for a row: less than the second (`deadlock_timeout`)
 /// after which the database looks for transactions that block each other, and ends one of them.
 const GIVES_WAY: &str = "400ms";
@@ -74,7 +72,7 @@ impl Database {
         let shared = Arc::clone(&stale_before);
         let pool = PgPoolOptions::new()
             .max_connections(limits.connections)
-            .acquire_timeout(CONNECT_LIMIT)
+            .acquire_timeout(Duration::from_secs(limits.connect_s))
             .after_connect(|connection, _| {
                 // It guesses that some statements take long, and then compiles them for 50 ms to
                 // save less than one.
@@ -167,6 +165,7 @@ mod tests {
 
     const LIMITS: DatabaseLimits = DatabaseLimits {
         connections: 2,
+        connect_s: 5,
         statement_s: 5,
         idle_transaction_s: 5,
     };

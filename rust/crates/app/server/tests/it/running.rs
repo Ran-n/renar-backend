@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/28 08:29:11.273016
++ Revised: 	2026/12/28 11:39:54.198643
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -42,7 +42,9 @@ pub fn settings(schema: &TestSchema, folder: &Path, more: &[(&str, &str)]) -> Se
     let given = [("DATABASE_URL", address.expose()), ("SECRET_KEY", KEY)];
     let given = given.iter().chain(more);
     let env = Env::of(given.map(|(name, value)| ((*name).to_owned(), (*value).to_owned())));
-    Settings::read(env, folder).expect("settings")
+    let mut settings = Settings::read(env, folder).expect("settings");
+    settings.database_limits.connect_s = 30; // a busy computer is slow to open one
+    settings
 }
 
 /// An answer: its status, its headers in order of name, and its body.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.211240
-+ Revised: 	2026/12/27 18:12:53.591572
++ Revised: 	2026/12/28 11:39:54.226769
 */
 
 //! Keeping the database as it is, and putting it back, with `PostgreSQL`'s own programs.
@@ -278,6 +278,7 @@ mod tests {
         let address = Secret::new(address.to_owned());
         let limits = renar_platform_settings::DatabaseLimits {
             connections: 1,
+            connect_s: 1,
             statement_s: 1,
             idle_transaction_s: 1,
         };

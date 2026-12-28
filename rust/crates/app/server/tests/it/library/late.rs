@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.396066
-+ Revised: 	2026/12/28 08:29:11.178443
++ Revised: 	2026/12/28 12:14:50.096465
 */
 
 //! A series whose catalogue takes longer for its seasons than whoever finished it waits.
@@ -150,15 +150,15 @@ async fn a_mark_taken_off_never_comes_back() {
     server.stop().await.remove().await;
 }
 
-/// The details of a series and then its seasons, all of them slow.
+/// The details of a series, which come slowly, and then its seasons.
 async fn slow() -> FakeService {
-    let answer = |asked: &Received| match asked.path.as_str() {
-        "/tv/5" => json!({"id": 5, "name": "Larkhollow", "number_of_seasons": 2}),
-        "/tv/5/season/1" => season(1),
-        "/tv/5/season/2" => season(2),
-        _ => json!({}),
+    let details = json!({"id": 5, "name": "Larkhollow", "number_of_seasons": 2});
+    let answer = move |asked: &Received| match asked.path.as_str() {
+        "/tv/5" => Canned::json(200, &details).after(SLOW),
+        "/tv/5/season/1" => Canned::json(200, &season(1)),
+        "/tv/5/season/2" => Canned::json(200, &season(2)),
+        _ => Canned::json(200, &json!({})),
     };
-    let answer = move |asked: &Received| Canned::json(200, &answer(asked)).after(SLOW / 2);
     FakeService::start(answer).await.expect("a port")
 }
 
@@ -171,7 +171,7 @@ async fn a_series_of_unknown_length_is_asked_for_before_it_is_marked_whole() {
     let start = Instant::now();
     let added = server.ask("POST /media", &token(1), FINISHED).await;
     assert_eq!(added.status, 201);
-    assert!(start.elapsed() < SLOW / 2, "{:?}", start.elapsed());
+    assert!(start.elapsed() < SLOW, "{:?}", start.elapsed());
     let all = ["1x1 bulk", "1x2 bulk", "2x1 bulk", "2x2 bulk"];
     until(&server.schema, MARKED, &all).await;
     until(&server.schema, WAITING, &NOBODY).await;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:56:43.277797
-+ Revised: 	2026/12/27 19:24:50.731160
++ Revised: 	2026/12/28 11:39:54.170754
 */
 
 //! Looking only at what is new gives what the whole history gives.
@@ -27,6 +27,7 @@ const LIMITS: DatabaseLimits = DatabaseLimits {
     statement_s: 30,
     idle_transaction_s: 30,
     connections: 15,
+    connect_s: 30,
 };
 const LIVES: u64 = 8;
 const STEPS: usize = 120;

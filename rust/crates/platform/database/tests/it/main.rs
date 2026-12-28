@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/28 10:02:10.127969
++ Revised: 	2026/12/28 11:39:54.314646
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -47,6 +47,7 @@ use renar_test_database::TestSchema;
 /// Enough for a busy computer. What blocks another for good is found by the database itself.
 const LIMITS: DatabaseLimits = DatabaseLimits {
     connections: 15,
+    connect_s: 30,
     statement_s: 30,
     idle_transaction_s: 30,
 };

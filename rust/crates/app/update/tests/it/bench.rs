@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.288056
-+ Revised: 	2026/12/27 18:12:53.622064
++ Revised: 	2026/12/28 11:39:54.255629
 */
 
 //! An installed server of the test's own, and a computer on which things go wrong when told to.
@@ -40,6 +40,7 @@ pub const SHAPE: &str = "
     ORDER BY 1";
 const LIMITS: DatabaseLimits = DatabaseLimits {
     connections: 15,
+    connect_s: 30,
     statement_s: 30,
     idle_transaction_s: 30,
 };
