@@ -1,14 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.074226
-+ Revised: 	2026/12/25 16:38:31.073825
++ Revised: 	2026/12/28 16:13:08.626611
 */
 
 //! The body of a request that adds a title.
 
 use renar_api_shared::{ApiError, Choice, Fields, Flag, List, Nested, Text, Whole};
 use renar_model_library::Status;
-use renar_model_titles::{Kind, LANGUAGES, LONGEST_POSTER, is_shared_poster, normal_isbn};
+use renar_model_titles::{
+    Kind, LANGUAGES, LONGEST_POSTER, is_shared_poster, normal_isbn, stored_picture,
+};
 
 use crate::fitting::{refuse_other_kinds, status_after_reading};
 
@@ -75,6 +77,12 @@ fn check_poster(address: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether an address is a catalogue's picture that this server can show. One that only looks like
+/// it would leave the title without a poster for everyone.
+fn is_shown(address: &str) -> bool {
+    is_shared_poster(address) && stored_picture(address).is_some()
+}
+
 fn check_isbn(typed: &str) -> Result<(), String> {
     let isbn = normal_isbn(typed).map(drop);
     isbn.ok_or_else(|| "not a valid ISBN (wrong length or check digit)".to_owned())
@@ -89,9 +97,9 @@ impl Wanted {
         self.title_id = whole(fields, "title_id", (1, LARGEST_ID));
         self.title = fields.optional("title", &name);
         self.year = whole(fields, "year", (OLDEST_BOOK, LAST_YEAR));
-        // A picture of anybody's server is left out, not refused: the catalogue has one.
+        // Any other picture is left out, not refused: the catalogue has one.
         let poster = fields.optional("poster_url", &poster);
-        self.poster_url = poster.filter(|address| is_shared_poster(address));
+        self.poster_url = poster.filter(|address| is_shown(address));
         self.runtime_minutes = whole(fields, "runtime_minutes", (0, MOST));
         self.total_episodes = whole(fields, "total_episodes", (0, MOST));
         let genres = List::counted(Text::any(), (0, MOST_NAMES));
@@ -170,5 +178,27 @@ impl Wanted {
     /// Whether it says that a whole series was seen, episode by episode.
     pub fn completes_a_series(&self) -> bool {
         self.kind == Kind::Series && self.status == Status::Completed && !self.has_own_count
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pictures_this_server_can_show_are_taken() {
+        let taken = [
+            "https://image.tmdb.org/t/p/w500/abc.jpg",
+            "https://artworks.thetvdb.com/banners/posters/1.jpg",
+            "/books/cover/12?size=M",
+        ];
+        assert!(taken.into_iter().all(is_shown));
+        let left_out = [
+            "https://image.tmdb.org/t/p/abc.jpg",
+            "https://artworks.thetvdb.com/",
+            "https://covers.openlibrary.org/b/id/1-M.jpg",
+            "https://example.com/abc.jpg",
+        ];
+        assert!(!left_out.into_iter().any(is_shown));
     }
 }

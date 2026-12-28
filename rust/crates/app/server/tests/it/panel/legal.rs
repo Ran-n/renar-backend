@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:09.413844
-+ Revised: 	2026/12/28 06:30:07.622869
++ Revised: 	2026/12/28 16:13:09.337697
 */
 
 //! Telling the accounts that the legal texts changed.
+
+use renar_outside_mail::MailStatus;
 
 use super::accounts::went_to;
 use super::browser::{Browser, beside, server, text};
@@ -24,14 +26,19 @@ const PAGE: &str = "/admin/legal-notices";
 
 /// The page once a run ended.
 async fn page_after_a_run(browser: &Browser<'_>) -> String {
+    page_that_says(browser, "Last run").await
+}
+
+/// The page once it says this.
+async fn page_that_says(browser: &Browser<'_>, words: &str) -> String {
     for _ in 0..400 {
         let shown = text(&browser.get(PAGE).await);
-        if shown.contains("Last run") {
+        if shown.contains(words) {
             return shown;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    panic!("no run ended");
+    panic!("the page never said {words:?}");
 }
 
 #[tokio::test]
@@ -69,6 +76,42 @@ async fn each_account_is_told_once_and_a_failed_letter_goes_later() {
     let notices = "SELECT user_id::text FROM notifications WHERE kind = 'legal_update'
         ORDER BY user_id";
     assert_eq!(server.schema.lines(notices).await, ["1", "2", "5"]);
+    server.stop().await.remove().await;
+}
+
+/// Nobody waits for thousands of letters that a service without a key, or that refuses them all, will
+/// never send. What is left goes with the next run.
+#[tokio::test]
+async fn a_mail_service_that_takes_nothing_ends_the_run() {
+    let (post, outside) = Post::new();
+    let many = format!(
+        "{PEOPLE};
+        INSERT INTO users (id, username, username_key, email, email_confirmed, password_hash, created_at)
+        SELECT n, 'reader' || n, 'reader' || n, 'reader' || n || '@example.com', true, 'x', '2026-01-01'
+        FROM generate_series(1001, 1030) n"
+    );
+    let server = beside(outside, &many).await;
+    let browser = Browser::admin(&server).await;
+    post.answer_everyone(Some(MailStatus::NotConfigured));
+    went_to(&browser.post(SEND, "confirm=yes").await, PAGE);
+    let shown = page_after_a_run(&browser).await;
+    let last = "34 accounts told (33 in the app), 0 e-mails sent, 0 failed. e-mail isn";
+    assert!(shown.contains(last), "{shown}");
+    assert_eq!(post.taken().len(), 1);
+
+    post.answer_everyone(Some(MailStatus::Failed));
+    went_to(&browser.post(SEND, "confirm=yes").await, PAGE);
+    page_that_says(
+        &browser,
+        "0 e-mails sent, 20 failed. the mail service refuses",
+    )
+    .await;
+    assert_eq!(post.taken().len(), 20);
+
+    post.answer_everyone(None);
+    went_to(&browser.post(SEND, "confirm=yes").await, PAGE);
+    page_that_says(&browser, "33 e-mails sent, 0 failed.").await;
+    assert_eq!(post.taken().len(), 33);
     server.stop().await.remove().await;
 }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.803984
-+ Revised: 	2026/12/25 18:34:04.970100
++ Revised: 	2026/12/28 16:13:09.129804
 */
 
 //! A post office that keeps the letters it was given.
@@ -19,6 +19,7 @@ use crate::around::nobody;
 pub struct Post {
     letters: Mutex<Vec<Letter>>,
     refused: Mutex<BTreeSet<&'static str>>,
+    everyone: Mutex<Option<MailStatus>>,
 }
 
 impl Post {
@@ -32,6 +33,11 @@ impl Post {
     /// Fails for these accounts, and no more for others.
     pub fn refuse(&self, names: &[&'static str]) {
         *self.refused.lock().expect("a list") = names.iter().copied().collect();
+    }
+
+    /// Answers so whoever a letter is for; nothing goes back to the names refused.
+    pub fn answer_everyone(&self, status: Option<MailStatus>) {
+        *self.everyone.lock().expect("a status") = status;
     }
 
     /// The letters since the last time, by whom they were for.
@@ -57,11 +63,12 @@ impl Mailer for Post {
         let name = letter.to.split('@').next().unwrap_or_default().to_owned();
         self.letters.lock().expect("letters").push(letter);
         let is_refused = self.refused.lock().expect("a list").contains(name.as_str());
-        let status = if is_refused {
+        let named = if is_refused {
             MailStatus::Failed
         } else {
             MailStatus::Sent
         };
-        Box::pin(std::future::ready(status))
+        let everyone = *self.everyone.lock().expect("a status");
+        Box::pin(std::future::ready(everyone.unwrap_or(named)))
     }
 }

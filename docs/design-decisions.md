@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 13:19:15.879907
++ Revised: 	2026/12/28 16:13:10.361757
 -->
 
 # Design decisions
@@ -5058,7 +5058,9 @@ they apply to that account, `NOTICE_DAYS` (30) after it was told, as "Changes
 to these Terms" promises. `legal_notices` keeps one row per account and
 document date, written in the same transaction as the notification; the
 e-mail is marked sent only after Brevo accepts it, one locked row at a time.
-A run that stops, fails or runs again only finishes what is left. The
+A run that stops, fails or runs again only finishes what is left. It stops
+by itself, and says why, when no mail service is set up or 20 letters in a
+row are refused, so that it doesn't go through every account in vain. The
 admin's Legal notices page shows the counts and every language's text, and
 sends only after a box is ticked saying the owner approved the text.
 

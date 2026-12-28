@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 15:01:06.004841
++ Revised: 	2026/12/28 16:13:09.902075
 -->
 
 # The Rust server
@@ -287,6 +287,8 @@ On purpose, and only where no client can depend on it:
 - An answer of TMDB over 8 MB, or with a field of another type than it documents, counts as TMDB being unavailable
   (502). The Python server reads any size, and some wrong types.
 - A date an outside service writes in the compact or the week form (`20190102`, `2019-W01-3`) counts as missing.
+- A `poster_url` of a catalogue's site that isn't a picture this server can show (`https://image.tmdb.org/t/p/abc.jpg`) is left
+  out when a title is added, like any other site's. The Python server stores it, and nobody sees a poster.
 - Making a title that others keep making at the same moment answers 503 at the end, not 500.
 - An e-mail address whose domain has an `xn--` part that can't be decoded is refused with other words.
 - An address kept for special uses, which the Python server can store for an operator but not send, is sent by
@@ -515,7 +517,9 @@ A piece two areas need goes in a shared crate. These are there:
 | A body over 1 MB | With pictures, read into memory: `Route::with_pictures()`, 20 MB, which checks the session and takes a place. A file, written to the disk as it comes: `Route::long_bodies(most, may)`, where `may` says who, before the body is read (`App::has_token`, `App::may_upload_to_panel`), and the route asks the database before it reads; `FILES` is 210 MB |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork`, or `insist_on_artwork` for work that can wait. From the first to the second in `App::to_the_end`, with the row it hangs on held and everything that can be refused checked before |
 
-Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
+Never hold a transaction while an outside service is asked: read, let go, ask, begin another. The one exception is the
+e-mail about changed legal texts (`legal/run.rs`), which holds the account's row of `legal_notices` so that two runs never write
+to the same person.
 
 ### The order of locks
 

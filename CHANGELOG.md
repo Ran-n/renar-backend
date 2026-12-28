@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 15:01:05.850940
++ Revised: 	2026/12/28 16:13:10.959707
 -->
 
 # Changelog
@@ -162,6 +162,8 @@ All of this is about the Rust server, unless it says otherwise.
 - Ended a deadlock between turning the confirmation of addresses off and other changes of several accounts
 - Completed the data safety audit, which now has every table with something of a person
 - Gave the database tests 30 seconds for a statement instead of one, and for a connection instead of five, so that they pass on a busy computer
+- Stopped a send of the legal notices from trying every account when no mail service is set up or it refuses 20 letters in a row. The page says why it stopped, and the next send goes on
+- Left out a poster address that belongs to a catalogue but isn't a picture the server can show, when a title is added. The title stayed without a poster for everyone
 
 ## [0.34.0] - 2026-12-27
 
