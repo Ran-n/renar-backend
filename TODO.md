@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/28 09:32:42.067302
++ Revised: 	2026/12/28 13:19:15.697968
 -->
 
 # TODO
@@ -554,9 +554,12 @@ that stay when an account is deleted), also without a notice. `DOCUMENT_DATE` in
 changes. Settle both before the owner approves the text.
 The privacy policy changed again on 2026-12-28, for 0.35.0: the hash of the address each mailed code went to, what turning
 an authenticator on signs out and keeps, 400 days for sign-in times and daily request counts, two days for mailed codes, a
-name kept for its owner after a change, and update checks by the Windows app only. The Terms didn't change. The notice has
-to cover this too, and the published page (`renar-frontend/landing/privacy/`, and `es/privacy/`) has to say the same
-before 0.35.0 runs on prod.
+name kept for its owner after a change, and update checks by the Windows app only. Both documents changed that day in
+what they say they are about: the Renar apps on phones, on Windows and on the web, and films, series, anime and books.
+Until then they spoke of the phone and web apps, and of films, series and anime. Both are dated 28 December 2026. The
+notice has to cover all of this, for the Terms and for the policy, and the published pages
+(`renar-frontend/landing/privacy/` and `landing/terms/`, and `es/privacy/` and `es/terms/`) have to say the same before
+0.35.0 runs on prod.
 **Goal:** everyone who had an account before that day has been told in the app and by e-mail, with the links.
 
 ### Behaviour

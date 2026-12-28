@@ -1,20 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 10:02:07.703681
-+ Revised: 	2026/12/28 10:02:07.703681
++ Revised: 	2026/12/28 13:19:17.817503
 */
 
 //! An import that meets a relink, a suspension or a grade of the same account: each takes the entry,
 //! the account and the title in that order, so one waits and none is ended.
 
-use std::time::Duration;
-
 use renar_fake_service::FakeService;
-use renar_test_database::TestSchema;
 use serde_json::{Value, json};
 
-use super::tv_time::{answer, beside, episodes, films, series, tv_time};
+use super::tv_time::{answer, beside, episodes, films, series, table, tv_time};
 use super::{PLAIN, ended, renar, send};
+use crate::held::until_it_waits_for;
 use crate::running::Running;
 
 /// Series 1 is the account's, and series 2 is known here.
@@ -27,21 +25,6 @@ const TITLES: &str = "INSERT INTO titles (id, media_type, tmdb_id, title, total_
         updated_at) VALUES (1, 1, 1, 'watching', 0, false, now(), now()),
         (3, 1, 3, 'watching', 0, false, now(), now());
     SELECT setval('media_items_id_seq', 10);";
-
-/// Waits until somebody who has to do with a table waits for a row.
-pub async fn until_it_waits_for(schema: &TestSchema, table: &str) {
-    let waiting = format!(
-        "SELECT (count(*) > 0)::text FROM pg_locks AS at JOIN pg_locks AS wanted USING (pid)
-        WHERE at.relation = '{table}'::regclass AND NOT wanted.granted"
-    );
-    for _ in 0..1000 {
-        if schema.lines(&waiting).await == ["true"] {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("nobody waits for a row of {table}");
-}
 
 /// The import goes through the entry it finds, and waits to make the next one, whose account somebody
 /// has: they get its title too.
@@ -130,4 +113,65 @@ async fn a_special_waits_for_the_entry_before_its_title() {
     let counts = (&summary["episodes"], &summary["errors"]);
     assert_eq!(counts, (&json!(1), &json!(0)), "{told}");
     server.stop().await.remove().await;
+}
+
+/// Two of the account's titles, each with a comment of its own that was imported before.
+const COMMENTED: &str =
+    "INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite,
+        created_at, updated_at) VALUES (2, 1, 2, 'watching', 0, false, now(), now());
+    INSERT INTO comments (id, user_id, title_id, text, created_at)
+        VALUES (1, 1, 1, 'one', now()), (2, 1, 2, 'two', now());
+    SELECT setval('comments_id_seq', 10);";
+
+/// Imports a file whose rows name the second of two things first, while somebody has the first and then wants
+/// the second.
+async fn takes_by_number(table: &str, file: &[u8]) {
+    let catalogue = FakeService::start(answer).await.expect("a service");
+    let server = beside(&catalogue, &format!("{TITLES}{COMMENTED}")).await;
+    let hold = format!("BEGIN; SELECT FROM {table} WHERE id = 1 FOR UPDATE");
+    let mut other = server.schema.stay(&hold).await;
+    assert_eq!(send(&server, PLAIN, file).await.0, 202);
+    until_it_waits_for(&server.schema, table).await;
+    let next = format!("SELECT FROM {table} WHERE id = 2 FOR UPDATE NOWAIT; COMMIT");
+    assert!(
+        other.tries(&next).await,
+        "the second of {table} is held before the first"
+    );
+    let told = ended(&server, PLAIN).await;
+    assert_eq!(
+        (&told["error"], &told["summary"]["comments"]),
+        (&Value::Null, &json!(2)),
+        "{told}"
+    );
+    server.stop().await.remove().await;
+}
+
+#[tokio::test]
+async fn answers_out_of_an_export_hold_what_they_answer_by_number() {
+    let on = |id: i32, number: &str, text: &str| json!({"id": id, "source": "series", "ref": number, "title": "x", "text": text});
+    let to = |id: i32, parent: i32| json!({"id": id, "parent_id": parent, "text": format!("to {parent}")});
+    let comments = [on(1, "555", "one"), on(2, "556", "two"), to(3, 2), to(4, 1)];
+    takes_by_number("comments", &renar(&json!({ "comments": comments }))).await;
+}
+
+const COMMENTS: &str = "id,parent_comment_id,tv_show_id,comment,created_at";
+
+#[tokio::test]
+async fn answers_out_of_tv_times_hold_what_they_answer_by_number() {
+    let rows = [
+        COMMENTS,
+        "1,,100,one,",
+        "2,,101,two,",
+        "3,2,100,to two,",
+        "4,1,100,to one,",
+    ];
+    let both = series(&["100,Dark,0", "101,Severance,0"]);
+    takes_by_number("comments", &tv_time(&[both, table("show_comment", &rows)])).await;
+}
+
+#[tokio::test]
+async fn comments_out_of_tv_times_hold_their_titles_by_number() {
+    let rows = [COMMENTS, "1,,101,newer,", "2,,100,older,"];
+    let both = series(&["100,Dark,0", "101,Severance,0"]);
+    takes_by_number("titles", &tv_time(&[both, table("show_comment", &rows)])).await;
 }

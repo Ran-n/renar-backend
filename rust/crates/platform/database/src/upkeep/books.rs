@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.581086
-+ Revised: 	2026/12/28 00:58:46.573310
++ Revised: 	2026/12/28 13:19:18.234969
 */
 
 //! Books that still wait for something of a catalogue: an edition, or links that are a month old.
@@ -27,7 +27,8 @@ pub struct WaitingBook {
 }
 
 impl Work {
-    /// The entries that wait for an edition, the oldest first. A trigger keeps the list of them.
+    /// The entries that wait for an edition, the oldest first, and after them those that were put off, the
+    /// longest ago first. A trigger keeps the list of them.
     ///
     /// # Errors
     ///
@@ -38,9 +39,21 @@ impl Work {
             FROM unguessed_books JOIN media_items ON media_items.id = media_item_id
                 JOIN titles ON titles.id = title_id JOIN users ON users.id = user_id
             WHERE openlibrary_work_id IS NOT NULL
-            ORDER BY media_items.id LIMIT $1";
+            ORDER BY tried_at NULLS FIRST, media_item_id LIMIT $1";
         let list = sqlx::query_as(list).bind(most);
         Ok(list.fetch_all(&mut *self.0).await?)
+    }
+
+    /// Puts an entry that waits for its edition behind all the others.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn put_off_book(&mut self, entry: i32) -> Result<()> {
+        let put_off = "UPDATE unguessed_books SET tried_at = $2 WHERE media_item_id = $1";
+        let put_off = sqlx::query(put_off).bind(entry).bind(Utc::now());
+        put_off.execute(&mut *self.0).await?;
+        Ok(())
     }
 
     /// Gives an entry its edition, or notes that none was found. One whose reader chose meanwhile

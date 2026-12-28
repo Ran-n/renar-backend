@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.422961
-+ Revised: 	2026/12/28 09:32:43.176267
++ Revised: 	2026/12/28 13:19:17.721011
 */
 
 //! App releases: publishing and removing them (which the panel does through these functions),
@@ -374,5 +374,24 @@ async fn the_parts_a_killed_server_left_go_when_the_next_one_starts() {
     let mut expected = [kept.as_slice(), &[".upload-7-1.part"]].concat();
     expected.sort_unstable();
     assert_eq!(site.files(), expected);
+    site.stop().await;
+}
+
+/// The file is lost or cut short, by a disk or by hand: publishing the same bytes again brings it back.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_upload_again_puts_a_lost_file_back() {
+    let site = Site::new("lost").await;
+    assert_eq!(came_to(&site.upload(APP, "1.0.0").await), "new");
+    let file = site.media.join("app-releases").join(&site.files()[0]);
+    for left in [None, Some(&APP[..9])] {
+        std::fs::remove_file(&file).expect("gone");
+        if let Some(left) = left {
+            std::fs::write(&file, left).expect("a part of it");
+        }
+        assert_eq!(came_to(&site.upload(APP, "1.0.0").await), "already");
+        let given = site.download(1, "").await;
+        assert_eq!((given.status, given.body.as_slice()), (200, APP));
+    }
+    assert_eq!(site.files().len(), 1);
     site.stop().await;
 }

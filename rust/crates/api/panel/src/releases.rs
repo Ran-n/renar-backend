@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.133477
-+ Revised: 	2026/12/25 20:57:15.370252
++ Revised: 	2026/12/28 13:19:16.216902
 */
 
 //! `/admin/app-releases`: the files that installed apps update themselves with. A build script
@@ -11,7 +11,7 @@ mod incoming;
 
 use askama::Template;
 use axum::http::StatusCode;
-use renar_api_shared::{App, Choice, FILES, Fields, Problem, Route, Rule, Text, json};
+use renar_api_shared::{ApiError, App, Choice, FILES, Fields, Problem, Route, Rule, Text, json};
 use renar_api_statistics::releases::{
     PLATFORMS, ReleaseOut, Stored, UploadMeta, all_by_platform, delete, store_upload,
 };
@@ -112,14 +112,46 @@ impl Told {
         }
     }
 
-    /// The notes without the spaces round them, if any are left.
-    fn cleaned(notes: Option<&str>) -> Result<Option<&str>, Stop> {
+    fn check(&self) -> Result<(), Stop> {
+        let notes = self.notes.as_deref();
         if notes.is_some_and(|notes| notes.contains('\0')) {
             let why = "Notes must not contain NUL characters";
             return Err(refused(StatusCode::UNPROCESSABLE_ENTITY, why));
         }
-        Ok(notes.map(strip).filter(|notes| !notes.is_empty()))
+        Ok(())
     }
+
+    fn meta(&self) -> UploadMeta<'_> {
+        // The notes without the spaces round them, if any are left.
+        let notes = self.notes.as_deref().map(strip);
+        UploadMeta {
+            platform: self.platform,
+            version: &self.version,
+            notes: notes.filter(|notes| !notes.is_empty()),
+            signature: self.signature.as_deref(),
+        }
+    }
+}
+
+async fn publish(
+    app: App,
+    (mut incoming, told): (Incoming, Told),
+    who: String,
+) -> Result<Stored, ApiError> {
+    let stored = store_upload(&app, incoming.rewound().await?, told.meta()).await?;
+    if let Stored::New(release) = &stored {
+        let (platform, version) = (&release.platform, &release.version);
+        tracing::info!("admin={who} published app release {platform} {version}");
+    }
+    Ok(stored)
+}
+
+async fn take_down(app: App, id: i64, who: String) -> Result<bool, ApiError> {
+    let is_gone = delete(&app, id).await?;
+    if is_gone {
+        tracing::info!("admin={who} deleted app release {id}");
+    }
+    Ok(is_gone)
 }
 
 /// Publishes the file it brings: 201 for a new release, 200 for the same one again.
@@ -132,30 +164,24 @@ async fn upload(mut visit: Visit, who: String) -> Shown {
         form.required("file", &NoFile);
     }
     form.finish()?;
-    let meta = UploadMeta {
-        platform: told.platform,
-        version: &told.version,
-        notes: Told::cleaned(told.notes.as_deref())?,
-        signature: told.signature.as_deref(),
-    };
-    let stored = store_upload(&visit.app, incoming.rewound().await?, meta).await?;
+    told.check()?;
+    // Whoever hangs up leaves no file without its row.
+    let publishing = publish(visit.app.clone(), (incoming, told), who);
+    let stored = visit.app.to_the_end(publishing).await?;
     let (status, release) = match stored {
         Stored::New(release) => (StatusCode::CREATED, release),
         Stored::Already(release) => (StatusCode::OK, release),
     };
-    if status == StatusCode::CREATED {
-        let (platform, version) = (&release.platform, &release.version);
-        tracing::info!("admin={who} published app release {platform} {version}");
-    }
     Ok(json(status, &release)?)
 }
 
 async fn remove(mut visit: Visit, who: String) -> Shown {
     let id = number(&mut visit, "release_id")?;
-    if !delete(&visit.app, id).await? {
+    // Whoever hangs up leaves no file whose row is gone.
+    let taking_down = take_down(visit.app.clone(), id, who);
+    if !visit.app.to_the_end(taking_down).await? {
         return Err(not_there("No such release"));
     }
-    tracing::info!("admin={who} deleted app release {id}");
     Ok(visit.go_to("/app-releases"))
 }
 

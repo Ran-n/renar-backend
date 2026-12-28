@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.695408
-+ Revised: 	2026/12/25 19:45:13.997592
++ Revised: 	2026/12/28 13:19:18.187942
 */
 
 //! Library entries as an export has them.
@@ -31,6 +31,8 @@ pub struct Indexed {
     pub work_id: Option<String>,
     /// Its name.
     pub title: String,
+    /// The year it came out.
+    pub year: Option<i32>,
     title_key: Option<String>,
 }
 
@@ -60,7 +62,7 @@ macro_rules! indexed {
         concat!(
             "SELECT media_items.id AS entry_id, titles.id AS title_id,
                 titles.media_type::text AS kind, titles.tmdb_id, titles.tvdb_id,
-                titles.openlibrary_work_id AS work_id, titles.title, titles.title_key
+                titles.openlibrary_work_id AS work_id, titles.title, titles.year, titles.title_key
             FROM media_items JOIN titles ON titles.id = title_id WHERE user_id = $1 ",
             $filter
         )

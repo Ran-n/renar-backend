@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.392579
-+ Revised: 	2026/12/28 09:32:42.702661
++ Revised: 	2026/12/28 13:19:16.341452
 */
 
 //! Publishing and removing releases. A file is named after its BLAKE3 hash under
@@ -11,9 +11,10 @@ use std::path::{Path, PathBuf};
 
 use axum::http::StatusCode;
 use chrono::Utc;
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, aside};
 use renar_platform_database::statistics::Release;
 use renar_platform_database::{Failure, Work};
+use renar_platform_updates::put_in_place;
 use tokio::fs;
 use tokio::io::AsyncRead;
 use tokio::sync::Mutex;
@@ -58,12 +59,14 @@ pub fn file_of(app: &App, blake3: &str) -> PathBuf {
 }
 
 /// Stores an uploaded file. The same bytes again for a stored version give that release, filling
-/// in a missing signature. Other bytes are refused: installed apps compare versions and would
+/// in a missing signature and putting back a file that was lost. Other bytes are refused: installed apps compare versions and would
 /// never fetch the replacement.
 ///
 /// # Errors
 ///
 /// When it is no app, too large or published otherwise, or the database or the disk fails.
+///
+/// Whoever may be cut off does it, and [`delete`], in [`App::to_the_end`]: the file goes with the row.
 pub async fn store_upload(
     app: &App,
     mut source: impl AsyncRead + Unpin,
@@ -92,13 +95,33 @@ async fn of_version(work: &mut Work, meta: UploadMeta<'_>) -> Result<Option<Rele
         .find(|release| release.version == meta.version))
 }
 
+/// Moves an upload, which is on the disk already, to where its release has it.
+async fn take_its_place(part: &Path, path: &Path) -> Result<(), ApiError> {
+    let (from, to) = (part.to_owned(), path.to_owned());
+    let moved = aside(move || put_in_place(&from, &to)).await?;
+    moved.map_err(|error| broken("moved in place", &error))
+}
+
+/// Whether a file is there with all its bytes, as far as its length tells.
+async fn is_whole(path: &Path, size: u64) -> bool {
+    let known = fs::metadata(path).await;
+    known.is_ok_and(|known| known.is_file() && known.len() == size)
+}
+
 async fn same_again(
-    mut work: Work,
-    (mut existing, blake3): (Release, &str),
+    app: &App,
+    (mut work, mut existing): (Work, Release),
+    (part, digests): (&Path, &Digests),
     meta: UploadMeta<'_>,
 ) -> Result<Stored, ApiError> {
-    if existing.blake3 != blake3 {
+    if existing.blake3 != digests.blake3 {
         return Err(ApiError::Refused(StatusCode::CONFLICT, OTHER_CONTENT));
+    }
+    let path = file_of(app, &existing.blake3);
+    if !is_whole(&path, digests.size).await {
+        let shown = path.display();
+        tracing::warn!("{shown} was gone or cut short: the same file, uploaded again, replaces it");
+        take_its_place(part, &path).await?;
     }
     if let (None, Some(signature)) = (&existing.signature, meta.signature) {
         work.sign_release(existing.id, signature).await?;
@@ -154,12 +177,10 @@ async fn publish(
         found => found,
     };
     if let Some(existing) = existing {
-        return same_again(work, (existing, &digests.blake3), meta).await;
+        return same_again(app, (work, existing), (part, &digests), meta).await;
     }
     let release = release_of(meta, digests);
-    let path = file_of(app, &release.blake3);
-    let moved = fs::rename(part, &path).await;
-    moved.map_err(|error| broken("moved in place", &error))?;
+    take_its_place(part, &file_of(app, &release.blake3)).await?;
     insert(app, work, &release).await
 }
 

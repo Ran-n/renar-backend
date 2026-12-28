@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.315498
-+ Revised: 	2026/12/28 04:41:26.284603
++ Revised: 	2026/12/28 13:19:17.956491
 */
 
 //! Editions that wait for the book catalogue, and links that wait for Wikidata.
@@ -72,7 +72,7 @@ async fn each_waiting_entry_gets_its_edition() {
 async fn while_the_catalogue_is_away_they_go_on_waiting() {
     let bench = Bench::new(nobody(), BOOKS).await;
     let turn = bench.turn("book_edition_guess").await;
-    assert_eq!(turn, "ok: 0 editions guessed");
+    assert_eq!(turn, "ok: 0 editions guessed, 3 put off");
     bench
         .has(ENTRIES, &["1 - -", "2 - -", "3 picked -", "4 - -"])
         .await;
@@ -105,11 +105,18 @@ async fn links_a_month_old_are_asked_about_again() {
 }
 
 #[tokio::test]
-async fn while_wikidata_is_away_the_run_ends_and_the_first_waits_a_day() {
-    let bench = Bench::new(nobody(), LINKS).await;
+async fn while_wikidata_is_away_the_run_ends_after_three_and_those_wait_a_day() {
+    let more =
+        "INSERT INTO titles (id, media_type, openlibrary_work_id, title, created_at, updated_at,
+            adaptations_checked_at)
+        VALUES (5, 'book', 'OL5W', 'E', now(), now(), now() - interval '34 days'),
+            (6, 'book', 'OL6W', 'F', now(), now(), now() - interval '33 days');";
+    let bench = Bench::new(nobody(), &format!("{LINKS}{more}")).await;
     let turn = bench.turn("adaptations_refresh").await;
     assert_eq!(turn, "error: run failed, see server logs");
-    bench.has(AGES, &["1 29", "2 35", "3 2", "4 -"]).await;
+    bench
+        .has(AGES, &["1 29", "2 29", "3 2", "4 -", "5 29", "6 33"])
+        .await;
     bench.end().await;
 }
 
@@ -147,5 +154,66 @@ async fn a_book_that_fails_keeps_no_other_waiting() {
     bench.schema.run("DROP TRIGGER refuse ON media_items").await;
     let turn = bench.turn("book_edition_guess").await;
     assert_eq!(turn, "ok: 1 editions guessed");
+    bench.end().await;
+}
+
+/// Wikidata fails on the oldest title only.
+#[tokio::test]
+async fn links_that_fail_keep_no_other_waiting() {
+    let answer = |asked: &renar_fake_service::Received| {
+        let status = if asked.asked("query").contains("OL1W") {
+            500
+        } else {
+            200
+        };
+        Canned::json(status, &json!({"results": {"bindings": []}}))
+    };
+    let wikidata = FakeService::start(answer).await.expect("a port");
+    let mut outside = nobody();
+    outside.catalogues.wikidata = Wikidata::at(wikidata.address(), "Renar/tests".to_owned());
+    let bench = Bench::new(outside, LINKS).await;
+    let turn = bench.turn("adaptations_refresh").await;
+    assert_eq!(turn, "error: run failed, see server logs");
+    bench.has(AGES, &["1 29", "2 0", "3 2", "4 -"]).await;
+    bench.end().await;
+}
+
+#[tokio::test]
+async fn a_book_the_catalogue_fails_on_keeps_no_other_waiting() {
+    let books = library().await;
+    books.tell("/books/OL11M.json", 500, json!({}));
+    let bench = Bench::new(catalogues((books.address(), books.address())), BOOKS).await;
+    let turn = bench.turn("book_edition_guess").await;
+    assert_eq!(turn, "ok: 1 editions guessed, 2 put off");
+    let expected = ["1 - -", "2 guess OL21M", "3 picked -", "4 - -"];
+    bench.has(ENTRIES, &expected).await;
+    bench.end().await;
+}
+
+/// Three books that the catalogue always fails on come before one that it knows.
+const FAILING: &str = "INSERT INTO titles
+        (id, media_type, openlibrary_work_id, title, created_at, updated_at)
+    VALUES (1, 'book', 'OL91W', 'A', now(), now()), (2, 'book', 'OL92W', 'B', now(), now()),
+        (3, 'book', 'OL93W', 'C', now(), now()), (4, 'book', 'OL2W', 'D', now(), now());
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite,
+        created_at, updated_at)
+    SELECT id, 1, id, 'watching', 0, false, now(), now() FROM titles;";
+
+#[tokio::test]
+async fn books_that_always_fail_dont_use_up_every_run() {
+    let books = library().await;
+    for work in ["OL91W", "OL92W", "OL93W"] {
+        books.tell(&format!("/works/{work}/editions.json"), 500, json!({}));
+    }
+    let outside = catalogues((books.address(), books.address()));
+    let bench = Bench::new(outside, FAILING).await;
+    let turn = bench.turn("book_edition_guess").await;
+    assert_eq!(turn, "ok: 0 editions guessed, 3 put off");
+    let asked = books.asked();
+    assert!(!asked.iter().any(|path| path.contains("OL2W")), "{asked:?}");
+    let turn = bench.turn("book_edition_guess").await;
+    assert_eq!(turn, "ok: 1 editions guessed, 3 put off");
+    let expected = ["1 - -", "2 - -", "3 - -", "4 guess OL21M"];
+    bench.has(ENTRIES, &expected).await;
     bench.end().await;
 }

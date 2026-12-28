@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 10:02:07.644571
-+ Revised: 	2026/12/28 11:06:14.608730
++ Revised: 	2026/12/28 13:19:17.765753
 */
 
 //! An import that ends before its file does: what it wrote is right as it is, and the next import of
@@ -12,9 +12,9 @@ use std::time::Duration;
 use renar_fake_service::FakeService;
 use serde_json::{Value, json};
 
-use super::meetings::until_it_waits_for;
 use super::tv_time::{answer, beside, episodes, films, series, tv_time};
 use super::{PLAIN, ended, import, renar, run, send, server};
+use crate::held::until_it_waits_for;
 
 const ENTRIES: &str = "SELECT concat_ws('|', title, status, episodes_watched, current_season,
         current_episode, (last_watched_at AT TIME ZONE 'UTC')::date)

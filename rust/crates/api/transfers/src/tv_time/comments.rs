@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.520646
-+ Revised: 	2026/12/28 04:21:23.552045
++ Revised: 	2026/12/28 13:19:16.939833
 */
 
 //! The comments of an export, which are only its owner's. An answer to someone else's is left
 //! out: that one isn't in the file, and the answer by itself would seem to be about the title.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use renar_platform_database::Work;
@@ -20,7 +20,7 @@ use crate::importing::require_active;
 use crate::limits::COMMENTS_AT_ONCE;
 use crate::refusal::Refusal;
 use crate::tally::Tally;
-use crate::threads::{Fate, Settled, Threads, Written};
+use crate::threads::{Fate, Settled, Threads, Written, answered};
 
 /// The import of the comments while it runs.
 struct Comments<'a, 'b> {
@@ -30,7 +30,7 @@ struct Comments<'a, 'b> {
     /// The title of each entry of the account.
     titles: HashMap<i32, i32>,
     /// How many were gone through.
-    count: usize,
+    done: usize,
     /// The new ones of the transaction that is open.
     written: usize,
 }
@@ -46,18 +46,14 @@ impl Comments<'_, '_> {
         }
     }
 
-    /// Where a comment that starts a thread goes, held.
-    async fn root(&self, work: &mut Work, on: &On) -> Result<Option<ThreadRoot>, Refusal> {
+    /// The title a comment that starts a thread is about, and the episode.
+    fn about(&self, on: &On) -> Option<(i32, Option<(i32, i32)>)> {
         let (entry, episode) = match on {
-            On::Series(series, episode) => (self.import.series.get(series), *episode),
-            On::Film(key) => (self.import.films.get(key), None),
-            On::Unknown => return Ok(None),
+            On::Series(series, episode) => (self.import.series.get(series).copied(), *episode),
+            On::Film(key) => (self.import.films.named(key), None),
+            On::Unknown => return None,
         };
-        let Some(title_id) = entry.and_then(|entry| self.titles.get(entry)).copied() else {
-            return Ok(None);
-        };
-        let is_there = !work.hold_titles(&[title_id]).await?.is_empty();
-        Ok(is_there.then_some(ThreadRoot::Starts { title_id, episode }))
+        Some((self.titles.get(&entry?).copied()?, episode))
     }
 
     /// Writes one down unless it is there already.
@@ -80,16 +76,6 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    /// Keeps what was written so far once it is many, and goes on in another transaction.
-    async fn keep_many(&mut self, work: Work) -> Result<Work, Refusal> {
-        self.count += 1;
-        if !self.count.is_multiple_of(COMMENTS_AT_ONCE) {
-            return Ok(work);
-        }
-        self.keep(work).await?;
-        self.import.begin().await
-    }
-
     async fn keep(&mut self, mut work: Work) -> Result<(), Refusal> {
         // Many may have taken a while, and everybody reads them.
         require_active(&mut work, self.import.user).await?;
@@ -98,36 +84,62 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    /// Writes the comments that start a thread. The others wait.
-    async fn roots(&mut self, mut work: Work, comments: Vec<Comment>) -> Result<Work, Refusal> {
-        for (place, comment) in comments.into_iter().enumerate() {
-            if (place + 1) % 100 == 0 {
-                self.import.reporter.done(place + 1);
-            }
-            if let Some(parent) = comment.parent.clone() {
-                self.threads.wait(parent, comment);
-                continue;
-            }
-            let root = self.root(&mut work, &comment.on).await?;
-            match root.filter(|_| !comment.text.is_empty()) {
-                Some(root) => self.write(&mut work, (root, 0, comment)).await?,
-                None => self.settle(comment.id, Settled::Skipped),
-            }
-            work = self.keep_many(work).await?;
-        }
-        Ok(work)
+    /// Says how far it is after so many more.
+    fn tick(&mut self, count: usize) {
+        self.done += count;
+        self.import.reporter.done(self.done);
     }
 
-    /// Writes an answer where it goes, if it goes anywhere.
+    /// Writes the comments that start a thread. The others wait.
+    async fn roots(&mut self, comments: Vec<Comment>) -> Result<(), Refusal> {
+        let mut roots = Vec::new();
+        for comment in comments {
+            match comment.parent.clone() {
+                Some(parent) => self.threads.wait(parent, comment),
+                None => roots.push(comment),
+            }
+        }
+        let mut roots = roots.into_iter();
+        loop {
+            let some: Vec<Comment> = roots.by_ref().take(COMMENTS_AT_ONCE).collect();
+            if some.is_empty() {
+                return Ok(());
+            }
+            self.some_roots(some).await?;
+        }
+    }
+
+    /// Writes some of them. Their titles are held together, by number: the clean-up of titles takes them so,
+    /// and the file has them in any order.
+    async fn some_roots(&mut self, roots: Vec<Comment>) -> Result<(), Refusal> {
+        let count = roots.len();
+        let titles = roots.iter().filter_map(|root| self.about(&root.on));
+        let titles: Vec<i32> = titles.map(|(title, _)| title).collect();
+        let mut work = self.import.begin().await?;
+        let there: HashSet<i32> = work.hold_titles(&titles).await?.into_iter().collect();
+        for comment in roots {
+            let about = self.about(&comment.on);
+            let about = about.filter(|(title, _)| there.contains(title));
+            let Some((title_id, episode)) = about.filter(|_| !comment.text.is_empty()) else {
+                self.settle(comment.id, Settled::Skipped);
+                continue;
+            };
+            let place = ThreadRoot::Starts { title_id, episode };
+            self.write(&mut work, (place, 0, comment)).await?;
+        }
+        self.keep(work).await?;
+        self.tick(count);
+        Ok(())
+    }
+
+    /// Writes an answer where it goes, if it goes anywhere. `there` are the comments that are held.
     async fn answer(
         &mut self,
         work: &mut Work,
-        (answer, fate): (Comment, Fate),
+        ((answer, fate), there): ((Comment, Fate), &HashSet<i32>),
     ) -> Result<(), Refusal> {
         match fate {
-            Fate::Beneath(above)
-                if !answer.text.is_empty() && work.hold_answered(above.id).await? =>
-            {
+            Fate::Beneath(above) if !answer.text.is_empty() && there.contains(&above.id) => {
                 let place = ThreadRoot::Answers(above.id.into());
                 self.write(work, (place, above.depth + 1, answer)).await?;
             }
@@ -141,18 +153,28 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    async fn answers(&mut self, mut work: Work) -> Result<Work, Refusal> {
+    /// Writes the answers. What some hundreds of them answer is held together, by number, as whoever deletes a
+    /// thread takes it.
+    async fn answers(&mut self) -> Result<(), Refusal> {
         let mut ready = self.threads.ready();
-        while let Some(parent) = ready.pop_front() {
-            let (fate, answers) = self.threads.answers(&parent);
-            for answer in answers {
-                ready.extend(answer.id.clone());
-                self.answer(&mut work, (answer, fate)).await?;
-                work = self.keep_many(work).await?;
+        loop {
+            let some = self.threads.next(&mut ready, COMMENTS_AT_ONCE);
+            if some.is_empty() {
+                break;
             }
+            let count = some.len();
+            let mut work = self.import.begin().await?;
+            let there = work.hold_answered(&answered(&some)).await?;
+            let there = there.into_iter().collect();
+            for answer in some {
+                ready.extend(answer.0.id.clone());
+                self.answer(&mut work, (answer, &there)).await?;
+            }
+            self.keep(work).await?;
+            self.tick(count);
         }
         self.import.summary.comments_skipped += self.threads.left();
-        Ok(work)
+        Ok(())
     }
 }
 
@@ -160,20 +182,18 @@ impl Comments<'_, '_> {
 /// of the same file adds the rest.
 pub async fn import(import: &mut Import<'_>, comments: Vec<Comment>) -> Result<(), Refusal> {
     import.reporter.stage("Importing comments", comments.len());
-    let mut work = import.begin().await?;
-    let entries = work.library_index(import.user).await?;
+    let entries = import.begin().await?.library_index(import.user).await?;
     let titles = entries.iter().map(|entry| (entry.entry_id, entry.title_id));
     let mut comments_of = Comments {
         import,
         dropped: Tally::default(),
         threads: Threads::default(),
         titles: titles.collect(),
-        count: 0,
+        done: 0,
         written: 0,
     };
-    let work = comments_of.roots(work, comments).await?;
-    let work = comments_of.answers(work).await?;
-    comments_of.keep(work).await?;
+    comments_of.roots(comments).await?;
+    comments_of.answers().await?;
     comments_of.dropped.log(comments_of.import.user, "comments");
     Ok(())
 }

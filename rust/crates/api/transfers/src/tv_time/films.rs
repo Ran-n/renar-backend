@@ -1,10 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.756192
-+ Revised: 	2026/12/28 10:02:09.851320
++ Revised: 	2026/12/28 13:19:17.167597
 */
 
 //! The films of an export.
+
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
 use futures_util::{StreamExt, stream};
 use renar_model_library::Status;
@@ -16,8 +19,76 @@ use super::answers::Match;
 use super::catalogue::Catalogue;
 use super::entries::{Outcome, Row, Takes};
 use super::export::{Film, Films};
+use super::known::ByName;
 use super::{AT_ONCE, Import, dated};
 use crate::refusal::Refusal;
+
+/// The entry that the name of a film stands for.
+#[derive(Debug, Clone, Copy)]
+struct Named {
+    entry: i32,
+    is_watched: bool,
+    has_namesakes: bool,
+}
+
+/// The entries of the films of an export, by what its other tables call them.
+#[derive(Debug, Default)]
+pub struct FilmEntries {
+    /// By the key of the name and the year.
+    by_year: HashMap<(String, Option<String>), i32>,
+    by_name: HashMap<String, Named>,
+}
+
+impl FilmEntries {
+    fn add(&mut self, (name, film): (&str, &Film), entry: i32) {
+        let key = title_key(name);
+        let year = film.year.clone();
+        self.by_year.insert((key.clone(), year), entry);
+        let one = Named {
+            entry,
+            is_watched: film.is_watched,
+            has_namesakes: film.has_namesakes,
+        };
+        match self.by_name.entry(key) {
+            Entry::Vacant(place) => {
+                place.insert(one);
+            }
+            Entry::Occupied(mut known) if one.is_watched && !known.get().is_watched => {
+                known.insert(one);
+            }
+            Entry::Occupied(_) => {}
+        }
+    }
+
+    /// The one that the key of a name stands for by itself. Of several, that is one that was watched, if any.
+    pub fn named(&self, key: &str) -> Option<i32> {
+        self.by_name.get(key).map(|named| named.entry)
+    }
+
+    /// The one of a name and a year. Without a year, the only one of the name.
+    pub fn of(&self, film: &(String, Option<String>)) -> Option<i32> {
+        let only = || {
+            let named = self.by_name.get(&film.0);
+            let named = named.filter(|named| film.1.is_none() && !named.has_namesakes);
+            named.map(|named| named.entry)
+        };
+        self.by_year.get(film).copied().or_else(only)
+    }
+}
+
+/// The year a film came out, as a number.
+fn year_of(film: &Film) -> Option<i32> {
+    film.year.as_ref().and_then(|year| year.parse().ok())
+}
+
+/// What leads from a film's name to an entry that is there.
+fn by_name(film: &Film) -> ByName {
+    if film.has_namesakes {
+        ByName::WithYear(year_of(film))
+    } else {
+        ByName::Alone
+    }
+}
 
 /// When a film was watched.
 fn moment(film: &Film) -> Moment {
@@ -31,7 +102,7 @@ fn moment(film: &Film) -> Moment {
 }
 
 fn row(name: &str, film: &Film, found: Option<Match>) -> Row {
-    let year = film.year.as_ref().and_then(|year| year.parse().ok());
+    let year = year_of(film);
     let bare = TitleSpec {
         kind: Kind::Film,
         title: name.to_owned(),
@@ -58,6 +129,7 @@ fn row(name: &str, film: &Film, found: Option<Match>) -> Row {
         spec,
         tvdb_id: None,
         key: title_key(name),
+        by_name: by_name(film),
         status: if film.is_watched {
             Status::Completed
         } else {
@@ -84,11 +156,11 @@ impl Import<'_> {
     /// watched changes what is there.
     fn is_settled(&mut self, name: &str, film: &Film) -> bool {
         let key = title_key(name);
-        let known = self.known.without_number(Kind::Film, &key);
+        let known = self.known.without_number((Kind::Film, &key), by_name(film));
         let Some(entry) = known.filter(|_| !film.is_watched) else {
             return false;
         };
-        self.films.insert(key, entry);
+        self.films.add((name, film), entry);
         self.summary.skipped += 1;
         true
     }
@@ -121,7 +193,7 @@ impl Import<'_> {
             }
             Err(refusal) => return self.fail("storing a film", refusal),
         };
-        self.films.insert(title_key(name), outcome.entry);
+        self.films.add((name, film), outcome.entry);
         self.count_film(outcome);
         Ok(())
     }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:27:25.987929
-+ Revised: 	2026/12/28 08:55:21.848464
++ Revised: 	2026/12/28 13:19:18.096758
 */
 
 //! The schema's history: the baseline, and every change since.
@@ -38,6 +38,7 @@ const MIGRATIONS: &[Migration] = &[
     migration!("0015_bans_codes_sessions"),
     migration!("0016_translated_names"),
     migration!("0017_fresh_statistics"),
+    migration!("0018_books_put_off"),
 ];
 
 /// A change of the schema.

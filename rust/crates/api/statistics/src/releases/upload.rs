@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:17:52.195007
-+ Revised: 	2026/12/25 17:24:59.409741
++ Revised: 	2026/12/28 13:19:16.398371
 */
 
 //! Reading an upload: it goes to a file of its own while it is hashed.
@@ -83,6 +83,10 @@ pub async fn copy(
         written.map_err(|error| broken("written", &error))?;
     }
     out.flush()
+        .await
+        .map_err(|error| broken("written", &error))?;
+    // Its row must not outlive it: a power cut would leave a release with an empty file.
+    out.sync_all()
         .await
         .map_err(|error| broken("written", &error))?;
     let sha256 = HEXLOWER.encode(&sha256.finalize());

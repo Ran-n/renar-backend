@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.270195
-+ Revised: 	2026/12/28 04:41:26.161097
++ Revised: 	2026/12/28 13:19:17.910575
 */
 
 //! The parts of a server on a schema of the test's own, without a port: the tasks and the
@@ -36,10 +36,15 @@ pub struct Bench {
 impl Bench {
     /// The parts, beside `outside`, after `first` was run on the database.
     pub async fn new(outside: Outside, first: &str) -> Self {
+        Self::given(outside, first, &[]).await
+    }
+
+    /// The same with these settings too.
+    pub async fn given(outside: Outside, first: &str, given: &[(&str, &str)]) -> Self {
         let schema = TestSchema::new().await;
         let folder = std::env::temp_dir().join(schema.name());
         std::fs::create_dir_all(&folder).expect("a folder");
-        let app = prepare_with(settings(&schema, &folder, &[]), outside).await;
+        let app = prepare_with(settings(&schema, &folder, given), outside).await;
         let app = app.expect("it starts");
         schema.run(PEOPLE).await;
         schema.run(first).await;

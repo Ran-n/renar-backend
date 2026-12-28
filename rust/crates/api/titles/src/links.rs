@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.729800
-+ Revised: 	2026/12/25 16:38:33.563810
++ Revised: 	2026/12/28 13:19:16.461386
 */
 
 //! Asking Wikidata which films and series are based on which books, and keeping the answer.
@@ -195,12 +195,20 @@ async fn ends(
     Ok((found, is_all))
 }
 
-async fn title_at(work: &mut Work, end: End) -> Result<i32, Failure> {
-    Ok(match end {
+/// The title at the other end, made if nobody has it. In a transaction of its own: it comes with its number
+/// only here, and whoever holds several titles takes them by number.
+async fn title_at(app: &App, end: End) -> Result<i32, Failure> {
+    if let End::Stored(id) = end {
+        return Ok(id);
+    }
+    let mut work = app.database.begin().await?;
+    let id = match end {
         End::Stored(id) => id,
         End::Screen(spec) => work.find_or_create_title(&spec).await?.id,
-        End::Book(book) => title_of_book(work, &book).await?.id,
-    })
+        End::Book(book) => title_of_book(&mut work, &book).await?.id,
+    };
+    work.commit().await?;
+    Ok(id)
 }
 
 /// Asks Wikidata about a title and keeps the answer, making at most `most_new` titles. Whether
@@ -208,15 +216,16 @@ async fn title_at(work: &mut Work, end: End) -> Result<i32, Failure> {
 ///
 /// # Errors
 ///
-/// When a catalogue gives no answer, or the title is deleted meanwhile. Nothing is changed then.
+/// When a catalogue gives no answer, which changes nothing, or the title is deleted meanwhile. The titles
+/// that were made for it stay then, until the clean-up of those that nobody has.
 pub async fn refresh_links(app: &App, title: &Title, most_new: usize) -> Result<bool, Trouble> {
     let told = ask(app, title).await?;
     let (ends, is_all) = ends(app, (told.links, most_new)).await?;
-    let mut work = app.database.begin().await?;
     let mut links: Vec<Link> = Vec::with_capacity(ends.len());
     for (end, link) in ends {
-        links.push((title_at(&mut work, end).await?, link));
+        links.push((title_at(app, end).await?, link));
     }
+    let mut work = app.database.begin().await?;
     let is_stored = work.store_links(title, (&links, !told.is_cut)).await?;
     let is_whole = is_stored.ok_or(Trouble::Gone)? && is_all;
     if let Some(item) = &told.item {

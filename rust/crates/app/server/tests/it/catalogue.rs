@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.499726
-+ Revised: 	2026/12/28 00:01:06.255899
++ Revised: 	2026/12/28 13:19:17.399703
 */
 
 //! The catalogue when its sources misbehave, which the recorded contract doesn't show.
@@ -12,10 +12,12 @@ use chrono::Utc;
 use renar_fake_service::{Canned, FakeService};
 use renar_model_auth::access_token;
 use renar_outside_tmdb::Tmdb;
+use renar_outside_wikidata::Wikidata;
 use renar_platform_settings::Secret;
 use serde_json::{Value, json};
 
 use crate::around::{catalogues, nobody};
+use crate::held::until_it_waits_for;
 use crate::running::{Answer, KEY, Running};
 
 /// A series and two books that turn out to be one.
@@ -309,4 +311,84 @@ async fn a_failure_of_the_list_of_services_is_remembered() {
     }
     assert_eq!(scene.films.received().len(), 0);
     scene.server.stop().await.remove().await;
+}
+
+/// A platform's logo is one of this server's pictures, fetched once for everybody. No device is sent to the
+/// catalogue's own host for it.
+#[tokio::test]
+async fn a_service_has_its_logo_from_this_server() {
+    let picture = b"\xff\xd8\xff a logo".as_slice();
+    let services = [
+        ("/stream.jpg", 1),
+        (" /hub.png ", 2),
+        ("//elsewhere.example/x.jpg", 3),
+        ("/drawn.svg", 4),
+        ("", 5),
+    ];
+    let services = services.map(|(path, id)| {
+        json!({"provider_id": id, "provider_name": format!("S{id}"), "logo_path": path,
+            "display_priority": id})
+    });
+    let films = FakeService::start(move |asked: &_| match asked.path.as_str() {
+        "/w92/stream.jpg" | "/w92/hub.png" => Canned::new(200, "image/jpeg", picture),
+        _ => Canned::json(200, &json!({ "results": services })),
+    });
+    let films = films.await.expect("a port");
+    let outside = catalogues((films.address(), films.address()));
+    // The recorded pictures took the first numbers without counting them.
+    let first = "SELECT setval('images_id_seq', 10)";
+    let server = Running::beside(outside, first).await;
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let told = server.ask("GET /streaming/providers", &token, "").await;
+    let told: Value = serde_json::from_slice(&told.body).expect("JSON");
+    let logos: Vec<Option<&str>> = (0..5).map(|n| told[n]["logo_url"].as_str()).collect();
+    let [stream, hub] = [logos[0], logos[1]].map(|logo| logo.expect("a logo"));
+    assert_eq!(logos[2..], [None; 3]);
+    drop(films.received());
+    for logo in [stream, hub, stream, hub] {
+        assert!(logo.starts_with("/images/"), "{logo}");
+        let given = server.ask(&format!("GET {logo}"), "", "").await;
+        assert_eq!((given.status, given.body.as_slice()), (200, picture));
+    }
+    let asked: Vec<String> = films
+        .received()
+        .into_iter()
+        .map(|asked| asked.path)
+        .collect();
+    assert_eq!(asked, ["/w92/stream.jpg", "/w92/hub.png"]);
+    server.stop().await.remove().await;
+}
+
+/// The page of a book whose films nobody here has makes them one after the other. Whoever makes the same ones in
+/// another order isn't in its way.
+#[tokio::test]
+async fn the_titles_a_book_became_are_never_held_together_while_they_are_made() {
+    let link = |number: &str| json!({"movie": {"value": number}, "match": {"value": "direct"}});
+    let links = json!({"results": {"bindings": [link("20"), link("10")]}});
+    let wikidata = FakeService::start(move |_: &_| Canned::json(200, &links)).await;
+    let wikidata = wikidata.expect("a port");
+    let film = |_: &_| Canned::json(200, &json!({"title": "Salt Roads"}));
+    let films = FakeService::start(film).await.expect("a port");
+    let mut outside = catalogues((films.address(), films.address()));
+    outside.catalogues.wikidata = Wikidata::at(wikidata.address(), "Renar/tests".to_owned());
+    let server = Running::beside(outside, TITLES).await;
+    let make = |number: i32| {
+        format!(
+            "INSERT INTO titles (media_type, tmdb_id, title, created_at, updated_at)
+                VALUES ('film', {number}, 'Z', now(), now()) ON CONFLICT DO NOTHING"
+        )
+    };
+    let mut other = server.schema.stay(&format!("BEGIN; {}", make(10))).await;
+    let go_on = async {
+        until_it_waits_for(&server.schema, "titles").await;
+        other.tries(&format!("{}; COMMIT", make(20))).await
+    };
+    let token = access_token(1, KEY, (Utc::now(), 5));
+    let page = server.ask("GET /catalog/3/adaptations", &token, "");
+    let (page, went_on) = tokio::join!(page, go_on);
+    assert!(went_on, "the first film is held while the second is made");
+    assert_eq!(page.status, 200);
+    let page: Value = serde_json::from_slice(&page.body).expect("JSON");
+    assert_eq!(page.as_array().map(Vec::len), Some(2), "{page}");
+    server.stop().await.remove().await;
 }

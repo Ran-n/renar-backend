@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 11:06:14.242207
++ Revised: 	2026/12/28 13:19:15.879907
 -->
 
 # Design decisions
@@ -389,10 +389,16 @@ its rows and rebuilds the enum without `book`.
   guessed, though an ISBN or a picked id still finds it.
 - **Open Library down when a book is added**: the book is added with no
   edition (logged at WARNING) and the daily `book_edition_guess` task
-  (oldest first, 200 a run, stopping at the first failure) guesses later
+  (oldest first, 200 a run) guesses later
   in the reader's account language. A picked edition or an ISBN needs Open
   Library, so it answers 502 then; it is checked before anything is
-  stored, so a wrong or unknown edition adds nothing.
+  stored, so a wrong or unknown edition adds nothing. The Rust server's
+  task passes a book that Open Library fails on and stops after three in a
+  row. One that failed goes behind all the others (`tried_at` in
+  `unguessed_books`), so a few that always fail neither end every run at
+  its start nor use up its 200. The Python server's stops at the first
+  failure. `adaptations_refresh` goes by the same three, and a title that
+  failed waits a day.
 - **A Renar export re-imports books whole** (item 83,
   `users/renar_import_books.py`): a book row finds its entry by its work id
   (two books called "Emma" stay two), its Title comes from Open Library as

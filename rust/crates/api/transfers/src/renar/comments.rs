@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.564716
-+ Revised: 	2026/12/28 10:02:09.622551
++ Revised: 	2026/12/28 13:19:16.530649
 */
 
 //! The comments, those that start a thread first and then the answers beneath them. An answer to
@@ -28,7 +28,7 @@ use crate::limits::COMMENTS_AT_ONCE;
 use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
-use crate::threads::{Fate, Settled, Threads, Written};
+use crate::threads::{Fate, Settled, Threads, Written, answered};
 use crate::values::{LONGEST_COMMENT, Row, episode, is_given, past, season, text, title_name};
 
 /// A comment that starts a thread.
@@ -186,15 +186,6 @@ impl Comments<'_, '_> {
         Ok(id)
     }
 
-    /// Keeps what was written so far once it is many, and goes on in another transaction.
-    async fn keep_many(&mut self, work: Work, count: usize) -> Result<Work, Refusal> {
-        if !count.is_multiple_of(COMMENTS_AT_ONCE) {
-            return Ok(work);
-        }
-        self.keep(work).await?;
-        self.import.begin().await
-    }
-
     async fn keep(&mut self, mut work: Work) -> Result<(), Refusal> {
         // Many may have taken a while, and everybody reads them.
         require_active(&mut work, self.import.user).await?;
@@ -226,11 +217,12 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    /// Writes one answer, or leaves it out with what it answers. Gives its id in the file.
+    /// Writes one answer, or leaves it out with what it answers. `there` are the comments that are held.
+    /// Gives its id in the file.
     async fn write_reply(
         &mut self,
         work: &mut Work,
-        (reply, fate): (Reply, Fate),
+        ((reply, fate), there): ((Reply, Fate), &HashSet<i32>),
     ) -> Result<String, Refusal> {
         let own = reply.id.clone();
         let parent = match fate {
@@ -249,7 +241,7 @@ impl Comments<'_, '_> {
             }
             Fate::Beneath(parent) => parent,
         };
-        if !work.hold_answered(parent.id).await? {
+        if !there.contains(&parent.id) {
             let reason = "replies to a comment deleted during the import";
             self.skip_one(reply.id, reason);
             return Ok(own);
@@ -284,22 +276,31 @@ impl Comments<'_, '_> {
         }
     }
 
-    async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
-        let mut count = roots.len();
-        self.write_roots(roots).await?;
-        let mut work = self.import.begin().await?;
+    /// Writes the answers. What some hundreds of them answer is held together, by number: whoever deletes a
+    /// thread takes it so, and the file has its threads in any order.
+    async fn write_replies(&mut self) -> Result<(), Refusal> {
         let mut ready = self.threads.ready();
-        while let Some(parent) = ready.pop_front() {
-            let (fate, replies) = self.threads.answers(&parent);
-            for reply in replies {
-                ready.push_back(self.write_reply(&mut work, (reply, fate)).await?);
-                count += 1;
-                work = self.keep_many(work, count).await?;
+        loop {
+            let some = self.threads.next(&mut ready, COMMENTS_AT_ONCE);
+            if some.is_empty() {
+                return Ok(());
             }
+            let mut work = self.import.begin().await?;
+            let there = work.hold_answered(&answered(&some)).await?;
+            let there = there.into_iter().collect();
+            for reply in some {
+                ready.push_back(self.write_reply(&mut work, (reply, &there)).await?);
+            }
+            self.keep(work).await?;
         }
+    }
+
+    async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
+        self.write_roots(roots).await?;
+        self.write_replies().await?;
         let left = self.threads.left();
         self.skip("replies to a comment outside the export", left);
-        self.keep(work).await
+        Ok(())
     }
 }
 

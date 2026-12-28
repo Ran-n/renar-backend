@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.664662
-+ Revised: 	2026/12/28 04:21:25.676812
++ Revised: 	2026/12/28 13:19:18.142412
 */
 
 //! Comments as a file has them.
@@ -42,14 +42,16 @@ const fn columns(place: ThreadRoot) -> Place {
 }
 
 impl Work {
-    /// Holds a comment that is about to be answered. Whether it is still there.
+    /// Holds the comments that are about to be answered, by number, as whoever deletes any takes them.
+    /// Gives those that are still there.
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn hold_answered(&mut self, id: i32) -> Result<bool> {
-        let hold = sqlx::query("SELECT FROM comments WHERE id = $1 FOR KEY SHARE").bind(id);
-        Ok(hold.fetch_optional(&mut *self.0).await?.is_some())
+    pub async fn hold_answered(&mut self, comments: &[i32]) -> Result<Vec<i32>> {
+        let hold = "SELECT id FROM comments WHERE id = ANY($1) ORDER BY id FOR KEY SHARE";
+        let hold = sqlx::query_scalar(hold).bind(comments);
+        Ok(hold.fetch_all(&mut *self.0).await?)
     }
 
     /// Writes a comment of a file down, unless its author has the same text there already. Gives
