@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/01 08:53:47.051283
-#+ Revised: 	2026/12/28 03:01:14.965039
+#+ Revised: 	2026/12/28 09:32:43.433613
 # ------------------------------------------------------------------------------
 
 # Renews the certificate of a Rust server that speaks HTTPS itself. Installed
@@ -11,7 +11,9 @@
 # hook only after a renewal. The ExecStartPost step (root, because of the
 # leading "+") restarts the server only when that marker is there. Nothing
 # renewed: no restart, and the unit succeeds. A failed renewal fails the unit
-# and leaves the server running.
+# and leaves the server running. A server that is stopped stays stopped
+# (try-restart): an update may be saving its database, and it reads the new
+# certificate when it starts.
 # See docs/design-decisions.md, "Real HTTPS via a Let's Encrypt cert".
 [Unit]
 Description=Renew the renar API certificate
@@ -25,4 +27,4 @@ Group=renar
 UMask=0077
 WorkingDirectory=/var/lib/renar
 ExecStart=/usr/bin/certbot renew --quiet --config-dir /var/lib/renar/certs/certbot-config --work-dir /var/lib/renar/certs/certbot-work --logs-dir /var/lib/renar/certs/certbot-logs --deploy-hook "touch /var/lib/renar/certs/renewed"
-ExecStartPost=+/bin/sh -c 'if [ -e /var/lib/renar/certs/renewed ]; then rm /var/lib/renar/certs/renewed && systemctl restart renar-server; fi'
+ExecStartPost=+/bin/sh -c 'if [ -e /var/lib/renar/certs/renewed ]; then rm /var/lib/renar/certs/renewed && systemctl try-restart renar-server; fi'

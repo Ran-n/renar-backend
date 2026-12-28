@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.994872
-+ Revised: 	2026/12/28 04:43:53.417940
++ Revised: 	2026/12/28 09:32:43.275094
 */
 
 //! What an operator does on the server's own machine: `renar-server site-task title_gc off`. Each
@@ -58,6 +58,13 @@ impl From<Failure> for Refusal {
         Self::Refused(format!(
             "the database refused it: {failure}. Anything committed before that point stays."
         ))
+    }
+}
+
+/// Why it can't, when it is already in words for whoever ran it.
+impl From<String> for Refusal {
+    fn from(why: String) -> Self {
+        Self::Refused(why)
     }
 }
 

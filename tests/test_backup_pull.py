@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:56.261688
-Revised: 2026/12/26 21:38:57.256850
+Revised: 2026/12/28 10:09:20.612285
 
 ``backup-pull``: copying prod's nightly dumps (BLAKE3-verified) and
 mirroring its images onto the PC, pruning old copies, and the SSH transport's
@@ -107,6 +107,20 @@ def test_media_mirror_fetches_new_and_changed_files_only(remote, dest):
     assert backup_pull.sync_media(remote, dest / "media", dest / "gone") == (1, 0)
     assert remote.fetched[-1] == ["posters/a.webp"]
     assert (dest / "media" / "posters" / "a.webp").read_bytes() == b"a, re-uploaded"
+
+
+def test_exports_and_files_of_transfers_stay_on_prod(remote, dest):
+    remote.add_image("posters/a.webp", b"a")
+    remote.add_image("exports/7.7z", b"everything of an account")
+    remote.add_image("transfers/import-7/library.json", b"what an import unpacked")
+    # One that an older backup-pull copied goes the way of a deleted image.
+    older = dest / "media" / "exports" / "3.7z"
+    older.parent.mkdir(parents=True)
+    older.write_bytes(b"of another account")
+    assert backup_pull.sync_media(remote, dest / "media", dest / "gone") == (1, 1)
+    assert remote.fetched == [["posters/a.webp"]]
+    assert list(backup_pull.local_media(dest / "media")) == ["posters/a.webp"]
+    assert (dest / "gone" / "exports" / "3.7z").exists()
 
 
 def test_image_deleted_on_prod_is_set_aside_not_lost(remote, dest):

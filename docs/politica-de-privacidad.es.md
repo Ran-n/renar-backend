@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 08:18:33.389552
++ Revised: 	2026/12/28 10:09:20.673324
 -->
 
 # Política de privacidad · Renar
@@ -39,9 +39,13 @@ tu contraseña en texto plano. Los códigos de un solo uso que te enviamos por c
 electrónico también se almacenan solo como hashes y caducan a los 15 minutos. Con cada código
 guardamos un hash de la dirección a la que se envió, para que nadie pueda hacer que reciba
 demasiados. Conservamos
-también la fecha de creación de tu cuenta, el momento en que marcaste la casilla de
+también la fecha de creación de tu cuenta, cuándo cambiaste tu contraseña por última vez, el
+momento en que marcaste la casilla de
 registro que acepta los Términos del servicio y esta política y confirma que tienes 14 años
-o más, y, si creas códigos de invitación, qué códigos creaste. De forma opcional: un avatar
+o más, y, si creas códigos de invitación, qué códigos creaste. Anotamos hasta cuándo tienes
+premium, si tienes o has pedido la marca de verificación, si puedes escribir reseñas, si tu
+cuenta está suspendida, y cuándo te avisamos, en la aplicación y por correo electrónico, de que
+cambiaron los Términos o esta política. De forma opcional: un avatar
 de perfil y una imagen de fondo que subas. Toda imagen subida se recodifica en nuestro
 servidor, lo que elimina los metadatos incrustados, como los datos de la cámara o la
 ubicación.
@@ -59,15 +63,18 @@ mismo código no pueda usarse dos veces) y tus diez códigos de recuperación so
 cada uno marcado en cuanto se usa. Desactivar el autenticador, o eliminar tu cuenta, los
 borra. Al activarlo se cierra la sesión en tus demás dispositivos: para ello guardamos el
 momento y un hash del token de inicio de sesión del dispositivo que usaste, hasta que elimines
-tu cuenta.
+tu cuenta. Si vinculas un teléfono con la aplicación de administración, guardamos su nombre, su
+clave pública y cuándo se vinculó, se confirmó y se usó por última vez, hasta que lo quites o
+pierdas el rol.
 
 **Datos de la biblioteca.** Los títulos que sigues, su estado de visionado y cuándo cambió cada estado, tus valoraciones
 (incluidas las valoraciones por temporada y por episodio), notas, un enlace opcional que
 asocies a una entrada, favoritos, el progreso por episodio, y tu historial de visionados y
 de re-visionados con sus fechas, el desfase horario (respecto a UTC) de tu dispositivo en ese momento y, si lo indicas, en qué lo viste (una televisión, un ordenador, una tableta, un móvil o un cine) y de qué plataforma o fuente venía. Si estableces un póster, un fondo o una imagen de episodio
-personalizados (una función premium), esa imagen también se almacena. También tus listas y
-las notificaciones dentro de la aplicación que creamos sobre nuevos episodios y estrenos de
-los títulos que sigues.
+personalizados (una función premium), esa imagen también se almacena. También tus listas,
+las insignias que consigues y tu racha diaria, y las notificaciones dentro de la aplicación que
+creamos sobre nuevos episodios de los títulos que sigues, insignias y cambios en los Términos o
+en esta política.
 
 En los libros: las páginas que has leído, el número de páginas de tu ejemplar si lo indicas,
 qué edición tienes (si la eliges, escribes o escaneas su ISBN, o la deducimos nosotros) y tus
@@ -76,7 +83,10 @@ de Open Library y los comparten todos los que tienen esa edición.
 
 **Importaciones.** Si importas una exportación de TV Time o de Renar, leemos el archivo para
 crear tus entradas de biblioteca, listas y comentarios y, si es de Renar, también tus ajustes,
-reseñas, seguidos, bloqueos e imágenes, y no conservamos el archivo en sí. Para hacer coincidir
+reseñas, seguidos, bloqueos e imágenes, y no conservamos el archivo en sí. Conservamos un
+resumen de tu última importación (cuántos títulos, episodios, comentarios, etc. se añadieron o
+se dejaron fuera, cualquier error y hasta 20 nombres de títulos que no encontramos) hasta que
+importes de nuevo o elimines tu cuenta. Para hacer coincidir
 los títulos, enviamos a TMDB, TheTVDB y Open Library los nombres o identificadores de las series,
 películas y libros que contenga el archivo (nunca los datos de tu cuenta).
 
@@ -86,17 +96,20 @@ los colores). Se almacenan para que te acompañen en tu cuenta en todos tus disp
 
 **Datos de uso y seguridad.**
 
-- Tu dirección IP se trata en cada petición para aplicar límites de peticiones y detectar abusos (por ejemplo, intentos de acceso por fuerza bruta o registros automatizados de spam). Solo se almacenan las direcciones IP que han enviado tráfico abusivo, con el número de infracciones y el motivo; algunas de ellas están bloqueadas.
+- Tu dirección IP se trata en cada petición para aplicar límites de peticiones y detectar abusos (por ejemplo, intentos de acceso por fuerza bruta o registros automatizados de spam). Nuestra base de datos solo almacena las direcciones IP que han enviado tráfico abusivo, con el número de infracciones y el motivo; algunas de ellas están bloqueadas. Nuestros archivos de registro contienen la dirección IP de cada petición.
 - Registramos la hora de cada inicio de sesión y de tu última actividad, y mantenemos contadores por cuenta de cuántas peticiones ha hecho tu cuenta a cada parte del servicio y en cada día. Están vinculados a tu cuenta; los usamos para operar, proteger y dimensionar el servicio, nunca para publicidad ni para elaborar perfiles.
 - Nuestro servidor escribe archivos de registro técnicos (fecha y hora, dirección IP, dirección solicitada y resultado, y detalles de errores, que pueden incluir tu nombre de usuario o tu ID de usuario) para detectar fallos e investigar abusos.
 
 **Contenido visible para otras personas usuarias.** Las demás personas usuarias de Renar
-que hayan iniciado sesión pueden ver: tu perfil (nombre de usuario, avatar, fondo, insignia,
-fecha de alta, número de seguidores, personas que sigues, títulos seguidos, tiempo total de
-visionado, las insignias que consigues viendo títulos y tu racha diaria); tu biblioteca (tus entradas más recientes con estado, valoración y progreso; las
-notas y el enlace que asocies a una entrada solo son visibles para ti); tu actividad en la
+que hayan iniciado sesión pueden ver: tu perfil (nombre de usuario, avatar, fondo, colores,
+la insignia y las marcas junto a tu nombre, fecha de alta, número de seguidores, personas que sigues, títulos seguidos, tiempo total de
+visionado, las insignias que consigues viendo títulos y tu racha diaria); tu biblioteca (todos sus títulos, no solo los más recientes, con su estado, valoración y progreso,
+si es favorito, la edición y las imágenes que elegiste, y cuándo lo añadiste y lo cambiaste por
+última vez; las notas y el enlace que asocies a una entrada, y cuándo lo viste por última vez, solo
+son visibles para ti); tu actividad en la
 biblioteca, mostrada en las fuentes de actividad de tus seguidores; tus reseñas y comentarios;
-y a quién sigues y quién te sigue. Tus listas son privadas. No pongas en estos campos nada que
+y a quién sigues y quién te sigue. Tus listas son privadas. No hay ningún ajuste que oculte tu
+perfil o tu biblioteca, pero tú y una persona a la que bloquees no podéis ver los del otro. No pongas en estos campos nada que
 quieras mantener en privado.
 
 **Bloqueos y denuncias.** Si bloqueas a otra persona usuaria, almacenamos que la bloqueaste y
@@ -106,8 +119,11 @@ qué, cuándo y el motivo que hayas escrito, para que un moderador pueda examina
 estos datos se muestra a otras personas usuarias: la persona que bloqueas o denuncias no es
 informada. Si moderamos un contenido o una cuenta, enviamos por correo electrónico a la persona
 usuaria afectada y a todas las que lo denunciaron la decisión y sus motivos, y conservamos un
-registro de la decisión, su motivo, una copia de cualquier texto eliminado recortada a 300
-caracteres y cualquier reclamación sobre ella.
+registro de la decisión: su motivo y la nota del moderador, el nombre de usuario afectado, quién la
+tomó, quién denunció, una copia de cualquier texto eliminado recortada a 300
+caracteres y cualquier reclamación sobre ella. Si no encontramos nada incorrecto, solo reciben el
+correo quienes denunciaron. En ambos casos, las denuncias en sí se eliminan en cuanto un moderador
+ha decidido.
 
 **Lo que no recogemos.** No usamos SDK publicitarios, analíticas de terceros ni píxeles de
 seguimiento, y no recogemos tu ubicación, tus contactos ni tu identificador publicitario. No
@@ -145,7 +161,7 @@ encargo del tratamiento (artículo 28 del RGPD):
 
 - **Hetzner Online GmbH** (Alemania): aloja el servidor y la base de datos donde se almacenan los datos de tu cuenta y de tu biblioteca.
 - **Cloudflare, Inc.** (EE. UU.): todo el tráfico hacia Renar pasa por la red de Cloudflare (DNS, TLS, protección frente a DDoS), por lo que Cloudflare ve tu dirección IP y los metadatos de las peticiones. El registro usa **Cloudflare Turnstile**, una comprobación contra bots que trata tu dirección IP y señales del navegador o del dispositivo para distinguir a las personas de los bots.
-- **Brevo (Sendinblue SAS)** (Francia): envía correos electrónicos de la cuenta, como los códigos de confirmación. Recibe tu dirección de correo electrónico y el mensaje.
+- **Brevo (Sendinblue SAS)** (Francia): envía nuestros correos electrónicos: códigos de confirmación, decisiones de moderación y cambios en los Términos o en esta política. Recibe tu dirección de correo electrónico y el mensaje, que puede citar un texto que eliminamos.
 
 **Google** distribuye la aplicación de Android a través de Google Play y trata datos sobre tu
 descarga y tu dispositivo con arreglo a su propia política de privacidad, como responsable del
@@ -160,7 +176,7 @@ obliga a compartirlos. No vendemos tus datos ni los compartimos con nadie más.
 Para mostrar pósteres, títulos, listas de episodios y otros metadatos de las películas, series y
 libros que sigues, nuestro servidor consulta:
 
-- **The Movie Database (TMDB)**
+- **The Movie Database (TMDB)**: para películas y series, el texto que escribes en una búsqueda y los identificadores de los títulos y las personas que abres
 - **TheTVDB**: se usa solo como alternativa para identificar títulos que TMDB no puede hacer coincidir, sobre todo durante las importaciones de TV Time
 - **Open Library** (del Internet Archive): para los libros, el texto que escribes al buscar un libro, el ISBN que escribes o escaneas y los identificadores de los libros, ediciones y portadas que abres
 - **Wikidata** (de la Fundación Wikimedia): para saber qué películas y series se basan en qué libros, solo con los identificadores de esos títulos
@@ -184,12 +200,13 @@ peticiones.
 - **Horas de inicio de sesión y recuentos diarios de peticiones:** se eliminan a los 400 días, o con tu cuenta si es antes. El recuento de peticiones a cada parte del servicio se conserva mientras exista tu cuenta.
 - **Códigos de un solo uso** que te enviamos por correo, y el hash de la dirección: se eliminan en los dos días siguientes a su caducidad.
 - **Exportaciones de datos** que solicites: se eliminan automáticamente a los 7 días (1 día para las cuentas premium).
-- **Denuncias:** hasta que la persona denunciante las retire, se elimine el contenido denunciado o se elimine cualquiera de las dos cuentas.
-- **Registros de moderación** (decisiones, motivos, textos eliminados, reclamaciones): mientras la medida sea aplicable y durante hasta 6 meses después, para que pueda ser impugnada, o más tiempo si es necesario para una reclamación judicial.
+- **Notificaciones:** hasta que las borres, quites el título del que tratan o elimines tu cuenta. El registro de los nuevos episodios de los que te avisamos se borra a los 30 días.
+- **Denuncias:** hasta que la persona denunciante las retire, un moderador decida sobre ellas (también cuando se desestiman), se elimine el contenido denunciado o se elimine cualquiera de las dos cuentas.
+- **Registros de moderación** (decisiones, motivos, textos eliminados, quién denunció, reclamaciones): mientras la medida sea aplicable y durante hasta 6 meses después, para que pueda ser impugnada, o más tiempo si es necesario para una reclamación judicial. En un texto eliminado o una denuncia desestimada, los 6 meses cuentan desde la decisión. Si eliminas tu cuenta, los registros dejan de decir que denunciaste algo.
 - **Registros de abuso relativos a direcciones IP:** los contadores de infracciones se eliminan 30 días después de la última infracción; los bloqueos permanentes duran hasta que los levantemos.
 - **Archivos de registro del servidor:** se crea un archivo nuevo cada día y se elimina a los 30 días.
-- **Copias de seguridad:** las copias diarias de la base de datos se conservan 14 días, en el servidor y en una copia bajo nuestro control en la UE, de modo que los datos eliminados desaparecen de ellas en un plazo de 14 días.
-- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta, salvo las decisiones de moderación que le afecten, durante el plazo indicado arriba. Cuando cambias tu nombre de usuario, el que dejas se reserva durante el mismo tiempo, junto con a quién pertenecía, para que puedas recuperarlo.
+- **Copias de seguridad:** las copias diarias de la base de datos se conservan 14 días, en el servidor y en una copia bajo nuestro control en la UE. Esa copia también contiene las imágenes, pero no las exportaciones de datos, y conserva 14 días las imágenes que se eliminen. La copia hecha antes de cada actualización del servidor también se conserva en él 14 días. De este modo, los datos eliminados desaparecen de ellas en un plazo de 14 días.
+- **Nombres de usuario liberados:** cuando se elimina una cuenta, conservamos únicamente su nombre de usuario anterior y la fecha para el período de espera del nombre de usuario (30 días salvo que lo cambiemos), para que nadie más pueda registrarlo de inmediato. No se conserva nada más sobre la cuenta, salvo las decisiones de moderación que le afecten y lo que contengan los archivos de registro y las copias de seguridad, durante los plazos indicados arriba. Si fuiste moderador o administrador, tu nombre de usuario también se conserva con las decisiones que tomaste, durante el mismo plazo, y con los códigos de invitación que creaste, hasta que los borremos. Cuando cambias tu nombre de usuario, el que dejas se reserva durante el mismo tiempo, junto con a quién pertenecía, para que puedas recuperarlo.
 
 ## Tus derechos
 

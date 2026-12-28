@@ -2,15 +2,17 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/01 08:54:00.092323
-Revised: 2026/12/28 03:01:20.472278
+Revised: 2026/12/28 09:32:43.483410
 
 The systemd units kept in scripts/deploy: the certificate renewal runs as
 ``renar``, and its one root step restarts the server only after a renewal
-(the marker the deploy hook leaves), then removes the marker. A timer starts
+(the marker the deploy hook leaves), then removes the marker. One that is
+stopped stays so. A timer starts
 it every night. The command ``renar`` hands an update to its unit.
 """
 
 import configparser
+import os
 import shlex
 import shutil
 import subprocess
@@ -59,19 +61,33 @@ def test_the_restart_step_runs_as_root_and_only_with_the_marker():
     post = _service()["ExecStartPost"]
     assert post.startswith("+/bin/sh -c ")
     script = shlex.split(post[1:])[2]
-    assert script.startswith(f"if [ -e {MARKER} ]") and "systemctl restart renar-server" in script
+    assert script.startswith(f"if [ -e {MARKER} ]") and "systemctl try-restart renar-server" in script
 
 
-def _run_restart_step(tmp_path: Path, renewed: bool) -> tuple[list[str], bool]:
-    """Runs the step's script with the marker in ``tmp_path`` and a
-    ``systemctl`` that only records how it was called."""
+# As systemctl(1) has it: `restart` starts a server that is stopped, `try-restart` leaves it alone. Of one that is
+# activating the manual says nothing; systemd restarts it (job_type_collapse in its job.c).
+SYSTEMCTL = """
+systemctl() {
+    case "$1 $STATE" in
+    restart\\ * | try-restart\\ active | try-restart\\ activating) echo "started $2" >>"$CALLS" ;;
+    try-restart\\ *) ;;
+    *) return 1 ;;
+    esac
+}
+"""
+
+
+def _run_restart_step(tmp_path: Path, renewed: bool, state: str = "active") -> tuple[list[str], bool]:
+    """Runs the step's script with the marker in ``tmp_path`` and a ``systemctl`` that only records
+    whether it starts the server, which is in ``state``. What it started, and whether the marker stays."""
     marker = tmp_path / "renewed"
     if renewed:
         marker.touch()
     calls = tmp_path / "calls"
     script = shlex.split(_service()["ExecStartPost"][1:])[2].replace(MARKER, marker.as_posix())
-    fake = f'systemctl() {{ echo "$*" >> "{calls.as_posix()}"; }}\n'
-    result = subprocess.run([shutil.which("sh"), "-c", fake + script], capture_output=True, text=True, check=False)
+    argv = [shutil.which("sh"), "-c", SYSTEMCTL + script]
+    env = os.environ | {"STATE": state, "CALLS": calls.as_posix()}
+    result = subprocess.run(argv, capture_output=True, text=True, check=False, env=env, timeout=60)
     assert result.returncode == 0, result.stderr
     made = calls.read_text().splitlines() if calls.exists() else []
     return made, marker.exists()
@@ -83,8 +99,31 @@ def test_nothing_renewed_means_no_restart(tmp_path):
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
-def test_a_renewal_restarts_once_and_clears_the_marker(tmp_path):
-    assert _run_restart_step(tmp_path, renewed=True) == (["restart renar-server"], False)
+@pytest.mark.parametrize("state", ["active", "activating"])
+def test_a_renewal_restarts_once_and_clears_the_marker(tmp_path, state):
+    assert _run_restart_step(tmp_path, renewed=True, state=state) == (["started renar-server"], False)
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX sh")
+@pytest.mark.parametrize("state", ["inactive", "deactivating", "failed"])
+def test_a_renewal_leaves_a_server_stopped_that_an_update_stopped(tmp_path, state):
+    assert _run_restart_step(tmp_path, renewed=True, state=state) == ([], False)
+
+
+def test_no_unit_and_no_script_starts_the_server():
+    """Only the updater does, and a person: what is said to them stands in comments."""
+    calls = [
+        (file.name, line.strip())
+        for folder in (DEPLOY, DEPLOY.parent / "backup")
+        for file in sorted(folder.rglob("*"))
+        if file.is_file()
+        for line in file.read_text(encoding="utf-8").splitlines()
+        if "systemctl" in line and not line.startswith("#")
+    ]
+    assert [(name, line) for name, line in calls if "try-restart renar-server" not in line] == [
+        ("renar", 'systemctl start "$1" || ended=$?'),
+        ("renar", "systemctl reset-failed renar-update-recover.service 2>/dev/null || true"),
+    ]
 
 
 def test_a_timer_renews_every_night_also_after_a_night_off():

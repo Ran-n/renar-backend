@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:41:21.358311
-+ Revised: 	2026/12/28 03:19:20.346544
++ Revised: 	2026/12/28 09:32:42.913375
 */
 
 //! `renar-server units`: puts what runs the server on Linux where systemd looks for it. The files
@@ -12,8 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use renar_platform_updates::{Readers, replace};
-
-use crate::own::Ended;
+use renar_upkeep::commands::{Refusal, Said};
 
 const USAGE: &str = "usage: renar-server units [--replace] [--root DIR]\n\n\
     Installs the files that run and update the server with systemd. One that is there and differs\n\
@@ -80,7 +79,8 @@ struct Wanted {
     root: PathBuf,
 }
 
-fn read(given: &[String]) -> Result<Option<Wanted>, String> {
+fn read(given: &[String]) -> Result<Option<Wanted>, Refusal> {
+    let wrong = |name: &str| Refusal::Usage(format!("{name}?\n{USAGE}"));
     let mut wanted = Wanted {
         changed: Changed::Kept,
         root: "/".into(),
@@ -90,11 +90,11 @@ fn read(given: &[String]) -> Result<Option<Wanted>, String> {
         match name.as_str() {
             "--replace" => wanted.changed = Changed::Replaced,
             "--root" => {
-                let root = given.next().ok_or_else(|| format!("--root?\n{USAGE}"))?;
+                let root = given.next().ok_or_else(|| wrong(name))?;
                 wanted.root = root.into();
             }
             "--help" | "-h" => return Ok(None),
-            _ => return Err(format!("{name}?\n{USAGE}")),
+            _ => return Err(wrong(name)),
         }
     }
     Ok(Some(wanted))
@@ -144,7 +144,7 @@ impl Part {
 }
 
 /// Installs them.
-pub fn units(given: &[String], _: &Path) -> Ended {
+pub fn units(given: &[String], _: &Path) -> Said {
     let Some(wanted) = read(given)? else {
         return Ok(USAGE.to_owned());
     };

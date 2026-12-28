@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:31:13.071801
-+ Revised: 	2026/12/28 06:04:29.601751
++ Revised: 	2026/12/28 09:32:43.124473
 */
 
 //! What the program does for itself, as its updater calls it.
@@ -99,7 +99,7 @@ async fn what_takes_nothing_does_nothing_when_it_is_given_something() {
         for wrong in ["--dry-run", "now"] {
             let refused = program(&format!("{name} {wrong}"), Some(&schema));
             let why = String::from_utf8_lossy(&refused.stderr);
-            assert_eq!(refused.status.code(), Some(1));
+            assert_eq!(refused.status.code(), Some(2));
             assert!(why.starts_with(&format!("{name}: {wrong}?")), "{why}");
             assert!(refused.stdout.is_empty(), "{refused:?}");
         }
@@ -107,4 +107,23 @@ async fn what_takes_nothing_does_nothing_when_it_is_given_something() {
     let tables = "SELECT tablename::text FROM pg_tables WHERE schemaname = current_schema()";
     assert!(schema.lines(tables).await.is_empty());
     schema.remove().await;
+}
+
+/// As with every other command: 2 when it was called wrongly, 1 when it couldn't.
+#[test]
+fn what_is_called_wrongly_ends_with_two() {
+    for (line, wrong) in [
+        ("units --bogus", "units: --bogus?"),
+        ("units --root", "units: --root?"),
+        ("update --bogus", "update: --bogus?"),
+        ("update --bogus now", "update: --bogus?"),
+    ] {
+        let refused = program(line, None);
+        let why = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{line}: {why}");
+        assert!(why.starts_with(wrong), "{line}: {why}");
+        assert!(refused.stdout.is_empty(), "{refused:?}");
+    }
+    // Without settings it is called rightly and can do nothing.
+    assert_eq!(program("update", None).status.code(), Some(1));
 }

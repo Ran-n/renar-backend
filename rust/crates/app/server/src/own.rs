@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.313198
-+ Revised: 	2026/12/28 06:04:29.551719
++ Revised: 	2026/12/28 09:32:42.812311
 */
 
 //! What the program does for itself instead of serving: its database, and its next version. These
@@ -13,6 +13,7 @@ use renar_platform_database::{Database, History};
 use renar_platform_logging::start_on_console;
 use renar_platform_settings::{Env, Refused, Settings};
 use renar_server::version;
+use renar_upkeep::commands::{Refusal, Said};
 use serde_json::json;
 use tracing::level_filters::LevelFilter;
 
@@ -27,14 +28,11 @@ const SCHEMA_USAGE: &str = "usage: renar-server schema\n\n\
     bring one there. It asks no database. With DATABASE_URL set, it first makes sure that it can\n\
     use the settings, and says which one it can't.";
 
-/// How one ends: with something to say, or with why it did nothing.
-pub type Ended = Result<String, String>;
-
 /// One of them.
 pub struct Own {
     pub name: &'static str,
     pub about: &'static str,
-    pub run: fn(&[String], &Path) -> Ended,
+    pub run: fn(&[String], &Path) -> Said,
 }
 
 pub const OWN: &[Own] = &[
@@ -62,17 +60,17 @@ pub const OWN: &[Own] = &[
 
 /// How one that takes nothing is called, when that is what was asked. Whatever else it is given is
 /// refused: somebody wanted another thing than it does.
-fn takes_nothing(given: &[String], usage: &str) -> Result<Option<String>, String> {
+fn takes_nothing(given: &[String], usage: &str) -> Result<Option<String>, Refusal> {
     let asks = |word: &String| ["--help", "-h"].contains(&word.as_str());
     if given.iter().any(asks) {
         return Ok(Some(usage.to_owned()));
     }
-    given
-        .first()
-        .map_or(Ok(None), |word| Err(format!("{word}?\n{usage}")))
+    given.first().map_or(Ok(None), |word| {
+        Err(Refusal::Usage(format!("{word}?\n{usage}")))
+    })
 }
 
-fn schema(given: &[String], root: &Path) -> Ended {
+fn schema(given: &[String], root: &Path) -> Said {
     if let Some(usage) = takes_nothing(given, SCHEMA_USAGE)? {
         return Ok(usage);
     }
@@ -100,10 +98,10 @@ fn needed_database() -> String {
 }
 
 /// Does something with the server's settings, on this thread.
-pub fn with_settings<F: Future<Output = Ended>>(
+pub fn with_settings<F: Future<Output = Said>>(
     root: &Path,
     work: impl FnOnce(Settings) -> F,
-) -> Ended {
+) -> Said {
     let settings = Settings::read(Env::of_process(), root).map_err(|error| error.to_string())?;
     start_on_console(LevelFilter::INFO).map_err(|error| error.to_string())?;
     let threads = tokio::runtime::Builder::new_current_thread()
@@ -114,7 +112,7 @@ pub fn with_settings<F: Future<Output = Ended>>(
         .block_on(work(settings))
 }
 
-fn migrate(given: &[String], root: &Path) -> Ended {
+fn migrate(given: &[String], root: &Path) -> Said {
     if let Some(usage) = takes_nothing(given, MIGRATE_USAGE)? {
         return Ok(usage);
     }

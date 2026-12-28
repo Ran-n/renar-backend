@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:52:02.217705
-+ Revised: 	2026/12/25 20:06:22.889527
++ Revised: 	2026/12/28 09:32:43.226443
 */
 
 //! The verified badge and premium.
@@ -9,6 +9,7 @@
 use super::super::bench::Bench;
 use super::{done, misused, nobody_is_called_that, refused, run};
 use crate::around::nobody;
+use crate::held::until_two_wait;
 
 #[tokio::test]
 async fn the_badge_is_given_taken_and_denied() {
@@ -94,5 +95,23 @@ async fn premium_for_no_time_is_not_given() {
     misused(&bench, &wrong).await;
     nobody_is_called_that(&bench, &["user-premium nobody --days 0"]).await;
     bench.has(UNTIL, &[""]).await;
+    bench.end().await;
+}
+
+/// Two admins give two days each at the same moment.
+#[tokio::test]
+async fn two_grants_at_once_both_count() {
+    let first = "UPDATE users SET premium_until = '3000-01-01 05:06Z' WHERE id = 1";
+    let bench = Bench::new(nobody(), first).await;
+    let account = "BEGIN; SELECT FROM users WHERE id = 1 FOR UPDATE";
+    let mut held = bench.schema.stay(account).await;
+    let let_go = async {
+        until_two_wait(&bench.schema).await;
+        assert!(held.tries("COMMIT").await, "the account is let go");
+    };
+    let grant = || run(&bench, "user-premium ana --days 2");
+    let (one, other, ()) = tokio::join!(grant(), grant(), let_go);
+    assert!(one.is_ok() && other.is_ok(), "{one:?}, {other:?}");
+    bench.has(UNTIL, &["3000-01-05 05:06"]).await;
     bench.end().await;
 }

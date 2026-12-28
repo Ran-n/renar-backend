@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:14.269587
-+ Revised: 	2026/12/27 21:29:38.057732
++ Revised: 	2026/12/28 09:32:42.597397
 */
 
 //! Premium time and the verified badge.
@@ -16,7 +16,7 @@ use crate::acting::Acting;
 use crate::route::Visit;
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
-use crate::target::{number, numbered, person, refused};
+use crate::target::{not_there, number, numbered, person, refused};
 
 /// Premium has no "forever" of its own: this moment stands for it.
 const FOREVER: Option<NaiveDate> = NaiveDate::from_ymd_opt(9999, 1, 1);
@@ -127,9 +127,10 @@ impl Acting<'_> {
     pub async fn grant_premium(self, id: i64, grant: &Grant) -> Result<DateTime<Utc>, Stop> {
         let mut work = self.app.database.begin().await?;
         let user = person(&mut work, id).await?;
-        let present = work.account(user.id).await?;
-        let present = present.and_then(|account| account.premium_until);
-        let until = grant.ends(present, Utc::now());
+        // Held, or two grants at once would add their days to the same end.
+        let held = work.lock_account(user.id).await?;
+        let held = held.ok_or_else(|| not_there("User not found"))?;
+        let until = grant.ends(held.premium_until, Utc::now());
         let until = until.map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, why))?;
         work.set_premium(user.id, Some(until)).await?;
         work.commit().await?;

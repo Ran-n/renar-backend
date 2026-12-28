@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 08:29:08.437463
++ Revised: 	2026/12/28 09:32:42.236083
 -->
 
 # Design decisions
@@ -2238,7 +2238,9 @@ nothing this project owns lands outside the repo tree.
 system's certbot and in the folder the Rust server reads
 (`/var/lib/renar/certs`). Its `--deploy-hook` touches `certs/renewed`, which
 certbot does only after a renewal, and `ExecStartPost=+…` restarts
-`renar-server` only when that marker is there, then removes it. Prod had the
+`renar-server` only when that marker is there, then removes it. It is
+`systemctl try-restart`, which leaves a stopped server alone: `restart` would
+start one that an update stopped, in the middle of its dump. Prod had the
 Python server first: there the unit still renews in the old project's folder,
 and its last step also copies the new certificate to `/var/lib/renar/certs`.
 It can become the repo's unit once certbot's folder has moved

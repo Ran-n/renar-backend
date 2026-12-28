@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/28 06:04:29.320244
++ Revised: 	2026/12/28 09:32:42.286003
 -->
 
 # Development guide
@@ -32,7 +32,7 @@ folder, so clone both side by side.
 | `alembic/versions/` | Its migrations, up to the revision the Rust server starts from |
 | `rust/` | **The server**, in Rust: what Renar's own server runs and releases carry; see [rust-server.md](rust-server.md) |
 | `tests/` | The Python suite; `tests/integration/` starts a real server, and `tests/contract/` holds what the Python server answers to about a thousand requests, which the Rust one has to match |
-| `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units with their timers; `deploy/server/` has the Rust server's own units |
+| `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units with their timers; `scripts/deploy/server/` has the Rust server's own units |
 | `docs/` | These documents, and the legal texts users accept |
 | `assets/renar-mark.svg` | The Renar mark in the README, light and dark in one file |
 | `assets/breren-logo.svg` | Breren's original logo (README footer) |

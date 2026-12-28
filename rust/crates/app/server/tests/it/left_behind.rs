@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 06:30:08.911507
-+ Revised: 	2026/12/28 06:30:08.911507
++ Revised: 	2026/12/28 09:32:43.071398
 */
 
 //! Files that nothing in the database leads to any more: that a caller who hangs up leaves none, that
@@ -21,12 +21,12 @@ use image::{DynamicImage, ImageFormat, RgbImage};
 use renar_api_panel::{Acting, Actor, Ruling};
 use renar_api_shared::App;
 use renar_model_auth::{access_token, email_hash};
-use renar_test_database::{Session, TestSchema};
+use renar_test_database::Session;
 use serde_json::json;
 use tokio::time::timeout;
 
 use crate::around::nobody;
-use crate::held::until_one_waits_for;
+use crate::held::{until_one_waits_for, until_two_wait};
 use crate::inside::Inside;
 use crate::running::KEY;
 use crate::upkeep::bench::Bench;
@@ -136,20 +136,6 @@ async fn a_caller_who_hangs_up_leaves_no_poster_or_still_behind() {
         }
     }
     inside.bench.end().await;
-}
-
-/// Waits until two requests wait for the account. The first has the row's lock for whoever waits, and
-/// the second waits for that.
-async fn until_two_wait(schema: &TestSchema) {
-    let waiting = "SELECT count(*)::text FROM pg_locks WHERE locktype = 'tuple'
-        AND relation = 'users'::regclass";
-    for _ in 0..1000 {
-        if schema.lines(waiting).await == ["2"] {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("no two wait for the account");
 }
 
 /// Both begin while the account has no picture. The second takes down what the first hung up.
