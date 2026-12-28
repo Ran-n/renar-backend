@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/28 05:19:21.246273
++ Revised: 	2026/12/28 06:16:01.079832
 -->
 
 # Anti-abuse system
@@ -372,8 +372,10 @@ as this server's: a scanner just re-earns them within seconds of a restart.
   flag: it decides whether `AbuseGuardMiddleware` is installed on the app at
   all (see `main.py`), which can't be changed without a restart, so there's
   no admin-panel equivalent.
-- `TRUST_PROXY_HEADERS` must stay `false` unless there's an actual reverse
-  proxy/CDN in front of the app. `client_ip()` reads the rightmost entry of
+- `TRUST_PROXY_HEADERS` is for a server that Cloudflare calls directly, and
+  stays `false` otherwise. The Rust server believes a proxy on its own computer
+  (Caddy, nginx) whatever this says, and one on another computer never.
+  `client_ip()` reads the rightmost entry of
   `X-Forwarded-For` — the hop appended by *your* proxy — but only when the
   socket peer is a trusted proxy (Cloudflare's ranges or loopback,
   `users/proxy_networks.py`); from any other peer the header is ignored, and
@@ -412,8 +414,8 @@ A changed limit has a minimum (`BOUNDS` in `site_settings_edit.py`), and the
 flood ban must be above the soft limit, so no save can lock everybody out of the
 panel that would undo it. A value already stored below its minimum keeps working
 and doesn't stop the page from saving the rest. Turning `trust_proxy_headers` off
-behind a proxy is still possible, with a warning beside it: every visitor then
-counts as the proxy's one address. The page's form carries a fingerprint of the
+behind Cloudflare is still possible, with a warning beside it: every visitor then
+counts as one of Cloudflare's few addresses. The page's form carries a fingerprint of the
 settings it was loaded with, and a save over settings somebody changed meanwhile
 is refused (409): the form holds every setting, so it would undo their change.
 

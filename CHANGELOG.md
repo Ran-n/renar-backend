@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 05:19:21.120332
++ Revised: 	2026/12/28 06:04:27.952676
 -->
 
 # Changelog
@@ -14,131 +14,107 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [0.35.0] - 2026-12-27
 
+All of this is about the Rust server, unless it says otherwise.
+
 ### Added
-- The Rust server tells the days behind the daily streak, `GET /badges/streak/days`: for up to 42 days, how many lines of the diary each one has and whether it counts for the streak, and whether there is anything earlier. It reads the days asked for only
-- The Rust server gives a badge for a whole year, `year` (All year round): a watch tapped in every one of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
-- The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
-- The Rust server gave the names of titles in the language of `lang` in `GET /upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and `/users/{id}/media` too
-- An import into the Rust server got a most of 100,000 titles, of 20,000 comments and of 6 hours. One that ran out of time said so and kept what it had imported
-- `scripts/deploy/certbot-renar.timer`, which starts the renewal of the certificate every night. The unit named a timer that the repository lacked
-- A check on GitHub in which the released 0.34.0 updates itself to the current build: what people have must survive, also when the new version doesn't start and 0.34.0 comes back (`rust/scripts/released_update_check.sh`)
-- `scripts/ci.sh` looks for known holes in the Rust crates (`cargo audit`); the two notices it lets pass, both of crates without a maintainer, have their reasons in `rust/.cargo/audit.toml`
+- Added the first changes of the database that only the Rust server knows (`renar-server migrate`). They need PostgreSQL's extension `pg_trgm`, which the owner of the database can add. Neither the Python server nor 0.34.0 starts on the database afterwards
+- Added `GET /badges/streak/days`, the days behind the daily streak: for up to 42 days, how many lines of the diary each one has, whether it counts, and whether there is anything earlier
+- Added a badge for a whole year, `year` (All year round), for a watch tapped in every one of its 12 months. It is given once the year is over and names the 6 titles watched most
+- Gave the names of titles in the language of `lang` also in `GET /upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and `/users/{id}/media`
+- Added settings for the most open connections: `SERVER_MAX_CONNECTIONS` for callers and `DB_MAX_CONNECTIONS` for the database, 2,000 and 15 unless set
+- Added `scripts/deploy/certbot-renar.timer`, which starts the renewal of the certificate every night
+- Added a check on GitHub in which the released 0.34.0 updates itself to the current build, also to one that doesn't start (`rust/scripts/released_update_check.sh`)
+- Added a search for known holes in the Rust crates (`cargo audit`) to `scripts/ci.sh`
 
 ### Changed
-- A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
-- The database notes whose badges are due in the transaction of the watch, so a server that stops before working them out makes up for it at its next start
-- The titles of a year's badge are kept when it is given, also by hand, instead of counted from the whole history each time a shelf is read
-- A catalogue's change to a title is shared out in steps after it (minutes of watching, finished shows, notices of new episodes), within about 5 seconds: with 200,000 people it held all their accounts for up to 101 s, and with any number it could block somebody who was grading the title
-- Joining two titles takes 250 entries over at a time, and after the answer when there are more or somebody is changing one
-- Work on very many rows (joining titles, deleting accounts, handing out minutes, notices) waits 400 ms for a lock at most and tries again, so the database never ends somebody's request for it
-- Deleting an account writes each total once instead of once for every entry and watch, and has no time limit
-- The numbers of followers and followed accounts are kept in a row of their own (`follow_counts`), and the lists of both are read by an index, a page at a time
-- The panel's counts of calls and callers come from totals kept for each route (`endpoint_totals`), and those of very large tables are estimated and say "about". A route's page shows the 200 accounts that called it most
-- Sign-ins and daily request counts are deleted after 400 days, and mailed codes a day after they expired. The panel says "Logins (400d)" and "Requests (400d)"
-- The search for books without an edition reads a list of them instead of every entry, and the clean-up of unused titles and people goes on after the last batch instead of starting again
-- Companies, networks and people of a title are written only when they are new or changed, always in the same order, whatever their roles
-- The migrations end by having PostgreSQL look at the tables they filled, so it doesn't plan badly in the first minutes
-- The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
-- The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
-- How many people have a title is kept in a row of its own, instead of counted with the title locked each time someone adds it
-- What somebody watched in some days is found by the day (indexes on `media_item_id, watched_at`): a month of a year ago took 48 ms for someone with 15,000 watches and takes 1.2 ms, and a mark costs the same as before
-- Request counts are written every 5 seconds while few wait and otherwise every minute, with at most 5,000 rows of accounts at once; the totals of each route stay exact
-- The count of episodes within 24 hours, for the badge Binge, takes time in proportion to the watches of the show, not to their square
-- The Rust server's limits of open connections are settings: `SERVER_MAX_CONNECTIONS` for callers and `DB_MAX_CONNECTIONS` for the database, still 2,000 and 15 unless set
-- The Rust server looks up only the account an event is for: telling one no longer goes through every open session, and a session leaves nothing behind when it closes
-- The Rust server no longer writes to a title or a person each time an answer shows them, only when they are new, changed or weren't seen for a day: people who open the same list or credits don't wait for each other
-- Showing a title Renar already knows no longer uses up one of its numbers, which are 2,100 million in all: only new titles take one, and known ones at most one a day
-- Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
-- The Rust server's lists of entries read the current and next episode of each series and the size of their seasons, instead of every episode, and count the episodes shown and left series by series, never over the whole table: 90 ms became 4 on a page of 60 when PostgreSQL misjudged it
-- The Rust server's search in a library looks at the translated names of that library's titles only, not of every title it has stored: over 1.5 s became 25 ms with 20,000 titles
-- The Rust server's feed reads the newest entries of each account followed, as many as the page needs, instead of all their libraries, and only the fields it shows: 0.7 s became 50 ms for 500 accounts of 300 entries
-- The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
-- A request of the Rust server never waits for the log: a thread of its own writes the lines. When they come faster than the disk takes them, some are lost and the log says how many
-- The Rust server's statistics count weekdays without writing out the name of each watch's day, which took most of the time, and add up shows without looking through the ones before: 3.2 ms became 1.0 for 5,000 watches
-- Two names that differ only by spaces are the same name in the Rust server, for accounts and for released names. The update (`0008_account_keys`) stops, naming the accounts by number, if two would now have one name
-- The Rust server's search for people also finds a name written with look-alike letters, other spaces or invisible characters
-- Finishing a series answers after 3 seconds at most in the Rust server: the seasons its catalogue hasn't told by then are fetched and marked afterwards, also after a restart (`late_seasons`), unless the owner changes its status or takes a mark off meanwhile. A series whose number of seasons isn't known has its details fetched first
-- In the Rust server, adding a title, the list of a series' episodes and the history of releases wait 3 seconds in all for a catalogue. The details came on top of that, and one slow season had no limit. What a history doesn't wait for is fetched once for everybody, at most 200 series at a time
-- In the Rust server a name that somebody gives up by changing it is kept from others as long as a deleted account's (30 days unless set otherwise), and its owner may take it back meanwhile; an account keeps its last five (`0014_former_names`)
-- The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
-- The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
-- The Rust server reads a body with pictures over 1 MB only from a session the database still knows, 2 at once of an account and 5 in all, and for 3 minutes at most. Without a free place it answers 503 and says when to come back
-- In the Rust server an account has at most 10 codes mailed a day and an address gets at most 5, also after a restart, with the answer the short limit has. A sign-up refused so makes no account, and over 200 codes of the whole site in a day leave a warning in the log
-- Turning an authenticator on ends every other session of the account in the Rust server. The device it was turned on with stays signed in
-- The Rust server keeps one ban for a network and finds it by an index, and joins those older versions stored (`0015_bans_codes_sessions`). The panel lists the 500 newest bans
-- The panel's chart of sign-ups reads an index, and the page of legal notices estimates the count of very many accounts and says "about"
-- The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
-- The Rust server's memory of TMDB's answers was limited to 32 MiB besides 2,048 answers
-- An import into the Rust server wrote comments 200 at a time instead of all in one transaction
-- An import into the Rust server asked TMDB, or Open Library, nothing more after three questions in a row without an answer. It went on asking about every title of the file, many seconds each
-- The titles shown while TMDB is away are read by the count kept of each title (`title_trackers`), not by counting every entry of every account
-- The panel's list of comments reads the reported ones and then the newest by an index, and says "about" when the number of all of them is estimated. It counted and sorted every comment
-- The indexes of the lists of followers and followed accounts can be made before the update, while the old server works, as those of the other large tables, and so can the one of the newest comments
-- `renar-update-recover.service` tries every 2 minutes without a limit, until the update is finished or undone. After 20 attempts systemd had refused it, also by hand
-- `deploy-prod` refuses where the Rust server runs, before it changes or asks anything else. It would have run alembic on that server's database and started the Python one beside it
-- The user guide tells how to go back to 0.34.0 after a good update and what that loses, restores a dump with its ownership and with `pg_trgm`, quotes what an update says of two accounts that count as one, and says that nobody can sign up without Turnstile's keys until its check is switched off
-- The README installs the Rust server, and the documents no longer call it the one to come
+- Updated the privacy policy, dated 28 December 2026: what is kept with a mailed code and when an authenticator is turned on, for how long sign-in times, daily request counts, codes and names given up are kept, and that only the Windows app asks the forges for updates
+- Ended every other session of an account when its authenticator is turned on. The device it was turned on with stays signed in
+- Made a name that somebody gives up by changing it stay closed to others as long as a deleted account's, 30 days unless set otherwise. Its owner may take it back meanwhile, and an account keeps its last five
+- Made two names that differ only by spaces count as the same. The update stops, and says the numbers of the accounts, if two of them would now have one name
+- Let the search for people find a name written with look-alike letters, other spaces or invisible characters
+- Limited mailed codes to 10 a day for an account and 5 for an address, also after a restart. A sign-up refused so makes no account
+- Limited bodies with pictures over 1 MB to sessions the database still knows, 2 at once from an account and 5 in all, for 3 minutes at most. Without a free place the answer is a 503 that says when to come back
+- Limited an import to 100,000 titles, 20,000 comments and 6 hours. One that runs out of time says so and keeps what it has imported
+- Let `EXEMPT_IPS` hold IP addresses only, in any of their forms, no ranges or names. An update says so before it stops the server
+- Began to delete sign-ins and daily request counts after 400 days, and mailed codes a day after they expire. The panel says "Logins (400d)" and "Requests (400d)"
+- Moved working badges out from the answer to a watch to right after it, from the new watches alone where that is enough, also when the server stops in between. The live event `badge_earned` tells the app as before
+- Made finishing a series answer within 3 seconds: seasons its catalogue hasn't told by then are marked afterwards, also after a restart, unless the owner changes the status or takes a mark off meanwhile
+- Limited to 3 seconds in all what adding a title, the list of a series' episodes and the history of releases wait for a catalogue. The rest is fetched afterwards, once for everybody
+- Stopped asking TMDB or Open Library during an import after three questions in a row without an answer
+- Spread a catalogue's change to a title over steps, within about 5 seconds. It held the accounts of everybody who has the title, for up to 101 s with 200,000 people
+- Changed joining two titles to 250 entries at a time, and made work on very many rows give way to people's requests
+- Sped up the place in the ranking (1.3 to 2.9 s became 47 to 140 ms) and the search for people (1 s became 2 to 85 ms), both with a million accounts
+- Sped up lists of entries (90 ms became 4 for a page of 60), the search in a library (1.5 s became 25 ms with 20,000 titles), the feed (0.7 s became 50 ms for 500 accounts) and lists of people (5 s became 65 ms for 500)
+- Sped up the diary (48 ms became 1.2 for a month of someone with 15,000 watches), the statistics (3.2 ms became 1.0 for 5,000 watches) and the badge Binge
+- Stored the numbers of followers, followed accounts and people who have a title, and the calls of each route, instead of counting them each time
+- Made the panel read comments, sign-ups, bans and legal notices by indexes. Counts of very many rows are estimated and say "about", the list of bans has the 500 newest, and the page of a route the 200 accounts that called it most
+- Made a network have one ban only, and joined those that older versions stored
+- Limited writing a title or a person to when it is new, changed or wasn't seen for a day, instead of each time an answer shows it, so people who open the same list don't wait for each other
+- Changed the writing of request counts to every 5 seconds while few wait and otherwise every minute
+- Moved the writing of the log to a thread of its own, so that no request waits for it. When lines come faster than the disk takes them, some are lost and the log says how many
+- Made one request fetch the list of streaming services, while the others get the list there is. After a failure nobody asks TMDB for 30 seconds
+- Limited the memory of TMDB's answers to 32 MiB
+- Changed an import to write comments 200 at a time instead of all in one transaction
+- Freed the deletion of an account from its time limit, and made it write each total once instead of once for every entry and watch
+- Made a live event look up only the account it is for, instead of going through every open session
+- Made the search for books without an edition read a list instead of every entry, and the clean-up of unused titles and people go on after its last batch
+- Made `renar-update-recover.service` try every 2 minutes until the update is finished or undone. A server that is updated keeps its older unit, which gives up after 20 attempts, until `sudo /opt/renar/renar-server units --replace`
+- Made `certbot-renar.service` renew in `/var/lib/renar/certs` and restart `renar-server`, for a server without the Python one
+- Made `deploy-prod` refuse where the Rust server runs, before it changes anything
+- Put the Rust server first in the README and the user guide, with what the update to 0.35.0 needs, the units to replace after it, how to go back to 0.34.0, how to restore a dump, and how to let people sign up
 
 ### Removed
-- Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
-- `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's: `baseline.sql` never changes again
+- Removed two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
+- Removed `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's
 
 ### Fixed
-- Watched episodes, times watched, changes of status and the counts of calls no longer run out of numbers at 2,147 million (`0010_large_numbers`), and writing counts of calls uses up none
-- An episode marked at the moment its length changed was counted with the old one for ever. Such accounts are counted anew, and each account's watch time is checked in turn, with a warning in the log when it was wrong
-- A new episode was notified again at each check to whoever had deleted the notice
-- Two suspensions, two refreshes of titles with the same companies, or writing counts of calls while an account was deleted no longer end in a deadlock
-- One title whose entries couldn't be settled no longer keeps every other, and the handing out of minutes, waiting
-- The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
-- The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
-- The Rust server's validation errors quote an input of up to 1 KB, and the start of a longer one, and list 100 problems at most. An answer could be several times as long as the request
-- The panel of the Rust server gives other origins no CORS headers, so a script on the web app's page can't read it
-- The Rust server counts and bars requests from other sites' pages before it refuses them, and that refusal and the answers to preflights have the security headers
-- A rename in the Rust server counts in the budget of the sign-up's username check, as its answer tells the same
-- Beginning to set an authenticator up, and the signed-in ways to have a code mailed, count as guesses in the Rust server like the other steps of signing in
-- The Rust server reads the addresses of `EXEMPT_IPS` as the panel's form does, and doesn't start with one that is no address. One written in another form exempted nobody
-- The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network, and those of an IPv4 address stored in its IPv6 form can be lifted
-- Two accounts can't have addresses that differ only by look-alike letters outside ASCII (`users.email_key`, unique)
-- Signing in reads an e-mail address as the sign-up does, so another spelling of the same accents or the `xn--` form of a domain finds the account
-- The panel, `user-edit` and `tester-remove` read an e-mail address by that rule too, so what an admin types is stored and found as its owner's sign-up would be
-- "Email already taken" uses up one of the three codes in five minutes, so nobody can try addresses without end to learn who has an account
-- The Rust server's request log leaves out the values of `username`, `email`, `q` and `search` in an address, as it did with `token`
-- What is done in the panel is logged with the number of the admin's account, never a name, and so is granting premium. A paired phone is logged by its number too
-- The Rust server deletes logs over 30 days old by the date in their name, at the start and every day, those of errors too. They stayed when nothing was written
-- Two requests that wrote a watch and the minutes of the same account in opposite order no longer end in a deadlock: whoever writes a watch holds the account first
-- Watches of imported and dropped entries without a last date count in the diary's days and the streak, and an import sets that date whatever the entry's status
-- A film that was graded before it was watched has its first watch when its owner starts or finishes it, with the grade, also if it was paused, dropped or begun before the update; an import of TV Time's gives it the date in the file. It kept the day of the grade, which no streak or badge counts
-- A planned film with a grade no longer counts as watched in the titles of a year's badge, nor as something earlier than the streak
-- An index that was being built beforehand and failed halfway no longer passes for the finished one: the update drops it and builds it again
-- Whether a title of somebody's library changed is looked up from the titles that changed lately, by an index, instead of from the whole library
-- A title's public page shows its stored name also on a server without a TMDB key, which answered 503. A page with the name only because TMDB was away isn't kept for an hour any more
-- A name with a letter that counts as `@` in the Rust server (U+FF20, U+FE6B) is refused like one with `@`: it could pass for an address at the sign-in
-- Whoever asked for challenges with the number of a paired phone could stop it from signing in and have its own address banned. The Rust server holds none of them now, and a used or expired one that the phone's own key signed is no offence
-- Signing up, changing an address and making an account no longer hold a database connection, nor the invite, while the password or the code is hashed
-- Several wrong secrets sent to `/svc/bans` at once are one offence, as everywhere else
-- An import stops at once when its account is banned. It went on writing reviews, comments and follows
-- The Rust server's message about the retired admin login names `/etc/renar/renar.env` and `renar admin-grant`, not `.env` and `uv run`
-- `.env.example` lacked `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR`, and said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
-- An episode that TMDB no longer listed left the series in the Rust server, and what people had watched of it stayed in their history. It stayed in the list before, so the series could never be finished
-- A series known from TheTVDB got TMDB's list of episodes in the Rust server once it had its TMDB number, instead of both lists together
-- An old copy of a season, given while TMDB was silent, no longer passed for the whole season in the Rust server, so a finished series got the rest of its episodes marked later
-- The next episode to watch was never a special in the Rust server, and was also found when the last one watched wasn't in the list
-- An episode could be marked on the day it aired by the caller's clock (`X-UTC-Offset`) in the Rust server, not only once that day had begun in UTC
-- An import of TV Time's into the Rust server no longer counted specials and episodes still to air among those to watch, which kept finished series unfinished
-- A watch dated in the future in an imported file counted as one without a date in the Rust server. It kept its title on top of Home until that day
-- An import into the Rust server whose sender hung up at its start no longer counted as running for ever, which refused every later one
-- The account's other apps heard of an import into the Rust server when it ended, also halfway, and of the profile it changed
-- A periodic task that is turned on or given another interval in the panel or by a command follows within 5 seconds, as the commands and the user guide say. It could take up to a week
-- Deleting an account in the panel or with `user-delete` gives way to a request of its owner and tries again. The database could end either of them
-- An account whose comment was being answered at that moment is deleted, and the answer stays. The deletion failed
-- "Likes" in the panel's list of comments counts no dislikes and no suspended accounts
-- Storing the edition of a book, linking an entry to a catalogue's title and an import that moves entries to another title no longer end in a deadlock with a grade or a suspension at the same moment
-- A book whose edition can't be stored no longer keeps the others waiting for the next run
-- A title that nobody has is deleted also when it once had grades of episodes, whose empty totals kept it for ever
-- A mistake (panic) in one of the server's chores, such as counting calls or handing out minutes, no longer stops it until the server is started again: it is logged and the chore begins again after 10 seconds
-- An account whose watch time can't be counted anew is named in the log and passed, without counting the ones before it again, and while the database is away none is passed
-- `renar-server migrate --help` changed the database, because `migrate` and `schema` ignored what they were given. Both answer `--help` and refuse anything else
-- When going back from an update failed, the server's message named a command that lacks the server's settings and rights. It names the unit that does it, and `sudo renar update --recover` starts that one
+- Made limits and bans take an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself, so that changing address no longer gets around them. Older bans of an address hold for its network
+- Stopped two accounts from having addresses that differ only by look-alike letters outside ASCII
+- Made the sign-in, the panel and the commands read an e-mail address as the sign-up does, so that another spelling of its accents or the `xn--` form of its domain finds the account
+- Closed names to letters that count as `@` (U+FF20, U+FE6B), with which a name could pass for an address at the sign-in
+- Made "Email already taken" use up one of the three codes in five minutes, so that nobody can try addresses without end to learn who has an account
+- Made renames count as checks of a username, and beginning to set an authenticator up and asking for a code while signed in as guesses
+- Stopped strangers who know the number of a paired phone from keeping it from signing in or having its address banned
+- Made requests from other sites' pages count before they are refused, and gave that refusal and the answers to preflights the security headers
+- Stopped giving other origins CORS headers in the panel, so that a script on the web app's page can't read it
+- Made several wrong secrets sent to `/svc/bans` at once count as one offence
+- Took the values of `username`, `email`, `q` and `search` out of the request log, and the names of accounts out of the lines about what is done in the panel
+- Made logs over 30 days old go at the start and every day, those of errors too. They stayed while nothing was written
+- Stopped warning, with **Trust X-Forwarded-For** on, of every visitor that a proxy on the same computer names. The user guide no longer asks to turn it on there
+- Made episodes that TMDB no longer lists leave their series, so that it can be finished. What people watched of them stays in their history
+- Made a series known from TheTVDB have only TMDB's list of episodes once it has its TMDB number, instead of both together
+- Stopped taking an old copy of a season, given while TMDB is away, for the whole season
+- Stopped offering specials as the next episode to watch, and made it be found also when the last one watched isn't in the list
+- Let an episode be marked on the day it airs by the caller's clock (`X-UTC-Offset`), not only once that day begins in UTC
+- Stopped telling again of a new episode to whoever deleted its notice
+- Made a film that was graded before it was watched have its first watch when its owner starts or finishes it. It kept the day of the grade, which no streak or badge counts
+- Made watches of imported and dropped entries without a last date count in the diary and the streak
+- Stopped an import of TV Time's from counting specials and episodes still to air among those to watch, which kept finished series unfinished
+- Made a watch dated in the future in an imported file pass for one without a date, so that its title doesn't stay on top of Home until that day
+- Stopped an import as soon as its account is banned
+- Let an account import again after an import whose sender hung up at its start
+- Made the account's other apps hear when an import ends, also halfway, and of the profile it changes
+- Mended the watch time of accounts that mark an episode at the moment its length changes, which stayed wrong
+- Raised the most watches, changes of status and calls that can be counted, which was 2,147 million
+- Stopped using up a title's number each time a known title is shown
+- Ended the deadlocks between suspensions, refreshes of titles, counts of calls, grades, imports and the deletion of accounts that happen at the same moment
+- Stopped looking a book up by its ISBN from failing when two books are joined at that moment
+- Made deleting an account work also when one of its comments is being answered at that moment. The answer stays
+- Made titles that nobody has go also when they once had grades of episodes
+- Stopped a book whose edition can't be stored from holding up the others
+- Made a chore of the server that a mistake (panic) ends, such as counting calls, begin again after 10 seconds instead of at the next start
+- Stopped holding a database connection, or an invite, while a password or a code is hashed
+- Made a periodic task follow its switch and interval within 5 seconds. It could take up to a week
+- Stopped counting dislikes and suspended accounts in the "Likes" of the panel's list of comments
+- Made a title's page name its poster with `https` behind a proxy such as Cloudflare, so that chats show it
+- Made a title's page show its stored name also without a TMDB key, instead of a 503. A page with only the name because TMDB is away isn't kept for an hour any more
+- Limited validation errors to the start of an input over 1 KB, and to 100 problems
+- Made `renar-server migrate` and `schema` answer `--help` and refuse anything else. `migrate --help` changed the database
+- Made the message about an update that couldn't be undone name the unit that ends it, and let `sudo renar update --recover` start that unit. The command `renar` does so once `units --replace` has renewed it
+- Corrected the message about the retired admin login, which now names `/etc/renar/renar.env` and `renar admin-grant`
+- Put `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR` in `.env.example`, and said that sign-ups are refused without a Turnstile key unless the check is off
+- Made the nightly backup (`renar-backup`) say at its start that `b3sum` is missing, delete old dumps also on a night that fails, and never delete the newest
+- Gave the database tests 30 seconds for a statement instead of one, so that they pass on a busy computer
 
 ## [0.34.0] - 2026-12-27
 

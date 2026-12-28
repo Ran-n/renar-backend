@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/28 03:01:08.122240
++ Revised: 	2026/12/28 06:04:28.126644
 -->
 
 # TODO
@@ -323,7 +323,7 @@ gets the same 404 an unknown path gets.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on GitHub and GitLab, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** the owner wants to manage the server from the phone with the
 sign-in saved, at any time. The panel's pages already work at phone width,
@@ -407,11 +407,11 @@ there, signed in.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on GitHub and GitLab, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** item 52 builds the app; without releases each change needs a cable.
 After item 52.
-**Goal:** a version tag produces a signed APK on the three forges, and the
+**Goal:** a version tag produces a signed APK on GitHub and GitLab, and the
 app installs new versions itself after checking them.
 
 ### Behaviour
@@ -444,7 +444,7 @@ app installs new versions itself after checking them.
 
 ### Done when
 - [ ] Version N on the owner's phone updates itself to N+1.
-- [ ] The release is on the three forges with its `.b3` and `.minisig`.
+- [ ] The release is on GitHub and GitLab with its `.b3` and `.minisig`.
 
 ## 54. Let the certificate renewal restart the server
 
@@ -552,6 +552,11 @@ Both texts changed again and went live on 2026-12-23 with 0.32.0 (badges, the te
 that stay when an account is deleted), also without a notice. `DOCUMENT_DATE` in `legal_notices.py` still says
 2026-11-23, so as it is, accounts made between the two dates would not be told, and the notice doesn't name those
 changes. Settle both before the owner approves the text.
+The privacy policy changed again on 2026-12-28, for 0.35.0: the hash of the address each mailed code went to, what turning
+an authenticator on signs out and keeps, 400 days for sign-in times and daily request counts, two days for mailed codes, a
+name kept for its owner after a change, and update checks by the Windows app only. The Terms didn't change. The notice has
+to cover this too, and the published page (`renar-frontend/landing/privacy/`, and `es/privacy/`) has to say the same
+before 0.35.0 runs on prod.
 **Goal:** everyone who had an account before that day has been told in the app and by e-mail, with the links.
 
 ### Behaviour
@@ -685,9 +690,10 @@ beforehand.
   | `0009_late_seasons` | `late_seasons` | Nothing: `CASCADE` reaches it |
   | `0012_follow_counts` | `follow_counts` | Nothing: `CASCADE` reaches it |
   | `0013_what_was_done` | `told_episodes`, `unguessed_books` | Nothing: `CASCADE` reaches them |
+  | `0013_what_was_done` | `borrowed_episodes` | Keep it: it is about titles only, and `CASCADE` doesn't reach it. It marks the lists of episodes lent by another catalogue; without the mark they would pass for TMDB's |
   | `0013_what_was_done` | `endpoint_totals` | Name it, together with `endpoint_stats`, whose sums it holds |
 
-  `0007`, `0008`, `0010`, `0011`, `0014` and `0015` make no table.
+  `0007`, `0008`, `0010`, `0011`, `0014`, `0015` and `0016` make no table.
 - Set back in the tables that stay, for the same reason: `titles.rating_sum` and `titles.rating_count` to 0, and
   `app_counters.total_users` to 0.
 - `RESTART IDENTITY` gives the first new account number 1 again, and a session names its account by that number only. So
@@ -700,7 +706,7 @@ beforehand.
   tester-list` prints (outside the repository); after it, `sudo renar tester-add <addresses>` puts them back on the list,
   so each gets the perks again when they sign up with the same address.
 - Kept: `site_settings` (admin settings and legal texts), `app_releases` (the uploaded apps the updater serves),
-  `periodic_task_runs`, `alembic_version`, and the catalogue (`titles` and every table about titles only: `episodes`,
+  `periodic_task_runs`, `alembic_version`, and the catalogue (`titles` and every table about titles only: `episodes`, `borrowed_episodes`,
   `editions`, `genres`, `people`, `companies`, `networks`, `authors`, their `title_…` tables, `streaming_providers`,
   `tmdb_cache`, `external_images`, and the `images` no user uploaded). Why keep the catalogue: it would be fetched from
   TMDB/TheTVDB again anyway, and keeping it spares the first users slow pages.
@@ -714,7 +720,7 @@ beforehand.
 
 ### Implementation
 1. Ask the owner (AskUserQuestion) to confirm the 1.0 date, the keep/wipe list and the notice wording. Never touch
-   prod without that answer (project memory "Ask before prod").
+   prod without that answer.
 2. Send the notice: an admin announcement in the app plus one mail per existing user through Brevo, in each user's
    language (all 5 locales).
 3. On the wipe day, run `uv run backup-pull` with the `--dest` folder the scheduled task uses (`docs/user-guide.md` "Backups") and check that the new dump
@@ -742,7 +748,6 @@ beforehand.
 - `docs/release-1.0-wipe.sql`: the reviewed statement.
 - `docs/user-guide.md` "Backups": name the final pre-1.0 dump.
 - Changelog for 1.0: "Removed all pre-release accounts and their data from the production database".
-- Project memory "Wipe the DB at 1.0": mark it done.
 
 ### Done when
 - [ ] The owner approved the date, the keep/wipe list and the notice.
@@ -767,8 +772,7 @@ have the other copies deleted (custody steps 4–6). Where they are: see the own
 `renar_backend-<version>.tar.gz` and checks it only against the `.b3` BLAKE3 sum published in the
 same release. Whoever can publish a release (a leaked forge token, a compromised CI) can publish a
 matching tarball and sum, and the update then runs its `uv sync`, migrations and code as the
-service user on prod. The updater standard (`~/.claude/memory/feedback_in_app_updater.md`, section
-4) requires a minisign-format `.minisig` signature, checked with a public key built into the app,
+service user on prod. An updater should require a minisign-format `.minisig` signature, checked with a public key built into the app,
 before anything is downloaded or installed; a release nobody signed is never offered.
 **Goal:** the Update page offers only releases signed with the renar-backend release key; an
 unsigned or wrongly signed release shows "Blocked: the release isn't signed with this server's key".
@@ -799,7 +803,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 3. `src/renar_backend/update_check.py`: `check()` requires the `.minisig` asset; `prepare()` fetches
    it, verifies it, then downloads and compares as today.
 4. The release step (the `/dbp` flow and `docs/development.md`'s release section): sign the tarball after
-   `uv build --sdist`, attach `.minisig` beside `.b3` on all three forges.
+   `uv build --sdist`, attach `.minisig` beside `.b3` on both forges (GitHub and GitLab).
 5. `README.md`: publish the public key and the `minisign -Vm <file> -P <key>` command, as the
    standard requires.
 
@@ -816,7 +820,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Done when
 - [ ] A signed release prepares on the dev PC; an unsigned and a re-signed-with-another-key one are blocked.
-- [ ] The latest release on all three forges carries its `.minisig`, and `minisign -Vm` accepts it.
+- [ ] The latest release on both forges (GitHub and GitLab) carries its `.minisig`, and `minisign -Vm` accepts it.
 - [ ] The secret key is kept encrypted, and in the owner's password manager.
 - [ ] The full suite passes with the coverage gate.
 

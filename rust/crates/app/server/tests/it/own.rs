@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:31:13.071801
-+ Revised: 	2026/12/28 03:19:20.442541
++ Revised: 	2026/12/28 06:04:29.601751
 */
 
 //! What the program does for itself, as its updater calls it.
@@ -31,6 +31,32 @@ fn it_says_which_database_it_needs_without_one() {
     assert_eq!(said["from"][0], BASELINE);
     let from = said["from"].as_array().expect("a list");
     assert_eq!(from.last(), Some(&said["revision"]));
+}
+
+/// The updater asks this while the old server still runs, so a setting that only the new version
+/// refuses has to be told here, not when the server is stopped.
+#[test]
+fn it_refuses_settings_it_could_not_start_with() {
+    let schema = |settings: &[(&str, &str)]| {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_renar-server"));
+        program.arg("schema").current_dir(std::env::temp_dir());
+        program.envs(settings.iter().copied());
+        program.output().expect("the program runs")
+    };
+    let address = ("DATABASE_URL", "postgresql://renar@127.0.0.1:1/renar");
+    let range = ("EXEMPT_IPS", r#"["192.0.2.0/24"]"#);
+    let refused = schema(&[address, range]);
+    let why = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(why.starts_with("schema: EXEMPT_IPS must hold IP"), "{why}");
+    assert!(refused.stdout.is_empty(), "{refused:?}");
+    // Good settings, and none of a server's.
+    let one = ("EXEMPT_IPS", r#"["192.0.2.7"]"#);
+    for settings in [&[address, one][..], &[range]] {
+        let said = schema(settings);
+        assert!(said.status.success(), "{said:?}");
+        assert!(serde_json::from_slice::<serde_json::Value>(&said.stdout).is_ok());
+    }
 }
 
 #[tokio::test]

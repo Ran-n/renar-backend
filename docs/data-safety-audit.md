@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/28 04:43:49.934617
++ Revised: 	2026/12/28 06:04:29.230368
 -->
 
 # Data Safety Audit
@@ -33,6 +33,7 @@ isn't user data and is out of scope.
 | `banned`, `ban_reason` | Moderation state | Until account deletion |
 | `deletion_requested_at` | Self-service deletion grace-period marker | Cleared on re-login (cancels); otherwise until the grace period elapses and the row is purged |
 | `total_watch_minutes` | Precomputed ranking/leaderboard metric, derived from the user's own watch data | Until account deletion |
+| `released_usernames` (`username`, `released_at`, `user_id`) | A name given up is kept from others for a time. After a change `user_id` says whose it was, so that its owner can take it back (Rust server); after a deletion only the name and the date stay | The username cooldown, 30 days unless set otherwise (daily task `account_purge`) |
 | `created_at`, `last_active_at` | Account age, usage-based admin metrics | Until account deletion |
 
 ## Library / watch history

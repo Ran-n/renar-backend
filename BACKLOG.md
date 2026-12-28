@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/28 03:01:04.595127
++ Revised: 	2026/12/28 06:04:27.897391
 -->
 
 # Backlog
@@ -741,9 +741,8 @@ half is renar-frontend's backlog item B22.
 ## B19. Stop the worker threads and close the HTTP clients cleanly on shutdown
 
 **Added:** 2026-11-21 · Area: Reliability
-**Why:** `~/.claude/memory/feedback_universal_behaviours.md` says every
-thread, background worker and child process is stopped cleanly before the
-process exits, on every quit path. Today the FastAPI `lifespan` in
+**Why:** every thread, background worker and child process should be stopped
+cleanly before the process exits, on every quit path. Today the FastAPI `lifespan` in
 `src/renar_backend/main.py` cancels only the eight periodic tasks from
 `social/notifier.py::start_periodic_tasks`. Imports run on bare daemon
 threads (`routers/imports.py` line 140, `threading.Thread(target=_run,
@@ -768,15 +767,14 @@ every HTTP client and disposes the engine, and logs each step.
 - Imports commit per entry (`docs/design-decisions.md`, "Renar-export
   reconcile locks the row and commits per entry"), so stopping between
   entries is safe; the export worker would need its partial file removed.
-- Tests: the checklist's Shutdown/lifecycle row in
-  `~/.claude/memory/feedback_tests.md` (each quit path, assert the thread
-  ended and the clients are closed).
+- Tests: each quit path; assert that the thread ended and the clients are
+  closed.
 
 ## B20. Log through a `renar_backend` logger that doesn't propagate to the root
 
 **Added:** 2026-11-21 · Area: Logging
-**Why:** `~/.claude/memory/feedback_logging.md` wants every record under one
-app logger with `propagate = False`. The app's modules log through
+**Why:** every record of the app should go through one app logger with
+`propagate = False`. The app's modules log through
 `logging.getLogger(__name__)`, so their records propagate to the root
 logger, whose handlers (`__main__.py::_log_config`) also take the records
 of every library. The rest of the original item (no codes or addresses in
@@ -793,10 +791,10 @@ handlers.
 ## B21. Test the migrations down to base and through every revision with data
 
 **Added:** 2026-11-21 · Area: Tests
-**Why:** `~/.claude/memory/feedback_tests.md` (checklist, "Migrations")
-wants `alembic upgrade head` on an empty DB, then `downgrade base`, then
-upgrade again, plus a walk through every revision one at a time with data
-inserted once its tables exist, checking the data survives each step.
+**Why:** migrations should be tested by `alembic upgrade head` on an empty DB,
+then `downgrade base`, then upgrade again, plus a walk through every revision
+one at a time with data inserted once its tables exist, checking the data
+survives each step.
 `tests/test_migrations.py` only upgrades an empty schema to head and
 compares it with the models and triggers
 (`test_upgrade_from_empty_reaches_head`,
@@ -815,10 +813,8 @@ suite.
 ## B22. Add live tests against TMDB, TheTVDB, Brevo and Turnstile
 
 **Added:** 2026-11-21 · Area: Tests
-**Why:** `~/.claude/memory/feedback_tests.md` (checklist, "Live") wants a
-`live` marker for tests against the real external APIs, kept out of the
-default run but run before every version bump
-(`~/.claude/memory/feedback_version_bump.md` step 2). The backend calls
+**Why:** tests against the real external APIs should have a `live` marker,
+kept out of the default run but run before every version bump. The backend calls
 four services (`tmdb/tmdb_http.py`, `tvdb/tvdb_http.py`,
 `users/email_confirmation.py` for Brevo, `users/turnstile.py` for
 Cloudflare Turnstile) and every test mocks them, so a changed response
@@ -837,11 +833,9 @@ the shape the code parses.
 ## B23. Add rendered browser tests for the admin panel
 
 **Added:** 2026-11-21 · Area: Tests / Admin panel
-**Why:** `~/.claude/memory/feedback_tests_rendered_ui.md` wants every UI
-screen tested in the real running app (real clicks, pixel or DOM
-assertions, reviewed baselines), and `feedback_ui_tests_hidden.md` wants
-those runs headless by default with `<APP>_SHOW_TEST_WINDOW=1` to show
-them. The admin panel (`routers/admin/`: dashboard, users, invites,
+**Why:** every screen should be tested in the real running app (real clicks,
+pixel or DOM assertions, reviewed baselines), headless by default, with
+`<APP>_SHOW_TEST_WINDOW=1` to show the window. The admin panel (`routers/admin/`: dashboard, users, invites,
 moderation, reports, premium, settings, periodic tasks, app releases,
 server update, analytics, login) is server-rendered HTML with inline
 JavaScript (the refresh button, the hostname and IP chip inputs in
@@ -854,20 +848,17 @@ widths, and compares each with a reviewed baseline.
 
 ### Notes
 - Found by the standards audit (former item 38).
-- Playwright is already used by renar-frontend (system Python; see the
-  project memory `renar-frontend-ui-verification-workflow.md`).
+- Playwright is already used by renar-frontend, with the system's Python.
 - Headless by default (`RENAR_BACKEND_SHOW_TEST_WINDOW=1` for headed);
-  never move the real mouse (`feedback_ui_tests_no_input_hijack.md`).
-- Baselines must show only demo data (`feedback_tests_rendered_ui.md`,
-  "Nothing personal on screen").
+  never move the real mouse, which would take the PC from who is using it.
+- Baselines must show only demo data, nothing personal.
 - The integration fixtures' live server (`_test_server.py`) can host it.
 
 ## B24. Fetch TMDB in parallel in the notifier checks and the translation warm-up
 
 **Added:** 2026-11-21 · Area: Performance
-**Why:** `~/.claude/memory/feedback_parallel_code.md` says independent I/O
-runs concurrently through a bounded pool, and a sequential loop over it is
-a defect. `social/notifier.py` fetches TMDB one title at a time in the
+**Why:** independent I/O should run concurrently through a bounded pool; a
+sequential loop over it is a defect. `social/notifier.py` fetches TMDB one title at a time in the
 episode check (loop at line 84), the film check (line 179) and the
 unmatched-title retry (line 302), and `tmdb/tmdb_store.py`'s
 `warm_title_translations` (line 123) does the same per title. With a large
@@ -891,8 +882,7 @@ time.
 ## B26. Split `users/tvtime_import.py` into a package by import stage
 
 **Added:** 2026-11-21 · Area: Code structure
-**Why:** `~/.claude/memory/feedback_clean_code.md` sets a hard stop at 500
-lines per file and 40 lines per function. `users/tvtime_import.py` is 1651
+**Why:** the limits are 500 lines per file and 40 lines per function. `users/tvtime_import.py` is 1651
 lines; its `run` function is 744 lines, `_upsert_library_entry` 125 and
 `_process_show` 99.
 **Goal:** the TV Time import is a `users/tvtime_import/` package with one
@@ -910,8 +900,7 @@ and tests.
 ## B27. Split the admin panel page modules
 
 **Added:** 2026-11-21 · Area: Code structure / Admin panel
-**Why:** `~/.claude/memory/feedback_clean_code.md` hard stops (500-line
-files, 40-line functions). `routers/admin/users.py` is 1210 lines,
+**Why:** the limits are 500 lines per file and 40 lines per function. `routers/admin/users.py` is 1210 lines,
 `invites.py` 834, `settings.py` 710, `_html.py` 636; the page renderers are
 single functions of HTML f-strings: `_render_invites` 481 lines,
 `_render_site_settings` 470, `_render_users` 237, `_render_user_detail`
@@ -931,8 +920,7 @@ card), each file under 200 lines.
 ## B28. Split `models.py` by domain
 
 **Added:** 2026-11-21 · Area: Code structure
-**Why:** `~/.claude/memory/feedback_clean_code.md` hard stop of 500 lines
-per file. `models.py` is 1534 lines and `schemas.py` 1258, each holding
+**Why:** the limit is 500 lines per file. `models.py` is 1534 lines and `schemas.py` 1258, each holding
 every domain (users, titles, library, social, imports, admin, premium).
 **Goal:** a `models/` package with one module per domain, each under 500 lines, and every import site updated.
 `schemas.py` is already a `schemas/` package split by domain (the `__init__.py` re-exports every name, as the
@@ -950,8 +938,7 @@ sweep required); the no-shim note below applies to `models` only.
 ## B29. Split the remaining files over 500 lines
 
 **Added:** 2026-11-21 · Area: Code structure
-**Why:** `~/.claude/memory/feedback_clean_code.md` hard stop of 500 lines
-per file, 40 per function (each file below carries a `# File-size reason`
+**Why:** the limits are 500 lines per file and 40 per function (each file below carries a `# File-size reason`
 until it is split; `tests/test_code_limits.py` checks). Besides B26-B28: `routers/media.py` 1504 lines
 (`list_media` 101), `routers/auth.py` 781 (`register` 136),
 `update_check.py` 616, `users/security.py` 603, `social/notifier.py` 608,
@@ -969,18 +956,17 @@ and each listed function under 40, with behaviour unchanged.
 ## B30. Choose a source-tree skeleton for Python FastAPI backends and move to it
 
 **Added:** 2026-11-21 · Area: Code structure
-**Why:** `~/.claude/memory/feedback_source_organization.md` has an approved
-skeleton only for Rust + gpui; for any other stack the rule is to propose
-one (an instance of the base skeleton: `app/`, `model/<domain>/`, a
-delivery layer such as `api/` in place of `ui/`, `platform/`, `tools/`,
-build-enforced packages), get the user's approval and save it. This repo is
+**Why:** every project of the owner's follows an approved source tree, and
+there is none yet for Python + FastAPI. It should be an instance of the base
+one: `app/`, `model/<domain>/`, a delivery layer such as `api/` in place of
+`ui/`, `platform/`, `tools/`, as packages the build keeps apart. This repo is
 one package, `src/renar_backend/`, mixing top-level modules (`models.py`,
 `schemas.py`, `update_check.py`, `self_update.py`, `db_triggers.py`) with
 domain folders (`catalog/`, `media/`, `social/`, `users/`, `tmdb/`,
 `tvdb/`, `routers/`). It has a generic name the rule forbids
 (`media/image_utils.py`), and tests are flat in `tests/` instead of
-mirroring `src/` (`~/.claude/memory/feedback_tests.md`, Framework).
-**Goal:** an approved Python + FastAPI skeleton saved in the global memory,
+mirroring `src/`.
+**Goal:** a Python + FastAPI skeleton that the owner approved,
 and this repo moved to it, recorded in `docs/design-decisions.md`.
 
 ### Notes
@@ -994,10 +980,8 @@ and this repo moved to it, recorded in `docs/design-decisions.md`.
 ## B31. Add the file header to the 48 files that lack it
 
 **Added:** 2026-11-21 · Area: Code quality
-**Why:** `~/.claude/memory/feedback_file_headers.md` and
-`feedback_clean_code.md` ("Every source file: the `metadata` header, then
-a module summary") want the `metadata` header on every `.py` file. 48 have
-none: `src/renar_backend/events.py` (its docstring has Authors and Created
+**Why:** every source file should start with the `metadata` header and then a
+module summary. 48 `.py` files have no header: `src/renar_backend/events.py` (its docstring has Authors and Created
 but no Revised), `src/renar_backend/routers/events.py`,
 `tests/integration/__init__.py`, `tests/test_events.py`,
 `tests/test_notifier_loops.py`, `tests/test_stale_prepared_plan.py`,
@@ -1016,10 +1000,9 @@ the header, and a test fails when a new one doesn't.
 ## B32. Rename the default branch from `master` to `main` on every forge
 
 **Added:** 2026-11-21 · Area: Repository
-**Why:** `~/.claude/memory/feedback_git_remotes.md` says repositories use
-`main`. This one uses `master` locally and on GitHub (`origin`) and
-GitLab, while `CONTRIBUTING.md` (lines 65 and 68) already tells
-contributors to branch from and open pull requests against `main`. The
+**Why:** the owner's repositories use `main`. This one uses `master` locally
+and on GitHub (`origin`) and GitLab, and `CONTRIBUTING.md` ("Submitting
+Changes") tells contributors to use it. The
 self-update's git mode hard-codes the branch: `update_check.py`
 (`BRANCH = "master"`, line 62, and its docstring), and so do `docs/user-guide.md`
 (lines 35, 38, 68, 245) and `docs/environment-variables.md`
@@ -1086,15 +1069,14 @@ the app, a "Test account" badge next to the username tells other users it isn't 
 - A role field (`role`: user / test / admin) instead of a boolean was considered. Decide at promotion: only worth it
   if more roles are coming, since admin is a separate login today.
 - Admin labels and the badge text go in all 5 locales.
-- Do it together with the 1.0 database wipe (project memory "Wipe the DB at 1.0"): the test accounts are created
+- Do it together with the 1.0 database wipe (`TODO.md` item 68): the test accounts are created
   fresh afterwards, not carried over.
 - Related: B22 (live tests against Brevo) should send only to these owned addresses.
 
 ## B38. Run lint and the suite in CI on GitHub and GitLab
 
 **Added:** 2026-11-29 · Area: tests, tooling
-**Why:** `~/.claude/memory/feedback_clean_code.md` ("Enforcement") and `feedback_tests.md` want linters and tests to
-fail CI on a violation. Today `scripts/ci.sh` runs `ruff`, the Rust checks and the default tests on the maintainer's PC
+**Why:** linters and tests should fail CI on a violation. Today `scripts/ci.sh` runs `ruff`, the Rust checks and the default tests on the maintainer's PC
 before every push to `master`, and the 100 % coverage gate before a release (`scripts/ci.sh full`). GitHub only checks
 the Rust server on Linux (`.github/workflows/rust-server.yml`: pull requests, by hand, branches named `ci/…`), and GitLab
 runs nothing, so somebody else's change to the Python code is checked by no forge.
@@ -1110,7 +1092,7 @@ Actions and GitLab CI, and a failure shows on the commit.
 ## B39. Split the test files still over 500 lines
 
 **Added:** 2026-11-30 · Area: tests, code structure
-**Why:** `~/.claude/memory/feedback_clean_code.md` caps a file at 500 lines, tests included. Seventeen test
+**Why:** the limit is 500 lines per file, tests included. Seventeen test
 files are still over it: `tests/test_tvtime_import_gaps.py` (2352), `tests/test_fuzz.py` (1657),
 `tests/test_admin.py` (1628), `tests/test_episodes.py` (1380), `tests/test_imports.py` (1237),
 `tests/test_auth.py` (1210), `tests/test_email_confirmation.py` (1094), `tests/test_media.py` (1031),
@@ -1168,7 +1150,7 @@ owner decisions open:
 - Transactions: three round trips before the first query, and a mark opens several transactions (`platform/database/src/connect.rs`). Set the limits on the database role and join the mark's transactions. With PgBouncer, `jit = off` also belongs on the role.
 - Library order, diary, statistics and past premieres read the whole library or history on every visit (`library/order.rs`, `library/diary.rs`, `api/statistics/src/stats.rs`, `api/library/src/upcoming/history.rs`), and so does `GET /badges/progress`.
 - `OFFSET` paging reads all the pages before. An optional "before this one" beside `limit` and `offset`, as `GET /upcoming/history` has, breaks no app.
-- Followers and following are counted each time a profile is shown; reactions are counted for each comment of a page (`social/comments.rs`). Stored counts need a migration.
+- Reactions are counted for each comment of a page (`social/comments.rs`). A stored count needs a migration.
 - The ranking still counts everybody ahead, though in an index of its own: 47 to 140 ms with a million accounts.
 - Pictures ask the database and then the disk, with no `ETag` and an hour of cache (`api/catalogue/src/images.rs`). Sending people to the address named after the content lets a CDN keep them for good.
 - No JSON answer has an `ETag`, so a library that didn't change is sent whole again.

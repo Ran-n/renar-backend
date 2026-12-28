@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 04:43:50.005992
++ Revised: 	2026/12/28 06:04:29.275955
 -->
 
 # Design decisions
@@ -2073,7 +2073,8 @@ itself) keeps the reloader's watch on `src/` alive.
 
 ### Hand deploys stop the server; migrations check ownership first
 
-A release the Update button can't install (a `.env` change that must land
+This is about a server that still runs the Python one: where the Rust server runs, as on prod, `deploy-prod` refuses. A
+release the Update button can't install (a `.env` change that must land
 in the same restart, or a broken button) goes out with `uv run deploy-prod
 v<version>` (`deploy_prod.py`, `deploy_release.py`, `deploy_remote.py`),
 never a copy-pasted recipe. It checks the tag and prod read-only, backs up
@@ -5634,12 +5635,12 @@ that was joined to another, and refuses when it is gone. The Python server does 
 title; the Rust one does it everywhere, so a season's episodes are kept even when the request that wanted them fails
 later.
 
-### The areas still to port exist as empty crates (decided 2026-12-25)
+### Each area got its crate before it was ported (decided 2026-12-25)
 
-Several people port at once, and what they would all edit is the workspace's `Cargo.toml`, the route list, the server's
-own `Cargo.toml` and the database crate's `lib.rs`. So each area has its crate and its SQL module already, named in all
-four, with no routes in it. What several areas need is in `renar-api-titles` and `renar-api-shared`, written before the
-split. A route the order of the areas would hide is caught by a test (`every_route_can_be_reached`), not by whoever
+Every area is ported now. Several people did it at once, and what they would all have edited is the workspace's
+`Cargo.toml`, the route list, the server's own `Cargo.toml` and the database crate's `lib.rs`. So each area had its crate
+and its SQL module from the start, named in all four, with no routes in it. What several areas need is in
+`renar-api-titles` and `renar-api-shared`, written before the split. A route the order of the areas would hide is caught by a test (`every_route_can_be_reached`), not by whoever
 merges.
 
 ### Each periodic task of the Rust server has a loop of its own (decided 2026-12-25)

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:29:27.313198
-+ Revised: 	2026/12/28 03:19:20.298391
++ Revised: 	2026/12/28 06:04:29.551719
 */
 
 //! What the program does for itself instead of serving: its database, and its next version. These
@@ -11,7 +11,7 @@ use std::path::Path;
 
 use renar_platform_database::{Database, History};
 use renar_platform_logging::start_on_console;
-use renar_platform_settings::{Env, Settings};
+use renar_platform_settings::{Env, Refused, Settings};
 use renar_server::version;
 use serde_json::json;
 use tracing::level_filters::LevelFilter;
@@ -24,7 +24,8 @@ const MIGRATE_USAGE: &str = "usage: renar-server migrate\n\n\
     no way back but the backup. `renar-server update` does all of that by itself.";
 const SCHEMA_USAGE: &str = "usage: renar-server schema\n\n\
     Says, as JSON, which revision of the database this program needs and from which ones it can\n\
-    bring one there. It asks no database.";
+    bring one there. It asks no database. With DATABASE_URL set, it first makes sure that it can\n\
+    use the settings, and says which one it can't.";
 
 /// How one ends: with something to say, or with why it did nothing.
 pub type Ended = Result<String, String>;
@@ -71,8 +72,24 @@ fn takes_nothing(given: &[String], usage: &str) -> Result<Option<String>, String
         .map_or(Ok(None), |word| Err(format!("{word}?\n{usage}")))
 }
 
-fn schema(given: &[String], _: &Path) -> Ended {
-    Ok(takes_nothing(given, SCHEMA_USAGE)?.unwrap_or_else(needed_database))
+fn schema(given: &[String], root: &Path) -> Ended {
+    if let Some(usage) = takes_nothing(given, SCHEMA_USAGE)? {
+        return Ok(usage);
+    }
+    accept_settings(root)?;
+    Ok(needed_database())
+}
+
+/// Refuses the settings that [`migrate`] would refuse. The updater asks for the schema while the
+/// server still runs, with the environment it calls `migrate` in once the server is stopped, so this
+/// stops no update that could succeed. Without an address there are no settings to look at: somebody
+/// only asks which version this is.
+fn accept_settings(root: &Path) -> Result<(), String> {
+    let refused = Settings::read(Env::of_process(), root).err();
+    let has_address = |refused: &Refused| refused.0.iter().all(|it| it.name != "DATABASE_URL");
+    refused
+        .filter(has_address)
+        .map_or(Ok(()), |refused| Err(refused.to_string()))
 }
 
 /// The updater of another version reads this: names are only ever added.

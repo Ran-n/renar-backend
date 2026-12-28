@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/28 03:01:10.346887
++ Revised: 	2026/12/28 06:04:29.320244
 -->
 
 # Development guide
@@ -178,6 +178,16 @@ from a plain PowerShell/cmd shell.
 
 ## Releases and their signature
 
+**Before the tag**, have GitHub check on Linux what this PC can't: the tests, the server as it is shipped, and real updates
+under systemd, the one from the released 0.34.0 included. Push the release's commit, start the workflow by hand and wait
+until every job is green. It runs on the newest commit of the branch, so see that it names the release's:
+
+```bash
+gh workflow run rust-server.yml --ref master
+gh run list --workflow rust-server.yml --limit 1 --json databaseId,headSha,status
+gh run watch <databaseId> --exit-status
+```
+
 A release attaches `renar_backend-<version>.tar.gz` (from `uv build
 --sdist`), its `.b3` (`b3sum`) and its `.minisig` on GitHub and
 GitLab. Sign from the release's checkout; the signing key is decrypted in
@@ -222,18 +232,19 @@ RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3
 RWSdWd9Evx6J7NrIz0fL6K5FDbtgwzDmNkU/JlH3j35T4Qi+w/Ems1ID
 ```
 
-Before anything changes, the preflight reads only the length and kind of
-`SECRET_KEY` in prod's `.env` (never the key) and stops a deploy whose key
+**`deploy-prod` is only for a server that still runs the Python one**, and refuses where the Rust server runs. Before
+anything changes, its preflight reads only the length and kind of
+`SECRET_KEY` in that server's `.env` (never the key) and stops a deploy whose key
 the server would refuse at start-up: a placeholder prefix, or fewer than 32
 characters (`secret_key.py`). A rollback whose database downgrade refuses
 (migration `e8a69e2d19d3` won't narrow `users.total_watch_minutes` while a
-total is above 2147483647) stops with prod down and prints the steps to finish
+total is above 2147483647) stops with that server down and prints the steps to finish
 by hand: restore the old code from the backup, `uv sync`, start the service,
 and check `GET /` reports the old version. The database stays on the newer
 schema, which the old code runs on, since the column is `bigint` and reads as
 an integer.
 
-Every migration first checks that the role running it owns every table,
+Every alembic migration first checks that the role running it owns every table,
 sequence, view, function and type in the schema; if not, it stops before
 changing anything and prints the `ALTER ... OWNER TO` statements to run as
 a superuser.
@@ -241,4 +252,5 @@ a superuser.
 ## Notes
 
 - Requires Postgres; set `DATABASE_URL` in `.env` (see `.env.example`).
-- Schema is owned by Alembic (`alembic/versions/`); the app no longer creates tables itself.
+- Alembic (`alembic/versions/`) owns the schema of the Python server only. The Rust server's is made and changed by its own
+  SQL files; see [Changing the schema](#changing-the-schema).

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 05:19:21.214403
++ Revised: 	2026/12/28 06:07:49.383968
 -->
 
 # The Rust server
@@ -175,7 +175,7 @@ Four more are for the program itself, and the Python server has none like them:
 
 ```bash
 renar-server migrate                        # bring the database up to date; back it up and stop the server first
-renar-server schema                         # which database this program needs; asks nobody
+renar-server schema                         # which database this program needs; refuses settings it can't use
 renar-server units                          # install the files that run and update it with systemd
 renar-server update                         # install the newest release, or put everything back
 ```
@@ -614,6 +614,10 @@ changing it:
 - Two versions meet in an update: the installed one leads it, and calls the new one with `schema` and `migrate`. After
   one that was cut off, either may be the one that finishes it. So the names in `schema`'s answer, in `journal.json`
   and in `status.json` are only ever added to, and `migrate` keeps its meaning.
+- `schema` reads the settings when `DATABASE_URL` is set, and fails when `migrate` would refuse one. The updater calls both with its own
+  environment, `schema` while the server still runs, so a setting that only the new version refuses stops nothing. It
+  checks no more than `migrate` does: what `systemctl edit renar-server` adds isn't in that environment, and a check of
+  `SECRET_KEY` there could refuse a good update.
 - The files for systemd are in `scripts/deploy/server/` and travel in the program (`units`).
 - `PostgreSQL`'s programs run as the account `renar-postgres`, which can't open the updater's files: it gets them open,
   as standard input and output (`postgres.rs`). A new use of one of them goes through `Postgres::program`, never through
@@ -628,6 +632,9 @@ changing it:
   then the public key in it is changed for the made-up one, because it installs only what the real key signed.
 - `renar-update-recover.service` tries every two minutes for as long as `journal.json` is there. It has no limit, because
   the server may be away until it is done.
+- An update replaces the program only. The units and `/usr/local/bin/renar` stay those of the version that installed them
+  until somebody runs `units --replace`, so a server updated from 0.34.0 still has its recovery unit, which gives up after 20
+  attempts. When a release changes one of them, the user guide's section about it ends with that command.
 
 ### Upkeep
 

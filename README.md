@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/28 03:01:07.121400
++ Revised: 	2026/12/28 06:04:28.057353
 -->
 
 <div align="center">
@@ -21,7 +21,7 @@ libraries and the ratings, and every Renar app talks to it. Use Renar's own serv
 [![GitLab-releases](assets/badges/gitlab-releases.svg)](https://gitlab.com/Ran-n/renar-backend/-/releases)
 
 [![Latest version](https://img.shields.io/github/v/release/Ran-n/renar-backend?label=version)](https://github.com/Ran-n/renar-backend/releases/latest)
-[![Runs on Linux and Windows](assets/badges/platforms.svg)](#install-on-a-server)
+[![Runs on Linux](assets/badges/platforms.svg)](#install-on-a-server)
 [![Status: pre-release](assets/badges/status.svg)](CHANGELOG.md)
 [![License: PBL v2.1](assets/badges/license.svg)](LICENSE)
 

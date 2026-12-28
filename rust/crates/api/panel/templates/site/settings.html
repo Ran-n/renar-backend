@@ -90,13 +90,13 @@
       </div>
       <div class="settings-section">
         <div class="settings-title"><span class="icon">&#x1F310;</span>Network &amp; exemptions</div>
-        {% call toggle("trust_proxy_headers", "Trust X-Forwarded-For", "Only turn this on when there's an actual reverse proxy/CDN in front of this server.") %}{% endcall %}
+        {% call toggle("trust_proxy_headers", "Trust X-Forwarded-For", "Only turn this on when Cloudflare calls this server directly. A proxy on this computer is believed without it.") %}{% endcall %}
         <p class="settings-warning">
-          &#x26A0; Without a real proxy, that header is entirely client-supplied:
-          turning this on lets anyone spoof their IP to dodge every limit above,
-          or get an innocent IP (the proxy's own) banned. Behind a proxy, turning
-          this off makes every visitor count as the proxy's one IP: everybody shares
-          the limits above, and one visitor's ban locks out all of them, you included.
+          &#x26A0; When Cloudflare calls this server directly, turning this off makes
+          every visitor count as one of Cloudflare's few IPs: everybody shares the
+          limits above, and one visitor's ban locks out many of them, maybe you too.
+          The header counts only from Cloudflare's own addresses and from this
+          computer, never from a proxy on another one.
         </p>
         {%- call tags("exempt_ips", "Exempt IPs", "Add an IP, press Enter") %}{% endcall %}
         <p class="settings-hint">

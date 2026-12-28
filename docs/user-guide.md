@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/28 03:01:12.183628
++ Revised: 	2026/12/28 06:04:29.451295
 -->
 
 # User guide
@@ -142,8 +142,10 @@ sudo -u postgres psql -c "SELECT name FROM pg_available_extensions WHERE name = 
    }
    ```
 
-   Then sign in at `https://renar.example.org/admin` and turn on **Trust X-Forwarded-For** in **Site Settings**.
-   Without it the server takes everyone for one visitor, and one person's mistakes lock out all.
+   Then sign in at `https://renar.example.org/admin`. The server takes each visitor's address from the
+   `X-Forwarded-For` of a proxy on its own computer, which Caddy sends by itself, so leave **Trust X-Forwarded-For** in
+   **Site Settings** off: that is for a server that Cloudflare calls directly. A proxy on another computer isn't believed:
+   behind one, everybody would count as one visitor, and one person's mistakes would lock out all.
 8. Let people sign up. The server asks Cloudflare Turnstile whether each of them is a person, and that needs two keys.
    **Without them nobody outside this computer can register** (the answer is a 503). Do one of these:
    - Make a free widget for your name at [Cloudflare Turnstile](https://dash.cloudflare.com/?to=/:account/turnstile), put
@@ -158,7 +160,8 @@ sudo -u postgres psql -c "SELECT name FROM pg_available_extensions WHERE name = 
 |---|---|
 | `/opt/renar/` | The program, and the one from before the last update (`renar-server.old`) |
 | `/etc/renar/renar.env` | The settings. `sudo systemctl restart renar-server` after a change |
-| `/var/lib/renar/` | The uploaded pictures, `admin.key` and the logs. Back it up with the database |
+| `/var/lib/renar/` | The uploaded pictures and the logs. Back it up with the database, but without `admin.key` |
+| `/var/lib/renar/admin.key` | What opens the admins' and users' authenticator secrets in the database. Keep its copy apart from the database's: whoever has both can make their codes |
 | `/var/lib/renar-update/backups/` | The database as it was before each update, for 14 days |
 
 **Another port or address:** put `SERVER_PORT=8100` or `SERVER_HOST=192.0.2.10` in `/etc/renar/renar.env` and restart the
@@ -231,6 +234,7 @@ them first, or use another role, such as `postgres`.
 | "This server has no updater installed" | Do step 5 above |
 | "the updater didn't start" | `journalctl -u renar-update -u renar-update.path` says why; after many attempts in a short time, `sudo systemctl reset-failed renar-update.service renar-update.path`, then `sudo systemctl start renar-update.path` |
 | "nothing was changed: space" | Make room; the dump, the old and the new program need it |
+| "renar-server.new failed (exit status: 1)" | The new version can't use a setting; `journalctl -u renar-update` names it. See [From 0.34 to 0.35](#from-034-to-035) |
 | "nothing was changed: database" | The database isn't as this version left it, or `renar` doesn't own all of it; the message says which |
 | "the server that runs isn't found" | It listens somewhere else than `SERVER_HOST` and `SERVER_PORT` say; see "Another port or address" above |
 | "is too old to restore a database safely" | Install newer client programs of PostgreSQL, see the start of this section |
@@ -241,8 +245,9 @@ them first, or use another role, such as `postgres`.
 | "must belong to the account that updates" | Another account may write in the folder it names: `sudo chown root:root` it, and `sudo chmod go-w` |
 | "going back failed" | The message says at which step; at `keep`, there was no room to keep what the new version saved, so nothing was put back yet. Mend that, then `sudo systemctl reset-failed renar-update-recover` and `sudo systemctl start renar-update-recover`. Without the first, systemd refuses the second once it was tried too often. The first may say that the unit isn't loaded, which does no harm |
 
-A release sometimes brings newer unit files. `sudo /opt/renar/renar-server units` names those that differ from
-yours, and with `--replace` writes over them.
+An update replaces the program only, not the files that run it: systemd's units and the command `renar`. When a release
+brings newer ones, `sudo /opt/renar/renar-server units` names those that differ from yours, and with `--replace` writes
+over them. What you added with `systemctl edit` stays; what you wrote in the files themselves is lost.
 
 **Without systemd**, or with other places: start the server with whatever you use, make `/var/lib/renar-update/asked`
 (another folder with `UPDATE_DIR`), and run `renar-server update --control <program>` as root, who has to
@@ -252,8 +257,12 @@ own the program and that folder. It also needs an account `renar-postgres`, whic
 #### From 0.34 to 0.35
 
 This update makes the first changes of the database that only the Rust server knows: the Python server can't be started
-on it afterwards, nor can 0.34.0 ([going back](#going-back-to-0340)). Two things can stop it. Then the server goes on with the version you had and the database as it was:
+on it afterwards, nor can 0.34.0 ([going back](#going-back-to-0340)). Three things can stop it. Then the server goes on with the version you had and the database as it was:
 
+- **A setting that the new version can't use.** The page says "renar-server.new failed (exit status: 1)", and
+  `journalctl -u renar-update` names the setting. `EXEMPT_IPS` may hold IP addresses only now, no ranges or names. It is
+  only the first value of **Exempt IPs** in **Site Settings**, so on a server that has run already you can delete its line
+  from `/etc/renar/renar.env`. Then update again.
 - **It names `pg_trgm`.** Install PostgreSQL's contrib package (above), then update again. If it still says that the account
   may not add the extension, do it as an administrator: `sudo -u postgres psql -d renar -c "CREATE EXTENSION pg_trgm"`.
 - **Two accounts count as the same now.** The page says only "Update failed at migrate; rolled back to 0.34.0". The reason
@@ -264,6 +273,14 @@ on it afterwards, nor can 0.34.0 ([going back](#going-back-to-0340)). Two things
     Give one of each pair another address: `sudo renar user-edit <username> --email <new>`.
 
   `sudo renar user-list` shows whose the numbers are. Tell the owner of the account you changed, and update again.
+
+**After the update**, bring the units and the command `renar` up to date too. Without this, an update that was cut off is
+given up after 20 attempts, and `sudo renar update --recover` doesn't work:
+
+```sh
+sudo /opt/renar/renar-server units --replace
+sudo systemctl daemon-reload
+```
 
 #### Going back to 0.34.0
 
@@ -402,7 +419,9 @@ under the running server: its reloader restarts mid-install and crashes.
 Prod dumps its database every night at 03:30 UTC: `renar-backup.timer`
 runs `/usr/local/bin/renar-backup` (source: `scripts/backup/`), which writes
 `/var/backups/renar/renar-<date>.dump` (`pg_dump -F c`) with a BLAKE3
-`.b3` beside it and keeps 14 days. The build PC holds the off-host copy: the
+`.b3` beside it and keeps 14 days. It needs `b3sum`: on Debian 12 or later `sudo apt install b3sum`,
+elsewhere a program from [its releases](https://github.com/BLAKE3-team/BLAKE3/releases), put at
+`/usr/local/bin/b3sum`. Old dumps are deleted also on a night that fails, but never the newest one. The build PC holds the off-host copy: the
 scheduled task **Renar prod backup pull** runs `uv run backup-pull --dest <folder>`
 (default `~/backups/renar-prod`) daily at 09:00, or at the next start if the
 PC was off. It copies each new dump (refused unless its BLAKE3 matches),
@@ -672,6 +691,7 @@ Python server has them in `.env` in its folder, and there every `sudo renar <com
 | You are locked out of the panel | `sudo renar admin-unban <ip>`, then `sudo systemctl restart renar-server` |
 | The server or an update stops and names `pg_trgm` | PostgreSQL's contrib package is missing; see [Install the Rust server](#install-the-rust-server-on-linux) |
 | An update fails at `migrate`, and `journalctl -u renar-update` says "rename all but one of these accounts with the server you had, their names differ only by spaces" or "give one of these accounts another address with the server you had, theirs look the same" | See [From 0.34 to 0.35](#from-034-to-035) |
+| An update changes nothing and says "renar-server.new failed (exit status: 1)" | The new version can't use a setting, such as a range in `EXEMPT_IPS`; `journalctl -u renar-update` names it. See [From 0.34 to 0.35](#from-034-to-035) |
 | After an update, the old version says that the database is at a revision "which this server doesn't know" | See [Going back to 0.34.0](#going-back-to-0340) |
 | Nobody can register, and the answer is a 503 or "Turnstile is enabled but has no secret key for this host" | Give the server its Turnstile keys or switch the check off: step 8 of [the installation](#install-the-rust-server-on-linux) |
 | **Update** is greyed out | The page says why; see [Updating the Rust server](#updating-the-rust-server), or [the Python one](#updating-the-server) |

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/28 04:43:50.086403
++ Revised: 	2026/12/28 06:04:29.365154
 -->
 
 # Environment variables
@@ -21,7 +21,7 @@ always be set.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a random value of at least 32 characters in every environment: the server refuses to start with the built-in default, the `.env.example` placeholder or anything shorter, since tokens signed with a known key can be forged (it listens on every interface, dev included). `deploy-prod` checks prod's key the same way before it deploys, reading only its length and kind, never the key. |
+| `SECRET_KEY` | dev placeholder | Signs login tokens (JWT). Must be a random value of at least 32 characters in every environment: the server refuses to start with the built-in default, the `.env.example` placeholder or anything shorter, since tokens signed with a known key can be forged (it listens on every interface, dev included). `deploy-prod`, which is only for a server that still runs the Python one, checks its key the same way before it deploys, reading only its length and kind, never the key. |
 | `DATABASE_URL` | *(required)* | SQLAlchemy Postgres connection string, e.g. `postgresql+psycopg://user:password@host:5432/renar`. The Rust server uses no TLS with a database on the same computer, and `prefer` with any other, unless `?sslmode=` here or `PGSSLMODE` names a mode: [TLS with the database](user-guide.md#tls-with-the-database). |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `10080` (7 days) | How long a login session stays valid before the client must log in again. |
 | `DB_STATEMENT_TIMEOUT_S` | `30` (at least 1) | Longest a request handler's database statement may run; Postgres cancels it after that and the request answers 503 "The server is busy, please try again" (logged at ERROR). Background jobs (imports, exports, the account purge and the other periodic tasks) have no limit. |
@@ -124,8 +124,8 @@ that point on the database owns them.  Quick reference:
 | `ABUSE_GUARD_ENABLED` | `true` | Master switch for all rate limiting/banning. Tests turn it off since test traffic all comes from one IP. **Stays in `.env`** (infrastructure flag, not runtime-tunable). |
 | `ENABLE_DOCS` | `false` | **Python server only**; the Rust server has no such pages and ignores it. Serves `/docs` and `/openapi.json` when `true`. Leave off in any internet-facing deployment — it hands a full API map to scanners. **Stays in `.env`**. |
 | `REGISTRATION_OPEN` | `true` | **Seed default only.** The live value is in `site_settings.registration_open`, editable from `{ADMIN_PATH}/settings`. |
-| `TRUST_PROXY_HEADERS` | `false` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings`. Set `true` **only** when running behind a reverse proxy/CDN (nginx, Caddy, Cloudflare) — it makes the app trust `X-Forwarded-For` for the real client IP and `X-Forwarded-Proto` for the scheme the browser used (the admin panel's origin check and its cookies' `Secure` flag). Leave `false` otherwise; that header is client-controlled and trusting it without a proxy lets anyone spoof their IP to dodge rate limits — the same caution applies whether it's set here or flipped in the panel. Even when `true`, the header counts only from a trusted peer (Cloudflare's ranges or loopback, `users/proxy_networks.py`). |
-| `EXEMPT_IPS` | `["127.0.0.1", "::1"]` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings` as a comma-separated list. IPs that skip rate limiting/banning entirely — for monitoring or local tooling only, never a shared/public IP. The Rust server keeps each address in its usual form and doesn't start when one is no IP address. |
+| `TRUST_PROXY_HEADERS` | `false` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings`. Set `true` **only** when Cloudflare calls the server directly: a proxy on the same computer (nginx, Caddy) is believed without it, and one on another computer never. It makes the app trust `X-Forwarded-For` for the real client IP and `X-Forwarded-Proto` for the scheme the browser used (the admin panel's origin check and its cookies' `Secure` flag). Leave `false` otherwise; that header is client-controlled and trusting it without a proxy lets anyone spoof their IP to dodge rate limits — the same caution applies whether it's set here or flipped in the panel. Even when `true`, the header counts only from a trusted peer (Cloudflare's ranges or loopback, `users/proxy_networks.py`). |
+| `EXEMPT_IPS` | `["127.0.0.1", "::1"]` | **Seed default only.** Live value in `site_settings`, editable from `{ADMIN_PATH}/settings` as a comma-separated list. IPs that skip rate limiting/banning entirely — for monitoring or local tooling only, never a shared/public IP. The Rust server keeps each address in its usual form and doesn't start when one is no IP address; an update says so before it stops the server. |
 | `RATE_LIMIT_PER_MINUTE` | `600` | **Seed default only.** Live value in `site_settings`. |
 | `FLOOD_BAN_PER_MINUTE` | `2000` | **Seed default only.** Live value in `site_settings`. |
 | `AUTH_RATE_LIMIT_PER_MINUTE` | `30` | **Seed default only.** Live value in `site_settings`. |

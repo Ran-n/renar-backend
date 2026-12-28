@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 14:05:43.286533
-+ Revised: 	2026/12/23 21:54:52.344286
++ Revised: 	2026/12/28 06:04:28.005028
 -->
 
 # Contributing
@@ -62,10 +62,10 @@ item gets its full write-up when it is promoted to `TODO.md`.
 ## Submitting Changes
 
 1. Fork the repository
-2. Branch from `main`
+2. Branch from `master`
 3. Make your change
 4. Commit following the [Commit Style](#commit-style) below
-5. Open a pull request against `main`
+5. Open a pull request against `master`
 6. Describe why the change is needed, not just what it does
 
 Keep one concern per pull request.

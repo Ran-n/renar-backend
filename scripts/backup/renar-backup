@@ -2,14 +2,15 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/21 18:57:56.370303
-#+ Revised: 	2026/12/23 17:53:39.502377
+#+ Revised: 	2026/12/28 06:04:29.643581
 # ------------------------------------------------------------------------------
 
 # Nightly dump of the renar database on the prod VPS, run as root by
 # renar-backup.service (timer: renar-backup.timer, 03:30 UTC).
 #
 # Writes /var/backups/renar/renar-<UTC date>.dump (pg_dump custom format) and
-# a .b3 (BLAKE3) next to it, then deletes dumps older than KEEP_DAYS. The off-host
+# a .b3 (BLAKE3) next to it. However it ends, it deletes dumps older than KEEP_DAYS, but
+# never the newest one. A dump gets its name only once it is whole and has its .b3. The off-host
 # copy (dumps + uploaded images) is pulled from the build PC by
 # `uv run backup-pull`; see docs/user-guide.md "Backups". A failure exits non-zero, so the
 # unit shows in `systemctl --failed`.
@@ -20,12 +21,35 @@ DIR=/var/backups/renar
 DB=renar
 KEEP_DAYS=14
 
-install -d -o postgres -g postgres -m 0700 "$DIR"
 name="renar-$(date -u +%F).dump"
+
+# delete_old: a name with a date is a whole dump, so the last of them is the newest good one.
+delete_old() {
+    local newest
+    newest="$(find "$DIR" -maxdepth 1 -name 'renar-????-??-??.dump' -printf '%f\n' | sort | tail -n 1)" || return
+    # -mtime +N matches files older than N+1 whole days: keeps KEEP_DAYS dumps.
+    find "$DIR" -maxdepth 1 -name 'renar-*.dump*' ! -name "$newest" ! -name "$newest.b3" \
+        -mtime +$((KEEP_DAYS - 1)) -delete
+}
+
+finish() {
+    local ended=$?
+    rm -f "$DIR/$name.part" "$DIR/$name.b3.part" || ended=1
+    delete_old || ended=1
+    exit "$ended"
+}
+
+install -d -o postgres -g postgres -m 0700 "$DIR"
+trap finish EXIT
+
+for program in runuser pg_dump b3sum; do
+    command -v "$program" >/dev/null || { echo "renar-backup: $program isn't installed, so nothing was dumped" >&2; exit 1; }
+done
+
 runuser -u postgres -- pg_dump -F c -f "$DIR/$name.part" "$DB"
+sum="$(b3sum --no-names "$DIR/$name.part")"
+echo "$sum  $name" >"$DIR/$name.b3.part"
+chown postgres:postgres "$DIR/$name.b3.part"
 mv -f "$DIR/$name.part" "$DIR/$name"
-(cd "$DIR" && b3sum "$name" > "$name.b3")
-chown postgres:postgres "$DIR/$name.b3"
-# -mtime +N matches files older than N+1 whole days: keeps KEEP_DAYS dumps.
-find "$DIR" -maxdepth 1 -name 'renar-*.dump*' -mtime +$((KEEP_DAYS - 1)) -delete
+mv -f "$DIR/$name.b3.part" "$DIR/$name.b3"
 echo "renar-backup: wrote $DIR/$name ($(stat -c %s "$DIR/$name") bytes)"
