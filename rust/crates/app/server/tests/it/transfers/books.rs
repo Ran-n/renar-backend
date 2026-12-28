@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.204272
-+ Revised: 	2026/12/25 19:45:13.659713
++ Revised: 	2026/12/28 08:29:11.450784
 */
 
 //! Books: what they are comes from Open Library, how far someone is from the file.
@@ -135,7 +135,7 @@ async fn an_id_that_leads_nowhere_leaves_the_name() {
 /// While Open Library is silent, a file doesn't tell everyone what a book is: only its name is
 /// kept, which is filled in later. An edition its reader chose is waited for, a guess is not.
 #[tokio::test]
-async fn a_silent_open_library_is_asked_once_for_editions_and_the_chosen_one_is_waited_for() {
+async fn while_open_library_is_silent_the_chosen_edition_is_waited_for() {
     let server = server("").await;
     let file = json!([
         book(PRIDE, &edition("OL1M", &json!(7))),
@@ -174,5 +174,29 @@ async fn an_edition_stored_here_needs_no_open_library() {
     let schema = server.stop().await;
     let kept = ["OL66554W|Pride and Prejudice|120|400|OL1M|isbn"];
     assert_eq!(schema.lines(ENTRIES).await, kept);
+    schema.remove().await;
+}
+
+/// One edition without an answer doesn't end the questions about the others.
+#[tokio::test]
+async fn the_edition_after_one_that_fails_is_still_asked_for() {
+    let books = FakeService::start(|asked: &Received| match asked.path.as_str() {
+        "/books/OL7M.json" => Canned::json(500, &json!({})),
+        _ => answer(asked),
+    });
+    let books = books.await.expect("a service");
+    let server = beside(&books).await;
+    let file = json!([
+        book(EMMA, &edition("OL7M", &json!("picked"))),
+        book(PRIDE, &edition("OL1M", &json!("isbn")))
+    ]);
+    import(&server, PLAIN, &library(&file)).await;
+    let schema = server.stop().await;
+    let editions = "SELECT concat_ws('|', openlibrary_work_id, openlibrary_edition_id,
+            wanted_edition_id)
+        FROM media_items JOIN titles ON titles.id = title_id
+        LEFT JOIN editions ON editions.id = edition_id ORDER BY openlibrary_work_id";
+    let kept = ["OL66554W|OL1M", "OL66562W|OL7M"];
+    assert_eq!(schema.lines(editions).await, kept);
     schema.remove().await;
 }

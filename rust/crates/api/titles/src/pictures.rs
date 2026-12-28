@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.893069
-+ Revised: 	2026/12/25 16:38:33.734012
++ Revised: 	2026/12/28 08:29:09.670690
 */
 
 //! The pictures of the catalogues: where one is kept here, and how it is fetched.
@@ -111,5 +111,23 @@ pub async fn download_artwork(
         NoPicture::Missing | NoPicture::Refused => missing,
         NoPicture::NotReached => UNAVAILABLE,
     })?;
-    Ok((bytes, format!("{IMAGE_BASE}/{size}{path}")))
+    Ok((bytes, noted_under(size, &path)))
+}
+
+fn noted_under(size: &str, path: &str) -> String {
+    format!("{IMAGE_BASE}/{size}{path}")
+}
+
+/// The same for an import, which can wait and has to know why there is none.
+///
+/// # Errors
+///
+/// When there is none to be had.
+pub async fn insist_on_artwork(
+    app: &App,
+    (id, size): (&str, &str),
+) -> Result<(Bytes, String), NoPicture> {
+    let path = artwork_path(id).ok_or(NoPicture::Missing)?;
+    let bytes = app.catalogues.tmdb.picture_insisting(size, &path).await?;
+    Ok((bytes, noted_under(size, &path)))
 }

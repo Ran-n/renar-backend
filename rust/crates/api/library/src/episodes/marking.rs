@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.399728
-+ Revised: 	2026/12/28 04:21:21.128693
++ Revised: 	2026/12/28 08:29:09.056051
 */
 
 //! Marking episodes as watched, or not.
 
 use axum::http::StatusCode;
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use renar_api_shared::{Answer, ApiError, Call, Fields, List, Whole};
 use renar_platform_database::library::{Origin, Scope};
 
@@ -34,34 +34,17 @@ fn read_mark(fields: &mut Fields) -> Mark {
     }
 }
 
-/// The clock of whoever marks something.
-#[derive(Clone, Copy)]
-struct Clock {
-    /// How far it is from UTC, if they say.
-    offset: Option<i32>,
-    /// The day it is there.
-    today: NaiveDate,
-}
-
-impl Clock {
-    fn of(call: &Call) -> Self {
-        Self {
-            offset: call.asked.utc_offset(),
-            today: call.asked.latest_day(Utc::now()),
-        }
-    }
-}
-
+/// `offset` is how far the caller's clock is from UTC, if they say.
 async fn mark(
     change: &mut Change,
     (episode, sent): (i32, &Mark),
-    clock: Clock,
+    offset: Option<i32>,
 ) -> Result<(), ApiError> {
     let (entry, season) = (change.entry.id, change.season);
     let title = change.entry.title.id;
     if let Some((number, day)) = change
         .work
-        .first_unaired(title, (season, &[episode]), clock.today)
+        .first_unaired(title, (season, &[episode]), change.today)
         .await?
     {
         return Err(unaired(season, number, day));
@@ -72,7 +55,7 @@ async fn mark(
         .await?
         .is_none()
     {
-        let moment = sent.date.moment(clock.offset, Origin::Marked)?;
+        let moment = sent.date.moment(offset, Origin::Marked)?;
         let moment = change.placed(moment).await?;
         change
             .work
@@ -101,8 +84,7 @@ pub async fn set(mut call: Call) -> Answer {
     Fields::finish_all([path, fields])?;
     let mut change = hold(&call, id, (season, body.watched)).await?;
     let rows = if body.watched == Watch::Marked {
-        let clock = Clock::of(&call);
-        mark(&mut change, (episode, &body), clock).await?;
+        mark(&mut change, (episode, &body), call.asked.utc_offset()).await?;
         Rows::Changed
     } else {
         let entry = change.entry.id;
@@ -141,12 +123,12 @@ fn read_bulk(fields: &mut Fields) -> Bulk {
     }
 }
 
-async fn mark_all(change: &mut Change, sent: &Bulk, clock: Clock) -> Result<(), ApiError> {
+async fn mark_all(change: &mut Change, sent: &Bulk, offset: Option<i32>) -> Result<(), ApiError> {
     let (entry, season) = (change.entry.id, change.season);
     let title = change.entry.title.id;
     let unaired_one = change
         .work
-        .first_unaired(title, (season, &sent.episodes), clock.today)
+        .first_unaired(title, (season, &sent.episodes), change.today)
         .await?;
     if let Some((episode, day)) = unaired_one {
         return Err(unaired(season, episode, day));
@@ -156,7 +138,7 @@ async fn mark_all(change: &mut Change, sent: &Bulk, clock: Clock) -> Result<(), 
     } else {
         Origin::Marked
     };
-    let moment = sent.date.moment(clock.offset, origin)?;
+    let moment = sent.date.moment(offset, origin)?;
     let moment = change.placed(moment).await?;
     let episodes: Vec<(i32, i32)> = sent.episodes.iter().map(|one| (season, *one)).collect();
     Ok(change
@@ -176,8 +158,7 @@ pub async fn bulk(mut call: Call) -> Answer {
     Fields::finish_all([path, fields])?;
     let mut change = hold(&call, id, (body.season, body.watched)).await?;
     let rows = if body.watched == Watch::Marked {
-        let clock = Clock::of(&call);
-        mark_all(&mut change, &body, clock).await?;
+        mark_all(&mut change, &body, call.asked.utc_offset()).await?;
         Rows::Changed
     } else {
         let entry = change.entry.id;

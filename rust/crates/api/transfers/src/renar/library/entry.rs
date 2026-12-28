@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.700882
-+ Revised: 	2026/12/27 23:59:19.170902
++ Revised: 	2026/12/28 08:29:10.643393
 */
 
 //! The entry of a row: the one that is there, or a new one.
@@ -60,6 +60,7 @@ impl Library<'_, '_> {
             self.import.summary.library_skipped += 1;
             return Ok(None);
         };
+        self.index.claim(entry.id);
         Ok(Some(Opened {
             work,
             entry,

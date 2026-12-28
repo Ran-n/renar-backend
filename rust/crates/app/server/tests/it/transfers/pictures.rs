@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.336269
-+ Revised: 	2026/12/25 19:45:13.771467
++ Revised: 	2026/12/28 08:29:11.547318
 */
 
 //! Pictures: those in the archive, and those chosen at the film catalogue.
 
 use std::io::Cursor;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use image::{DynamicImage, ImageFormat, RgbImage};
 use renar_fake_service::{Canned, FakeService};
@@ -150,5 +151,67 @@ async fn a_silent_catalogue_is_not_asked_for_every_picture() {
         done,
         json!({"library_entries": 200, "pictures_skipped": 200})
     );
+    server.stop().await.remove().await;
+}
+
+fn poster(name: &str) -> String {
+    format!("https://image.tmdb.org/t/p/w500/{name}.jpg")
+}
+
+/// A film for each of these posters.
+fn films_with(posters: &[String]) -> Vec<u8> {
+    let row = |poster: &String| {
+        json!({"source": "films", "title": format!("Film {poster}"), "status": "watching",
+            "poster": poster})
+    };
+    let rows: Vec<Value> = posters.iter().map(row).collect();
+    renar_with(&json!({ "library": rows }), &[])
+}
+
+/// One picture fails for good and another at first; the rest are fetched all the same.
+#[tokio::test]
+async fn a_picture_that_fails_doesnt_end_the_others() {
+    let tries = AtomicUsize::new(0);
+    let films = FakeService::start(move |asked| match asked.path.as_str() {
+        "/w500/bad.jpg" => Canned::json(500, &json!({})),
+        "/w500/late.jpg" if tries.fetch_add(1, Ordering::Relaxed) == 0 => {
+            Canned::json(503, &json!({}))
+        }
+        path if path.starts_with("/w500/") => Canned::new(200, "image/jpeg", jpeg(200)),
+        _ => Canned::json(404, &json!({})),
+    });
+    let films = films.await.expect("a service");
+    let outside = catalogues((films.address(), "http://127.0.0.1:9"));
+    let server = Running::beside(outside, SEEDED).await;
+    let mut names = vec!["bad".to_owned(), "late".to_owned()];
+    names.extend((0..10).map(|number| format!("alt{number}")));
+    let posters: Vec<String> = names.iter().map(|name| poster(name)).collect();
+    let done = import(&server, FULL, &films_with(&posters)).await;
+    assert_eq!(
+        (&done["pictures"], &done["pictures_skipped"]),
+        (&json!(11), &json!(1))
+    );
+    server.stop().await.remove().await;
+}
+
+/// It answers every question, but none of its pictures come: the import doesn't wait for each.
+#[tokio::test]
+async fn pictures_that_all_fail_are_given_up_soon() {
+    let films = FakeService::start(|asked| match asked.path.as_str() {
+        path if path.starts_with("/w500/") => Canned::json(500, &json!({})),
+        _ => Canned::json(404, &json!({})),
+    });
+    let films = films.await.expect("a service");
+    let outside = catalogues((films.address(), "http://127.0.0.1:9"));
+    let server = Running::beside(outside, SEEDED).await;
+    let posters: Vec<String> = (0..40).map(|number| poster(&number.to_string())).collect();
+    let done = import(&server, FULL, &films_with(&posters)).await;
+    assert_eq!(done["pictures_skipped"], json!(40));
+    let asked = films.received().into_iter();
+    let mut asked: Vec<String> = asked.map(|one| one.path).collect();
+    asked.retain(|path| path.starts_with("/w500/"));
+    asked.sort_unstable();
+    asked.dedup();
+    assert_eq!(asked.len(), 4, "those asked for at once: {asked:?}");
     server.stop().await.remove().await;
 }

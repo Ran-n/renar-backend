@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/28 07:24:32.719882
++ Revised: 	2026/12/28 08:29:08.323781
 -->
 
 # API reference
@@ -84,7 +84,8 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   warming missing translations in the background, 15 a request at most).
   Every answer with an entry, `GET /feed` too, counts a show's regular episodes (no specials): `total_episodes`, every
   one announced; `episodes_aired`, those out by today (UTC); `episodes_left`, those out and not watched, 0 for a
-  completed entry. The last two are null for films and books, and while the show's episodes aren't known.
+  completed entry. The last two are null for films and books, and while the show's episodes aren't known. An episode can be
+  marked up to 14 hours before they count it, where that day has begun already (`X-UTC-Offset`)
   `current_season_total_episodes` and `next_season_total_episodes` count the season's aired episodes, and never
   fewer than there are up to the episode watched last or next
 - `POST /media` — save a film, series or book (`media_type` `film`, `tv_show` or `book`): a catalog title by its
@@ -224,7 +225,8 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   `DELETE /{id}`, `DELETE /notifications` for all of them) — new-episode notifications for tracked shows,
   newest first, [paged](#paging)
 - `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
-  shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see. The badge of a year (`year`,
+  shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see, where
+  the streak goes on or not by the clock of its owner's newest watch, else by UTC. The badge of a year (`year`,
   its tier is the year, for a watch tapped in each of its 12 months) also has `most_watched`, the ids of up to 6 titles its picture is made of
 - `GET /badges/streak/days?from=&to=&utc_offset=` — the days behind the caller's daily streak, both ends included and at
   most 42 days (422 otherwise): `days` has those with something on them, in order, each with `watched` (the lines
@@ -250,7 +252,7 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   background; the status endpoint reports progress. The kind is read from the file: a TV Time GDPR export
   zip, or a Renar export (a 7z archive with a
   `manifest.json` of format version 3). Titles in it are named by `source`, `ref`, `title`
-  and `year`, never by a Renar title id; an export of another version is answered 422
+  and `year`, and a series also by `other_ref`, its number at TheTVDB if it has one, never by a Renar title id; an export of another version is answered 422
   "This export is from an older version of Renar and can't be imported". One import per account at a time,
   whatever its kind (409 while one runs). A Renar export brings back everything but its `activity.json`, its
   `badges.json` (a file can be edited, so badges are only exported), the followers and the account's own identity (name, e-mail, premium); reviews only for an account on the reviewer

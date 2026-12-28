@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.717155
-+ Revised: 	2026/12/27 23:59:23.215799
++ Revised: 	2026/12/28 08:29:12.791918
 */
 
 //! The finished series of which some seasons weren't known when their owner finished them, so their
 //! episodes are still to be marked.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::FromRow;
 
 use super::moment::{Moment, Origin, WatchPlace};
@@ -25,6 +25,12 @@ impl LateSeasons {
     #[must_use]
     pub fn finished_at(&self) -> DateTime<Utc> {
         self.watched_at
+    }
+
+    /// The last day of which an episode was out for them then.
+    #[must_use]
+    pub fn day(&self) -> NaiveDate {
+        self.moment(WatchPlace::default()).day()
     }
 
     /// The moment to mark them with.
@@ -101,7 +107,7 @@ impl Work {
         let list = sqlx::query_as(list)
             .bind(entry)
             .bind(title)
-            .bind(late.watched_at.date_naive());
+            .bind(late.day());
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 }

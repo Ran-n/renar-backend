@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.759075
-+ Revised: 	2026/12/28 00:58:57.227667
++ Revised: 	2026/12/28 08:29:14.742392
 */
 
 //! The titles that the periodic tasks go through, and telling who follows a series of a new
@@ -117,7 +117,8 @@ impl Work {
         Ok(sqlx::query_scalar(list).fetch_all(&mut *self.0).await?)
     }
 
-    /// Takes the number at the film catalogue from a title, which counts as unmatched then.
+    /// Takes the number at the film catalogue from a title, which counts as unmatched then, and with it
+    /// what was told of that number.
     ///
     /// # Errors
     ///
@@ -126,7 +127,7 @@ impl Work {
         let forget = "UPDATE titles SET tmdb_id = NULL, updated_at = $2 WHERE id = $1";
         let forget = sqlx::query(forget).bind(title).bind(Utc::now());
         forget.execute(&mut *self.0).await?;
-        Ok(())
+        self.forget_answers(title).await
     }
 
     /// Adds a notification of an episode for those who follow its series, unless they watched it or

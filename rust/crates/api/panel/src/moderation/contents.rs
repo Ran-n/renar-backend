@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.531656
-+ Revised: 	2026/12/27 23:59:17.210663
++ Revised: 	2026/12/28 08:29:09.320951
 */
 
 //! Decisions on comments, reviews and profiles that somebody reported, or that a moderator found.
@@ -66,6 +66,7 @@ impl Judge<'_> {
     pub async fn remove_comment(&self, id: i64) -> Result<i32, Stop> {
         let mut work = self.by.app.database.begin().await?;
         let gone = || not_there(NO_COMMENT);
+        work.hold_branches(&[id]).await?;
         let comment = work.hold_comment(id).await?.ok_or_else(gone)?;
         // A deleted account's placeholder has nothing to remove.
         let author_id = comment.user_id.ok_or_else(gone)?;
@@ -84,7 +85,6 @@ impl Judge<'_> {
             due.push(self.decide(&mut work, what, (action, reason)).await?.0);
         }
         work.delete_comment(comment.id.into()).await?;
-        work.prune_placeholders(comment.parent_id).await?;
         close(self.by.app, work, due).await?;
         let who = self.by.who;
         tracing::info!("admin={who} deleted comment id={id} author id={author_id}");

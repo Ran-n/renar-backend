@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.845709
-+ Revised: 	2026/12/28 04:21:25.481739
++ Revised: 	2026/12/28 08:29:14.167210
 */
 
 //! Giving a title that was made without a catalogue's number the one it turns out to have.
@@ -74,7 +74,8 @@ pub enum Adopts {
 
 impl Work {
     /// Gives a title its number at the film catalogue or at `TheTVDB`. Whether nobody else has it:
-    /// when another title does, nothing changes.
+    /// when another title does, nothing changes. What the film catalogue told of it until now was about
+    /// another number, so it goes.
     ///
     /// # Errors
     ///
@@ -90,6 +91,7 @@ impl Work {
         if is_free {
             point.commit().await?;
             if matches!(number, Identity::Tmdb(_)) {
+                self.forget_answers(title).await?;
                 self.borrow_episodes(title).await?;
             }
         } else {

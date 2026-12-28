@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.510572
-+ Revised: 	2026/12/28 04:21:21.684586
++ Revised: 	2026/12/28 08:51:55.411619
 */
 
 //! The caller's own clock. The app sends how far it is from UTC, so a watch counts on the day it
 //! was for whoever watched.
 
-use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 
 use crate::Asked;
 
@@ -32,8 +32,7 @@ impl Asked {
     /// its day wherever that begins first, and a watch is never refused for a clock that is behind.
     #[must_use]
     pub fn latest_day(&self, now: DateTime<Utc>) -> NaiveDate {
-        let ahead = self.utc_offset().unwrap_or_default().max(0);
-        (now + TimeDelta::minutes(ahead.into())).date_naive()
+        renar_model_library::latest_day(now, self.utc_offset())
     }
 }
 

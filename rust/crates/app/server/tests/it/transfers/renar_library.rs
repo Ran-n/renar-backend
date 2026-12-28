@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.399192
-+ Revised: 	2026/12/27 21:49:22.393765
++ Revised: 	2026/12/28 08:29:11.635978
 */
 
 //! What an import of Renar's own makes of the rows of a library.
@@ -289,5 +289,43 @@ async fn an_import_touches_nothing_of_anyone_elses() {
         schema.lines("SELECT user_id::text FROM comments").await,
         ["1"]
     );
+    schema.remove().await;
+}
+
+/// Three series of one name: one without any number, and two that only another row can be about.
+#[tokio::test]
+async fn a_row_without_a_number_never_goes_into_the_entry_of_another_row() {
+    let server = server("").await;
+    let of = |fields: Value| {
+        let mut row = json!({"source": "series", "ref": null, "title": "Dark"});
+        let fields = fields.as_object().expect("fields").clone();
+        row.as_object_mut().expect("a row").extend(fields);
+        row
+    };
+    let numbered = row(
+        &of(json!({"ref": "555"})),
+        &json!({"notes": "the film catalogue's"}),
+    );
+    let other = row(
+        &of(json!({"other_ref": "200"})),
+        &json!({"notes": "TheTVDB's"}),
+    );
+    let bare = row(&of(json!({})), &json!({"notes": "nobody's"}));
+    let notes = "SELECT concat_ws('|', tmdb_id, tvdb_id, notes)
+        FROM media_items JOIN titles ON titles.id = title_id ORDER BY notes";
+    library(&server, &json!([numbered])).await;
+    // The first row has the name of the entry that the last one is about.
+    let file = json!([bare, other, numbered]);
+    let done = library(&server, &file).await;
+    assert_eq!(done, json!({"library_entries": 2, "library_skipped": 1}));
+    let again = library(&server, &file).await;
+    assert_eq!(again, json!({"library_skipped": 3}), "each finds its own");
+    let kept = ["200|TheTVDB's", "nobody's", "555|the film catalogue's"];
+    let schema = server.stop().await;
+    let mut lines = schema.lines(notes).await;
+    lines.sort_unstable();
+    let mut kept = kept.map(str::to_owned);
+    kept.sort_unstable();
+    assert_eq!(lines, kept);
     schema.remove().await;
 }

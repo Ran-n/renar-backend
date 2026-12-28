@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:16.400907
-+ Revised: 	2026/12/25 18:17:16.400907
++ Revised: 	2026/12/28 08:29:13.689156
 */
 
 //! What was reported, and what a decision on it changes.
@@ -117,7 +117,7 @@ impl Work {
         Ok(hold.fetch_optional(&mut *self.0).await?)
     }
 
-    /// Every reply beneath a comment that is held, each held too, the nearest first.
+    /// Every reply beneath a comment that is held with them ([`Work::hold_branches`]), the nearest first.
     ///
     /// # Errors
     ///

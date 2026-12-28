@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.732959
-+ Revised: 	2026/12/28 06:30:08.411521
++ Revised: 	2026/12/28 08:29:14.450677
 */
 
 //! The export each account asked for last. Its file is on the disk.
@@ -52,27 +52,16 @@ impl Work {
         Ok(hold.fetch_optional(&mut *self.0).await?)
     }
 
-    /// Writes down that an account asks for its first export. False when another request did at
-    /// the same moment.
+    /// Writes down that an account asks for an export, its first or another. The clean-up may be deleting
+    /// the row of the last one at this moment: then this waits for it, and makes a new row.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn add_export_job(&mut self, user: i32) -> Result<bool> {
-        let add = "INSERT INTO export_jobs (user_id, queued_at, finished) VALUES ($1, $2, false)
-            ON CONFLICT (user_id) DO NOTHING";
-        let add = sqlx::query(add).bind(user).bind(Utc::now());
-        Ok(add.execute(&mut *self.0).await?.rows_affected() > 0)
-    }
-
-    /// Writes down that an account asks for another export.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn queue_export_again(&mut self, user: i32) -> Result<()> {
-        let queue = "UPDATE export_jobs SET queued_at = $2, finished = false, error = NULL,
-            completed_at = NULL WHERE user_id = $1";
+    pub async fn queue_export(&mut self, user: i32) -> Result<()> {
+        let queue = "INSERT INTO export_jobs (user_id, queued_at, finished) VALUES ($1, $2, false)
+            ON CONFLICT (user_id) DO UPDATE SET queued_at = excluded.queued_at, finished = false,
+                error = NULL, completed_at = NULL";
         let queue = sqlx::query(queue).bind(user).bind(Utc::now());
         queue.execute(&mut *self.0).await?;
         Ok(())

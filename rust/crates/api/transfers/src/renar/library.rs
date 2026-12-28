@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.665289
-+ Revised: 	2026/12/28 04:21:22.916428
++ Revised: 	2026/12/28 08:29:10.530952
 */
 
 //! The library. Each row of the file finds the entry it is about, or becomes a new one with the
@@ -22,12 +22,11 @@ use renar_platform_database::library::Kept;
 use renar_platform_database::{Entry, Work};
 use serde_json::Value;
 
-use super::Import;
-use super::editions::Editions;
 use super::index::Index;
 use super::pictures::Slots;
 use super::refs::TitleRef;
 use super::watches::{self, Added};
+use super::{Import, editions};
 use crate::importing::begin_anyway;
 use crate::progress;
 use crate::refusal::Refusal;
@@ -44,7 +43,6 @@ struct Library<'a, 'b> {
     import: &'a mut Import<'b>,
     index: Index,
     dropped: Tally,
-    editions: Editions,
     /// The entries whose status may have to be put right.
     touched: BTreeSet<i32>,
 }
@@ -142,11 +140,8 @@ impl Library<'_, '_> {
         let target = (entry.id, &item.row);
         let added = watches::restore(self.import, &mut work, (target, &mut self.dropped)).await?;
         work.commit().await?;
-        let editions = (&entry, &item.row);
-        let editions = self
-            .editions
-            .restore(self.import, editions, &mut self.dropped);
-        let has_edition = editions.await?;
+        let edition = (&entry, &item.row);
+        let has_edition = editions::restore(self.import, edition, &mut self.dropped).await?;
         let change = Change {
             is_new,
             is_filled: is_filled || has_edition,
@@ -226,6 +221,22 @@ async fn settle_entry(work: &mut Work, entry: &Entry) -> Result<(), Refusal> {
     progress::settle(work, entry, kept).await
 }
 
+/// Tells the index which titles the file names, and begins it again. A long one is read a part at a time,
+/// so that others get their turn.
+async fn look_through(rows: &mut Rows, index: &mut Index) -> Result<(), Refusal> {
+    let mut read = 0;
+    while let Some(row) = rows.read()? {
+        if let Some(named) = TitleRef::of(&row) {
+            index.expect(&named, &title_name(row.get("title")));
+        }
+        read += 1;
+        if read % 100 == 0 {
+            tokio::task::yield_now().await;
+        }
+    }
+    rows.rewind()
+}
+
 /// Restores the library, and notes the pictures its rows name.
 pub async fn restore(
     import: &mut Import<'_>,
@@ -233,11 +244,12 @@ pub async fn restore(
 ) -> Result<(), Refusal> {
     import.reporter.stage("Importing library", rows.count());
     let entries = import.begin().await?.library_index(import.user).await?;
+    let mut index = Index::of(&entries);
+    look_through(rows, &mut index).await?;
     let mut library = Library {
         import,
-        index: Index::of(&entries),
+        index,
         dropped: Tally::default(),
-        editions: Editions::default(),
         touched: BTreeSet::new(),
     };
     let read = library.import_all((rows, slots)).await;

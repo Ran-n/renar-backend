@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.500078
-+ Revised: 	2026/12/28 04:41:27.718260
++ Revised: 	2026/12/28 08:29:13.570091
 */
 
 //! Deleting an account with everything of its.
@@ -146,6 +146,7 @@ impl Work {
         let own = "SELECT id::bigint FROM comments WHERE user_id = $1";
         let own = sqlx::query_scalar(own).bind(user_id);
         let own: Vec<i64> = own.fetch_all(&mut *self.0).await?;
+        self.hold_branches(&own).await?;
         let nodes = self.hold_threads(&own).await?;
         Ok(Tree(
             nodes.into_iter().map(|node| (node.id, node)).collect(),

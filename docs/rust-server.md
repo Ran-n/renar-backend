@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 07:24:32.782943
++ Revised: 	2026/12/28 08:55:21.806933
 -->
 
 # The Rust server
@@ -404,13 +404,19 @@ On purpose, and only where no client can depend on it:
 - An import has a most of titles, comments and time, asks a catalogue that doesn't answer three times in a row nothing
   more, takes a watch from the future for one without a date, and tells the account's other sessions when it ends
   ([why](design-decisions.md#an-import-has-a-most-of-everything-also-of-time-decided-2026-12-28)).
+- An export gives a series' number at TheTVDB too (`other_ref`), and an import finds it by that. A name never leads to an entry
+  that another row of the file is about
+  ([why](design-decisions.md#export-format-3-titles-by-neutral-source-and-ref-older-exports-refused-decided-2026-12-10)).
 - An episode that its catalogue no longer lists goes from the title, and a series that gets its TMDB number gets TMDB's
   list instead of TheTVDB's
   ([why](design-decisions.md#episodes-a-catalogue-takes-back-and-episodes-another-one-lent-decided-2026-12-28)). In the
   Python server both stay.
 - The episode after the last one watched is never a special, and is found also when the last one watched isn't listed.
-- An episode can be marked from its day on by the caller's clock (`X-UTC-Offset`), or by UTC if that day begins sooner. The
-  Python server goes by UTC only.
+- An episode can be marked from its day on by the caller's clock (`X-UTC-Offset`), or by UTC if that day begins sooner, and
+  the season and the series are complete by that same day. The Python server goes by UTC only.
+- A finished series whose owner takes the mark off an episode is unfinished also when they have marks on episodes it no
+  longer lists. In the Python server those stand in for it.
+- Somebody else's streak goes on or not by the clock of their newest watch. The Python server judges it by the reader's.
 - `lang` works in six more routes ([API](api.md)): `/upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and
   `/users/{id}/media`. The Python server doesn't look at it there.
 - The log names whoever acts in the panel by the number of their account.
@@ -472,7 +478,7 @@ A piece two areas need goes in a shared crate. These are there:
 | The title a request names, by number or by name | `renar_api_titles::NamedTitle` (`title_query.py`); `hold_title` before something points at it |
 | An entry in an answer | `Work::entry` or its own query, `Work::sheets`, then `EntryOut::of`; `for_others` when the reader isn't its owner |
 | An edition in an answer | `EditionOut` |
-| Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_series` (its details first when nobody knows how many seasons it has), `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links`; for a request, `details_in_time` and `sync_for_an_answer` with one `patience_ends` |
+| Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_series` (its details first when nobody knows how many seasons it has; `try_lent_again` before it asks for a lent list however lately that failed), `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links`; for a request, `details_in_time` and `sync_for_an_answer` with one `patience_ends` |
 | The names of titles in the reader's language | `renar_api_titles`: `language` reads `lang` from a query, `translated` gives the names and has 15 of the missing ones fetched after the answer |
 | Making or joining titles | `Work::find_or_create_title`, `fill_title`, `merge_titles`; for a row of a file `title_for`, which never joins two |
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
@@ -488,7 +494,7 @@ A piece two areas need goes in a shared crate. These are there:
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
 | A body over 1 MB | With pictures, read into memory: `Route::with_pictures()`, 20 MB, which checks the session and takes a place. A file, written to the disk as it comes: `Route::long_bodies(most, may)`, where `may` says who, before the body is read (`App::has_token`, `App::may_upload_to_panel`), and the route asks the database before it reads; `FILES` is 210 MB |
-| A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork`. From the first to the second in `App::to_the_end`, with the row it hangs on held and everything that can be refused checked before |
+| A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork`, or `insist_on_artwork` for work that can wait. From the first to the second in `App::to_the_end`, with the row it hangs on held and everything that can be refused checked before |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.
 
@@ -508,8 +514,10 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
   be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
 - **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
-- **Whoever deletes a thread** holds it whole, by number, and looks again until nobody has answered meanwhile
-  (`Work::hold_threads`).
+- **Whoever deletes a comment** first holds its whole branch, by number: every reply beneath it, the placeholders above it,
+  which may go with their last reply, and the first comment over those that somebody wrote (`Work::hold_branches`). It lets
+  go and looks again until nobody has answered meanwhile. Holding the replies first and the placeholders afterwards went up and
+  down a thread, and two deletions in one could block each other.
 - **What can't follow the order gives way**: `merge_titles` holds two titles and then their last 250 entries, deleting an
   account, whoever asks for it, holds the account first, and an import that moves what somebody has to another title
   (`Work::move_own`) learns which entries those are when it holds the titles. They use `Database::begin_giving_way`, which stops with

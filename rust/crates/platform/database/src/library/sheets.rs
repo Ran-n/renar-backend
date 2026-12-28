@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.041492
-+ Revised: 	2026/12/27 18:12:53.858378
++ Revised: 	2026/12/28 08:29:13.220825
 */
 
 //! What an answer about entries needs beside them, asked for all of them at once.
@@ -118,17 +118,15 @@ impl Work {
         Ok(entries.into_iter().map(sheet).collect())
     }
 
-    /// The episodes of a series that were shown, the specials too: season and number.
+    /// The episodes of a series that were shown by a day, the specials too: season and number.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn shown_list(&mut self, title: i32) -> Result<Vec<(i32, i32)>> {
+    pub async fn shown_list(&mut self, title: i32, today: NaiveDate) -> Result<Vec<(i32, i32)>> {
         let list = "SELECT season, episode_number FROM episodes
             WHERE title_id = $1 AND air_date <= $2 ORDER BY season, episode_number";
-        let list = sqlx::query_as(list)
-            .bind(title)
-            .bind(chrono::Utc::now().date_naive());
+        let list = sqlx::query_as(list).bind(title).bind(today);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 }

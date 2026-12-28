@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:45.821517
-+ Revised: 	2026/12/27 18:04:51.826972
++ Revised: 	2026/12/28 08:29:11.365563
 */
 
 //! Badges: what the recorded contract can't show, since it has no watches that earn one. The
@@ -230,6 +230,30 @@ async fn a_shelf_is_hidden_from_the_blocked_and_of_a_suspended_account() {
     ] {
         let answer = server.ask(path, &token(user), "").await;
         assert_eq!(answer.status, status, "{path} as {user}");
+    }
+    server.stop().await.remove().await;
+}
+
+/// It is still yesterday where their newest watch was, and tomorrow where a reader is.
+#[tokio::test]
+async fn a_streak_goes_on_by_the_clock_of_who_keeps_it() {
+    let watch = "INSERT INTO titles (id, media_type, title, created_at, updated_at)
+            VALUES (20, 'film', 'The Amber Tide', now(), now());
+        INSERT INTO media_items (id, user_id, title_id, status, is_favorite, episodes_watched,
+                created_at, updated_at, last_watched_at)
+            VALUES (20, 1, 20, 'completed', false, 0, now(), now(), now() - interval '1 day');
+        INSERT INTO watch_events (media_item_id, watched_at, utc_offset_minutes, date_origin,
+            is_initial) VALUES (20, now() - interval '1 day', -720, 'marked', true);
+        DELETE FROM badge_dues;
+        INSERT INTO user_streaks (user_id, last_day, run_days, longest)
+            VALUES (1, (now() AT TIME ZONE 'UTC' - interval '36 hours')::date, 5, 8);";
+    let server = server(watch).await;
+    for offset in ["840", "0", "-720"] {
+        let from = (token(2), offset);
+        let from = (from.0.as_str(), from.1);
+        let told = server.ask_there("GET /users/1/badges", from, "").await;
+        let streak = &read(&told)["streak"];
+        assert_eq!(*streak, json!({"current": 5, "longest": 8}), "{offset}");
     }
     server.stop().await.remove().await;
 }

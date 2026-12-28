@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:02.001666
-+ Revised: 	2026/12/28 04:21:24.474360
++ Revised: 	2026/12/28 08:29:12.127615
 */
 
 //! Where someone is with a title.
@@ -85,8 +85,10 @@ pub fn has_ended(show_status: Option<&str>) -> bool {
 /// Why a status is looked at again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Cause {
-    /// Its owner marked or unmarked an episode.
-    Watching,
+    /// Its owner marked an episode.
+    Marking,
+    /// Its owner took the mark off one.
+    Unmarking,
     /// The catalogue says something else of the series now. A series its owner called finished
     /// without counting episodes stays so.
     Catalogue,
@@ -112,11 +114,12 @@ pub struct Standing {
 
 impl Standing {
     /// Whether every episode there is to see was seen. What was finished isn't opened again because
-    /// its catalogue numbers it in another way now.
+    /// its catalogue numbers it in another way now, but it is when its owner takes a mark off: an
+    /// episode that isn't listed can't stand for that one.
     #[must_use]
-    pub fn has_seen_all(&self) -> bool {
-        let unlisted = match self.status {
-            Status::Completed => 0,
+    pub fn has_seen_all(&self, cause: Cause) -> bool {
+        let unlisted = match (self.status, cause) {
+            (Status::Completed, Cause::Marking | Cause::Catalogue) => 0,
             _ => self.unlisted,
         };
         let total = self.total.filter(|total| *total != 0);
@@ -127,7 +130,7 @@ impl Standing {
     #[must_use]
     pub fn settled(&self, cause: Cause) -> Status {
         let total = self.total.filter(|total| *total != 0);
-        if self.has_seen_all() {
+        if self.has_seen_all(cause) {
             return self.caught_up();
         }
         let is_refresh = cause == Cause::Catalogue;

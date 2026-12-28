@@ -1,12 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.197255
-+ Revised: 	2026/12/27 23:59:16.424336
++ Revised: 	2026/12/28 08:29:09.148697
 */
 
 //! Finishing a series marks every episode that was shown, so all of them have to be known. The
 //! catalogue is asked for the seasons that aren't, one by one, and may take minutes: whoever finished
 //! the series waits for a few seconds only, and the rest is fetched and marked afterwards.
+//!
+//! A series that `TheTVDB` lent its episodes to is marked whole or not at all: its own catalogue numbers
+//! them in another way, and marks in both would stay. Until all of its own are there the entry is only
+//! finished, which says already that nothing is left to see.
 //!
 //! What is left is in the database (`late_seasons`), so a server that is started again goes on with
 //! it. An owner who meanwhile says something else of the series ends it, and so does one who takes the
@@ -17,8 +21,9 @@ use std::time::Duration;
 
 use chrono::{TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
-use renar_api_titles::{Synced, sync_series};
-use renar_platform_database::library::Moment;
+use renar_api_titles::{Synced, sync_series, try_lent_again};
+use renar_model_library::Cause;
+use renar_platform_database::library::{Moment, Origin};
 use renar_platform_database::{Entry, Work};
 use tokio::sync::Notify;
 use tokio::task::JoinSet;
@@ -38,21 +43,39 @@ const AT_ONCE: i64 = 4;
 #[derive(Default)]
 struct Bell(Notify);
 
-/// Notes that the seasons an answer didn't wait for are to be marked too. It goes before the known
-/// ones are marked, so that none falls between the two; [`ring`] comes once it is committed.
+/// Marks every episode of a finished series that was shown, and notes that the seasons an answer didn't
+/// wait for are to be marked too. The note goes first, so that none falls between the two; [`ring`]
+/// comes once it is committed.
 ///
 /// # Errors
 ///
 /// When the database fails.
-pub async fn leave_the_rest(
+pub async fn mark_finished(
     work: &mut Work,
     (entry, moment): (&Entry, &Moment),
     synced: Synced,
 ) -> Result<(), ApiError> {
     if synced == Synced::Partly {
         work.await_seasons(entry.id, moment).await?;
+        if work.borrows_episodes(entry.title.id).await? {
+            return Ok(());
+        }
     }
-    Ok(())
+    let today = moment.day();
+    let shown = work.shown_list(entry.title.id, today).await?;
+    if shown.is_empty() {
+        return Ok(());
+    }
+    let moment = Moment {
+        origin: Origin::Bulk,
+        place: work.last_place(entry.id).await?,
+        ..moment.clone()
+    };
+    work.mark_episodes(entry.id, (&shown, &moment)).await?;
+    // As it is now: it was finished since it was read.
+    let entry = work.entry(entry.id.into()).await?.ok_or(NOT_FOUND)?;
+    let follow = work.follow_watches(&entry, (Cause::Marking, today));
+    Ok(follow.await?)
 }
 
 /// Has what was left looked at now.
@@ -69,14 +92,25 @@ async fn mark_late(app: &App, id: i32, synced: Synced) -> Result<bool, ApiError>
     let (Some(entry), Some(late)) = (entry, work.late_seasons(id).await?) else {
         return Ok(false);
     };
-    let episodes = work.late_episodes((id, entry.title.id), &late).await?;
+    let title = entry.title.id;
+    let is_over = synced == Synced::Whole || Utc::now() - late.finished_at() > LONGEST;
+    if !is_over && work.borrows_episodes(title).await? {
+        return Ok(false);
+    }
+    if is_over {
+        work.await_no_seasons(id).await?;
+    }
+    let episodes = work.late_episodes((id, title), &late).await?;
     if !episodes.is_empty() {
         let moment = late.moment(work.last_place(id).await?);
         work.mark_episodes(id, (&episodes, &moment)).await?;
-        work.follow_watches(&entry).await?;
-    }
-    if synced == Synced::Whole || Utc::now() - late.finished_at() > LONGEST {
-        work.await_no_seasons(id).await?;
+        // One may have come out since.
+        let today = late.day().max(Utc::now().date_naive());
+        let follow = work.follow_watches(&entry, (Cause::Marking, today));
+        follow.await?;
+    } else if is_over {
+        // It was passed over as long as it waited.
+        work.settle_entries(title).await?;
     }
     work.commit().await?;
     if !episodes.is_empty() {
@@ -90,6 +124,7 @@ async fn mark_late(app: &App, id: i32, synced: Synced) -> Result<bool, ApiError>
 async fn catch_up(app: &App, id: i32) -> Result<(), ApiError> {
     let entry = app.database.begin().await?.entry(id.into()).await?;
     let entry = entry.ok_or(NOT_FOUND)?;
+    try_lent_again(app, entry.title.id).await?;
     let synced = sync_series(app, &entry.title, None).await?;
     if mark_late(app, id, synced).await? {
         tracing::info!("the late seasons of entry {id} are marked: {synced:?}");

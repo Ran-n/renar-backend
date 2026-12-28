@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.734591
-+ Revised: 	2026/12/25 17:09:57.734591
++ Revised: 	2026/12/28 08:29:09.236025
 */
 
 //! Grading a whole season. It can be graded once every episode of it that aired is watched; the
 //! grade is its own, worked out from no other.
 
 use axum::http::StatusCode;
+use chrono::Utc;
 use renar_api_shared::{Answer, ApiError, Call, Fields, Whole, empty, json};
 use renar_api_titles::ensure_seasons;
 use renar_model_titles::Kind;
@@ -54,8 +55,9 @@ pub async fn set_rating(mut call: Call) -> Answer {
     ensure_seasons(&call.app, &entry.title, &[season]).await?;
     let mut work = call.app.database.begin().await?;
     let entry = held(&mut work, &account, entry.id).await?;
+    let today = call.asked.latest_day(Utc::now());
     if work
-        .completed_seasons(&entry, Some(season))
+        .completed_seasons(&entry, (Some(season), today))
         .await?
         .is_empty()
     {

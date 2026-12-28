@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:34.703405
-+ Revised: 	2026/12/28 04:21:24.852368
++ Revised: 	2026/12/28 08:29:12.558132
 */
 
 -- What the periodic tasks have done already or still have to do, so that they don't look for it in everything there is.
@@ -27,13 +27,18 @@ GROUP BY media_item_id, season, episode;
 
 -- The titles whose episodes aren't those of the catalogue whose number they have: they were TheTVDB's alone when their
 -- episodes were stored. Those stand in until every season of the film catalogue is there, and then they go.
+-- `tried_at` is when that catalogue was last asked for all of them and didn't give all.
 CREATE TABLE borrowed_episodes (
     title_id integer NOT NULL,
+    tried_at timestamp with time zone,
     CONSTRAINT borrowed_episodes_pkey PRIMARY KEY (title_id),
     CONSTRAINT borrowed_episodes_title_id_fkey FOREIGN KEY (title_id) REFERENCES titles(id) ON DELETE CASCADE
 );
 
--- What the film catalogue told of a season was always kept beside its episodes.
+-- What the film catalogue told of a season was always kept beside its episodes, so a season without that is TheTVDB's.
+-- It doesn't hold the other way round: 0.34.0 kept it also when somebody only opened a season's page. A series of which
+-- every season was opened so isn't found here. It keeps TheTVDB's list, as it did until now, and a season gets the other
+-- catalogue's when it is asked for again. Nobody loses anything they watched.
 INSERT INTO borrowed_episodes (title_id)
 SELECT DISTINCT episodes.title_id FROM episodes JOIN titles ON titles.id = title_id
 WHERE tmdb_id IS NOT NULL AND NOT EXISTS (SELECT FROM tmdb_cache AS told WHERE told.title_id = episodes.title_id

@@ -24,6 +24,7 @@ multer.workspace = true
 percent-encoding.workspace = true
 renar-model-auth.workspace = true
 renar-model-guard.workspace = true
+renar-model-library.workspace = true
 renar-outside-access.workspace = true
 renar-outside-mail.workspace = true
 renar-outside-open-library.workspace = true

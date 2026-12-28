@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.731182
-+ Revised: 	2026/12/28 04:21:25.419993
++ Revised: 	2026/12/28 08:29:14.073461
 */
 
 //! The film catalogue's answers about titles, kept whole.
@@ -85,6 +85,14 @@ impl Work {
         Ok(())
     }
 
+    /// Deletes every answer that was kept of a title: they are about the number it had, and its next one
+    /// is another film or series there.
+    pub(crate) async fn forget_answers(&mut self, title: i32) -> Result<()> {
+        let forget = sqlx::query("DELETE FROM tmdb_cache WHERE title_id = $1").bind(title);
+        forget.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
     /// The names titles have in a language, of those whose details were ever asked for in it.
     ///
     /// # Errors
@@ -95,9 +103,7 @@ impl Work {
         titles: &[i32],
         language: &str,
     ) -> Result<Vec<(i32, String)>> {
-        let list = "SELECT title_id, name FROM tmdb_cache, LATERAL (SELECT
-                coalesce(nullif(payload ->> 'title', ''), nullif(payload ->> 'name', '')) AS name)
-                AS named
+        let list = "SELECT title_id, name FROM tmdb_cache
             WHERE title_id = ANY($1) AND kind = 'details' AND language = $2 AND name IS NOT NULL";
         let list = sqlx::query_as(list).bind(titles).bind(language);
         Ok(list.fetch_all(&mut *self.0).await?)

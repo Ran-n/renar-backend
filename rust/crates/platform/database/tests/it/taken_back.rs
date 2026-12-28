@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 04:21:26.391267
-+ Revised: 	2026/12/28 04:21:26.391267
++ Revised: 	2026/12/28 08:29:15.304143
 */
 
 //! The episodes that a catalogue lists no longer, and those that stood in for another catalogue's.
 
-use chrono::NaiveDate;
+use chrono::{NaiveDate, Utc};
+use renar_model_library::Cause;
 use renar_platform_database::{Database, Fill, History, Identity, NewEpisode};
 
 use crate::shared_out::{WATCHING, assert_right, hand_out_all};
@@ -76,7 +77,9 @@ async fn an_episode_that_isnt_listed_doesnt_stand_for_one_that_is_left() {
     let left = [1, 2, 3].map(|entry| counts[&entry].left);
     assert_eq!(left, [Some(1), Some(1), Some(0)]);
     let entry = work.lock_entry(2).await.expect("a look").expect("it");
-    work.follow_watches(&entry).await.expect("it follows");
+    let today = (Cause::Catalogue, Utc::now().date_naive());
+    let followed = work.follow_watches(&entry, today).await;
+    followed.expect("it follows");
     work.settle_entries(1).await.expect("it is noted");
     work.commit().await.expect("a commit");
     settle_all(&database).await;
@@ -97,19 +100,43 @@ async fn the_episodes_of_thetvdb_go_once_the_other_catalogues_are_there() {
     assert!(work.borrows_episodes(1).await.expect("a look"));
     let known = work.known_seasons(1, &[1, 2]).await.expect("a look");
     assert!(known.is_empty(), "they are to be asked for");
-    let new = work.replace_season((1, 1), &listed(1, &[1, 2, 4])).await;
-    assert_eq!(new.expect("one goes"), 1);
-    work.commit().await.expect("a commit");
-    let still = ["0x1", "1x1", "1x2", "1x4", "2x1"];
-    assert_eq!(schema.lines(NUMBERS).await, still);
-    let mut work = database.begin().await.expect("a transaction");
-    work.end_borrowing(1, &[1]).await.expect("the others go");
+    let own = listed(1, &[1, 2, 4]);
+    work.end_borrowing(1, &own).await.expect("the others go");
     work.commit().await.expect("a commit");
     assert_eq!(schema.lines(NUMBERS).await, ["1x1", "1x2", "1x4"]);
     assert!(schema.lines(BORROWED).await.is_empty());
     hand_out_all(&database).await;
     settle_all(&database).await;
     assert_right(&schema, "after the change").await;
+    done((schema, database)).await;
+}
+
+/// While the list is lent, only a season that both catalogues number alike takes what its own says.
+#[tokio::test]
+async fn a_lent_list_never_has_a_season_of_each_catalogue() {
+    let (schema, database) = made().await;
+    schema.run(WATCHING).await;
+    schema.run(NUMBERED).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let nothing = Fill::default();
+    let given = work.give_number(1, Identity::Tmdb(5), &nothing).await;
+    assert!(given.expect("it is free"));
+    for (season, numbers) in [(1, vec![1, 2, 3]), (2, vec![1, 2])] {
+        let own = listed(season, &numbers);
+        let told = work.refresh_lent_season((1, season), &own).await;
+        told.expect("it is looked at");
+    }
+    assert_eq!(work.tried_to_end_borrowing(1).await, Ok(None));
+    let now = Utc::now();
+    let noted = work.note_borrowing_try(1, Some(now)).await;
+    noted.expect("it is noted");
+    let tried = work.tried_to_end_borrowing(1).await.expect("a look");
+    assert!(tried.is_some_and(|at| (now - at).num_seconds() == 0));
+    work.commit().await.expect("a commit");
+    let dated = "SELECT season || 'x' || episode_number || ' ' || (air_date IS NOT NULL)
+        FROM episodes ORDER BY season, episode_number";
+    let as_lent = ["0x1 false", "1x1 true", "1x2 true", "1x3 true", "2x1 false"];
+    assert_eq!(schema.lines(dated).await, as_lent);
     done((schema, database)).await;
 }
 

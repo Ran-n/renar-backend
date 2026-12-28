@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.118030
-+ Revised: 	2026/12/28 04:21:25.229928
++ Revised: 	2026/12/28 08:29:13.317878
 */
 
 //! What a change of a series makes of the entries of everyone who has it, a thousand at a time: one
 //! that very many people have would hold them all, and the title, for too long.
 
-use chrono::Utc;
+use chrono::{NaiveDate, TimeDelta, Utc};
 use renar_model_library::{Cause, Standing, Status, has_ended};
 use sqlx::FromRow;
 
@@ -16,6 +16,8 @@ use crate::{Database, Result, Work};
 
 /// How many entries are looked at in one go.
 const AT_ONCE: i64 = 1000;
+/// How far ahead of UTC the first clock on earth is.
+const FURTHEST_AHEAD: TimeDelta = TimeDelta::hours(14);
 
 /// How many specials the owner of an entry of `media_items` marked.
 macro_rules! specials {
@@ -47,6 +49,26 @@ pub struct Marked {
     pub unlisted: i32,
 }
 
+/// How many episodes there are to see, if that is known.
+#[derive(Clone, Copy)]
+struct Totals {
+    /// Those out by today in UTC.
+    out: Option<i32>,
+    /// Those out anywhere.
+    out_somewhere: Option<i32>,
+}
+
+impl Totals {
+    /// The one to look at an entry with. Nobody here knows its owner's clock, so none is finished while
+    /// they may have one left to see, nor opened again for one that may not be out where they are.
+    const fn of(self, status: Status) -> Option<i32> {
+        match status {
+            Status::Completed => self.out,
+            _ => self.out_somewhere,
+        }
+    }
+}
+
 #[derive(FromRow)]
 struct Row {
     id: i32,
@@ -65,7 +87,7 @@ struct Settled {
 }
 
 impl Settled {
-    fn of(rows: Vec<Row>, title: &Title, total: Option<i32>) -> Self {
+    fn of(rows: Vec<Row>, title: &Title, totals: Totals) -> Self {
         let mut changed = Self::default();
         for row in rows {
             let Some(status) = Status::named(&row.status) else {
@@ -76,7 +98,7 @@ impl Settled {
                 watched: row.marked.watched,
                 specials: row.marked.specials,
                 unlisted: row.marked.unlisted,
-                total,
+                total: totals.of(status),
                 is_airing: !has_ended(title.show_status.as_deref()),
             };
             let settled = standing.settled(Cause::Catalogue);
@@ -92,20 +114,18 @@ impl Settled {
 }
 
 impl Work {
-    /// How many episodes of a series were shown, the specials aside. None when its episodes aren't
+    /// How many episodes of a series were shown by a day, the specials aside. None when its episodes aren't
     /// known yet: the number the catalogue announces must do then, though it counts some that are
     /// still to come.
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn shown_episodes(&mut self, title: i32) -> Result<Option<i32>> {
+    pub async fn shown_episodes(&mut self, title: i32, today: NaiveDate) -> Result<Option<i32>> {
         let count = "SELECT count(*)::int AS known,
                 (count(*) FILTER (WHERE air_date <= $2))::int AS shown
             FROM episodes WHERE title_id = $1 AND season > 0";
-        let count = sqlx::query_as(count)
-            .bind(title)
-            .bind(Utc::now().date_naive());
+        let count = sqlx::query_as(count).bind(title).bind(today);
         let (known, shown): (i32, i32) = count.fetch_one(&mut *self.0).await?;
         Ok((known > 0).then_some(shown))
     }
@@ -153,6 +173,8 @@ impl Work {
     }
 
     /// Looks at the entries after one, as many as fit. The last of them, unless it was the title's.
+    /// A finished one whose episodes are still to be marked ([`Work::await_seasons`]) is looked at when
+    /// they are.
     async fn settle_after(&mut self, title: &Title, after: i32) -> Result<Option<i32>> {
         let entries = concat!(
             "SELECT id, status::text AS status, episodes_watched AS watched, ",
@@ -160,14 +182,22 @@ impl Work {
             " AS specials, ",
             unlisted!(),
             " AS unlisted FROM media_items WHERE title_id = $1 AND id > $2
-                AND status IN ('watching', 'completed') ORDER BY id LIMIT $3"
+                AND (status = 'watching' OR (status = 'completed' AND NOT EXISTS
+                    (SELECT FROM late_seasons WHERE media_item_id = media_items.id))) ORDER BY id LIMIT $3"
         );
         let entries = sqlx::query_as(entries).bind(title.id).bind(after);
         let rows: Vec<Row> = entries.bind(AT_ONCE).fetch_all(&mut *self.0).await?;
         let is_full = i64::try_from(rows.len()).is_ok_and(|count| count >= AT_ONCE);
         let last = rows.last().filter(|_| is_full).map(|row| row.id);
-        let shown = self.shown_episodes(title.id).await?;
-        let changed = Settled::of(rows, title, shown.or(title.total_episodes));
+        let now = Utc::now();
+        let [out, somewhere] = [now, now + FURTHEST_AHEAD].map(|at| at.date_naive());
+        let out = self.shown_episodes(title.id, out).await?;
+        let out_somewhere = self.shown_episodes(title.id, somewhere).await?;
+        let totals = Totals {
+            out: out.or(title.total_episodes),
+            out_somewhere: out_somewhere.or(title.total_episodes),
+        };
+        let changed = Settled::of(rows, title, totals);
         if !changed.ids.is_empty() {
             self.hold_owners(&changed.ids).await?;
             let count = self.set_statuses(&changed).await?;

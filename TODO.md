@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/28 06:04:28.126644
++ Revised: 	2026/12/28 08:55:21.752944
 -->
 
 # TODO
@@ -666,7 +666,7 @@ beforehand.
   that importing that copy later brings back no badges and no streak: the file can be edited, so an import never gives any. Why 7 days: enough to see
   the notice and export; there are only a few, mostly test, accounts.
 - Wiped, because they hang off an account. `TRUNCATE users CASCADE` reaches every one of them by its foreign keys (checked
-  on 2026-12-28 on the schema of `0016_fresh_statistics`): `users`, `media_items` (the library entries),
+  on 2026-12-28 on the schema of `0017_fresh_statistics`): `users`, `media_items` (the library entries),
   `episode_watches`, `watch_events`, `status_changes`, `season_ratings`, `episode_custom_stills`, `follows`,
   `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`, `review_reports`, `review_whitelist`,
   `comments`, `comment_likes`, `comment_reports`, `notifications`, `import_jobs`, `export_jobs`, `invite_codes`,
@@ -693,7 +693,7 @@ beforehand.
   | `0013_what_was_done` | `borrowed_episodes` | Keep it: it is about titles only, and `CASCADE` doesn't reach it. It marks the lists of episodes lent by another catalogue; without the mark they would pass for TMDB's |
   | `0013_what_was_done` | `endpoint_totals` | Name it, together with `endpoint_stats`, whose sums it holds |
 
-  `0007`, `0008`, `0010`, `0011`, `0014`, `0015` and `0016` make no table.
+  `0007`, `0008`, `0010`, `0011`, `0014`, `0015`, `0016` and `0017` make no table.
 - Set back in the tables that stay, for the same reason: `titles.rating_sum` and `titles.rating_count` to 0, and
   `app_counters.total_users` to 0.
 - `RESTART IDENTITY` gives the first new account number 1 again, and a session names its account by that number only. So

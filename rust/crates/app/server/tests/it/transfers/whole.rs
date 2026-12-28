@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.633940
-+ Revised: 	2026/12/25 19:45:13.940581
++ Revised: 	2026/12/28 08:29:11.749135
 */
 
 //! Moving house: what one account made is exported, imported into another, and is the same there.
@@ -246,5 +246,40 @@ async fn an_export_of_the_python_server_is_taken() {
     let entry = "SELECT title || ' ' || notes FROM media_items JOIN titles ON titles.id = title_id
         WHERE custom_poster_image_id > 10";
     assert_eq!(schema.lines(entry).await, ["Heat Paseniño, 静か"]);
+    schema.remove().await;
+}
+
+/// A series that only `TheTVDB` knows is told by its number there, so that it isn't taken for one of the
+/// same name.
+#[tokio::test]
+async fn a_series_of_the_other_catalogue_moves_with_its_number() {
+    let first = "INSERT INTO titles (id, media_type, tmdb_id, tvdb_id, title, created_at, updated_at)
+        VALUES (1, 'tv_show', NULL, 200, 'Dark', now(), now()),
+            (2, 'tv_show', 6, 201, 'Dark', now(), now()), (3, 'film', 7, NULL, 'Heat', now(), now());
+        SELECT setval('titles_id_seq', 10);
+        INSERT INTO media_items (user_id, title_id, status, episodes_watched, is_favorite, created_at,
+            updated_at) SELECT 2, id, 'watching', 0, false, now(), now() FROM titles WHERE id < 4;";
+    let server = server(first).await;
+    let archive = exported(&server, FULL).await;
+    let library = parts(&archive)["library"].take();
+    let rows = library.as_array().expect("a library").iter();
+    let mut told: Vec<String> = rows
+        .map(|row| format!("{} {:?}", row["ref"], row.get("other_ref")))
+        .collect();
+    told.sort_unstable();
+    let numbers = [
+        r#""6" Some(String("201"))"#,
+        r#""7" None"#,
+        r#"null Some(String("200"))"#,
+    ];
+    assert_eq!(told, numbers);
+    let done = import(&server, OTHER, &archive).await;
+    // The account's two pictures are in the seed, without files.
+    let all = json!({"library_entries": 3, "pictures_skipped": 2});
+    assert_eq!(done, all);
+    let schema = server.stop().await;
+    let titles = "SELECT user_id || ' ' || string_agg(title_id::text, ' ' ORDER BY title_id)
+        FROM media_items GROUP BY user_id ORDER BY user_id";
+    assert_eq!(schema.lines(titles).await, ["2 1 2 3", "3 1 2 3"]);
     schema.remove().await;
 }

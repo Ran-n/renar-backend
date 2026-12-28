@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 08:24:41.474259
++ Revised: 	2026/12/28 08:53:58.614278
 -->
 
 # Changelog
@@ -64,6 +64,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Made `certbot-renar.service` renew in `/var/lib/renar/certs` and restart `renar-server`, for a server without the Python one
 - Made `deploy-prod` refuse where the Rust server runs, before it changes anything
 - Put the Rust server first in the README and the user guide, with what the update to 0.35.0 needs, the units to replace after it, how to go back to 0.34.0, how to restore a dump, and how to let people sign up
+- Read translated names in lists from a column that PostgreSQL makes from the stored details (`0016_translated_names`), instead of unpacking the details of every title: 1.1 s became 21 ms for a library of 5,000 titles, and 1.4 s became 29 ms for a search among them
 
 ### Removed
 - Removed two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -86,10 +87,18 @@ All of this is about the Rust server, unless it says otherwise.
 - Made logs over 30 days old go at the start and every day, those of errors too. They stayed while nothing was written
 - Stopped warning, with **Trust X-Forwarded-For** on, of every visitor that a proxy on the same computer names. The user guide no longer asks to turn it on there
 - Made episodes that TMDB no longer lists leave their series, so that it can be finished. What people watched of them stays in their history
-- Made a series known from TheTVDB have only TMDB's list of episodes once it has its TMDB number, instead of both together
+- Made a series known from TheTVDB have only TMDB's list of episodes once it has its TMDB number and TMDB has answered for every season, all at once, instead of both together. After a try in vain TMDB is asked for all of them again 6 hours later
+- Made a series that was finished while it had TheTVDB's list get its episodes marked once TMDB's own list is there. They were marked in both ways of numbering, for good
+- Reopened a finished series when its owner takes the mark off an episode, also when they have marks on others that its catalogue no longer lists
+- Dropped the details, credits and seasons of a title's old TMDB number when it gets another, loses it or is joined to another title
 - Stopped taking an old copy of a season, given while TMDB is away, for the whole season
 - Stopped offering specials as the next episode to watch, and made it be found also when the last one watched isn't in the list
-- Let an episode be marked on the day it airs by the caller's clock (`X-UTC-Offset`), not only once that day begins in UTC
+- Let an episode be marked on the day it airs by the caller's clock (`X-UTC-Offset`), not only once that day begins in UTC, and counted the season and the series complete by that same day
+- Judged whether somebody else's streak goes on by the clock of their newest watch, the same for everyone who looks. It went by the clock of whoever looked
+- Stopped an import of a Renar export from putting a title without a number into the entry of another one of the same name that the file also has. An export gives a series' number at TheTVDB too (`other_ref`), and an import finds it by that
+- Made an import go on after one picture or one edition of a book that didn't come: it asks again, and stops after three in a row
+- Kept an export that is asked for at the moment the daily clean-up deletes the last one
+- Ended the deadlock between deleting a reply and its whole thread at the same moment
 - Stopped telling again of a new episode to whoever deleted its notice
 - Made a film that was graded before it was watched have its first watch when its owner starts or finishes it. It kept the day of the grade, which no streak or badge counts
 - Made watches of imported and dropped entries without a last date count in the diary and the streak
