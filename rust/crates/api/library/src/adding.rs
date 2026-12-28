@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/27 23:59:15.927422
++ Revised: 	2026/12/28 08:29:08.660920
 */
 
 //! Adding a title to a library.
@@ -19,10 +19,10 @@ use renar_api_shared::{Answer, ApiError, App, Call};
 use renar_api_titles::{Synced, hold_title, pages_total, patience_ends, sync_for_an_answer};
 use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
-use renar_platform_database::{Account, Entry, Moment, NewEntry, Origin, Scope, Title, Work};
+use renar_platform_database::{Account, Entry, Moment, NewEntry, Scope, Title, Work};
 
 use crate::edition::{Chosen, named_edition, usual_edition};
-use crate::finishing::{leave_the_rest, ring};
+use crate::finishing::{mark_finished, ring};
 use crate::owned::{NOT_FOUND, told};
 use title::title_to_add;
 use wanted::Wanted;
@@ -76,16 +76,7 @@ async fn note_watch(
         work.add_first_watch(entry.id, &moment).await?;
     }
     if wanted.completes_a_series() {
-        leave_the_rest(work, (entry, &moment), synced).await?;
-        let shown = work.shown_list(entry.title.id).await?;
-        if !shown.is_empty() {
-            let moment = Moment {
-                origin: Origin::Bulk,
-                ..moment
-            };
-            work.mark_episodes(entry.id, (&shown, &moment)).await?;
-            work.follow_watches(entry).await?;
-        }
+        mark_finished(work, (entry, &moment), synced).await?;
     }
     if wanted.rating.is_some() {
         work.grade((entry.id, Scope::Whole), wanted.rating).await?;

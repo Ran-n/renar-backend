@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.821264
-+ Revised: 	2026/12/28 04:21:23.134807
++ Revised: 	2026/12/28 08:29:10.754409
 */
 
 //! The pictures: the account's two, and those in place of a title's or of an episode's. An
@@ -19,18 +19,19 @@ use std::collections::{BTreeMap, HashMap, HashSet, hash_map};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::http::StatusCode;
 use chrono::Utc;
 use futures_util::future::join_all;
-use renar_api_shared::{ApiError, aside};
-use renar_api_titles::download_artwork;
+use renar_api_shared::aside;
+use renar_api_titles::insist_on_artwork;
 use renar_model_titles::artwork_of_source;
+use renar_outside_http::NoPicture;
 use renar_platform_pictures::{Fit, normal_jpeg};
 
 use super::Import;
 use crate::importing::Upload;
 use crate::jobs::Imports;
 use crate::refusal::Refusal;
+use crate::silence::Silence;
 use crate::tally::Tally;
 use holder::Holder;
 pub use slots::Slots;
@@ -47,8 +48,8 @@ struct Pictures<'a, 'b> {
     import: &'a mut Import<'b>,
     dropped: Tally,
     done: usize,
-    /// Whether the catalogue was silent: it isn't asked again then.
-    is_silent: bool,
+    /// Of the place where the catalogue has its pictures, which isn't where it answers questions.
+    silence: Silence,
 }
 
 /// The slots each picture goes into.
@@ -174,7 +175,7 @@ impl Pictures<'_, '_> {
             if some.is_empty() {
                 return Ok(());
             }
-            if self.is_silent {
+            if self.silence.is_lasting() {
                 let count = some.iter().map(|(_, slots)| slots.len()).sum();
                 self.skip(NOT_GIVEN, count);
                 continue;
@@ -182,7 +183,7 @@ impl Pictures<'_, '_> {
             let app = self.import.app;
             let fetches = some
                 .iter()
-                .map(|((id, size), _)| download_artwork(app, (id, size)));
+                .map(|((id, size), _)| insist_on_artwork(app, (id, size)));
             let answers = join_all(fetches).await;
             for ((_, slots), told) in some.into_iter().zip(answers) {
                 let told = told.map(|(bytes, source)| (bytes.to_vec(), Some(source)));
@@ -191,21 +192,22 @@ impl Pictures<'_, '_> {
         }
     }
 
-    /// Hangs up what the catalogue gave. Once it can't be reached it isn't asked again.
+    /// Hangs up what the catalogue gave, and notes whether it gave an answer.
     async fn hang_fetched(
         &mut self,
-        told: Result<(Vec<u8>, Option<String>), ApiError>,
+        told: Result<(Vec<u8>, Option<String>), NoPicture>,
         slots: Vec<Slot>,
     ) -> Result<(), Refusal> {
-        match told {
-            Ok(picture) => self.hang(picture, slots).await,
-            Err(error) => {
-                let status = StatusCode::BAD_GATEWAY;
-                self.is_silent |= matches!(error, ApiError::Refused(told, _) if told == status);
-                self.skip(NOT_GIVEN, slots.len());
-                Ok(())
-            }
+        if matches!(told, Err(NoPicture::Refused | NoPicture::NotReached)) {
+            self.silence.unanswered();
+        } else {
+            self.silence.answered();
         }
+        if let Ok(picture) = told {
+            return self.hang(picture, slots).await;
+        }
+        self.skip(NOT_GIVEN, slots.len());
+        Ok(())
     }
 
     /// Hangs one picture up wherever it goes, read once for each size it is kept in.
@@ -267,7 +269,7 @@ pub async fn restore(
         import,
         dropped: Tally::default(),
         done: 0,
-        is_silent: false,
+        silence: Silence::default(),
     };
     let (slots, too_many) = slots.kept();
     pictures.skip("pictures past the most one import restores", too_many);

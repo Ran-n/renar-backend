@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.186665
-+ Revised: 	2026/12/28 04:21:25.546742
++ Revised: 	2026/12/28 08:29:14.264366
 */
 
 //! The episodes of series.
 
-use chrono::{NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::FromRow;
 
 use crate::{Result, Work};
@@ -123,7 +123,7 @@ impl Work {
     pub(super) async fn borrow_episodes(&mut self, title: i32) -> Result<()> {
         let note = "INSERT INTO borrowed_episodes (title_id)
             SELECT $1 WHERE EXISTS (SELECT FROM episodes WHERE title_id = $1)
-            ON CONFLICT DO NOTHING";
+            ON CONFLICT (title_id) DO UPDATE SET tried_at = NULL";
         let note = sqlx::query(note).bind(title);
         note.execute(&mut *self.0).await?;
         Ok(())
@@ -140,15 +140,74 @@ impl Work {
         Ok(find.fetch_one(&mut *self.0).await?)
     }
 
-    /// Ends that, once every season of the title's own catalogue is there: the seasons that aren't
-    /// among these go, specials too. The caller holds the title.
+    /// When the title's own catalogue was last asked for the episodes that another one lent, and didn't
+    /// give them all.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn end_borrowing(&mut self, title: i32, seasons: &[i32]) -> Result<()> {
-        let delete = "DELETE FROM episodes WHERE title_id = $1 AND season <> ALL($2)";
-        let delete = sqlx::query(delete).bind(title).bind(seasons);
+    pub async fn tried_to_end_borrowing(&mut self, title: i32) -> Result<Option<DateTime<Utc>>> {
+        let find = "SELECT tried_at FROM borrowed_episodes WHERE title_id = $1";
+        let find = sqlx::query_scalar(find).bind(title);
+        let tried: Option<Option<DateTime<Utc>>> = find.fetch_optional(&mut *self.0).await?;
+        Ok(tried.flatten())
+    }
+
+    /// Writes that moment down, or forgets it, so that the next who wants to know asks again.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn note_borrowing_try(
+        &mut self,
+        title: i32,
+        at: Option<DateTime<Utc>>,
+    ) -> Result<()> {
+        let note = "UPDATE borrowed_episodes SET tried_at = $2 WHERE title_id = $1";
+        let note = sqlx::query(note).bind(title).bind(at);
+        note.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Gives a season of a lent list the names, days and lengths of the title's own catalogue, if both
+    /// number it alike. Another one stays as it is: one half of it here and the other somewhere else in
+    /// the lent list would be there twice, or not at all. The caller holds the title.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn refresh_lent_season(
+        &mut self,
+        (title, season): (i32, i32),
+        episodes: &[NewEpisode],
+    ) -> Result<()> {
+        let list = "SELECT episode_number FROM episodes WHERE title_id = $1 AND season = $2
+            ORDER BY episode_number";
+        let list = sqlx::query_scalar(list).bind(title).bind(season);
+        let lent: Vec<i32> = list.fetch_all(&mut *self.0).await?;
+        let mut own: Vec<i32> = episodes.iter().map(|one| one.number).collect();
+        own.sort_unstable();
+        own.dedup();
+        if lent == own {
+            self.store_episodes(title, episodes).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends the borrowing with the whole list of the title's own catalogue: what isn't in it goes,
+    /// specials too. All at once, as half of it would mix two ways to number them. The caller holds the
+    /// title.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn end_borrowing(&mut self, title: i32, episodes: &[NewEpisode]) -> Result<()> {
+        self.store_episodes(title, episodes).await?;
+        let seasons: Vec<i32> = episodes.iter().map(|one| one.season).collect();
+        let numbers: Vec<i32> = episodes.iter().map(|one| one.number).collect();
+        let delete = "DELETE FROM episodes WHERE title_id = $1 AND (season, episode_number) NOT IN
+            (SELECT * FROM unnest($2::int[], $3::int[]))";
+        let delete = sqlx::query(delete).bind(title).bind(seasons).bind(numbers);
         let gone = delete.execute(&mut *self.0).await?.rows_affected();
         let end = sqlx::query("DELETE FROM borrowed_episodes WHERE title_id = $1").bind(title);
         end.execute(&mut *self.0).await?;

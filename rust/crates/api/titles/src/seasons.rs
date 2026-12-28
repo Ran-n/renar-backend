@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.959533
-+ Revised: 	2026/12/28 04:21:22.014149
++ Revised: 	2026/12/28 08:29:09.765057
 */
 
 //! Keeping the episodes of series up to date.
@@ -12,7 +12,10 @@
 //! count is asked for again too: the catalogue took some back.
 //!
 //! An answer of today that can be read whole says what a season has, and what it doesn't list goes. An
-//! old copy, given because the catalogue is silent, only adds.
+//! old copy, given because the catalogue is silent, only adds. The list of a title that borrows another
+//! catalogue's is changed whole (`seasons/lent.rs`).
+
+mod lent;
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -21,7 +24,9 @@ use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::{ApiError, App};
 use renar_model_titles::fields::{count, day, items, minutes, object, objects, text_cut};
 use renar_outside_tmdb::{Payload, TmdbError};
-use renar_platform_database::{NewEpisode, SeasonState, Title};
+use renar_platform_database::{NewEpisode, SeasonState, Title, Work};
+
+pub use lent::try_lent_again;
 
 use crate::Trouble;
 use crate::stored::{Fetch, Wanted, told};
@@ -140,9 +145,13 @@ struct Series<'a> {
 }
 
 impl Series<'_> {
-    /// Asks for a season and keeps its episodes. One that can't be had is left for another time, so
-    /// it never stops the others.
-    async fn fetch(self, app: &App, (season, newer_than): Wish) -> Result<Season, ApiError> {
+    /// Asks for a season: what came of it, and the episodes that could be read. One that can't be had is
+    /// left for another time, so it never stops the others.
+    async fn ask(
+        self,
+        app: &App,
+        (season, newer_than): Wish,
+    ) -> Result<(Season, Vec<NewEpisode>), ApiError> {
         let fetch = Fetch {
             // Never through the memory of answers: the task that brings every series up to date
             // would fill it with seasons that are in the database already.
@@ -154,61 +163,50 @@ impl Series<'_> {
             Err(trouble) => {
                 let what = format!("season {season} of title {}", self.title.id);
                 let is_answered = is_answered(trouble, &what)?;
-                return Ok(if is_answered {
+                let came = if is_answered {
                     Season::Empty
                 } else {
                     Season::Unanswered
-                });
+                };
+                return Ok((came, Vec::new()));
             }
         };
         let (episodes, is_whole) = episodes(season, &told.payload);
-        let mut work = app.database.begin().await?;
-        // It may have been joined to another meanwhile.
-        if work.lock_title(self.title.id).await?.is_none() {
-            return Ok(Season::Unanswered);
-        }
-        if told.is_old || !is_whole {
-            work.store_episodes(self.title.id, &episodes).await?;
-        } else {
-            work.replace_season((self.title.id, season), &episodes)
-                .await?;
-        }
-        work.commit().await?;
-        Ok(match (told.is_old, is_whole) {
+        let came = match (told.is_old, is_whole) {
             (true, _) => Season::Unanswered,
             (false, false) => Season::Muddled,
             (false, true) if episodes.is_empty() => Season::Empty,
             (false, true) => Season::Listed,
-        })
+        };
+        Ok((came, episodes))
     }
 
-    /// Asks for every season of a series whose episodes are another catalogue's, and lets those go once
-    /// all of its own are there.
-    async fn fetch_own(
-        self,
-        app: &App,
-        (seasons, until): (i32, Option<Instant>),
-    ) -> Result<Synced, ApiError> {
-        let (mut listed, mut is_clear, mut synced) = (Vec::new(), true, Synced::Whole);
-        for season in 1..=seasons {
-            if is_over(until) {
-                return Ok(Synced::Partly);
-            }
-            match self.fetch(app, (season, None)).await? {
-                Season::Listed => listed.push(season),
-                Season::Empty => {}
-                Season::Muddled => is_clear = false,
-                Season::Unanswered => (is_clear, synced) = (false, Synced::Partly),
-            }
+    /// Holds the title to write its episodes. None when they are no longer this one's to write: it was
+    /// joined to another meanwhile, or got another number.
+    async fn hold(self, app: &App) -> Result<Option<Work>, ApiError> {
+        let mut work = app.database.begin().await?;
+        let title = work.lock_title(self.title.id).await?;
+        let is_same = title.is_some_and(|title| title.tmdb_id == Some(self.number));
+        Ok(is_same.then_some(work))
+    }
+
+    /// Asks for a season and keeps its episodes.
+    async fn fetch(self, app: &App, wish: Wish) -> Result<Season, ApiError> {
+        let (came, episodes) = self.ask(app, wish).await?;
+        if episodes.is_empty() {
+            return Ok(came);
         }
-        if is_clear && !listed.is_empty() {
-            let mut work = app.database.begin().await?;
-            if work.lock_title(self.title.id).await?.is_some() {
-                work.end_borrowing(self.title.id, &listed).await?;
-                work.commit().await?;
-            }
+        let Some(mut work) = self.hold(app).await? else {
+            return Ok(Season::Unanswered);
+        };
+        if came == Season::Listed {
+            work.replace_season((self.title.id, wish.0), &episodes)
+                .await?;
+        } else {
+            work.store_episodes(self.title.id, &episodes).await?;
         }
-        Ok(synced)
+        work.commit().await?;
+        Ok(came)
     }
 
     /// Whether a finished season should be asked for only because nobody knows how long its
@@ -246,6 +244,12 @@ impl Series<'_> {
 /// A season to ask for, and the moment before which a copy won't do.
 type Wish = (i32, Option<DateTime<Utc>>);
 
+/// Whether a title's episodes are another catalogue's.
+async fn is_lent(app: &App, title: i32) -> Result<bool, ApiError> {
+    let mut work = app.database.begin().await?;
+    Ok(work.borrows_episodes(title).await?)
+}
+
 fn is_over(until: Option<Instant>) -> bool {
     until.is_some_and(|until| Instant::now() > until)
 }
@@ -273,13 +277,7 @@ pub async fn sync_seasons(
         return Ok(Synced::Partly);
     };
     let series = Series { title, number };
-    if app
-        .database
-        .begin()
-        .await?
-        .borrows_episodes(title.id)
-        .await?
-    {
+    if is_lent(app, title.id).await? {
         return series.fetch_own(app, (seasons, until)).await;
     }
     let announced = announced(app, title.id).await?;
@@ -344,7 +342,8 @@ pub async fn sync_for_an_answer(
 
 /// Asks only for the seasons whose stored details speak of an episode that isn't stored, or of which
 /// more are stored than they count: for
-/// whoever has just stored fresh details.
+/// whoever has just stored fresh details. A borrowed list is left alone: one season of its own would
+/// mix with the others.
 ///
 /// # Errors
 ///
@@ -353,6 +352,9 @@ pub async fn sync_announced_seasons(app: &App, title: &Title) -> Result<(), ApiE
     let Some(number) = title.tmdb_id else {
         return Ok(());
     };
+    if is_lent(app, title.id).await? {
+        return Ok(());
+    }
     let announced = announced(app, title.id).await?;
     for season in announced.last.keys() {
         let mut work = app.database.begin().await?;

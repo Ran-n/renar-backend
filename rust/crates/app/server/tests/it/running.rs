@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.944556
-+ Revised: 	2026/12/27 18:12:53.474556
++ Revised: 	2026/12/28 08:29:11.273016
 */
 
 use std::net::{Ipv4Addr, SocketAddr};
@@ -115,6 +115,14 @@ async fn make_tables(database: &Database) {
     database.close().await;
 }
 
+/// The header of a token, or nothing without one.
+fn signed(token: &str) -> String {
+    if token.is_empty() {
+        return String::new();
+    }
+    format!("Authorization: Bearer {token}\r\n")
+}
+
 impl Running {
     /// A server on a database with the recorded accounts, after `first` was run there.
     pub async fn new(first: &str, more: &[(&str, &str)]) -> Self {
@@ -186,14 +194,19 @@ impl Running {
 
     /// Asks in the usual way: a method and a path, a token or none, a JSON body or none.
     pub async fn ask(&self, call: &str, token: &str, body: &str) -> Answer {
+        self.ask_with(call, &signed(token), body).await
+    }
+
+    /// The same from where the clock is so many minutes ahead of UTC.
+    pub async fn ask_there(&self, call: &str, (token, offset): (&str, &str), body: &str) -> Answer {
+        let more = format!("{}X-UTC-Offset: {offset}\r\n", signed(token));
+        self.ask_with(call, &more, body).await
+    }
+
+    async fn ask_with(&self, call: &str, more: &str, body: &str) -> Answer {
         let length = body.len();
-        let token = if token.is_empty() {
-            String::new()
-        } else {
-            format!("Authorization: Bearer {token}\r\n")
-        };
         let request = format!(
-            "{call} HTTP/1.1\r\nHost: renar.test\r\nConnection: close\r\n{token}\
+            "{call} HTTP/1.1\r\nHost: renar.test\r\nConnection: close\r\n{more}\
              Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
         );
         self.send(request.as_bytes()).await

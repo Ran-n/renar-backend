@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.170724
-+ Revised: 	2026/12/28 04:21:23.263104
++ Revised: 	2026/12/28 08:29:10.976603
 */
 
 //! The titles that rows name. Everyone shares them, so what is kept of one comes from its
@@ -100,6 +100,8 @@ impl Import<'_> {
         let spec = TitleSpec {
             kind: named.kind,
             tmdb_id: named.tmdb_id,
+            // One number only: that both are one series' is for the catalogue to say.
+            tvdb_id: named.tvdb_id.filter(|_| named.tmdb_id.is_none()),
             title: name,
             year: year(row.get("year")),
             ..TitleSpec::default()

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.247344
-+ Revised: 	2026/12/25 19:45:11.867620
++ Revised: 	2026/12/28 08:29:10.142914
 */
 
 //! What an export says of an account beside its library.
@@ -27,6 +27,9 @@ pub struct TitleOut {
     source: &'static str,
     #[serde(rename = "ref")]
     id: Option<String>,
+    /// A series' number at `TheTVDB`, by which one that has no `ref` is found again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    other_ref: Option<String>,
     title: String,
     year: Option<i32>,
 }
@@ -37,9 +40,11 @@ impl From<TitleName> for TitleOut {
             Kind::Book => title.work_id,
             Kind::Film | Kind::Series => title.tmdb_id.map(|number| number.to_string()),
         };
+        let other = title.tvdb_id.filter(|_| title.kind == Kind::Series);
         Self {
             source: source_of(title.kind),
             id,
+            other_ref: other.map(|number| number.to_string()),
             title: title.title,
             year: title.year,
         }

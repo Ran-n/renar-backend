@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.396066
-+ Revised: 	2026/12/27 23:59:20.792528
++ Revised: 	2026/12/28 08:29:11.178443
 */
 
 //! A series whose catalogue takes longer for its seasons than whoever finished it waits.
@@ -201,4 +201,31 @@ async fn nothing_else_waits_for_a_slow_season() {
         until(&server.schema, stored, &["3"]).await;
         server.stop().await.remove().await;
     }
+}
+
+/// `TheTVDB` numbers the series in one season of four, and its own catalogue in two of two.
+const LENT: &str = "INSERT INTO episodes (title_id, season, episode_number, air_date, updated_at)
+        VALUES (1, 1, 4, '2020-01-01', now());
+    INSERT INTO borrowed_episodes (title_id) VALUES (1);";
+
+/// Marks in both ways of numbering would stay for good, so none is made until its own list is there.
+#[tokio::test]
+async fn a_series_with_lent_episodes_is_marked_once_its_own_are_there() {
+    let films = catalogue().await;
+    let server = server(&films, LENT).await;
+    let added = server.ask("POST /media", &token(1), FINISHED).await;
+    let entry = read(&added.body);
+    let told = ["status", "episodes_watched", "episodes_left"].map(|field| entry[field].clone());
+    assert_eq!(told, [json!("completed"), json!(0), json!(0)], "{entry}");
+    assert_eq!(server.schema.lines(MARKED).await, NOBODY);
+    let all = ["1x1 bulk", "1x2 bulk", "2x1 bulk", "2x2 bulk"];
+    until(&server.schema, MARKED, &all).await;
+    until(&server.schema, WAITING, &NOBODY).await;
+    let entry = server.ask("GET /media/1", &token(1), "").await;
+    let entry = read(&entry.body);
+    assert_eq!(
+        (&entry["status"], &entry["episodes_left"]),
+        (&json!("completed"), &json!(0))
+    );
+    server.stop().await.remove().await;
 }

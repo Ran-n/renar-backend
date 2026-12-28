@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.618213
-+ Revised: 	2026/12/28 04:21:25.608961
++ Revised: 	2026/12/28 08:29:14.355986
 */
 
 //! Joining two titles that turn out to be one.
@@ -13,8 +13,7 @@ use crate::{Database, Result, Work};
 
 /// Tables whose rows move to the title that stays, unless it has one with the same key: then that
 /// one counts, since it goes with the title that is known for sure.
-const MOVED: [(&str, &[&str]); 5] = [
-    ("tmdb_cache", &["kind", "season", "language"]),
+const MOVED: [(&str, &[&str]); 4] = [
     ("reviews", &["user_id"]),
     ("list_items", &["list_id"]),
     ("user_badges", &["user_id", "badge_code", "tier"]),
@@ -178,6 +177,8 @@ impl Work {
             let moved = format!("UPDATE {table} SET title_id = $2 WHERE title_id = $1");
             self.between(pair, moved).await?;
         }
+        // No two titles have one number, so whatever was told of this one isn't about the other.
+        self.forget_answers(pair.0).await?;
         let unsettled = "INSERT INTO unsettled_titles (title_id, after_entry)
             SELECT $2, 0 FROM unsettled_titles WHERE title_id = $1
             ON CONFLICT (title_id) DO UPDATE SET after_entry = 0";

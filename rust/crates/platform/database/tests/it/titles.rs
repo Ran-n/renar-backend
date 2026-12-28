@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/28 04:41:29.515432
++ Revised: 	2026/12/28 08:29:15.404792
 */
 
 //! Titles: found, made, seen and joined.
@@ -10,7 +10,9 @@ use std::time::Duration;
 
 use crate::{done, made, until_one_waits_for};
 use renar_model_titles::{Author, Closeness, Credited, Kind};
-use renar_platform_database::{Adopts, Identity, NewEpisode, Scope, Seen, Title, TitleSpec, Work};
+use renar_platform_database::{
+    Adopts, Fill, Identity, NewEpisode, Scope, Seen, Title, TitleSpec, Work,
+};
 
 /// Two people, the first with an entry of title 1 and both with one of title 2.
 const LIBRARY: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
@@ -389,5 +391,38 @@ async fn links_that_arent_named_any_more_go_only_when_the_answer_was_whole() {
     let found = work.find_title(Kind::Book, Identity::Work("OL1W")).await;
     assert_eq!(found.expect("a look").map(|title| title.id), Some(book.id));
     drop(work);
+    done((schema, database)).await;
+}
+
+const TOLD: &str = "INSERT INTO tmdb_cache (title_id, kind, season, language, payload, fetched_at)
+    SELECT id, kind, -1, 'en', jsonb_build_object('title', title), now()
+    FROM titles CROSS JOIN (VALUES ('details'), ('credits')) AS kinds (kind)";
+const TOLD_OF: &str = "SELECT DISTINCT title_id::text FROM tmdb_cache ORDER BY 1";
+
+/// What a catalogue told of a number is about nothing once the title has another one, or none.
+#[tokio::test]
+async fn the_answers_about_a_number_go_with_it() {
+    let (schema, database) = made().await;
+    let mut work = database.begin().await.expect("a transaction");
+    for number in [None, Some(5), Some(6), Some(7)] {
+        let spec = TitleSpec {
+            tmdb_id: number,
+            ..series(&format!("Series {number:?}"))
+        };
+        make(&mut work, &spec).await;
+    }
+    work.commit().await.expect("a commit");
+    schema.run(TOLD).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let nothing = Fill::default();
+    let given = work.give_number(1, Identity::Tmdb(4), &nothing);
+    assert!(given.await.expect("it is free"));
+    work.forget_number(2).await.expect("it is forgotten");
+    work.merge_titles(3, 4).await.expect("they are joined");
+    // The other catalogue's number says nothing of this one's.
+    let given = work.give_number(4, Identity::Tvdb(9), &nothing);
+    assert!(given.await.expect("it is free"));
+    work.commit().await.expect("a commit");
+    assert_eq!(schema.lines(TOLD_OF).await, ["4"]);
     done((schema, database)).await;
 }

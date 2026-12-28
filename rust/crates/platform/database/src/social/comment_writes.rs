@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:32.135539
-+ Revised: 	2026/12/28 04:41:27.947888
++ Revised: 	2026/12/28 08:29:13.891501
 */
 
 //! Writing and deleting comments.
 
 use chrono::Utc;
-use sqlx::FromRow;
+use sqlx::{Acquire, FromRow};
 
 use crate::{Result, Work};
 
@@ -45,6 +45,21 @@ pub(crate) struct HeldComment {
     pub(crate) user_id: Option<i32>,
 }
 
+/// What deleting comments may touch: they, every reply beneath them, and above them the placeholders that
+/// may go with the last reply. The first comment over those that somebody wrote is one too: held, it can't
+/// become a placeholder that nobody looks at again.
+const BRANCH: &str = "WITH RECURSIVE above AS (
+        SELECT id, parent_id, true AS goes_on FROM comments WHERE id = ANY($1::bigint[]::integer[])
+        UNION
+        SELECT up.id, up.parent_id, up.user_id IS NULL
+        FROM comments AS up JOIN above ON up.id = above.parent_id WHERE goes_on
+    ), beneath AS (
+        SELECT id FROM comments WHERE id = ANY($1::bigint[]::integer[])
+        UNION
+        SELECT reply.id FROM comments AS reply JOIN beneath ON reply.parent_id = beneath.id
+    )
+    SELECT id FROM above UNION SELECT id FROM beneath ORDER BY id";
+
 impl Work {
     /// Writes a comment.
     ///
@@ -77,6 +92,31 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
+    /// Holds all that deleting these comments may touch, up and down their threads, by number. Whoever
+    /// deletes any calls it before holding one of them: some go up a thread and some go down.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn hold_branches(&mut self, comments: &[i64]) -> Result<()> {
+        loop {
+            // What was held in vain is let go: what is new may have a lower number.
+            let mut point = self.0.begin().await?;
+            let look = sqlx::query_scalar(BRANCH).bind(comments);
+            let wanted: Vec<i32> = look.fetch_all(&mut *point).await?;
+            let hold = "SELECT FROM comments WHERE id = ANY($1) ORDER BY id FOR UPDATE";
+            let hold = sqlx::query(hold).bind(&wanted);
+            hold.execute(&mut *point).await?;
+            let look = sqlx::query_scalar(BRANCH).bind(comments);
+            let now: Vec<i32> = look.fetch_all(&mut *point).await?;
+            if now.iter().all(|id| wanted.binary_search(id).is_ok()) {
+                point.commit().await?;
+                return Ok(());
+            }
+            point.rollback().await?;
+        }
+    }
+
     /// Holds comments and every reply beneath them, by number, for whoever deletes them.
     pub(crate) async fn hold_threads(&mut self, roots: &[i64]) -> Result<Vec<HeldComment>> {
         let beneath = "WITH RECURSIVE thread AS (
@@ -99,13 +139,17 @@ impl Work {
         }
     }
 
-    /// Deletes a comment with every reply beneath it, their reactions and reports.
+    /// Deletes a comment with every reply beneath it, their reactions and reports, and the placeholders
+    /// above it that nothing hangs from any more.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn delete_comment(&mut self, id: i64) -> Result<()> {
+        self.hold_branches(&[id]).await?;
         let held = self.hold_threads(&[id]).await?;
+        let root = held.iter().find(|comment| i64::from(comment.id) == id);
+        let above = root.and_then(|root| root.parent_id);
         let held: Vec<i32> = held.iter().map(|comment| comment.id).collect();
         let statements = [
             "DELETE FROM comment_likes WHERE comment_id = ANY($1)",
@@ -116,24 +160,17 @@ impl Work {
             let run = sqlx::query(statement).bind(&held);
             run.execute(&mut *self.0).await?;
         }
-        Ok(())
+        self.prune_placeholders(above).await
     }
 
     /// Deletes this comment if it is a placeholder that nothing hangs from any more, and then
-    /// those above it that this leaves empty.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn prune_placeholders(&mut self, from: Option<i32>) -> Result<()> {
+    /// those above it that this leaves empty. The caller holds them ([`Work::hold_branches`]).
+    pub(crate) async fn prune_placeholders(&mut self, from: Option<i32>) -> Result<()> {
         let mut waiting = from;
         while let Some(id) = waiting {
-            // Held before the replies are looked for: of two replies deleted at once, the second
-            // waits here and then sees the first one gone.
-            let hold = "SELECT parent_id FROM comments WHERE id = $1 AND user_id IS NULL
-                FOR UPDATE";
-            let hold = sqlx::query_scalar(hold).bind(id);
-            let Some(above): Option<Option<i32>> = hold.fetch_optional(&mut *self.0).await? else {
+            let find = "SELECT parent_id FROM comments WHERE id = $1 AND user_id IS NULL";
+            let find = sqlx::query_scalar(find).bind(id);
+            let Some(above): Option<Option<i32>> = find.fetch_optional(&mut *self.0).await? else {
                 return Ok(());
             };
             let remove = "DELETE FROM comments WHERE id = $1

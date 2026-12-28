@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/28 04:21:25.291814
++ Revised: 	2026/12/28 08:29:13.445070
 */
 
 //! What someone watched, and when.
@@ -11,8 +11,8 @@
 //! one marked as such: a rewatch is another event. The grade someone gives belongs to the newest
 //! event; the entry and the episode's row carry a copy, which triggers add to everyone's average.
 
-use chrono::Utc;
-use renar_model_library::{Cause, Standing, has_ended};
+use chrono::{NaiveDate, Utc};
+use renar_model_library::{Cause, Standing, Status, has_ended};
 
 use super::Entry;
 use super::moment::{Moment, Scope, WatchPlace};
@@ -198,28 +198,50 @@ impl Work {
         Ok(())
     }
 
+    /// The status that fits an entry with these marks. What was finished and waits for its episodes stays
+    /// so, whichever of them its owner marks meanwhile.
+    async fn followed_status(
+        &mut self,
+        (entry, marked): (&Entry, Marked),
+        (cause, today): (Cause, NaiveDate),
+    ) -> Result<Status> {
+        let shown = self.shown_episodes(entry.title.id, today).await?;
+        let standing = Standing {
+            status: entry.status,
+            watched: marked.watched,
+            specials: marked.specials,
+            unlisted: marked.unlisted,
+            total: shown.or(entry.title.total_episodes),
+            is_airing: !has_ended(entry.title.show_status.as_deref()),
+        };
+        let is_kept = (entry.status, cause) == (Status::Completed, Cause::Marking)
+            && !standing.has_seen_all(cause)
+            && self.late_seasons(entry.id).await?.is_some();
+        if is_kept {
+            return Ok(entry.status);
+        }
+        Ok(standing.settled(cause))
+    }
+
     /// Brings an entry up to date with the episodes that are marked, after they changed: how many
     /// there are, where its owner is, when they last watched, and its status. Not for an entry
     /// whose progress its owner typed in without marking any: this would forget it.
     ///
+    /// `today` is the day it is for whoever changed them ([`Moment::day`]): what they may mark by it
+    /// has to count as something to see too.
+    ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn follow_watches(&mut self, entry: &Entry) -> Result<()> {
-        let Marked {
-            watched,
-            specials,
-            unlisted,
-        } = self.marked(entry.id).await?;
-        let shown = self.shown_episodes(entry.title.id).await?;
-        let standing = Standing {
-            status: entry.status,
-            watched,
-            specials,
-            unlisted,
-            total: shown.or(entry.title.total_episodes),
-            is_airing: !has_ended(entry.title.show_status.as_deref()),
-        };
+    pub async fn follow_watches(
+        &mut self,
+        entry: &Entry,
+        (cause, today): (Cause, NaiveDate),
+    ) -> Result<()> {
+        let marked = self.marked(entry.id).await?;
+        let status = self
+            .followed_status((entry, marked), (cause, today))
+            .await?;
         let write = "UPDATE media_items SET episodes_watched = $2, status = $3::watchstatus,
                 current_season = last.season, current_episode = last.episode,
                 last_watched_at = last.at,
@@ -236,8 +258,8 @@ impl Work {
             WHERE id = $1";
         let write = sqlx::query(write)
             .bind(entry.id)
-            .bind(watched)
-            .bind(standing.settled(Cause::Watching).name())
+            .bind(marked.watched)
+            .bind(status.name())
             .bind(Utc::now());
         write.execute(&mut *self.0).await?;
         Ok(())

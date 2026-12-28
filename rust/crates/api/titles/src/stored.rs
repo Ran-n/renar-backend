@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.118187
-+ Revised: 	2026/12/28 04:21:22.083619
++ Revised: 	2026/12/28 08:29:09.856152
 */
 
 //! The film catalogue's answers about a title, kept in the database.
@@ -191,7 +191,7 @@ pub(crate) async fn told(
         (Err(error), None) => return Err(error.into()),
     };
     if let Some(id) = id {
-        keep(app, id, (fetch, &told)).await?;
+        keep(app, (id, title.1), (fetch, &told)).await?;
     }
     Ok(Told::now(if fetch.wanted == Wanted::Details {
         without_credits(&told).0
@@ -200,9 +200,21 @@ pub(crate) async fn told(
     }))
 }
 
-async fn keep(app: &App, id: i32, (fetch, told): (&Fetch<'_>, &Payload)) -> Result<(), Trouble> {
+/// Keeps an answer about a number at the catalogue, if the title still has it: it may have got another
+/// one while the catalogue was asked.
+async fn keep(
+    app: &App,
+    (id, number): (i32, i32),
+    (fetch, told): (&Fetch<'_>, &Payload),
+) -> Result<(), Trouble> {
     let mut work = app.database.begin().await?;
     let title = work.lock_title(id).await?.ok_or(Trouble::Gone)?;
+    if title.tmdb_id != Some(number) {
+        tracing::info!(
+            "title {id} got another number meanwhile: what was told of {number} isn't kept"
+        );
+        return Ok(());
+    }
     if fetch.wanted == Wanted::Details {
         store_details_in(&mut work, &title, (told, fetch.language)).await?;
     } else {

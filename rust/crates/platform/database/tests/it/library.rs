@@ -1,18 +1,19 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.420400
-+ Revised: 	2026/12/27 18:12:54.046467
++ Revised: 	2026/12/28 08:29:14.854057
 */
 
 //! Entries, and what their owners watched.
 
 mod dates;
+mod finished;
 mod listing;
 mod order;
 mod positions;
 
 use chrono::{NaiveDate, Utc};
-use renar_model_library::Status;
+use renar_model_library::{Cause, Status};
 use renar_model_titles::Kind;
 use renar_platform_database::{
     Entry, Moment, NewEntry, NewEpisode, Notice, Origin, Scope, TitleSpec, Work,
@@ -95,7 +96,10 @@ async fn an_entry_follows_the_episodes_that_are_marked() {
     let mut work = database.begin().await.expect("a transaction");
     let title = a_series(&mut work).await;
     let entry = add(&mut work, &new(1, title)).await;
-    let shown = work.shown_list(title).await.expect("a list");
+    let shown = work
+        .shown_list(title, Utc::now().date_naive())
+        .await
+        .expect("a list");
     assert_eq!(shown, [(1, 1), (1, 2)]);
     let moment = Moment {
         origin: Origin::Bulk,
@@ -105,7 +109,9 @@ async fn an_entry_follows_the_episodes_that_are_marked() {
         let marked = work.mark_episodes(entry.id, (episodes, &moment)).await;
         marked.expect("they are marked");
     }
-    work.follow_watches(&entry).await.expect("it follows");
+    let today = (Cause::Marking, moment.day());
+    let followed = work.follow_watches(&entry, today).await;
+    followed.expect("it follows");
     let entry = work.entry(entry.id.into()).await.expect("a look");
     let entry = entry.expect("it");
     assert_eq!(

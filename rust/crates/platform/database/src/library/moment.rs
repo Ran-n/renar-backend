@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:31:07.001719
-+ Revised: 	2026/12/25 19:45:11.393609
++ Revised: 	2026/12/28 08:29:12.998723
 */
 
 //! What was watched, when and where: what `watches.rs` writes down.
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
+use renar_model_library::latest_day;
 use sqlx::FromRow;
 
 /// What was watched: an episode, or the whole of a title.
@@ -101,5 +102,11 @@ impl Moment {
             origin: Origin::Marked,
             place: WatchPlace::default(),
         }
+    }
+
+    /// The last day of which an episode was out then for whoever watched ([`latest_day`]).
+    #[must_use]
+    pub fn day(&self) -> NaiveDate {
+        latest_day(self.at, self.utc_offset)
     }
 }

@@ -1,12 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 04:21:26.328038
-+ Revised: 	2026/12/28 04:21:26.328038
++ Revised: 	2026/12/28 08:29:11.842025
 */
 
 //! Episodes that a catalogue takes back, and those another one lent.
 
+use std::time::Duration;
+
 use renar_api_titles::Synced;
+use renar_fake_service::{Canned, FakeService, Received};
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Catalogue};
@@ -137,11 +140,85 @@ async fn a_series_that_gets_its_number_gets_the_episodes_of_that_catalogue() {
     let every = ["0x1", "1x1", "1x2", "1x3", "2x1"];
     bench.has(LISTED, &every).await;
     films.tell("/tv/5/season/1", 200, season(1..=2));
+    let forget = "UPDATE borrowed_episodes SET tried_at = NULL";
+    bench.schema.run(forget).await;
     assert_eq!(synced(&bench).await, Synced::Whole);
     bench.has(LISTED, &["1x1", "1x2"]).await;
     bench.has(SEEN_ONES, &["3"]).await;
     bench
         .has("SELECT count(*)::text FROM borrowed_episodes", &["0"])
         .await;
+    bench.end().await;
+}
+
+/// A series with a number and a list of episodes that `TheTVDB` lent, of two seasons.
+const BORROWED: &str = "UPDATE titles SET total_seasons = 2;
+    INSERT INTO episodes (title_id, season, episode_number, air_date, updated_at)
+        VALUES (1, 2, 1, '2020-02-01', now()), (1, 0, 1, '2020-02-01', now());
+    INSERT INTO borrowed_episodes (title_id) VALUES (1);";
+const EVERY: [&str; 5] = ["0x1", "1x1", "1x2", "1x3", "2x1"];
+
+/// One season without an answer keeps the whole lent list, and nobody asks for all of them again soon.
+#[tokio::test]
+async fn a_lent_list_stays_whole_and_its_catalogue_is_left_alone_for_hours() {
+    let films = Catalogue::new(&[("/tv/5/season/1", season(1..=2))]).await;
+    films.tell("/tv/5/season/2", 500, json!({}));
+    let bench = bench(&films, &format!("{SEEN}{BORROWED}")).await;
+    assert_eq!(synced(&bench).await, Synced::Partly);
+    bench.has(LISTED, &EVERY).await;
+    films.asked();
+    films.tell("/tv/5/season/2", 200, season(1..=1));
+    assert_eq!(synced(&bench).await, Synced::Partly);
+    assert_eq!(films.asked(), Vec::<String>::new());
+    let hours = "UPDATE borrowed_episodes SET tried_at = now() - interval '7 hours'";
+    bench.schema.run(hours).await;
+    assert_eq!(synced(&bench).await, Synced::Whole);
+    bench.has(LISTED, &["1x1", "1x2", "2x1"]).await;
+    bench.end().await;
+}
+
+/// A season of which something can't be read is answered all the same: it doesn't keep the lent list.
+#[tokio::test]
+async fn a_season_that_cant_be_read_whole_ends_the_borrowing_with_what_can() {
+    let muddled = json!({"episodes": [
+        {"episode_number": 1, "name": "One", "air_date": "2020-03-01"}, {"episode_number": "two"}]});
+    let answers = [
+        ("/tv/5/season/1", season(1..=2)),
+        ("/tv/5/season/2", muddled),
+    ];
+    let films = Catalogue::new(&answers).await;
+    let bench = bench(&films, &format!("{SEEN}{BORROWED}")).await;
+    assert_eq!(synced(&bench).await, Synced::Whole);
+    bench.has(LISTED, &["1x1", "1x2", "2x1"]).await;
+    let lent = "SELECT title_id::text FROM borrowed_episodes";
+    bench.has(lent, &[]).await;
+    bench.end().await;
+}
+
+/// The title gets another number while the catalogue is still answering about the old one.
+#[tokio::test]
+async fn an_answer_about_a_number_the_title_no_longer_has_isnt_kept() {
+    let slow = |_: &Received| Canned::json(200, &season(1..=2)).after(Duration::from_secs(3));
+    let films = FakeService::start(slow).await.expect("a port");
+    let outside = catalogues((films.address(), films.address()));
+    // A season that is known whole isn't asked for.
+    let unknown = format!("{SEEN}DELETE FROM episodes;");
+    let bench = Bench::new(outside, &unknown).await;
+    let asked = async {
+        while films.received().is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    };
+    let (synced, ()) = tokio::join!(synced(&bench), async {
+        let asked = tokio::time::timeout(Duration::from_secs(20), asked).await;
+        asked.expect("the catalogue is asked");
+        let other = "UPDATE titles SET tmdb_id = 6 WHERE id = 1";
+        bench.schema.run(other).await;
+    });
+    assert_eq!(synced, Synced::Partly);
+    bench
+        .has("SELECT count(*)::text FROM tmdb_cache", &["0"])
+        .await;
+    bench.has(LISTED, &[]).await;
     bench.end().await;
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.202944
-+ Revised: 	2026/12/25 22:37:53.012529
++ Revised: 	2026/12/28 08:29:10.050368
 */
 
 //! The routes of exports. Anyone may take their data along, also a banned account; premium only
@@ -105,11 +105,7 @@ pub async fn ask(call: Call) -> Answer {
         let told = format!("You already have a ready export. You can request a new one {wait}.");
         return Err(ApiError::Explained(StatusCode::TOO_MANY_REQUESTS, told));
     }
-    if job.is_some() {
-        work.queue_export_again(account.id).await?;
-    } else if !work.add_export_job(account.id).await? {
-        return Err(IN_PROGRESS);
-    }
+    work.queue_export(account.id).await?;
     work.commit().await?;
     let is_premium = account.is_premium(Utc::now());
     queue::add(&call.app, (account.id, is_premium));

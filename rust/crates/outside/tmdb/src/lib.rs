@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:04.549309
-+ Revised: 	2026/12/28 04:21:24.692693
++ Revised: 	2026/12/28 08:29:12.445176
 */
 
 //! The film catalogue, `TMDB` (<https://www.themoviedb.org>): films, series, people and their
@@ -194,6 +194,17 @@ impl Tmdb {
     pub async fn picture(&self, size: &str, file: &str) -> Result<Bytes, NoPicture> {
         let address = format!("{}/{size}{file}", self.images);
         self.pictures.picture(&address).await
+    }
+
+    /// The same for who can wait: asked again like any other question when that may help.
+    ///
+    /// # Errors
+    ///
+    /// When there is none to be had.
+    pub async fn picture_insisting(&self, size: &str, file: &str) -> Result<Bytes, NoPicture> {
+        let path = format!("/{size}{file}");
+        let from = ("TMDB's pictures", self.images.as_str(), path.as_str());
+        self.pictures.picture_insisting(from).await
     }
 }
 

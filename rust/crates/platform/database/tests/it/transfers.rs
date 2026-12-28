@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.963717
-+ Revised: 	2026/12/25 19:45:11.453755
++ Revised: 	2026/12/28 08:29:15.499603
 */
 
 //! What is kept of imports and exports for a server that was started since. The rest of this area's
@@ -11,7 +11,7 @@ use chrono::{TimeDelta, Utc};
 use renar_platform_database::transfers::ImportJob;
 use serde_json::json;
 
-use crate::{done, made};
+use crate::{done, made, until_one_waits_for};
 
 const USERS: &str =
     "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
@@ -78,5 +78,33 @@ async fn an_export_that_failed_is_over_a_while_after_it_was_asked_for() {
     let gone = work.finish_export_job(1, None).await.expect("a look");
     assert_eq!((is_waited_for, gone), (true, false));
     drop(work);
+    done((schema, database)).await;
+}
+
+/// The clean-up deletes the row of the old export while its owner asks for another one.
+#[tokio::test]
+async fn an_export_asked_for_while_the_last_one_is_deleted_has_a_row() {
+    let (schema, database) = made().await;
+    schema.run(USERS).await;
+    let old = "INSERT INTO export_jobs (user_id, queued_at, finished, completed_at)
+        VALUES (1, now() - interval '9 days', true, now() - interval '9 days')";
+    schema.run(old).await;
+    let delete = "BEGIN; DELETE FROM export_jobs WHERE user_id = 1";
+    let mut cleaning = schema.stay(delete).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let (queued, ()) = tokio::join!(work.queue_export(1), async {
+        until_one_waits_for(&schema, "export_jobs").await;
+        cleaning.run("COMMIT").await;
+    });
+    queued.expect("it is queued");
+    // Again, over a row that is there.
+    work.finish_export_job(1, Some("no room"))
+        .await
+        .expect("it ended");
+    work.queue_export(1).await.expect("it is queued");
+    work.commit().await.expect("a commit");
+    let kept = "SELECT concat_ws('|', user_id, finished, completed_at, error,
+        queued_at > now() - interval '1 minute') FROM export_jobs";
+    assert_eq!(schema.lines(kept).await, ["1|f|t"]);
     done((schema, database)).await;
 }

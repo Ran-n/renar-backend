@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:03.798919
-+ Revised: 	2026/12/25 16:38:39.434941
++ Revised: 	2026/12/28 08:29:12.322940
 */
 
 //! Fetching a picture.
@@ -56,5 +56,18 @@ impl Client {
     pub async fn picture(&self, address: &str) -> Result<Bytes, NoPicture> {
         let what = format!("the picture {address}");
         picture_of(&what, self.get(address, Extras::default()).await)
+    }
+
+    /// The picture at `base` and `path`, tried again when that may help. `service` is for the log.
+    ///
+    /// # Errors
+    ///
+    /// When there is none to be had.
+    pub async fn picture_insisting(
+        &self,
+        (service, base, path): (&str, &str, &str),
+    ) -> Result<Bytes, NoPicture> {
+        let asked = self.get_insisting((service, base, path), Extras::default());
+        picture_of(&format!("the picture {base}{path}"), asked.await)
     }
 }

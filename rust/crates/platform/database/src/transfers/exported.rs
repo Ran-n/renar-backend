@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.767866
-+ Revised: 	2026/12/28 00:58:43.364070
++ Revised: 	2026/12/28 08:29:14.543547
 */
 
 //! What an export says of an account itself, of its badges and of what it did.
@@ -20,6 +20,8 @@ pub struct TitleName {
     pub kind: Kind,
     /// Its number at the film catalogue.
     pub tmdb_id: Option<i32>,
+    /// Its number at `TheTVDB`.
+    pub tvdb_id: Option<i32>,
     /// Its id at the book catalogue.
     pub work_id: Option<String>,
     /// Its name.
@@ -79,6 +81,7 @@ struct BadgeRow {
     showcase_position: Option<i32>,
     kind: Option<String>,
     tmdb_id: Option<i32>,
+    tvdb_id: Option<i32>,
     work_id: Option<String>,
     title: Option<String>,
     year: Option<i32>,
@@ -90,6 +93,7 @@ impl From<BadgeRow> for ExportedBadge {
         let title = kind.zip(row.title).map(|(kind, title)| TitleName {
             kind,
             tmdb_id: row.tmdb_id,
+            tvdb_id: row.tvdb_id,
             work_id: row.work_id,
             title,
             year: row.year,
@@ -200,7 +204,8 @@ impl Work {
     /// When the database fails.
     pub async fn exported_badges(&mut self, user: i32) -> Result<Vec<ExportedBadge>> {
         let list = "SELECT badge_code, tier, earned_at, showcase_position,
-                titles.media_type::text AS kind, tmdb_id, openlibrary_work_id AS work_id, title, year
+                titles.media_type::text AS kind, tmdb_id, tvdb_id,
+                openlibrary_work_id AS work_id, title, year
             FROM user_badges LEFT JOIN titles ON titles.id = title_id
             WHERE user_id = $1 ORDER BY earned_at, user_badges.id";
         let list = sqlx::query_as(list).bind(user);

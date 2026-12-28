@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 05:19:21.120332
++ Revised: 	2026/12/28 08:29:08.219833
 -->
 
 # Changelog
@@ -50,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Showing a title Renar already knows no longer uses up one of its numbers, which are 2,100 million in all: only new titles take one, and known ones at most one a day
 - Looking up a book by its ISBN holds the book until its edition is stored, so joining two books at that moment can't make it fail
 - The Rust server's lists of entries read the current and next episode of each series and the size of their seasons, instead of every episode, and count the episodes shown and left series by series, never over the whole table: 90 ms became 4 on a page of 60 when PostgreSQL misjudged it
+- The Rust server's lists in a language read the translated names from a column that PostgreSQL makes from the stored details (`0015_translated_names`), instead of unpacking the details of every title: 1.1 s became 21 ms for a library of 5,000 titles with 41 KB of details each, and 1.4 s became 29 ms for a search among them
 - The Rust server's search in a library looks at the translated names of that library's titles only, not of every title it has stored: over 1.5 s became 25 ms with 20,000 titles
 - The Rust server's feed reads the newest entries of each account followed, as many as the page needs, instead of all their libraries, and only the fields it shows: 0.7 s became 50 ms for 500 accounts of 300 entries
 - The Rust server's profiles, and the lists of followers, following, blocked and found people, show the watch time that is stored instead of adding it up again: 5 s became 65 ms for 500 people
@@ -120,10 +121,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's message about the retired admin login names `/etc/renar/renar.env` and `renar admin-grant`, not `.env` and `uv run`
 - `.env.example` lacked `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR`, and said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
 - An episode that TMDB no longer listed left the series in the Rust server, and what people had watched of it stayed in their history. It stayed in the list before, so the series could never be finished
-- A series known from TheTVDB got TMDB's list of episodes in the Rust server once it had its TMDB number, instead of both lists together
+- A series known from TheTVDB got TMDB's list of episodes in the Rust server once it had its TMDB number and TMDB had answered for every season, all at once, instead of both lists together. A season that couldn't be read whole no longer kept the old list for ever, and after a try in vain nobody asked TMDB for all of them again for 6 hours
+- A series that was finished while it had TheTVDB's list and TMDB was slow got its episodes marked once TMDB's own list was there. The Rust server marked it in both ways of numbering, for good
+- A finished series is unfinished in the Rust server when its owner takes the mark off an episode, also when they have marks on others that its catalogue no longer lists
+- A title that gets another TMDB number, or loses it, no longer keeps the details, credits and seasons of the old one in the Rust server, nor takes those of a title that is joined to it
 - An old copy of a season, given while TMDB was silent, no longer passed for the whole season in the Rust server, so a finished series got the rest of its episodes marked later
 - The next episode to watch was never a special in the Rust server, and was also found when the last one watched wasn't in the list
-- An episode could be marked on the day it aired by the caller's clock (`X-UTC-Offset`) in the Rust server, not only once that day had begun in UTC
+- An episode could be marked on the day it aired by the caller's clock (`X-UTC-Offset`) in the Rust server, not only once that day had begun in UTC, and the season and the series were complete by that same day
+- Whether the streak of somebody else goes on is told by the clock of their newest watch in the Rust server, the same to everyone. It went by the clock of whoever looked
+- An import of a Renar export into the Rust server no longer puts a title without a number into the entry of another one of the same name that the file also has. An export gives the number of a series at TheTVDB too (`other_ref`), and an import finds it by that
+- One picture or one edition of a book that didn't come no longer ended the search for all the others of an import into the Rust server: it asks again, and stops after three in a row
+- An export asked for at the moment the daily clean-up deleted the last one is no longer lost in the Rust server
+- Deleting a reply and its whole thread at the same moment no longer ends in a deadlock
 - An import of TV Time's into the Rust server no longer counted specials and episodes still to air among those to watch, which kept finished series unfinished
 - A watch dated in the future in an imported file counted as one without a date in the Rust server. It kept its title on top of Home until that day
 - An import into the Rust server whose sender hung up at its start no longer counted as running for ever, which refused every later one

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.836422
-+ Revised: 	2026/12/25 19:45:14.113752
++ Revised: 	2026/12/28 08:29:14.644071
 */
 
 //! What an export says of an account's lists, reviews, comments and people.
@@ -73,7 +73,7 @@ pub struct ExportedComment {
 
 macro_rules! title_name {
     () => {
-        "titles.media_type::text AS kind, titles.tmdb_id, titles.openlibrary_work_id AS work_id,
+        "titles.media_type::text AS kind, titles.tmdb_id, titles.tvdb_id, titles.openlibrary_work_id AS work_id,
         titles.title, titles.year"
     };
 }

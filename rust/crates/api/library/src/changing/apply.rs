@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.760386
-+ Revised: 	2026/12/27 23:59:16.071426
++ Revised: 	2026/12/28 08:29:08.786862
 */
 
 //! Writing a change on an entry, and on its watches what the change says about them.
@@ -11,12 +11,12 @@ use renar_api_shared::{ApiError, Given};
 use renar_api_titles::{Synced, pages_total};
 use renar_model_library::{Status, finished};
 use renar_model_titles::Kind;
-use renar_platform_database::library::{Kept, Moment, Origin, Scope};
+use renar_platform_database::library::{Kept, Moment, Scope};
 use renar_platform_database::{Entry, Work};
 
 use super::wanted::Changes;
 use crate::edition::Chosen;
-use crate::finishing::leave_the_rest;
+use crate::finishing::mark_finished;
 use crate::fitting::status_after_reading;
 use crate::owned::NOT_FOUND;
 
@@ -116,22 +116,6 @@ async fn finish_pages(work: &mut Work, entry: &Entry, kept: &mut Kept) -> Result
     Ok(())
 }
 
-/// Marks every episode of a finished series that was shown.
-async fn mark_shown(work: &mut Work, entry: &Entry, moment: &Moment) -> Result<(), ApiError> {
-    let shown = work.shown_list(entry.title.id).await?;
-    if shown.is_empty() {
-        return Ok(());
-    }
-    let moment = Moment {
-        origin: Origin::Bulk,
-        place: work.last_place(entry.id).await?,
-        ..moment.clone()
-    };
-    work.mark_episodes(entry.id, (&shown, &moment)).await?;
-    let entry = work.entry(entry.id.into()).await?.ok_or(NOT_FOUND)?;
-    Ok(work.follow_watches(&entry).await?)
-}
-
 /// Keeps the watches of a film or book as a whole in step with a change of status.
 async fn follow_status(
     work: &mut Work,
@@ -177,8 +161,7 @@ async fn finish_series(
     }
     work.await_no_seasons(before.id).await?;
     if status == Some(Status::Completed) && changes.episodes_watched.is_none() {
-        leave_the_rest(work, (before, moment), synced).await?;
-        mark_shown(work, before, moment).await?;
+        mark_finished(work, (before, moment), synced).await?;
     }
     Ok(())
 }

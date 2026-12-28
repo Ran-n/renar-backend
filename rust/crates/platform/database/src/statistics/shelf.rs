@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.236326
-+ Revised: 	2026/12/27 18:04:52.970760
++ Revised: 	2026/12/28 08:29:13.980391
 */
 
 //! A shelf of badges: what is on it, what was shown and what goes first.
@@ -47,12 +47,37 @@ const PLACE: &str = "UPDATE user_badges SET showcase_position = chosen.place
     FROM unnest($2::int[]) WITH ORDINALITY AS chosen (id, place)
     WHERE user_badges.id = chosen.id AND user_id = $1";
 
+/// A change of status dates an entry too, without a watch, so the newest watch is looked for in a few of
+/// the entries dated last, never in a whole library.
+const NEWEST_CLOCK: &str = "SELECT watches.utc_offset_minutes FROM (
+        SELECT id FROM media_items WHERE user_id = $1 AND last_watched_at IS NOT NULL
+        ORDER BY last_watched_at DESC LIMIT 20) AS lately
+    CROSS JOIN LATERAL (
+        (SELECT watched_at, utc_offset_minutes FROM episode_watches
+            WHERE media_item_id = lately.id ORDER BY watched_at DESC LIMIT 1)
+        UNION ALL
+        (SELECT watched_at, utc_offset_minutes FROM watch_events
+            WHERE media_item_id = lately.id ORDER BY watched_at DESC LIMIT 1)) AS watches
+    ORDER BY watched_at DESC, utc_offset_minutes NULLS LAST LIMIT 1";
+
 impl Work {
-    /// The tiers an account earned of these badges, newest first.
+    /// How far the clock of an account's newest watch was from UTC, in minutes. None when that watch
+    /// doesn't say, or there is none.
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
+    pub async fn newest_clock(&mut self, user: i32) -> Result<Option<i16>> {
+        let find = sqlx::query_scalar(NEWEST_CLOCK).bind(user);
+        let found: Option<Option<i16>> = find.fetch_optional(&mut *self.0).await?;
+        Ok(found.flatten())
+    }
+
+    /// The tiers an account earned of these badges, newest first.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
     pub async fn shelf(&mut self, user: i32, codes: &[&str]) -> Result<Vec<OnShelf>> {
         let list = sqlx::query_as(SHELF).bind(user).bind(codes);
         Ok(list.fetch_all(&mut *self.0).await?)

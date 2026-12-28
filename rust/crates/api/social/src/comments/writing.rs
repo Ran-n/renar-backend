@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:05:53.797504
-+ Revised: 	2026/12/25 17:08:54.312625
++ Revised: 	2026/12/28 08:29:09.403723
 */
 
 //! Writing and deleting a comment.
@@ -148,12 +148,11 @@ pub async fn remove(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in(&call.asked).await?;
     let id = only_number(&call, "comment_id")?;
     let found = work.comment_author(id).await?;
-    let (_, parent) = found
+    found
         .filter(|(author, _)| *author == Some(account.id))
         .ok_or(NOT_FOUND)?;
-    work.delete_comment(id).await?;
     // The last reply under a deleted account's comment takes it along.
-    work.prune_placeholders(parent).await?;
+    work.delete_comment(id).await?;
     work.commit().await?;
     call.app.events.publish(account.id, CHANGED);
     Ok(empty())

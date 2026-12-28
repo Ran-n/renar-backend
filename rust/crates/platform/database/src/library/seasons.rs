@@ -1,19 +1,19 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:07.428291
-+ Revised: 	2026/12/25 17:07:07.428291
++ Revised: 	2026/12/28 08:29:13.098053
 */
 
 //! Seasons that were watched whole, and the grades given to them.
 
-use chrono::Utc;
+use chrono::{NaiveDate, Utc};
 
 use super::Entry;
 use crate::{Result, Work};
 
 impl Work {
     /// The seasons of an entry's series that its owner watched whole, or only the one asked
-    /// about: every episode that aired is marked. A season without an aired episode is never
+    /// about: every episode that aired by `today` is marked. A season without an aired episode is never
     /// whole, one still airing is while its owner keeps up.
     ///
     /// # Errors
@@ -22,7 +22,7 @@ impl Work {
     pub async fn completed_seasons(
         &mut self,
         entry: &Entry,
-        season: Option<i32>,
+        (season, today): (Option<i32>, NaiveDate),
     ) -> Result<Vec<i32>> {
         let list = "SELECT season FROM episodes AS e
             WHERE title_id = $2 AND air_date <= $3 AND ($4::int IS NULL OR season = $4)
@@ -33,7 +33,7 @@ impl Work {
         let list = sqlx::query_scalar(list)
             .bind(entry.id)
             .bind(entry.title.id)
-            .bind(Utc::now().date_naive())
+            .bind(today)
             .bind(season);
         Ok(list.fetch_all(&mut *self.0).await?)
     }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.262493
-+ Revised: 	2026/12/27 18:12:53.827933
++ Revised: 	2026/12/28 08:29:12.898780
 */
 
 //! Which of someone's entries a list shows.
@@ -37,8 +37,7 @@ macro_rules! listed_entries {
             AND ($5::text IS NULL OR titles.title ILIKE $5 ESCAPE '\\'
                 OR titles.original_title ILIKE $5 ESCAPE '\\'
                 OR EXISTS (SELECT FROM tmdb_cache WHERE title_id = titles.id AND kind = 'details'
-                    AND (payload ->> 'title' ILIKE $5 ESCAPE '\\'
-                        OR payload ->> 'name' ILIKE $5 ESCAPE '\\')))"
+                    AND name ILIKE $5 ESCAPE '\\'))"
     };
 }
 pub(crate) use listed_entries;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.600316
-+ Revised: 	2026/12/25 19:45:12.367897
++ Revised: 	2026/12/28 08:29:10.322981
 */
 
 //! The edition of a book someone reads. Its facts come from the book catalogue, since other
@@ -20,12 +20,6 @@ use crate::values::Row;
 
 const PICKED: &str = "picked";
 const GUESS: &str = "guess";
-
-/// Gives entries their editions.
-#[derive(Debug, Default)]
-pub struct Editions {
-    is_silent: bool,
-}
 
 /// What the catalogue says of an edition.
 enum Told {
@@ -49,58 +43,55 @@ fn source(row: &Row, dropped: &mut Tally) -> &'static str {
     })
 }
 
-impl Editions {
-    async fn ask(&mut self, import: &Import<'_>, (edition, work): (&str, &str)) -> Told {
-        if self.is_silent {
-            return Told::Silent;
-        }
-        match import.app.catalogues.open_library.edition(edition).await {
-            Ok(found) if found.work_id.as_deref() == Some(work) => Told::Known(Box::new(found)),
-            Ok(_) | Err(OpenLibraryError::NotFound) => {
-                tracing::info!("import: edition {edition} isn't one of work {work}");
-                Told::Other
-            }
-            Err(OpenLibraryError::Unavailable) => {
-                tracing::warn!("import: editions not stored here wait for Open Library");
-                self.is_silent = true;
-                Told::Silent
-            }
+async fn ask(import: &Import<'_>, (edition, work): (&str, &str)) -> Told {
+    if import.books.is_lasting() {
+        return Told::Silent;
+    }
+    let told = import.app.catalogues.open_library.edition(edition).await;
+    if told == Err(OpenLibraryError::Unavailable) {
+        import.books.unanswered();
+        return Told::Silent;
+    }
+    import.books.answered();
+    match told {
+        Ok(found) if found.work_id.as_deref() == Some(work) => Told::Known(Box::new(found)),
+        _ => {
+            tracing::info!("import: edition {edition} isn't one of work {work}");
+            Told::Other
         }
     }
+}
 
-    /// Gives an entry without an edition the one its row names. Whether it has it now, or waits
-    /// for it now.
-    pub async fn restore(
-        &mut self,
-        import: &Import<'_>,
-        (entry, row): (&Entry, &Row),
-        dropped: &mut Tally,
-    ) -> Result<bool, Refusal> {
-        let edition = row.get("edition").and_then(|edition| edition.get("ref"));
-        let edition = edition
-            .and_then(Value::as_str)
-            .filter(|id| is_open_library_id(id, WorkPart::Edition));
-        let (Some(edition), Some(work_id)) = (edition, &entry.title.work_id) else {
-            return Ok(false);
-        };
-        if entry.edition_id.is_some() {
-            return Ok(false);
-        }
-        let told = self.ask(import, (edition, work_id)).await;
-        if matches!(told, Told::Other) {
-            return Ok(false);
-        }
-        let mut work = import.begin().await?;
-        // Another request may have chosen one while the catalogue was asked.
-        let held = work.lock_entry(entry.id).await?;
-        let Some(held) = held.filter(|held| held.edition_id.is_none()) else {
-            return Ok(false);
-        };
-        let source = source(row, dropped);
-        let given = give(&mut work, (&held, edition), (told, source)).await?;
-        work.commit().await?;
-        Ok(given)
+/// Gives an entry without an edition the one its row names. Whether it has it now, or waits for it now.
+pub async fn restore(
+    import: &Import<'_>,
+    (entry, row): (&Entry, &Row),
+    dropped: &mut Tally,
+) -> Result<bool, Refusal> {
+    let edition = row.get("edition").and_then(|edition| edition.get("ref"));
+    let edition = edition
+        .and_then(Value::as_str)
+        .filter(|id| is_open_library_id(id, WorkPart::Edition));
+    let (Some(edition), Some(work_id)) = (edition, &entry.title.work_id) else {
+        return Ok(false);
+    };
+    if entry.edition_id.is_some() {
+        return Ok(false);
     }
+    let told = ask(import, (edition, work_id)).await;
+    if matches!(told, Told::Other) {
+        return Ok(false);
+    }
+    let mut work = import.begin().await?;
+    // Another request may have chosen one while the catalogue was asked.
+    let held = work.lock_entry(entry.id).await?;
+    let Some(held) = held.filter(|held| held.edition_id.is_none()) else {
+        return Ok(false);
+    };
+    let source = source(row, dropped);
+    let given = give(&mut work, (&held, edition), (told, source)).await?;
+    work.commit().await?;
+    Ok(given)
 }
 
 async fn give(

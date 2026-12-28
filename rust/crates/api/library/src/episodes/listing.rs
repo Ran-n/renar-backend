@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.357151
-+ Revised: 	2026/12/25 17:25:30.987367
++ Revised: 	2026/12/28 08:29:08.968118
 */
 
 //! What someone watched of one series.
@@ -121,6 +121,7 @@ pub async fn list(call: Call) -> Answer {
     let mut work = call.app.database.begin().await?;
     let entry = work.entry(id).await?.ok_or(NOT_FOUND)?;
     let season_ratings = work.season_ratings(entry.id).await?;
+    let today = call.asked.latest_day(Utc::now());
     let out = Episodes {
         summary: Summary::of(&mut work, entry.id).await?,
         custom_stills: stills(&mut work, (&account, &entry)).await?,
@@ -128,7 +129,7 @@ pub async fn list(call: Call) -> Answer {
             .into_iter()
             .map(|(season, rating)| SeasonGrade { season, rating })
             .collect(),
-        completed_seasons: work.completed_seasons(&entry, None).await?,
+        completed_seasons: work.completed_seasons(&entry, (None, today)).await?,
         watched: watched(&mut work, entry.id, watches).await?,
     };
     json(StatusCode::OK, &out)

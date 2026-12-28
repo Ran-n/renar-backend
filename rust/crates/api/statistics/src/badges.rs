@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.256358
-+ Revised: 	2026/12/27 18:04:51.426567
++ Revised: 	2026/12/28 08:29:09.497368
 */
 
 //! Badges: the catalogue, the caller's shelf and cards, another's shelf, and the two premium
@@ -66,10 +66,15 @@ fn narrowed(ids: Vec<i64>) -> Vec<i32> {
         .collect()
 }
 
+/// Today on a clock so many minutes ahead of UTC; in UTC when nobody says.
+fn day_there(offset: Option<i32>) -> NaiveDate {
+    let ahead = TimeDelta::minutes(offset.unwrap_or_default().into());
+    (Utc::now() + ahead).date_naive()
+}
+
 /// Today on the caller's clock; UTC when their app sends none.
 fn today(asked: &Asked) -> NaiveDate {
-    let ahead = TimeDelta::minutes(asked.utc_offset().unwrap_or_default().into());
-    (Utc::now() + ahead).date_naive()
+    day_there(asked.utc_offset())
 }
 
 /// Every badge that can be earned. Public.
@@ -192,7 +197,8 @@ async fn visible(work: &mut Work, (user, reader): (i32, i32)) -> Result<Account,
     }
 }
 
-/// The shelf of anyone whose profile the caller may see.
+/// The shelf of anyone whose profile the caller may see. Whether their streak goes on is told by their
+/// own clock, as far as their newest watch says what that is, so that every reader sees the same.
 pub(crate) async fn of_user(call: Call) -> Answer {
     let (mut work, reader) = call.app.signed_in(&call.asked).await?;
     let mut path = call.path();
@@ -202,6 +208,8 @@ pub(crate) async fn of_user(call: Call) -> Answer {
     let owner = visible(&mut work, (user, reader.id)).await?;
     let badges = shelf::shelf(&mut work, (owner.id, order(&call, &owner))).await?;
     let badges: Vec<Earned> = badges.into_iter().map(|mine| mine.badge).collect();
-    let streak = shelf::streak_of(&mut work, owner.id, today(&call.asked)).await?;
+    let there = work.newest_clock(owner.id).await?;
+    let there = day_there(there.map(i32::from));
+    let streak = shelf::streak_of(&mut work, owner.id, there).await?;
     json(StatusCode::OK, &Shelf { badges, streak })
 }
