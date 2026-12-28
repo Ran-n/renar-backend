@@ -1,15 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.618213
-+ Revised: 	2026/12/27 18:04:53.046108
++ Revised: 	2026/12/28 02:00:23.712654
 */
 
 //! Joining two titles that turn out to be one.
 
 use chrono::Utc;
-use sqlx::{AssertSqlSafe, FromRow};
+use sqlx::AssertSqlSafe;
 
-use crate::{Result, Work};
+use crate::{Database, Result, Work};
 
 /// Tables whose rows move to the title that stays, unless it has one with the same key: then that
 /// one counts, since it goes with the title that is known for sure.
@@ -46,10 +46,9 @@ const FILLED: [&str; 13] = [
     "page_count",
 ];
 
-#[derive(FromRow)]
-struct Twice {
-    entry: i32,
-}
+/// How many entries move in one transaction. Their owners wait for it, half a second or so: one of a
+/// thousand took several, because each entry and grade adds to the same totals.
+const AT_ONCE: i64 = 250;
 
 impl Work {
     /// Runs a statement about the two: `$1` is the title that goes, `$2` the one that stays. Its
@@ -64,6 +63,9 @@ impl Work {
     /// `gone`'s number leads there. Gives the pictures that were taken down with entries that
     /// someone had for both, for whoever ends the transaction to drop.
     ///
+    /// It holds the titles before the entries, which requests don't, so it is for a transaction that
+    /// gives way ([`Database::begin_giving_way`]), after [`Database::join_step`] took most entries over.
+    ///
     /// # Errors
     ///
     /// When the database fails.
@@ -72,7 +74,12 @@ impl Work {
             return Ok(Vec::new());
         }
         let pair = (gone, kept);
-        let pictures = self.merge_entries(pair).await?;
+        self.take_time().await?;
+        self.hold_pair(pair).await?;
+        let entries = "SELECT id FROM media_items WHERE title_id = $1 ORDER BY id";
+        let entries = sqlx::query_scalar(entries).bind(gone);
+        let entries: Vec<i32> = entries.fetch_all(&mut *self.0).await?;
+        let pictures = self.merge_entries(pair, &entries).await?;
         self.merge_rows(pair).await?;
         self.merge_links(pair).await?;
         self.merge_facts(pair).await?;
@@ -88,21 +95,37 @@ impl Work {
         Ok(pictures)
     }
 
-    /// The entries of whoever has both titles go, and the others move.
-    async fn merge_entries(&mut self, (gone, kept): (i32, i32)) -> Result<Vec<i32>> {
-        let twice = "SELECT gone.id AS entry FROM media_items AS gone
+    /// Holds two titles by number. Whether both are there.
+    async fn hold_pair(&mut self, (one, other): (i32, i32)) -> Result<bool> {
+        let hold = "SELECT id FROM titles WHERE id IN ($1, $2) ORDER BY id FOR NO KEY UPDATE";
+        let hold = sqlx::query(hold).bind(one).bind(other);
+        Ok(hold.fetch_all(&mut *self.0).await?.len() == 2)
+    }
+
+    /// Of these entries of the title that goes, those of whoever has both titles go, and the others
+    /// move.
+    async fn merge_entries(
+        &mut self,
+        (gone, kept): (i32, i32),
+        entries: &[i32],
+    ) -> Result<Vec<i32>> {
+        self.hold_owners(entries).await?;
+        let twice = "SELECT gone.id FROM media_items AS gone
             JOIN media_items AS kept ON kept.user_id = gone.user_id AND kept.title_id = $2
-            WHERE gone.title_id = $1";
-        let twice = sqlx::query_as(twice).bind(gone).bind(kept);
-        let twice: Vec<Twice> = twice.fetch_all(&mut *self.0).await?;
-        let twice: Vec<i32> = twice.into_iter().map(|row| row.entry).collect();
+            WHERE gone.id = ANY($1) AND gone.title_id = $3 ORDER BY gone.id";
+        // Another server may have moved some since: those are of the title that stays.
+        let twice = sqlx::query_scalar(twice).bind(entries);
+        let twice = twice.bind(kept).bind(gone);
+        let twice: Vec<i32> = twice.fetch_all(&mut *self.0).await?;
         if !twice.is_empty() {
             let count = twice.len();
             tracing::warn!("{count} people have both title {gone} and title {kept}: one goes");
         }
         let pictures = self.delete_entries(&twice).await?;
-        let moved = "UPDATE media_items SET title_id = $2, updated_at = $3 WHERE title_id = $1";
-        let moved = sqlx::query(moved).bind(gone).bind(kept).bind(Utc::now());
+        let moved = "UPDATE media_items SET title_id = $2, updated_at = $3
+            WHERE id = ANY($1) AND title_id = $4";
+        let moved = sqlx::query(moved).bind(entries).bind(kept);
+        let moved = moved.bind(Utc::now()).bind(gone);
         moved.execute(&mut *self.0).await?;
         Ok(pictures)
     }
@@ -206,5 +229,48 @@ impl Work {
             }
         }
         Ok(())
+    }
+}
+
+impl Database {
+    /// Whether so few have a title that it can be joined to another in one transaction.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn fits_one_step(&self, title: i32) -> Result<bool> {
+        let mut work = self.begin().await?;
+        let count = "SELECT count(*) <= $2 FROM (SELECT FROM media_items WHERE title_id = $1
+            LIMIT $2 + 1) AS few";
+        let count = sqlx::query_scalar(count).bind(title).bind(AT_ONCE);
+        Ok(count.fetch_one(&mut *work.0).await?)
+    }
+
+    /// Takes the next 250 entries of a title over to the one it is about to be joined to
+    /// ([`Work::merge_titles`]), as long as it has more than that. Gives the pictures that were taken
+    /// down with some, to be dropped; none when the rest is few enough to go with the title.
+    ///
+    /// Both titles are whole after each step, and an owner has the entry on one of them. What a
+    /// failure leaves is taken over by the next attempt.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails, or it gave way to a request ([`crate::Failure::gave_way`]).
+    pub async fn join_step(&self, gone: i32, kept: i32) -> Result<Option<Vec<i32>>> {
+        let mut work = self.begin_giving_way().await?;
+        let next = "SELECT id FROM media_items WHERE title_id = $1 ORDER BY id LIMIT $2";
+        let next = sqlx::query_scalar(next).bind(gone).bind(AT_ONCE + 1);
+        let mut entries: Vec<i32> = next.fetch_all(&mut *work.0).await?;
+        if entries.pop().is_none() || i64::try_from(entries.len()).unwrap_or_default() < AT_ONCE {
+            return Ok(None);
+        }
+        // In the order of requests: the entries and their owners, and then the titles.
+        work.hold_owners(&entries).await?;
+        if gone == kept || !work.hold_pair((gone, kept)).await? {
+            return Ok(None);
+        }
+        let pictures = work.merge_entries((gone, kept), &entries).await?;
+        work.commit().await?;
+        Ok(Some(pictures))
     }
 }

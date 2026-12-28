@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.827177
-+ Revised: 	2026/12/25 18:37:27.827177
++ Revised: 	2026/12/28 00:57:28.929024
 */
 
 //! Bringing one title up to date with the film catalogue.
 
 use std::time::Duration;
 
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, patiently};
 use renar_api_titles::store_details;
 use renar_outside_tmdb::{DETAILS_EXTRAS, Payload, TmdbError};
 use renar_platform_database::Title;
@@ -60,15 +60,22 @@ pub async fn refresh(app: &App, tracked: Tracked) -> Result<Option<(Title, Paylo
             return Ok(None);
         }
     };
+    let kept = patiently(|| keep(app, tracked, &told)).await?;
+    Ok(kept.map(|title| (title, told)))
+}
+
+/// The transaction of it. The title as it was before.
+async fn keep(app: &App, tracked: Tracked, told: &Payload) -> Result<Option<Title>, ApiError> {
+    let id = tracked.id;
     let mut work = app.database.begin().await?;
     let title = work.lock_title(id).await?;
     let Some(title) = title.filter(|title| title.tmdb_id == Some(tracked.number)) else {
         tracing::info!("title {id} was joined to another or matched anew during the scan: skipped");
         return Ok(None);
     };
-    store_details(&mut work, &title, &told).await?;
+    store_details(&mut work, &title, told).await?;
     work.commit().await?;
-    Ok(Some((title, told)))
+    Ok(Some(title))
 }
 
 /// What was done with one title of a scan. A failure is only logged: people add and delete things

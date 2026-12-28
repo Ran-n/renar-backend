@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.218594
-+ Revised: 	2026/12/25 17:09:55.218594
++ Revised: 	2026/12/28 00:57:46.089113
 */
 
 //! Writing what an owner changed about an entry.
@@ -172,7 +172,7 @@ impl Work {
     /// When the database fails.
     pub async fn move_event(
         &mut self,
-        event: i32,
+        event: i64,
         (at, utc_offset): (DateTime<Utc>, Option<i32>),
     ) -> Result<()> {
         let moved = "UPDATE watch_events SET watched_at = $2, utc_offset_minutes = $3

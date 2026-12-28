@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.500078
-+ Revised: 	2026/12/25 18:01:51.500078
++ Revised: 	2026/12/28 00:58:01.363722
 */
 
 //! Deleting an account with everything of its.
@@ -17,7 +17,7 @@ use sqlx::FromRow;
 use crate::{Result, Work};
 
 /// Before the comments: what the account did to other people's things, and what it is told.
-const ACTIVITY: [&str; 13] = [
+const ACTIVITY: [&str; 12] = [
     "DELETE FROM comment_likes WHERE user_id = $1",
     "DELETE FROM comment_reports WHERE user_id = $1",
     "DELETE FROM follows WHERE follower_id = $1 OR followed_id = $1",
@@ -25,7 +25,6 @@ const ACTIVITY: [&str; 13] = [
     "DELETE FROM user_reports WHERE reporter_id = $1 OR reported_user_id = $1",
     "DELETE FROM notifications WHERE user_id = $1",
     "DELETE FROM login_events WHERE user_id = $1",
-    "DELETE FROM endpoint_stats WHERE user_id = $1",
     "DELETE FROM request_days WHERE user_id = $1",
     "DELETE FROM email_confirmation_codes WHERE user_id = $1",
     "DELETE FROM export_jobs WHERE user_id = $1",
@@ -35,7 +34,7 @@ const ACTIVITY: [&str; 13] = [
 ];
 
 /// Then its badges, its lists, its reviews with what others made of them, and its library.
-const OWN: [&str; 20] = [
+const OWN: [&str; 21] = [
     "DELETE FROM user_badges WHERE user_id = $1",
     "DELETE FROM user_streaks WHERE user_id = $1",
     "DELETE FROM list_items WHERE list_id IN (SELECT id FROM lists WHERE user_id = $1)",
@@ -65,6 +64,8 @@ const OWN: [&str; 20] = [
         AND measure_ended_at IS NULL
         AND action IN ('account_suspended', 'review_rights_withdrawn')",
     "DELETE FROM admin_accounts WHERE user_id = $1",
+    // Last: every server adds to the totals of the routes, and they are held from here on.
+    "DELETE FROM endpoint_stats WHERE user_id = $1",
     "DELETE FROM users WHERE id = $1",
 ];
 
@@ -106,12 +107,17 @@ impl Tree {
 
 impl Work {
     /// Deletes an account and gives the pictures that were only its, whose files go once this is
-    /// committed. Whether it may go is the caller's to check.
+    /// committed. Whether it may go is the caller's to check. It takes as long as it needs: with a
+    /// limit, a very large library would never go.
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
     pub async fn remove_account(&mut self, id: i32) -> Result<Vec<i32>> {
+        self.take_time().await?;
+        // Before anything of its: whoever writes something of an account holds it first too.
+        let hold = sqlx::query("SELECT FROM users WHERE id = $1 FOR UPDATE").bind(id);
+        hold.execute(&mut *self.0).await?;
         let pictures = self.pictures_of(id).await?;
         for statement in ACTIVITY {
             sqlx::query(statement)

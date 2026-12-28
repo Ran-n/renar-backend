@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/27 22:08:52.033094
++ Revised: 	2026/12/28 02:00:23.539459
 -->
 
 # Changelog
@@ -23,7 +23,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
 - The database notes whose badges are due in the transaction of the watch, so a server that stops before working them out makes up for it at its next start
 - The titles of a year's badge are kept when it is given, also by hand, instead of counted from the whole history each time a shelf is read
-- A catalogue's change to a title that more than 1,000 people have is shared out in steps (minutes of watching, finished shows, notices of new episodes): with 200,000 of them it held all their accounts for up to 101 s
+- A catalogue's change to a title is shared out in steps after it (minutes of watching, finished shows, notices of new episodes), within about 5 seconds: with 200,000 people it held all their accounts for up to 101 s, and with any number it could block somebody who was grading the title
+- Joining two titles takes 250 entries over at a time, and after the answer when there are more or somebody is changing one
+- Work on very many rows (joining titles, deleting accounts, handing out minutes, notices) waits 400 ms for a lock at most and tries again, so the database never ends somebody's request for it
+- Deleting an account writes each total once instead of once for every entry and watch, and has no time limit
+- The numbers of followers and followed accounts are kept in a row of their own (`follow_counts`), and the lists of both are read by an index, a page at a time
+- The panel's counts of calls and callers come from totals kept for each route (`endpoint_totals`), and those of very large tables are estimated and say "about". A route's page shows the 200 accounts that called it most
+- Sign-ins and daily request counts are deleted after 400 days, and mailed codes a day after they expired. The panel says "Logins (400d)" and "Requests (400d)"
+- The search for books without an edition reads a list of them instead of every entry, and the clean-up of unused titles and people goes on after the last batch instead of starting again
+- Companies, networks and people of a title are written only when they are new or changed, always in the same order, whatever their roles
+- The migrations end by having PostgreSQL look at the tables they filled, so it doesn't plan badly in the first minutes
 - The place in the ranking is counted in an index of its own: 47 to 140 ms with a million accounts, before 1.3 to 2.9 s
 - The search for people finds a part of a name in an index: 2 to 85 ms with a million accounts, before about 1 s
 - How many people have a title is kept in a row of its own, instead of counted with the title locked each time someone adds it
@@ -47,9 +56,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
 
 ### Removed
+- Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
 - `rust/scripts/baseline.py` and `cross_check.py`, which compared the Rust server's database with the Python server's: `baseline.sql` never changes again
 
 ### Fixed
+- Watched episodes, times watched, changes of status and the counts of calls no longer run out of numbers at 2,147 million (`0010_large_numbers`), and writing counts of calls uses up none
+- An episode marked at the moment its length changed was counted with the old one for ever. Such accounts are counted anew, and each account's watch time is checked in turn, with a warning in the log when it was wrong
+- A new episode was notified again at each check to whoever had deleted the notice
+- Two suspensions, two refreshes of titles with the same companies, or writing counts of calls while an account was deleted no longer end in a deadlock
+- One title whose entries couldn't be settled no longer keeps every other, and the handing out of minutes, waiting
 - The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
 - The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
 - The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network

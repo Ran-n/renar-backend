@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.807279
-+ Revised: 	2026/12/25 18:30:31.807279
++ Revised: 	2026/12/28 00:58:59.470636
 */
 
 //! Which periodic tasks there are, and what an operator chose for them. How a run went is written
@@ -66,7 +66,8 @@ pub const TASKS: [TaskSpec; 12] = [
     task(
         ("email_confirmation_cleanup", "Email confirmation cleanup"),
         ("Security", 360),
-        "Delete accounts that never confirmed their email within the days set on Site Settings.",
+        "Delete accounts that never confirmed their email within the days set on Site Settings, and \
+         forget mailed codes a day after they expired.",
     ),
     task(
         ("export_cleanup", "Export cleanup"),
@@ -85,8 +86,8 @@ pub const TASKS: [TaskSpec; 12] = [
         ("account_purge", "Account purge"),
         ("Security", 360),
         "Permanently delete accounts past their self-requested deletion grace period, forget \
-         released usernames past their cooldown, and delete moderation decisions 6 months after \
-         their measure ended.",
+         released usernames past their cooldown, delete moderation decisions 6 months after their \
+         measure ended, and forget sign-ins and daily request counts after 400 days.",
     ),
     task(
         ("title_gc", "Title cleanup"),

@@ -89,6 +89,6 @@
       </div>
     </div></div>
 
-    <div class="stats">{% call tile("Logins", activity.logins) %}{% endcall %}{% call tile("API requests", activity.requests) %}{% endcall %}{% call tile("Library items", activity.library_items) %}{% endcall %}{% call tile("Comments", activity.comments) %}{% endcall %}{% call tile("Favorites", activity.favorites) %}{% endcall %}{% call tile("Episodes watched", activity.episodes_watched) %}{% endcall %}</div>
+    <div class="stats">{% call tile("Logins (400d)", activity.logins) %}{% endcall %}{% call tile("API requests (400d)", activity.requests) %}{% endcall %}{% call tile("Library items", activity.library_items) %}{% endcall %}{% call tile("Comments", activity.comments) %}{% endcall %}{% call tile("Favorites", activity.favorites) %}{% endcall %}{% call tile("Episodes watched", activity.episodes_watched) %}{% endcall %}</div>
 
     <div class="charts-grid">{% for chart in daily %}{% call charts::daily(chart) %}{% endcall %}{% endfor %}{% for chart in rows %}{% call charts::rows(chart) %}{% endcall %}{% endfor %}</div>{% endblock %}

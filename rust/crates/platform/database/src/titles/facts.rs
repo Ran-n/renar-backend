@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.325042
-+ Revised: 	2026/12/26 03:16:38.230572
++ Revised: 	2026/12/28 00:58:27.197050
 */
 
 //! Writing down what the film catalogue says of a title.
@@ -37,7 +37,7 @@ const NETWORKS: Organisations = Organisations {
 impl Work {
     /// Keeps the facts of a film or a series, its name among them: whoever named it first, a file
     /// maybe, named it only until its catalogue answered. A series that ended, or goes on after all, changes
-    /// the status of everyone who watches it.
+    /// the status of everyone who watches it, soon after ([`Work::settle_entries`]).
     ///
     /// # Errors
     ///
@@ -133,10 +133,7 @@ impl Work {
         if show.status == title.show_status {
             return Ok(());
         }
-        match self.title(title.id).await? {
-            Some(title) => self.settle_entries(&title).await,
-            None => Ok(()),
-        }
+        self.settle_entries(title.id).await
     }
 
     /// The number at `TheTVDB` is one title's only. When another has it, this one goes without.
@@ -176,14 +173,20 @@ impl Work {
         } = kind;
         let (ids, names): (Vec<i32>, Vec<&str>) =
             list.iter().map(|(id, name)| (*id, name.as_str())).unzip();
-        let upsert = format!(
-            "INSERT INTO {table} (tmdb_id, name) SELECT * FROM unnest($1::int[], $2::text[])
-            ON CONFLICT (tmdb_id) DO UPDATE SET name = excluded.name RETURNING id"
+        // By number, so two titles of the same ones wait for each other instead of blocking each other.
+        // Those that are there as they are take no lock and no number.
+        let see = format!(
+            "WITH given AS (SELECT DISTINCT ON (key) key, name
+                FROM unnest($1::int[], $2::text[]) AS given (key, name) ORDER BY key),
+            known AS (SELECT key, id FROM given JOIN {table} AS kept ON tmdb_id = key
+                WHERE kept.name = given.name),
+            written AS (INSERT INTO {table} (tmdb_id, name)
+                SELECT key, name FROM given WHERE key NOT IN (SELECT key FROM known) ORDER BY key
+                ON CONFLICT (tmdb_id) DO UPDATE SET name = excluded.name RETURNING id)
+            SELECT id FROM known UNION ALL SELECT id FROM written"
         );
-        let upsert = sqlx::query_scalar(AssertSqlSafe(upsert))
-            .bind(ids)
-            .bind(names);
-        let rows: Vec<i32> = upsert.fetch_all(&mut *self.0).await?;
+        let see = sqlx::query_scalar(AssertSqlSafe(see)).bind(ids).bind(names);
+        let rows: Vec<i32> = see.fetch_all(&mut *self.0).await?;
         let clear = format!("DELETE FROM {link} WHERE title_id = $1");
         let clear = sqlx::query(AssertSqlSafe(clear)).bind(title);
         clear.execute(&mut *self.0).await?;

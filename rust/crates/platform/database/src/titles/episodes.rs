@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.186665
-+ Revised: 	2026/12/26 21:14:43.332211
++ Revised: 	2026/12/28 00:58:24.836364
 */
 
 //! The episodes of series.
@@ -49,12 +49,19 @@ impl Work {
         let names: Vec<Option<&str>> = episodes.iter().map(|one| one.name.as_deref()).collect();
         let days: Vec<Option<NaiveDate>> = episodes.iter().map(|one| one.air_date).collect();
         let runtimes: Vec<Option<i32>> = episodes.iter().map(|one| one.runtime).collect();
-        let store = "INSERT INTO episodes
+        // Those that are there as they are aren't offered: each would use up a number.
+        let store = "WITH given AS (SELECT DISTINCT ON (season, number) *
+                FROM unnest($2::int[], $3::int[], $4::text[], $5::date[], $6::int[]) WITH ORDINALITY
+                    AS given (season, number, name, day, runtime, place)
+                ORDER BY season, number, place)
+            INSERT INTO episodes
                 (title_id, season, episode_number, name, air_date, runtime_minutes, updated_at)
-            SELECT DISTINCT ON (season, number) $1, season, number, name, day, runtime, $7
-            FROM unnest($2::int[], $3::int[], $4::text[], $5::date[], $6::int[]) WITH ORDINALITY
-                AS given (season, number, name, day, runtime, place)
-            ORDER BY season, number, place
+            SELECT $1, season, number, name, day, runtime, $7 FROM given
+            WHERE NOT EXISTS (SELECT FROM episodes AS kept
+                WHERE title_id = $1 AND kept.season = given.season AND episode_number = number
+                    AND (kept.name, air_date, runtime_minutes) IS NOT DISTINCT FROM
+                        (given.name, day, coalesce(runtime, runtime_minutes)))
+            ORDER BY season, number
             ON CONFLICT ON CONSTRAINT uq_episode_key DO UPDATE SET name = excluded.name,
                 air_date = excluded.air_date, updated_at = excluded.updated_at,
                 runtime_minutes = coalesce(excluded.runtime_minutes, episodes.runtime_minutes)

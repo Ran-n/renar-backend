@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/23 15:00:41.370422
++ Revised: 	2026/12/28 00:56:36.897653
 -->
 
 # Privacy Policy — Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 23 December 2026_
+_Last updated: 27 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -230,6 +230,10 @@ own privacy policies govern those requests.
   usage records, images and preferences.
 - **Unconfirmed accounts:** deleted after 14 days if the email address is
   never confirmed.
+- **Login times and daily request counts:** deleted after 400 days, or with
+  your account if that is earlier. The count of requests to each part of the
+  service is kept while your account exists.
+- **One-time codes** we email you: deleted within two days after they expire.
 - **Data exports** you request: deleted automatically after 7 days (1 day
   for premium accounts).
 - **Reports:** until the reporter withdraws them, the reported content is

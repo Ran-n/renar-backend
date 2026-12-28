@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:28.147368
-+ Revised: 	2026/12/26 20:20:29.862298
++ Revised: 	2026/12/28 00:57:35.472010
 */
 
 //! Trying again to find the films and series that nobody could match with the film catalogue. A
 //! title is everyone's, so one that is found mends the entries of all who have it.
 
-use renar_api_shared::{ApiError, App};
+use renar_api_shared::{ApiError, App, join_ahead, patiently};
 use renar_api_titles::{Match, film_named, series_named, series_of_tvdb, store_details};
 use renar_model_titles::Kind;
 use renar_model_titles::fields::{count, text};
@@ -51,11 +51,31 @@ async fn found(app: &App, title: &Title) -> Option<Match> {
 
 /// Gives a title its number and name. Another title may have the number already: then the two are
 /// one. Gives the title that has it afterwards; none when somebody else was faster.
-async fn link(app: &App, id: i32, found: &Match) -> Result<Option<Tracked>, ApiError> {
+async fn link(app: &App, title: &Title, found: &Match) -> Result<Option<Tracked>, ApiError> {
     let Some(number) = count(found.get("id")) else {
         return Ok(None);
     };
     let mut work = app.database.begin().await?;
+    let holder = work.holder_beside(title, Identity::Tmdb(number)).await?;
+    drop(work);
+    if let Some(holder) = holder {
+        join_ahead(app, (title.id, holder)).await?;
+    }
+    let linked = patiently(|| give_number(app, (title.id, number), found)).await?;
+    let Some((tracked, pictures)) = linked else {
+        return Ok(None);
+    };
+    app.drop_pictures(pictures).await;
+    Ok(Some(tracked))
+}
+
+/// The transaction of it. Gives the pictures too that nothing shows any more.
+async fn give_number(
+    app: &App,
+    (id, number): (i32, i32),
+    found: &Match,
+) -> Result<Option<(Tracked, Vec<i32>)>, ApiError> {
+    let mut work = app.database.begin_giving_way().await?;
     let title = work.lock_title(id).await?;
     let Some(title) = title.filter(|title| title.tmdb_id.is_none()) else {
         return Ok(None);
@@ -75,12 +95,12 @@ async fn link(app: &App, id: i32, found: &Match) -> Result<Option<Tracked>, ApiE
         return Ok(None);
     };
     work.commit().await?;
-    app.drop_pictures(pictures).await;
-    Ok(Some(Tracked {
+    let tracked = Tracked {
         id: holder.id,
         kind: holder.kind,
         number,
-    }))
+    };
+    Ok(Some((tracked, pictures)))
 }
 
 /// The rest of what the catalogue knows. The match is worth keeping without it.
@@ -111,7 +131,7 @@ async fn try_again(app: &App, id: i32) -> Result<bool, ApiError> {
     let Some(found) = found(app, &title).await else {
         return Ok(false);
     };
-    let Some(matched) = link(app, id, &found).await? else {
+    let Some(matched) = link(app, &title, &found).await? else {
         return Ok(false);
     };
     let added = add_details(app, matched).await;

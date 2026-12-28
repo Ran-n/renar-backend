@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/27 18:12:53.740042
++ Revised: 	2026/12/28 00:57:43.302229
 */
 
 //! Connections, and the transactions requests work in.
@@ -18,6 +18,9 @@ use crate::{Failure, Kind, Result};
 
 /// How long a request waits for a connection, a new one or another request's.
 const CONNECT_LIMIT: Duration = Duration::from_secs(5);
+/// How long [`Database::begin_giving_way`] waits for a row: less than the second (`deadlock_timeout`)
+/// after which the database looks for transactions that block each other, and ends one of them.
+const GIVES_WAY: &str = "400ms";
 
 /// A transaction. Dropping it without [`Work::commit`] undoes it.
 pub struct Work(pub(crate) Transaction<'static, Postgres>);
@@ -30,6 +33,14 @@ impl Work {
     /// When the database refuses.
     pub async fn commit(self) -> Result<()> {
         Ok(self.0.commit().await?)
+    }
+
+    /// Lets each statement of this transaction take as long as it needs: for what has to be done whole
+    /// however much there is.
+    pub(crate) async fn take_time(&mut self) -> Result<()> {
+        let unlimited = sqlx::query("SET LOCAL statement_timeout = 0");
+        unlimited.execute(&mut *self.0).await?;
+        Ok(())
     }
 }
 
@@ -106,6 +117,20 @@ impl Database {
             .execute(&mut *transaction)
             .await?;
         Ok(Work(transaction))
+    }
+
+    /// Opens one for work that holds very many rows, or holds them in another order than requests do:
+    /// it gives way ([`Failure::gave_way`]) before the database would end somebody's request for
+    /// blocking it. Whoever began it tries again later.
+    ///
+    /// # Errors
+    ///
+    /// When no connection is to be had.
+    pub async fn begin_giving_way(&self) -> Result<Work> {
+        let mut work = self.begin().await?;
+        let limit = sqlx::query("SELECT set_config('lock_timeout', $1, true)");
+        limit.bind(GIVES_WAY).execute(&mut *work.0).await?;
+        Ok(work)
     }
 
     /// Opens a transaction for the server's own chores, without time limits.

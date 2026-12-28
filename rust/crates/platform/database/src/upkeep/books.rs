@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.581086
-+ Revised: 	2026/12/25 18:30:31.581086
++ Revised: 	2026/12/28 00:58:46.573310
 */
 
 //! Books that still wait for something of a catalogue: an edition, or links that are a month old.
@@ -27,7 +27,7 @@ pub struct WaitingBook {
 }
 
 impl Work {
-    /// The entries that wait for an edition, the oldest first.
+    /// The entries that wait for an edition, the oldest first. A trigger keeps the list of them.
     ///
     /// # Errors
     ///
@@ -35,9 +35,9 @@ impl Work {
     pub async fn waiting_books(&mut self, most: i64) -> Result<Vec<WaitingBook>> {
         let list = "SELECT media_items.id AS entry, title_id AS title,
                 openlibrary_work_id AS work_id, users.language, wanted_edition_id AS wanted
-            FROM media_items JOIN titles ON titles.id = title_id JOIN users ON users.id = user_id
-            WHERE media_type = 'book' AND openlibrary_work_id IS NOT NULL
-                AND edition_id IS NULL AND edition_source IS NULL
+            FROM unguessed_books JOIN media_items ON media_items.id = media_item_id
+                JOIN titles ON titles.id = title_id JOIN users ON users.id = user_id
+            WHERE openlibrary_work_id IS NOT NULL
             ORDER BY media_items.id LIMIT $1";
         let list = sqlx::query_as(list).bind(most);
         Ok(list.fetch_all(&mut *self.0).await?)

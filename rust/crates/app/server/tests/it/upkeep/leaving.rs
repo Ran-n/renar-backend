@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.432286
-+ Revised: 	2026/12/25 18:42:36.432286
++ Revised: 	2026/12/28 00:57:23.127927
 */
 
 //! Accounts and exports whose time is over.
@@ -16,10 +16,15 @@ async fn accounts_nobody_confirmed_go_after_the_days_set() {
     // ana is new, bea confirmed, cai may go without, and dan's time is over.
     let first = "UPDATE users SET email_confirmed = (id = 2);
         UPDATE users SET created_at = now() WHERE id IN (1, 3);
-        UPDATE users SET created_at = now() - interval '400 days' WHERE id = 4;";
+        UPDATE users SET created_at = now() - interval '400 days' WHERE id = 4;
+        INSERT INTO email_confirmation_codes (user_id, code_hash, purpose, created_at, expires_at)
+            VALUES (2, 'old', 'x', now(), now() - interval '25 hours'),
+                (2, 'new', 'x', now(), now() - interval '23 hours');";
     let bench = Bench::new(nobody(), first).await;
     let turn = bench.turn("email_confirmation_cleanup").await;
-    assert_eq!(turn, "ok: 1 accounts removed");
+    assert_eq!(turn, "ok: 1 accounts removed, 1 codes forgotten");
+    let codes = "SELECT code_hash FROM email_confirmation_codes";
+    bench.has(codes, &["new"]).await;
     bench.has(NAMES, &["ana", "bea", "cai"]).await;
     bench
         .has("SELECT username FROM released_usernames", &["dan"])
@@ -38,7 +43,11 @@ const ASKED: &str = "UPDATE users SET deletion_requested_at = now() - interval '
         VALUES (1, 1, 1, 'watching', 0, false, now(), now());
     INSERT INTO released_usernames (username, username_key, released_at)
         VALUES ('old', 'old', now() - interval '4000 days'), ('new', 'new', now());
-    INSERT INTO export_jobs (user_id, queued_at, finished) VALUES (1, now(), true);";
+    INSERT INTO export_jobs (user_id, queued_at, finished) VALUES (1, now(), true);
+    INSERT INTO login_events (user_id, created_at)
+        VALUES (2, now() - interval '401 days'), (2, now() - interval '399 days');
+    INSERT INTO request_days (user_id, day, count)
+        VALUES (2, current_date - 402, 5), (2, current_date - 398, 6);";
 
 #[tokio::test]
 async fn an_account_goes_with_its_things_once_its_grace_is_over() {
@@ -48,10 +57,16 @@ async fn an_account_goes_with_its_things_once_its_grace_is_over() {
     std::fs::write(exports.join("1.7z"), b"x").expect("an export");
     let turn = bench.turn("account_purge").await;
     let told = "ok: 1 accounts removed, 1 released usernames forgotten, \
-        0 moderation decisions deleted";
+        0 moderation decisions deleted, 1 sign-ins and 1 days of requests forgotten";
     assert_eq!(turn, told);
     bench.has(NAMES, &["bea", "cai", "dan"]).await;
     bench.has("SELECT id::text FROM media_items", &[]).await;
+    bench
+        .has("SELECT count(*)::text FROM login_events", &["1"])
+        .await;
+    bench
+        .has("SELECT count::text FROM request_days", &["6"])
+        .await;
     let names = "SELECT username FROM released_usernames ORDER BY id";
     bench.has(names, &["new", "ana"]).await;
     assert!(!exports.join("1.7z").exists());

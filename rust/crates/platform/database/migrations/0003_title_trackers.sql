@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.424435
-+ Revised: 	2026/12/27 18:04:52.104818
++ Revised: 	2026/12/28 00:57:38.016882
 */
 
 -- How many people have each title, counted as entries come and go. An entry notes that number when it is made, and counting
@@ -50,13 +50,13 @@ DECLARE
     moved integer[];
     changes integer[];
 BEGIN
+    -- Not a join of the two: its plan is kept, and one made for a single row takes very long for fifty thousand.
     SELECT array_agg(title_id ORDER BY title_id), array_agg(change ORDER BY title_id) INTO moved, changes
     FROM (
         SELECT sides.title_id, sum(sides.change)::integer AS change
-        FROM old_entries JOIN new_entries USING (id)
-        CROSS JOIN LATERAL (VALUES (old_entries.title_id, -1), (new_entries.title_id, 1)) AS sides (title_id, change)
-        WHERE old_entries.title_id <> new_entries.title_id
-        GROUP BY sides.title_id
+        FROM (SELECT title_id, -1 FROM old_entries UNION ALL SELECT title_id, 1 FROM new_entries)
+            AS sides (title_id, change)
+        GROUP BY sides.title_id HAVING sum(sides.change) <> 0
     ) AS totals;
     IF moved IS NULL THEN
         RETURN NULL;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:51:20.378809
-+ Revised: 	2026/12/27 21:29:41.593910
++ Revised: 	2026/12/28 00:59:06.358844
 */
 
 //! The changes made since the baseline, on a database that people used before.
@@ -50,6 +50,53 @@ async fn what_was_there_is_counted_and_kept() {
     let pictured = "SELECT badge_id || ' ' || place || ' ' || title_id FROM user_badge_titles
         ORDER BY place";
     assert_eq!(schema.lines(pictured).await, ["1 1 32", "1 2 31"]);
+    done((schema, database)).await;
+}
+
+/// Follows with a suspended account among them, calls, notices of episodes, and a book and a film
+/// without an edition.
+const DID: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at, banned)
+        VALUES (3, 'cai', 'cai', 'cai@example.com', 'x', now(), true);
+    INSERT INTO follows (follower_id, followed_id, created_at)
+        VALUES (1, 2, now()), (2, 1, now()), (3, 1, now()), (1, 3, now());
+    INSERT INTO endpoint_stats (user_id, method, path, count, last_at)
+        VALUES (1, 'GET', '/a', 2, now()), (NULL, 'GET', '/a', 3, now()), (2, 'GET', '/b', 4, now());
+    INSERT INTO request_days (user_id, day, count) VALUES (1, current_date, 2);
+    INSERT INTO notifications (user_id, media_item_id, kind, title, body, season, episode, read, created_at)
+        VALUES (1, 31, 'new_episode', 'x', 'x', 1, 2, true, now()),
+            (1, 32, 'new_episode', 'x', 'x', 1, 2, true, now() - interval '60 days');
+    INSERT INTO titles (id, media_type, title, created_at, updated_at)
+        VALUES (41, 'book', 'Unguessed', now(), now()), (42, 'film', 'No book', now(), now());
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+        updated_at) SELECT id, 2, id, 'watching', 0, false, now(), now() FROM titles WHERE id > 40;";
+
+#[tokio::test]
+async fn what_people_did_before_is_counted_once() {
+    let (schema, database) = made_at_baseline().await;
+    schema.run(USED).await;
+    schema.run(DID).await;
+    database.migrate(History::OURS).await.expect("all of them");
+    for (query, expected) in [
+        (
+            "SELECT concat_ws(' ', user_id, followers, following) FROM follow_counts ORDER BY 1",
+            &["1 1 1", "2 1 1", "3 1 1"][..],
+        ),
+        (
+            "SELECT concat_ws(' ', path, count, callers) FROM endpoint_totals ORDER BY 1",
+            &["/a 5 2", "/b 4 1"],
+        ),
+        (
+            "SELECT concat_ws(' ', media_item_id, season, episode) FROM told_episodes",
+            &["31 1 2"],
+        ),
+        ("SELECT media_item_id::text FROM unguessed_books", &["41"]),
+        ("SELECT count::text FROM request_days", &["2"]),
+    ] {
+        assert_eq!(schema.lines(query).await, expected, "{query}");
+    }
+    let looked_at =
+        "SELECT (reltuples >= 0)::text FROM pg_class WHERE oid = 'follow_counts'::regclass";
+    assert_eq!(schema.lines(looked_at).await, ["true"]);
     done((schema, database)).await;
 }
 

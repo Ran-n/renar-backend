@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.767866
-+ Revised: 	2026/12/25 19:45:14.053723
++ Revised: 	2026/12/28 00:58:43.364070
 */
 
 //! What an export says of an account itself, of its badges and of what it did.
@@ -158,7 +158,7 @@ pub struct RequestsOfPath {
     /// The route's template.
     pub path: String,
     /// How often.
-    pub count: i32,
+    pub count: i64,
     /// When it last did.
     pub last_at: DateTime<Utc>,
 }
@@ -281,6 +281,7 @@ impl Work {
     rows_of_account! {
         /// How often an account asked for each thing.
         exported_paths -> RequestsOfPath,
-        "SELECT method, path, count, last_at FROM endpoint_stats WHERE user_id = $1 ORDER BY id"
+        "SELECT method, path, count, last_at FROM endpoint_stats WHERE user_id = $1
+            ORDER BY method, path"
     }
 }

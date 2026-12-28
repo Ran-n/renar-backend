@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:01:51.316607
-+ Revised: 	2026/12/25 18:34:04.769675
++ Revised: 	2026/12/28 00:57:57.724461
 */
 
 //! Every account, for the panel's list of them.
@@ -79,6 +79,8 @@ pub struct SiteTotals {
     pub home_on_launch_on: i64,
     /// Accounts whose address counts as confirmed without a code.
     pub bypassed_confirmation: i64,
+    /// Whether they were counted from a part of the rows, so that they are only about right.
+    pub is_estimate: bool,
 }
 
 impl Work {
@@ -106,22 +108,35 @@ impl Work {
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
-    /// The numbers above the list.
+    /// The numbers above the list. Of large tables a part is read, and they are about right.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn site_totals(&mut self) -> Result<SiteTotals> {
-        let count = "SELECT count(*) AS users,
-                (SELECT count(*) FROM media_items) AS items,
-                (SELECT count(*) FROM episode_watches) AS watches,
-                (SELECT count(user_id) FROM comments) AS comments,
-                count(*) FILTER (WHERE last_active_at >= now() - interval '1 day') AS active_today,
-                count(*) FILTER (WHERE last_active_at >= now() - interval '7 days') AS active_week,
-                count(*) FILTER (WHERE home_hero_enabled) AS home_hero_on,
-                count(*) FILTER (WHERE home_on_launch) AS home_on_launch_on,
-                count(*) FILTER (WHERE email_confirmation_bypassed) AS bypassed_confirmation
-            FROM users";
-        Ok(sqlx::query_as(count).fetch_one(&mut *self.0).await?)
+        let tables = ["users", "media_items", "episode_watches", "comments"];
+        let shares = self.shares(&tables).await?;
+        let count = "SELECT (count(*) * 100 / $1)::bigint AS users,
+                (SELECT (count(*) * 100 / $2)::bigint FROM media_items TABLESAMPLE SYSTEM ($2)) AS items,
+                (SELECT (count(*) * 100 / $3)::bigint FROM episode_watches TABLESAMPLE SYSTEM ($3))
+                    AS watches,
+                (SELECT (count(user_id) * 100 / $4)::bigint FROM comments TABLESAMPLE SYSTEM ($4))
+                    AS comments,
+                (count(*) FILTER (WHERE last_active_at >= now() - interval '1 day')
+                    * 100 / $1)::bigint AS active_today,
+                (count(*) FILTER (WHERE last_active_at >= now() - interval '7 days')
+                    * 100 / $1)::bigint AS active_week,
+                (count(*) FILTER (WHERE home_hero_enabled) * 100 / $1)::bigint AS home_hero_on,
+                (count(*) FILTER (WHERE home_on_launch) * 100 / $1)::bigint AS home_on_launch_on,
+                (count(*) FILTER (WHERE email_confirmation_bypassed) * 100 / $1)::bigint
+                    AS bypassed_confirmation,
+                $5 AS is_estimate
+            FROM users TABLESAMPLE SYSTEM ($1)";
+        let mut totals = sqlx::query_as(count);
+        for table in 0..tables.len() {
+            totals = totals.bind(shares.of(table));
+        }
+        let totals = totals.bind(shares.is_partial());
+        Ok(totals.fetch_one(&mut *self.0).await?)
     }
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.376216
-+ Revised: 	2026/12/25 19:30:17.674657
++ Revised: 	2026/12/28 00:57:55.127916
 */
 
 //! What the admin panel reads and changes.
@@ -18,6 +18,7 @@ mod named;
 mod phones;
 mod removal;
 mod reports;
+mod sampled;
 mod settings;
 mod tasks;
 mod usage;
@@ -35,4 +36,4 @@ pub use phones::Phone;
 pub use reports::{Held, Reported};
 pub use settings::StoredSettings;
 pub use tasks::TaskRun;
-pub use usage::{Caller, SiteUsage};
+pub use usage::{Caller, RouteUsage, SiteUsage};

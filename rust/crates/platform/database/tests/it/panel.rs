@@ -1,7 +1,66 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.662805
-+ Revised: 	2026/12/25 16:38:50.662805
++ Revised: 	2026/12/28 00:59:08.562207
 */
 
-//! The statements of this area. Nothing is ported yet: "Panel" in docs/rust-server.md.
+//! What the panel counts: small tables whole, large ones from a part.
+
+use crate::{done, made};
+
+const CALLED: &str =
+    "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
+    SELECT n, 'u' || n, 'u' || n, 'u' || n || '@example.com', 'x', now()
+    FROM generate_series(1, 5) AS n;
+    INSERT INTO endpoint_stats (user_id, method, path, count, last_at)
+    SELECT n, 'GET', '/a', n, now() FROM generate_series(1, 5) AS n;
+    INSERT INTO endpoint_stats (user_id, method, path, count, last_at)
+        VALUES (NULL, 'GET', '/a', 9, now()), (1, 'GET', '/b', 3, now());";
+
+#[tokio::test]
+async fn a_route_tells_all_its_callers_and_shows_the_busiest() {
+    let (schema, database) = made().await;
+    schema.run(CALLED).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let route = ("GET", "/a");
+    let usage = work.route_usage(route).await.expect("a look");
+    assert_eq!((usage.count, usage.callers), (24, 6));
+    let callers = work.callers(route, 2).await.expect("callers");
+    let callers: Vec<_> = callers.iter().map(|one| (one.user_id, one.count)).collect();
+    assert_eq!(callers, [(None, 9), (Some(5), 5)]);
+    let nothing = work.route_usage(("GET", "/c")).await.expect("a look");
+    assert_eq!((nothing.count, nothing.callers), (0, 0));
+    let site = work.site_usage().await.expect("the totals");
+    assert_eq!((site.requests, site.endpoints, site.users), (27, 2, 5));
+    assert!(!site.is_estimate);
+    drop(work);
+    done((schema, database)).await;
+}
+
+#[tokio::test]
+async fn a_large_table_is_counted_from_a_part_and_says_so() {
+    let (schema, database) = made().await;
+    let many = "INSERT INTO login_events (user_id, created_at)
+            SELECT 1, now() FROM generate_series(1, 200000);
+        INSERT INTO titles (id, media_type, title, created_at, updated_at)
+            VALUES (1, 'film', 'Larkhollow', now(), now());
+        INSERT INTO comments (user_id, title_id, text, created_at)
+            SELECT 1, 1, 'Salt.', now() FROM generate_series(1, 100000);
+        ANALYZE login_events; ANALYZE comments;";
+    schema.run(&format!("{CALLED}{many}")).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let site = work.site_usage().await.expect("the totals");
+    assert!(site.is_estimate);
+    assert!((150_000..250_000).contains(&site.logins), "{}", site.logins);
+    let list = work.site_totals().await.expect("the totals");
+    assert!(list.is_estimate);
+    assert!(
+        (75_000..125_000).contains(&list.comments),
+        "{}",
+        list.comments
+    );
+    // What is small beside them is counted whole.
+    assert_eq!((site.users, list.users, list.items), (5, 5, 0));
+    drop(work);
+    done((schema, database)).await;
+}

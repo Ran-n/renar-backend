@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.845709
-+ Revised: 	2026/12/26 03:16:38.116421
++ Revised: 	2026/12/28 00:58:21.667337
 */
 
 //! Giving a title that was made without a catalogue's number the one it turns out to have.
@@ -128,6 +128,21 @@ impl Work {
             return Ok(Vec::new());
         };
         self.merge_titles(title.id, holder.id).await
+    }
+
+    /// The title that has the number a title is about to be given, if another one does: the two are
+    /// joined then ([`Work::claim_number`]).
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn holder_beside(
+        &mut self,
+        title: &Title,
+        number: Identity<'_>,
+    ) -> Result<Option<i32>> {
+        let holder = self.find_title(title.kind, number).await?;
+        Ok(holder.map(|holder| holder.id).filter(|id| *id != title.id))
     }
 
     /// The title that has only the number at `TheTVDB` of a spec with both, locked.

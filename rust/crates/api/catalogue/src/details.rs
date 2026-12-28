@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:56.788954
-+ Revised: 	2026/12/27 05:44:20.260201
++ Revised: 	2026/12/28 02:00:23.668960
 */
 
 //! A title's page.
@@ -9,11 +9,11 @@
 mod show;
 
 use axum::http::StatusCode;
-use renar_api_shared::{Answer, ApiError, App, Call, json};
+use renar_api_shared::{Answer, ApiError, App, Call, join_ahead, json, patiently};
 use renar_api_titles::{Fetch, Trouble, Wanted, answer};
 use renar_model_titles::fields::cut;
 use renar_model_titles::{BACKDROP_BASE, Book, Kind, POSTER_BASE, title_url};
-use renar_platform_database::{Account, Title};
+use renar_platform_database::{Account, Failure, Title};
 use serde::Serialize;
 
 use crate::answers::{ResultOut, own_posters, result_out};
@@ -138,9 +138,35 @@ async fn page(
 }
 
 /// Joins a book to the one its work was joined to. When the rows of the two don't allow it they
-/// stay apart: the page is answered all the same.
-async fn join(app: &App, (gone, kept): (i32, i32)) -> Result<(), ApiError> {
-    let mut work = app.database.begin().await?;
+/// stay apart: the page is answered all the same. Nor does it wait when many have the book or
+/// somebody is at it: the two are joined after the answer then.
+async fn join(app: &App, pair: (i32, i32)) -> Result<(), ApiError> {
+    if app.database.fits_one_step(pair.0).await? {
+        match join_rest(app, pair).await {
+            Err(failure) if failure.gave_way() => {}
+            done => return Ok(done?),
+        }
+    }
+    let app = app.clone();
+    app.clone().later(async move {
+        if let Err(failure) = join_in_steps(&app, pair).await {
+            app.database.heal(&failure);
+            // The next page of it goes on.
+            let (gone, kept) = pair;
+            tracing::error!("title {gone} can't be joined to title {kept} now: {failure}");
+        }
+    });
+    Ok(())
+}
+
+async fn join_in_steps(app: &App, pair: (i32, i32)) -> Result<(), Failure> {
+    join_ahead(app, pair).await?;
+    patiently(|| join_rest(app, pair)).await
+}
+
+/// Joins the two once few entries are left on the one that goes.
+async fn join_rest(app: &App, (gone, kept): (i32, i32)) -> Result<(), Failure> {
+    let mut work = app.database.begin_giving_way().await?;
     match work.merge_titles(gone, kept).await {
         Ok(pictures) => {
             work.commit().await?;
@@ -149,7 +175,7 @@ async fn join(app: &App, (gone, kept): (i32, i32)) -> Result<(), ApiError> {
         Err(failure) if failure.is_conflict() => {
             tracing::warn!("title {gone} stays apart from title {kept}: {failure}");
         }
-        Err(failure) => return Err(failure.into()),
+        Err(failure) => return Err(failure),
     }
     Ok(())
 }

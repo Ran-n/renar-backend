@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:42:53.513010
-+ Revised: 	2026/12/25 17:42:53.513010
++ Revised: 	2026/12/28 00:57:50.063994
 */
 
 //! Adding, grading, placing and taking away the times something was watched.
@@ -42,7 +42,7 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn delete_event(&mut self, event: i32) -> Result<()> {
+    pub async fn delete_event(&mut self, event: i64) -> Result<()> {
         let delete = sqlx::query("DELETE FROM watch_events WHERE id = $1").bind(event);
         delete.execute(&mut *self.0).await?;
         Ok(())
@@ -53,7 +53,7 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn set_event_rating(&mut self, event: i32, rating: Option<i32>) -> Result<()> {
+    pub async fn set_event_rating(&mut self, event: i64, rating: Option<i32>) -> Result<()> {
         let set = "UPDATE watch_events SET rating = $2 WHERE id = $1";
         let set = sqlx::query(set).bind(event).bind(rating);
         set.execute(&mut *self.0).await?;
@@ -87,7 +87,7 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn set_event_place(&mut self, event: i32, place: &WatchPlace) -> Result<()> {
+    pub async fn set_event_place(&mut self, event: i64, place: &WatchPlace) -> Result<()> {
         let set = "UPDATE watch_events SET screen = $2::watchscreen, provider_id = $3
             WHERE id = $1";
         let set = sqlx::query(set)
