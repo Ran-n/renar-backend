@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.339755
-+ Revised: 	2026/12/25 16:38:32.759419
++ Revised: 	2026/12/28 04:21:21.813669
 */
 
 //! The title that stands for a book.
@@ -62,20 +62,31 @@ async fn is_known(app: &App, spec: &TitleSpec) -> Result<bool, Failure> {
 ///
 /// When it has no such work: nothing would tell the book apart.
 pub async fn read_book(app: &App, spec: &TitleSpec) -> Result<Option<Book>, Trouble> {
+    match ask_book(app, spec).await {
+        Err(Trouble::Books(OpenLibraryError::Unavailable)) => Ok(None),
+        told => told,
+    }
+}
+
+/// The same for a caller with many books, who has to know when the catalogue gives no answer.
+///
+/// # Errors
+///
+/// Then too.
+pub async fn ask_book(app: &App, spec: &TitleSpec) -> Result<Option<Book>, Trouble> {
     let Some(work_id) = &spec.work_id else {
         return Ok(None);
     };
     if is_known(app, spec).await? {
         return Ok(None);
     }
-    match app.catalogues.open_library.work(work_id, "en").await {
-        Ok(book) => Ok(Some(book)),
-        Err(OpenLibraryError::Unavailable) => {
+    let told = app.catalogues.open_library.work(work_id, "en").await;
+    let told = told.inspect_err(|error| {
+        if *error == OpenLibraryError::Unavailable {
             tracing::warn!("work {work_id} is added by its name only until Open Library answers");
-            Ok(None)
         }
-        Err(error) => Err(error.into()),
-    }
+    });
+    Ok(Some(told?))
 }
 
 /// The title of the book a request names, locked. What everyone sees of a book comes from its

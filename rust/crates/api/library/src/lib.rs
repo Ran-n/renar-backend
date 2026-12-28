@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.257919
-+ Revised: 	2026/12/27 21:29:37.682164
++ Revised: 	2026/12/28 04:21:21.207779
 */
 
 //! Someone's own library: the films, series and books they mean to watch or read, are at, or have
@@ -26,7 +26,6 @@ mod requests;
 mod rewatches;
 mod seasons;
 mod summary;
-mod translations;
 mod upcoming;
 
 use axum::http::Method;

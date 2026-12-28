@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.175016
-+ Revised: 	2026/12/27 23:59:23.141207
++ Revised: 	2026/12/28 04:21:25.102431
 */
 
 //! The episodes someone marked as watched.
@@ -92,8 +92,8 @@ impl Work {
         Ok(!gone.is_empty())
     }
 
-    /// The first of these episodes of a season that is still to air, with its day. One nobody
-    /// knows, or without a day, may have aired.
+    /// The first of these episodes of a season that is still to air after `today`, with its day. One
+    /// nobody knows, or without a day, may have aired.
     ///
     /// # Errors
     ///
@@ -102,6 +102,7 @@ impl Work {
         &mut self,
         title: i32,
         (season, episodes): (i32, &[i32]),
+        today: NaiveDate,
     ) -> Result<Option<(i32, NaiveDate)>> {
         let find = "SELECT episode_number, air_date FROM episodes
             WHERE title_id = $1 AND season = $2 AND episode_number = ANY($3) AND air_date > $4
@@ -110,7 +111,7 @@ impl Work {
             .bind(title)
             .bind(season)
             .bind(episodes)
-            .bind(Utc::now().date_naive());
+            .bind(today);
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 

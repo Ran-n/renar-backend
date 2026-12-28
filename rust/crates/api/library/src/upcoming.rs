@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.884784
-+ Revised: 	2026/12/25 17:09:57.884784
++ Revised: 	2026/12/28 04:21:21.521371
 */
 
 //! What is still to come of the titles someone follows: the next episode of a series, a film's
@@ -13,11 +13,12 @@ use std::collections::HashMap;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, NaiveDate, Utc};
-use renar_api_shared::{Answer, Call, Choice, Fields, Page, json};
+use renar_api_shared::{Answer, ApiError, App, Call, Choice, Fields, Page, json};
+use renar_api_titles::{language, translated};
 use renar_model_library::Status;
 use renar_model_titles::{Kind, title_url};
 use renar_platform_database::library::{Coming, Followed};
-use renar_platform_database::{Account, Entry};
+use renar_platform_database::{Account, Entry, Work};
 use serde::Serialize;
 
 pub use history::history;
@@ -70,6 +71,27 @@ fn release(
     }
 }
 
+/// Gives releases the names their titles have in the reader's language.
+async fn name_in(
+    (app, work): (&App, &mut Work),
+    releases: &mut [Release],
+    language: Option<&str>,
+) -> Result<(), ApiError> {
+    let mut titles: Vec<i32> = Vec::new();
+    for release in &*releases {
+        if !titles.contains(&release.title_id) {
+            titles.push(release.title_id);
+        }
+    }
+    let names = translated(app, work, (&titles, language)).await?;
+    for release in releases {
+        if let Some(name) = names.get(&release.title_id) {
+            release.title.clone_from(name);
+        }
+    }
+    Ok(())
+}
+
 /// The filters both lists take.
 fn followed(query: &mut Fields, account: &Account) -> Followed {
     let status = query.optional("status_filter", &Choice::of(&Status::NAMED));
@@ -87,6 +109,7 @@ pub async fn list(call: Call) -> Answer {
     let mut query = call.query();
     let followed = followed(&mut query, &account);
     let page = Page::read(&mut query);
+    let language = language(&mut query);
     query.finish()?;
     let today = Utc::now().date_naive();
     let coming = work
@@ -95,7 +118,7 @@ pub async fn list(call: Call) -> Answer {
     let ids: Vec<i32> = coming.iter().map(|one| one.entry_id).collect();
     let entries = work.entries(account.id, &ids).await?;
     let entries: HashMap<i32, Entry> = entries.into_iter().map(|one| (one.id, one)).collect();
-    let out: Vec<Release> = coming
+    let mut out: Vec<Release> = coming
         .into_iter()
         .filter_map(|one: Coming| {
             let entry = entries.get(&one.entry_id)?;
@@ -103,5 +126,6 @@ pub async fn list(call: Call) -> Answer {
             Some(release((entry, &account), (one.day, today), part))
         })
         .collect();
+    name_in((&call.app, &mut work), &mut out, language.as_deref()).await?;
     Ok(page.told(json(StatusCode::OK, &out)?))
 }

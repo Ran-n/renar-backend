@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:42:53.287415
-+ Revised: 	2026/12/25 17:42:53.287415
++ Revised: 	2026/12/28 04:21:21.444686
 */
 
 //! What is in a list: putting a title in, taking it out and the order.
@@ -29,9 +29,9 @@ const NOT_ALL: ApiError = ApiError::Refused(
 #[derive(Serialize)]
 pub(super) struct Item {
     id: i32,
-    title_id: i32,
+    pub(super) title_id: i32,
     media_type: &'static str,
-    title: String,
+    pub(super) title: String,
     poster_url: Option<String>,
     position: i32,
 }

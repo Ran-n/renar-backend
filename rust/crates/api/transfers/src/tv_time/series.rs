@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/27 23:59:19.624391
++ Revised: 	2026/12/28 04:21:23.688672
 */
 
 //! The series of an export.
 
+use chrono::{NaiveDate, Utc};
 use futures_util::{StreamExt, stream};
 use renar_model_library::Status;
 use renar_model_titles::{Kind, title_key};
-use renar_platform_database::TitleSpec;
+use renar_platform_database::{NewEpisode, TitleSpec};
 
 use super::catalogue::{Catalogue, Found};
 use super::entries::{Outcome, Row, Takes};
@@ -29,6 +30,13 @@ impl Marks {
             Status::Watching
         }
     }
+}
+
+/// How many episodes there are to have seen by a day: neither the specials nor what is still to come.
+fn shown_by(episodes: &[NewEpisode], today: NaiveDate) -> i32 {
+    let is_shown =
+        |one: &&NewEpisode| one.season > 0 && one.air_date.is_some_and(|day| day <= today);
+    i32::try_from(episodes.iter().filter(is_shown).count()).unwrap_or(i32::MAX)
 }
 
 /// How a series is named and what is known of it.
@@ -58,7 +66,8 @@ fn spec(series: &Series, found: &Found) -> TitleSpec {
             title: title_cell(Some(&fallback.name)),
             poster_url: fallback.series.poster_url.clone(),
             runtime_minutes: fallback.series.runtime,
-            total_episodes: i32::try_from(fallback.episodes.len()).ok().filter(is_some),
+            total_episodes: Some(shown_by(&fallback.episodes, Utc::now().date_naive()))
+                .filter(is_some),
             year: fallback.series.year,
             ..bare
         },

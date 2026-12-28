@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.734884
-+ Revised: 	2026/12/27 23:59:19.237120
++ Revised: 	2026/12/28 04:21:22.996472
 */
 
 //! The lists. One goes into the account's list of its name, the one made at the same moment if
@@ -41,6 +41,14 @@ impl Lists<'_, '_> {
     async fn titles(&mut self, mut items: Vec<Row>) -> Result<Vec<i32>, Refusal> {
         self.skip_items(TOO_MANY, items.len().saturating_sub(MOST_IN_LIST));
         items.truncate(MOST_IN_LIST);
+        let left = &mut self.import.listed_left;
+        let kept = items.len().min(*left);
+        *left -= kept;
+        self.skip_items(
+            "items past the most the lists of one import hold",
+            items.len() - kept,
+        );
+        items.truncate(kept);
         let (mut titles, mut unusable) = (Vec::new(), 0);
         for item in items {
             let named = self.import.named_title(&item, &mut self.dropped).await?;

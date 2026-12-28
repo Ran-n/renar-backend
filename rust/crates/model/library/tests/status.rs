@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:02.156882
-+ Revised: 	2026/12/25 16:38:35.621470
++ Revised: 	2026/12/28 04:21:24.538931
 */
 
 //! What seeing episodes makes of a status.
@@ -13,6 +13,7 @@ fn standing(status: Status, (watched, total): (i32, i32)) -> Standing {
         status,
         watched,
         specials: 0,
+        unlisted: 0,
         total: Some(total),
         is_airing: false,
     }
@@ -39,6 +40,17 @@ fn an_ended_series_is_finished_and_one_that_goes_on_never_is() {
         ..seen
     };
     assert_eq!(with_specials.settled(Cause::Watching), Status::Watching);
+}
+
+#[test]
+fn an_episode_that_isnt_listed_finishes_nothing_and_opens_nothing_again() {
+    let seen = |status| Standing {
+        unlisted: 1,
+        ..standing(status, (10, 10))
+    };
+    let of = |status| seen(status).settled(Cause::Catalogue);
+    assert_eq!(of(Status::Watching), Status::Watching);
+    assert_eq!(of(Status::Completed), Status::Completed);
 }
 
 #[test]

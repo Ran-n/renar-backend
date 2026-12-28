@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.731182
-+ Revised: 	2026/12/25 16:38:49.306513
++ Revised: 	2026/12/28 04:21:25.419993
 */
 
 //! The film catalogue's answers about titles, kept whole.
 
 use chrono::{DateTime, Utc};
+use renar_model_titles::Kind;
 use serde_json::{Map, Value};
 use sqlx::FromRow;
 use sqlx::types::Json;
@@ -100,5 +101,22 @@ impl Work {
             WHERE title_id = ANY($1) AND kind = 'details' AND language = $2 AND name IS NOT NULL";
         let list = sqlx::query_as(list).bind(titles).bind(language);
         Ok(list.fetch_all(&mut *self.0).await?)
+    }
+
+    /// The kinds of these titles and their numbers at the film catalogue: of the first so many, in
+    /// their order, that have one.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn numbers_of(&mut self, titles: &[i32], most: i64) -> Result<Vec<(i32, Kind, i32)>> {
+        let list = "SELECT titles.id, media_type::text, tmdb_id
+            FROM unnest($1::int[]) WITH ORDINALITY AS given (id, place) JOIN titles USING (id)
+            WHERE tmdb_id IS NOT NULL ORDER BY place LIMIT $2";
+        let list = sqlx::query_as(list).bind(titles).bind(most);
+        let rows: Vec<(i32, String, i32)> = list.fetch_all(&mut *self.0).await?;
+        let read =
+            |(id, kind, number): (i32, String, i32)| Some((id, Kind::of_stored(&kind)?, number));
+        Ok(rows.into_iter().filter_map(read).collect())
     }
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.845709
-+ Revised: 	2026/12/28 00:58:21.667337
++ Revised: 	2026/12/28 04:21:25.481739
 */
 
 //! Giving a title that was made without a catalogue's number the one it turns out to have.
@@ -89,6 +89,9 @@ impl Work {
         let is_free = write_number(&mut point, (title, number), fill).await?;
         if is_free {
             point.commit().await?;
+            if matches!(number, Identity::Tmdb(_)) {
+                self.borrow_episodes(title).await?;
+            }
         } else {
             point.rollback().await?;
         }

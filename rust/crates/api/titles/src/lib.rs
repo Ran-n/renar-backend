@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.648450
-+ Revised: 	2026/12/27 23:59:18.714313
++ Revised: 	2026/12/28 04:21:21.942073
 */
 
 //! What several areas do with titles and the catalogues that know them: an answer of the film
@@ -24,11 +24,12 @@ mod pictures;
 mod seasons;
 mod services;
 mod stored;
+mod translations;
 mod trouble;
 mod waiting;
 
-pub use books::{book_title, read_book, spec_of_book};
-pub use details::{current_details, details_in_time, store_details};
+pub use books::{ask_book, book_title, read_book, spec_of_book};
+pub use details::{ask_details, current_details, details_in_time, store_details};
 pub use edition_out::EditionOut;
 pub use editions::{Chosen, edition_of_work, usual_edition};
 pub use entry_out::{EntryOut, pages_total};
@@ -41,5 +42,6 @@ pub use seasons::{
 };
 pub use services::{Service, services, store_service};
 pub use stored::{Fetch, Wanted, answer, is_kept, locale};
+pub use translations::{language, translated};
 pub use trouble::Trouble;
 pub use waiting::patience_ends;

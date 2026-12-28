@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.618213
-+ Revised: 	2026/12/28 02:00:23.712654
++ Revised: 	2026/12/28 04:21:25.608961
 */
 
 //! Joining two titles that turn out to be one.
@@ -13,8 +13,7 @@ use crate::{Database, Result, Work};
 
 /// Tables whose rows move to the title that stays, unless it has one with the same key: then that
 /// one counts, since it goes with the title that is known for sure.
-const MOVED: [(&str, &[&str]); 6] = [
-    ("episodes", &["season", "episode_number"]),
+const MOVED: [(&str, &[&str]); 5] = [
     ("tmdb_cache", &["kind", "season", "language"]),
     ("reviews", &["user_id"]),
     ("list_items", &["list_id"]),
@@ -80,6 +79,7 @@ impl Work {
         let entries = sqlx::query_scalar(entries).bind(gone);
         let entries: Vec<i32> = entries.fetch_all(&mut *self.0).await?;
         let pictures = self.merge_entries(pair, &entries).await?;
+        self.merge_episodes(pair).await?;
         self.merge_rows(pair).await?;
         self.merge_links(pair).await?;
         self.merge_facts(pair).await?;
@@ -130,12 +130,33 @@ impl Work {
         Ok(pictures)
     }
 
-    async fn merge_rows(&mut self, pair: (i32, i32)) -> Result<()> {
+    /// Two lists of episodes don't make one, as each catalogue numbers in its own way: the title that
+    /// stays keeps its own, with the lengths only the other knew, or takes the other's if it has none.
+    async fn merge_episodes(&mut self, pair: (i32, i32)) -> Result<()> {
         let runtimes = "UPDATE episodes AS kept SET runtime_minutes = gone.runtime_minutes
             FROM episodes AS gone WHERE kept.title_id = $2 AND gone.title_id = $1
                 AND kept.season = gone.season AND kept.episode_number = gone.episode_number
                 AND kept.runtime_minutes IS NULL AND gone.runtime_minutes IS NOT NULL";
         self.between(pair, runtimes.to_owned()).await?;
+        let moved = "UPDATE episodes SET title_id = $2 WHERE title_id = $1
+            AND NOT EXISTS (SELECT FROM episodes WHERE title_id = $2)";
+        let moved = sqlx::query(moved).bind(pair.0).bind(pair.1);
+        if moved.execute(&mut *self.0).await?.rows_affected() > 0 {
+            let has_number = "SELECT tmdb_id IS NOT NULL FROM titles WHERE id = $1";
+            let has_number = sqlx::query_scalar(has_number).bind(pair.1);
+            if has_number.fetch_one(&mut *self.0).await? {
+                self.borrow_episodes(pair.1).await?;
+            }
+            return Ok(());
+        }
+        let twice = sqlx::query("DELETE FROM episodes WHERE title_id = $1").bind(pair.0);
+        if twice.execute(&mut *self.0).await?.rows_affected() > 0 {
+            self.settle_entries(pair.1).await?;
+        }
+        Ok(())
+    }
+
+    async fn merge_rows(&mut self, pair: (i32, i32)) -> Result<()> {
         for likes in ["review_likes", "review_reports"] {
             let sql = format!(
                 "DELETE FROM {likes} WHERE review_id IN (SELECT gone.id FROM reviews AS gone

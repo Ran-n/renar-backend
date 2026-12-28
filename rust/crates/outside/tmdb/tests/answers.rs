@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:04.643216
-+ Revised: 	2026/12/25 16:38:40.351401
++ Revised: 	2026/12/28 04:21:24.774752
 */
 
 //! The film catalogue's client, against a stand-in on this PC.
@@ -15,6 +15,9 @@ use serde_json::json;
 fn answer(asked: &Received) -> Canned {
     match asked.path.as_str() {
         "/movie/1" => Canned::json(200, &json!({"id": 1})),
+        path if path.starts_with("/heavy/") => {
+            Canned::json(200, &json!({"text": "a".repeat(4 * 1024 * 1024)}))
+        }
         "/list" => Canned::json(200, &json!([1])),
         "/broken" => Canned::new(200, "text/html", "<p>sorry</p>"),
         "/locked" => Canned::json(401, &json!({})),
@@ -43,6 +46,19 @@ async fn an_answer_is_asked_for_once() {
     get(&[]).await.expect("another query is another question");
     tmdb.get_anew("/movie/1", &[]).await.expect("an answer");
     assert_eq!(service.received().len(), 2);
+}
+
+#[tokio::test]
+async fn heavy_answers_dont_all_stay_in_memory() {
+    let (service, tmdb) = at("short").await;
+    for number in 0..9 {
+        let path = format!("/heavy/{number}");
+        tmdb.get(&path, &[]).await.expect("an answer");
+    }
+    tmdb.get("/heavy/8", &[]).await.expect("it is kept");
+    assert_eq!(service.received().len(), 9);
+    tmdb.get("/heavy/0", &[]).await.expect("it made room");
+    assert_eq!(service.received().len(), 1);
 }
 
 #[tokio::test]

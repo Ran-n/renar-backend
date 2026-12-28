@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.566161
-+ Revised: 	2026/12/27 21:29:38.946337
++ Revised: 	2026/12/28 04:21:23.968972
 */
 
 //! The library in the cases the recorded contract can't show: at the same moment, someone else's
@@ -9,7 +9,9 @@
 
 mod away;
 mod counts;
+mod days;
 mod graded;
+mod languages;
 mod late;
 mod others;
 mod rules;

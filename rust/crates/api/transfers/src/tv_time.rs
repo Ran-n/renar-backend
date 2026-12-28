@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/27 23:59:19.407697
++ Revised: 	2026/12/28 04:21:23.405662
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -40,10 +40,11 @@ use serde_json::Value;
 
 use crate::archives::patience::{Patience, in_turn};
 use crate::archives::zipped::Zipped;
-use crate::importing::{Upload, begin};
+use crate::importing::{Deadline, Upload, begin, restamp};
 use crate::jobs::{Imports, Reporter};
 use crate::refusal::Refusal;
 use crate::renar;
+use crate::silence::Silence;
 use catalogue::Catalogue;
 use export::Export;
 use known::Known;
@@ -66,6 +67,9 @@ struct Import<'a> {
     films: HashMap<String, i32>,
     /// The series that no catalogue knows, by the name they are told as.
     unmatched: HashMap<String, i32>,
+    deadline: Deadline,
+    /// Of the film catalogue.
+    films_silence: &'a Silence,
 }
 
 /// The date of a watch, or the import's own when the export doesn't say.
@@ -93,17 +97,20 @@ fn watch(episode: (i32, i32), at: Option<DateTime<Utc>>) -> RestoredWatch {
 
 impl<'a> Import<'a> {
     async fn begin(&self) -> Result<Work, Refusal> {
-        begin(self.app, self.user).await
+        begin((self.app, self.user), self.deadline).await
     }
 
     const fn catalogue(&self) -> Catalogue<'a> {
-        Catalogue(self.app)
+        Catalogue {
+            app: self.app,
+            silence: self.films_silence,
+        }
     }
 
     /// Notes that something of the export couldn't be written. The import goes on without it, unless
-    /// the account is gone or banned.
+    /// the account is gone or banned, or its time is up.
     fn fail(&mut self, doing: &str, refusal: Refusal) -> Result<(), Refusal> {
-        if refusal.is_of_the_account() {
+        if refusal.is_final() {
             return Err(refusal);
         }
         let user = self.user;
@@ -137,8 +144,7 @@ async fn read(app: &App, upload: &Upload) -> Result<Export, Refusal> {
     .await
 }
 
-async fn import_file(import: &mut Import<'_>, upload: &Upload) -> Result<(), Refusal> {
-    let export = read(import.app, upload).await?;
+async fn import_parts(import: &mut Import<'_>, export: Export) -> Result<(), Refusal> {
     let entries = import.begin().await?.library_index(import.user).await?;
     import.known = Known::of(&entries);
     let outcomes = series::import(import, &export).await?;
@@ -147,15 +153,19 @@ async fn import_file(import: &mut Import<'_>, upload: &Upload) -> Result<(), Ref
     specials::import(import, &export).await?;
     lists::import(import, &export.lists).await?;
     comments::import(import, export.comments).await?;
-    rewatches::import(import, &export.rewatches).await?;
-    // The home screen goes by when something was last watched, which the rows don't say.
-    let mut work = import.begin().await?;
-    work.restamp_last_watched(import.user).await?;
-    Ok(work.commit().await?)
+    rewatches::import(import, &export.rewatches).await
+}
+
+async fn import_file(import: &mut Import<'_>, upload: &Upload) -> Result<(), Refusal> {
+    let export = read(import.app, upload).await?;
+    export.check_counts()?;
+    let ended = import_parts(import, export).await;
+    restamp((import.app, import.user), ended).await
 }
 
 /// Imports a file, whatever comes of it.
 pub async fn run(app: &App, reporter: &Reporter, upload: Upload) {
+    let films_silence = Silence::default();
     let mut import = Import {
         app,
         reporter,
@@ -165,6 +175,8 @@ pub async fn run(app: &App, reporter: &Reporter, upload: Upload) {
         series: HashMap::new(),
         films: HashMap::new(),
         unmatched: HashMap::new(),
+        deadline: Deadline::from_now(),
+        films_silence: &films_silence,
     };
     let ended = import_file(&mut import, &upload).await;
     import.summary.unmatched.truncate(summary::MOST_TOLD);

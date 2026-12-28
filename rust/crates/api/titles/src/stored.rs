@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.118187
-+ Revised: 	2026/12/25 16:38:33.992511
++ Revised: 	2026/12/28 04:21:22.083619
 */
 
 //! The film catalogue's answers about a title, kept in the database.
@@ -138,6 +138,24 @@ pub async fn is_kept(app: &App, title: (Kind, i32), fetch: &Fetch<'_>) -> Result
     Ok(copy.is_some_and(|copy| fetch.is_served_by(app, &copy)))
 }
 
+/// An answer of the catalogue's.
+pub(crate) struct Told {
+    /// It.
+    pub payload: Payload,
+    /// Whether it is a copy that is given only because the catalogue is silent: what it lacks may be
+    /// there by now.
+    pub is_old: bool,
+}
+
+impl Told {
+    const fn now(payload: Payload) -> Self {
+        Self {
+            payload,
+            is_old: false,
+        }
+    }
+}
+
 /// The catalogue's answer about a film or series, named by its number there. Details come without
 /// their credits, which are kept as an answer of their own.
 ///
@@ -145,27 +163,41 @@ pub async fn is_kept(app: &App, title: (Kind, i32), fetch: &Fetch<'_>) -> Result
 ///
 /// When the catalogue has no answer and none is kept, or the title is deleted meanwhile.
 pub async fn answer(app: &App, title: (Kind, i32), fetch: &Fetch<'_>) -> Result<Payload, Trouble> {
+    Ok(told(app, title, fetch).await?.payload)
+}
+
+/// The same, for whoever has to know whether it is what the catalogue says today.
+pub(crate) async fn told(
+    app: &App,
+    title: (Kind, i32),
+    fetch: &Fetch<'_>,
+) -> Result<Told, Trouble> {
     let (id, copy) = copy_of(app, title, fetch).await?;
     let copy = match copy {
-        Some(copy) if fetch.is_served_by(app, &copy) => return Ok(Arc::new(copy.payload)),
+        Some(copy) if fetch.is_served_by(app, &copy) => {
+            return Ok(Told::now(Arc::new(copy.payload)));
+        }
         copy => copy,
     };
     let told = match (fetch.ask(app, title).await, copy) {
         (Ok(told), _) => told,
         (Err(error), Some(copy)) => {
             tracing::warn!("{error}: the stored copy of {:?} is given", fetch.wanted);
-            return Ok(Arc::new(copy.payload));
+            return Ok(Told {
+                payload: Arc::new(copy.payload),
+                is_old: true,
+            });
         }
         (Err(error), None) => return Err(error.into()),
     };
     if let Some(id) = id {
         keep(app, id, (fetch, &told)).await?;
     }
-    Ok(if fetch.wanted == Wanted::Details {
+    Ok(Told::now(if fetch.wanted == Wanted::Details {
         without_credits(&told).0
     } else {
         told
-    })
+    }))
 }
 
 async fn keep(app: &App, id: i32, (fetch, told): (&Fetch<'_>, &Payload)) -> Result<(), Trouble> {

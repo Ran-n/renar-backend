@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:34.902523
-+ Revised: 	2026/12/26 03:16:37.790096
++ Revised: 	2026/12/28 04:21:24.032981
 */
 
 //! What the recorded contract doesn't show of this area: what an import makes of a file's rows,
@@ -21,6 +21,7 @@ use crate::around::nobody;
 use crate::running::{Answer, KEY, Running};
 
 mod books;
+mod bounds;
 mod claims;
 mod exports;
 mod hostile;
@@ -31,6 +32,7 @@ mod renar_people;
 mod renar_titles;
 mod shared;
 mod shared_numbers;
+mod shown;
 mod tv_time;
 mod tv_time_lists;
 mod whole;

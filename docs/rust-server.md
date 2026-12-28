@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 00:56:40.074372
++ Revised: 	2026/12/28 04:21:20.953880
 -->
 
 # The Rust server
@@ -380,6 +380,18 @@ On purpose, and only where no client can depend on it:
   it is free at once.
 - A name with a letter that counts as `@` (`＠`, `﹫`) is refused like one with `@`.
 - An import stops when its account is banned, and says so. The Python server's goes on to its end.
+- An import has a most of titles, comments and time, asks a catalogue that doesn't answer three times in a row nothing
+  more, takes a watch from the future for one without a date, and tells the account's other sessions when it ends
+  ([why](design-decisions.md#an-import-has-a-most-of-everything-also-of-time-decided-2026-12-28)).
+- An episode that its catalogue no longer lists goes from the title, and a series that gets its TMDB number gets TMDB's
+  list instead of TheTVDB's
+  ([why](design-decisions.md#episodes-a-catalogue-takes-back-and-episodes-another-one-lent-decided-2026-12-28)). In the
+  Python server both stay.
+- The episode after the last one watched is never a special, and is found also when the last one watched isn't listed.
+- An episode can be marked from its day on by the caller's clock (`X-UTC-Offset`), or by UTC if that day begins sooner. The
+  Python server goes by UTC only.
+- `lang` works in six more routes ([API](api.md)): `/upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and
+  `/users/{id}/media`. The Python server doesn't look at it there.
 - The log names whoever acts in the panel by the number of their account.
 - The number of a time something was watched (`event_id`) may be larger than four bytes hold. One that is larger and that nobody has
   answers 404, not 422.
@@ -433,6 +445,7 @@ A piece two areas need goes in a shared crate. These are there:
 | An entry in an answer | `Work::entry` or its own query, `Work::sheets`, then `EntryOut::of`; `for_others` when the reader isn't its owner |
 | An edition in an answer | `EditionOut` |
 | Refreshing a title, its episodes, a book or its links | `renar_api_titles`: `current_details`, `sync_series` (its details first when nobody knows how many seasons it has), `sync_seasons`, `sync_announced_seasons`, `ensure_seasons`, `read_book`, `refresh_links`; for a request, `details_in_time` and `sync_for_an_answer` with one `patience_ends` |
+| The names of titles in the reader's language | `renar_api_titles`: `language` reads `lang` from a query, `translated` gives the names and has 15 of the missing ones fetched after the answer |
 | Making or joining titles | `Work::find_or_create_title`, `fill_title`, `merge_titles`; for a row of a file `title_for`, which never joins two |
 | Making an entry, marking episodes, grading | `Work::add_entry`, `mark_episodes`, `follow_watches`, `grade`, `add_first_watch`; take `lock_entry` first |
 | A notification | `Work::notify`, then `App::events` to say so once it is committed |
@@ -521,7 +534,7 @@ What other areas call, and what they should know:
   number only when nobody else has an entry, a comment, a review or a list item on it and no other title has the number.
   Otherwise what its owner has there moves to the title with the number (`Work::move_own`), except a comment of theirs
   that others answered, and the two titles are never joined. An entry keeps all its watches, also those of episodes the
-  other title lacks. If its owner has an entry on that title too, that one stays and the other goes with its watches, as
+  other title lacks, which stay in its history but don't count towards finishing it. If its owner has an entry on that title too, that one stays and the other goes with its watches, as
   when the server joins two titles; the file's own watches are then added to it. A series in a list only is given its
   number whoever uses it, since TMDB itself ties the two there.
 - A match by the file's name says nothing about the number the file gives, so that isn't stored. When TMDB doesn't know a

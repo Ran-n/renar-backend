@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.791616
-+ Revised: 	2026/12/25 14:48:09.640991
++ Revised: 	2026/12/28 05:01:48.484798
 */
 
 //! Asks this server what `scripts/contract.py` asked the Python one, and compares.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use renar_model_auth::current_code;
@@ -19,6 +19,8 @@ use crate::running::{Answer, Running};
 const SECRET: &str = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 /// Two runs need not take the same time: a wait may differ by so many seconds.
 const RETRY_WITHIN: i64 = 20;
+/// What the server writes after its answer is there by then.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(30);
 /// Times nearer than this to now are of the run, not of the seed.
 const RECENT_DAYS: i64 = 60;
 
@@ -140,13 +142,19 @@ impl Conversation {
         if let Some(statements) = step["sql"].as_str() {
             self.server.schema.run(statements).await;
         } else if let Some(query) = step["query"].as_str() {
-            let lines = self.server.schema.lines(query).await;
+            let mut lines = self.server.schema.lines(query).await;
             let expected: Vec<_> = step["answer"]
                 .as_array()
                 .expect("lines")
                 .iter()
                 .map(text)
                 .collect();
+            // Some of it is written after the answer, later on a PC that is busy.
+            let give_up = Instant::now() + WRITTEN_WITHIN;
+            while lines != expected && Instant::now() < give_up {
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                lines = self.server.schema.lines(query).await;
+            }
             assert_eq!(lines, expected, "{query}");
         } else if let Some(seconds) = step["wait"].as_u64() {
             tokio::time::sleep(Duration::from_secs(seconds)).await;

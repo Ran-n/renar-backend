@@ -1,14 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:28.147368
-+ Revised: 	2026/12/28 00:57:35.472010
++ Revised: 	2026/12/28 04:21:24.239191
 */
 
 //! Trying again to find the films and series that nobody could match with the film catalogue. A
 //! title is everyone's, so one that is found mends the entries of all who have it.
 
 use renar_api_shared::{ApiError, App, join_ahead, patiently};
-use renar_api_titles::{Match, film_named, series_named, series_of_tvdb, store_details};
+use renar_api_titles::{
+    Match, film_named, series_named, series_of_tvdb, store_details, sync_series,
+};
 use renar_model_titles::Kind;
 use renar_model_titles::fields::{count, text};
 use renar_platform_database::upkeep::Tracked;
@@ -123,6 +125,21 @@ async fn add_details(app: &App, matched: Tracked) -> Result<(), ApiError> {
     Ok(())
 }
 
+/// The episodes of `TheTVDB` that a series had until now give way to the film catalogue's. What that one
+/// doesn't tell now is for the daily look at every series.
+async fn change_episodes(app: &App, id: i32) -> Result<(), ApiError> {
+    let mut work = app.database.begin().await?;
+    if !work.borrows_episodes(id).await? {
+        return Ok(());
+    }
+    let title = work.title(id).await?;
+    drop(work);
+    match title {
+        Some(title) => sync_series(app, &title, None).await.map(drop),
+        None => Ok(()),
+    }
+}
+
 async fn try_again(app: &App, id: i32) -> Result<bool, ApiError> {
     let title = app.database.begin().await?.title(id).await?;
     let Some(title) = title.filter(|title| title.tmdb_id.is_none()) else {
@@ -136,6 +153,8 @@ async fn try_again(app: &App, id: i32) -> Result<bool, ApiError> {
     };
     let added = add_details(app, matched).await;
     passed(app, ("the details after a match", matched.id), added);
+    let changed = change_episodes(app, matched.id).await;
+    passed(app, ("the episodes after a match", matched.id), changed);
     Ok(true)
 }
 

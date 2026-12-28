@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/27 21:29:36.209070
++ Revised: 	2026/12/28 04:21:20.825118
 -->
 
 # API reference
@@ -74,7 +74,7 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   `search`, `favorites_only`; [paged](#paging), at most 60 a page for free
   accounts and 240 for premium ones; optional `lang` (`en`, `gl`, `pt`, `es` or `eo`, 422 otherwise)
   returns localized title display names from cached TMDB translations,
-  warming missing translations in the background).
+  warming missing translations in the background, 15 a request at most).
   Every answer with an entry, `GET /feed` too, counts a show's regular episodes (no specials): `total_episodes`, every
   one announced; `episodes_aired`, those out by today (UTC); `episodes_left`, those out and not watched, 0 for a
   completed entry. The last two are null for films and books, and while the show's episodes aren't known.
@@ -87,7 +87,10 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
 - `GET /media/{id}` / `PATCH /media/{id}` / `DELETE /media/{id}`
 - `GET /media/keys` — `media_type`, `title_id`, `url`, `title`, `entry_id`, `status`, `episodes_aired`,
   `episodes_left`, `pages_read` and `pages_total` of every library entry, unpaged, for the "already in my library"
-  marks and their progress bars; the episode counts are as in `GET /media`, the pages null for what isn't a book
+  marks and their progress bars; the episode counts are as in `GET /media`, the pages null for what isn't a book;
+  optional `lang` as in `GET /media`, for `title`. In the Rust server only, like `lang` in `GET /upcoming` and its `/history`,
+  `GET /lists/{id}`, `GET /feed` and `GET /users/{id}/media`; without it the names are the stored ones.
+  The name is in `title`, or in `display_title` where the answer has whole entries
 - `GET /media/ratings?title_id=...` (or `media_type` and `title` for a title the catalog doesn't know) — community average rating for a title
 - `POST /media/ratings/batch` — community average rating for up to 100 `title_ids` at once
   (Explore's result grid, one request per page instead of one per card)
@@ -170,7 +173,7 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   the caller's own; `lang` takes the same languages as `GET /media`
 - `GET /users/search`, `GET /users/{id}[/followers|/following|/media]`,
   `POST/DELETE /users/{id}/follow`, `GET /feed` — social graph and activity feed
-  (`/media` and `/feed` are [paged](#paging)). A banned
+  (`/media` and `/feed` are [paged](#paging) and take the same `lang` as `GET /media`). A banned
   account's profile and sub-endpoints answer `410 Gone` ("This account is suspended"),
   and it is left out of search, the feed, follower and following lists
 - `POST/DELETE /users/{id}/block`, `GET /users/blocked` — block a user (neither
@@ -198,7 +201,7 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   `DELETE /lists/{id}/items/{item_id}`, `PUT /lists/{id}/items/reorder` — the account's own lists (`name` up to
   100 characters; an item is a catalog `title_id`, or `media_type` and `title`; 409 for a title already in the
   list); reorder takes every `item_ids` of the list in the new order, at most 2000. `GET /lists` is
-  [paged](#paging)
+  [paged](#paging); `GET /lists/{id}` takes the same `lang` as `GET /media`
 - `GET /favicon.ico` — the renar icon, for the browser tab on the API root and
   the admin panel
 - `GET /premium/palette` — suggested color swatches for every premium color picker
@@ -227,7 +230,7 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   token is checked again every 5 minutes, at most 10 streams per account
 - `GET /upcoming` (+ `/history`) — countdown feed: next episodes and film premieres
   for tracked titles, soonest first and [paged](#paging), plus a history of past ones (its pages go back by date:
-  `before`)
+  `before`); both take the same `lang` as `GET /media`
 - `POST /export/data` (202; 409 while one is being built), `GET /export/data/status`, `GET /export/data/download`
   — build the account's Renar export in the background, follow it, and download it while it is ready (404
   otherwise; the download is the whole file, no HTTP range requests); works for a banned account too
@@ -246,7 +249,12 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   `badges.json` (a file can be edited, so badges are only exported), the followers and the account's own identity (name, e-mail, premium); reviews only for an account on the reviewer
   whitelist and premium pictures only while subscribed, both counted as skipped otherwise. In both kinds, a file that unpacks to more than an import may read is 413 "This file is
   too large to import.", a damaged one 422 "This file is damaged and can't be read.", and a reader that can't
-  start 503. `GET /import/status` shows a running import before a finished one
+  start 503. The Rust server also refuses one with over 100,000 titles ("This file has too many titles to import: 100,000 is
+  the most.") or over 20,000 comments ("This file has too many comments to import: 20,000 is the most."), and stops an
+  import after 6 hours ("The import took too long and was stopped. What it had imported by then is kept."): these come
+  as the `error` of the status, with the `summary` of what was done. `GET /import/status` shows a running import before
+  a finished one. At its end, also a failed one's, the account's other sessions get the live event `library_changed`, and
+  `settings_changed` once its profile changed
 - `GET /images/{hash}` — content-addressed stored files (avatars, profile
   backgrounds, custom posters, custom backdrops, episode stills)
 - `GET/POST /svc/bans`, `POST /svc/strikes` — machine-to-machine, guarded by

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.239567
-+ Revised: 	2026/12/27 23:59:21.403092
++ Revised: 	2026/12/28 04:21:24.098180
 */
 
 //! One import at a time for each account, and what is refused before a file is read.
@@ -53,7 +53,7 @@ async fn an_account_has_one_import_at_a_time_and_another_account_its_own() {
 }
 
 /// Moves the clock on at once.
-async fn later(time: Duration) {
+pub(super) async fn later(time: Duration) {
     tokio::time::pause();
     tokio::time::advance(time).await;
     tokio::time::resume();

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.092346
-+ Revised: 	2026/12/27 23:59:18.891183
++ Revised: 	2026/12/28 04:21:22.642159
 */
 
 //! Why a file isn't imported.
@@ -26,6 +26,12 @@ pub enum Refusal {
     Repeated,
     /// It is an export of Renar's in a form that is no longer read.
     OldForm,
+    /// It has more titles than one import takes.
+    TooManyTitles,
+    /// It has more comments than one import takes.
+    TooManyComments,
+    /// The import took longer than one may.
+    TooLong,
     /// The account was deleted meanwhile.
     AccountGone,
     /// The account was banned meanwhile.
@@ -47,6 +53,15 @@ impl Refusal {
             Self::OldForm => {
                 Some("This export is from an older version of Renar and can't be imported")
             }
+            Self::TooManyTitles => {
+                Some("This file has too many titles to import: 100,000 is the most.")
+            }
+            Self::TooManyComments => {
+                Some("This file has too many comments to import: 20,000 is the most.")
+            }
+            Self::TooLong => Some(
+                "The import took too long and was stopped. What it had imported by then is kept.",
+            ),
             Self::AccountGone => Some("This account no longer exists."),
             Self::AccountBanned => Some("This account has been banned."),
             Self::Stopping | Self::Own(_) => None,
@@ -55,8 +70,11 @@ impl Refusal {
 
     /// Whether nothing more of a file can be imported, whatever else is in it.
     #[must_use]
-    pub const fn is_of_the_account(&self) -> bool {
-        matches!(self, Self::AccountGone | Self::AccountBanned)
+    pub const fn is_final(&self) -> bool {
+        matches!(
+            self,
+            Self::AccountGone | Self::AccountBanned | Self::TooLong
+        )
     }
 
     /// What the status of an import that ended with it says.
@@ -106,9 +124,29 @@ impl From<Refusal> for ApiError {
             Refusal::Stopping => {
                 return Self::Refused(StatusCode::SERVICE_UNAVAILABLE, NOT_STARTED);
             }
-            Refusal::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
+            Refusal::TooLarge | Refusal::TooManyTitles | Refusal::TooManyComments => {
+                StatusCode::PAYLOAD_TOO_LARGE
+            }
             _ => StatusCode::UNPROCESSABLE_ENTITY,
         };
         Self::Refused(status, refusal.told().unwrap_or(NOT_STARTED))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Refusal;
+    use crate::limits::{MOST_COMMENTS, MOST_TITLES};
+
+    /// The apps translate these texts word by word, so the numbers are written out in them.
+    #[test]
+    fn a_refusal_names_the_limit_there_is() {
+        for (refusal, limit) in [
+            (Refusal::TooManyTitles, MOST_TITLES),
+            (Refusal::TooManyComments, MOST_COMMENTS),
+        ] {
+            let written = format!("{},000", limit / 1000);
+            assert!(refusal.outcome().contains(&written), "{refusal:?}");
+        }
     }
 }

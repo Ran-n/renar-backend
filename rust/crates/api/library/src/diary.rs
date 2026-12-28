@@ -1,24 +1,24 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.260672
-+ Revised: 	2026/12/25 17:09:57.260672
++ Revised: 	2026/12/28 04:21:21.051483
 */
 
 //! The diary: every watched episode, film and finished book, newest first, each with its date
 //! and grade. A rewatch never adds a second line.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use renar_api_shared::{Answer, ApiError, Call, Choice, Day, Fields, Whole, json, moment};
+use renar_api_titles::{language, translated};
 use renar_platform_database::library::{Days, Logged};
-use renar_platform_database::{Account, Entry, Title, Work};
+use renar_platform_database::{Account, Entry, Work};
 use serde::Serialize;
 
 use crate::owned::number;
 use crate::requests::{FURTHEST_OFFSET, unprocessable};
-use crate::translations::{language, translated};
 use crate::upcoming::poster_of;
 
 const USUAL: i64 = 50;
@@ -116,11 +116,8 @@ async fn look_up(
     let entries = work.entries(account.id, &ids).await?;
     let entries: HashMap<i32, Entry> = entries.into_iter().map(|one| (one.id, one)).collect();
     let names = names_of(work, rows, &entries).await?;
-    let titles: BTreeMap<i32, &Title> = entries
-        .values()
-        .map(|entry| (entry.title.id, &entry.title))
-        .collect();
-    let titles: Vec<&Title> = titles.into_values().collect();
+    let titles: BTreeSet<i32> = entries.values().map(|entry| entry.title.id).collect();
+    let titles: Vec<i32> = titles.into_iter().collect();
     let translations = translated(&call.app, work, (&titles, asked)).await?;
     Ok(Looked {
         entries,

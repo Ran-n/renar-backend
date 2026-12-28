@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 02:00:23.539459
++ Revised: 	2026/12/28 04:21:20.758392
 -->
 
 # Changelog
@@ -18,6 +18,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server tells the days behind the daily streak, `GET /badges/streak/days`: for up to 42 days, how many lines of the diary each one has and whether it counts for the streak, and whether there is anything earlier. It reads the days asked for only
 - The Rust server gives a badge for a whole year, `year` (All year round): a watch tapped in every one of its 12 months earns it once the year is over. It names the 6 titles watched most that year, for its picture
 - The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
+- The Rust server gave the names of titles in the language of `lang` in `GET /upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and `/users/{id}/media` too
+- An import into the Rust server got a most of 100,000 titles, of 20,000 comments and of 6 hours. One that ran out of time said so and kept what it had imported
 
 ### Changed
 - A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
@@ -58,6 +60,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
 - The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
 - The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
+- The Rust server's memory of TMDB's answers was limited to 32 MiB besides 2,048 answers
+- An import into the Rust server wrote comments 200 at a time instead of all in one transaction
+- An import into the Rust server asked TMDB, or Open Library, nothing more after three questions in a row without an answer. It went on asking about every title of the file, many seconds each
 
 ### Removed
 - Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -93,6 +98,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An import stops at once when its account is banned. It went on writing reviews, comments and follows
 - The Rust server's message about the retired admin login names `/etc/renar/renar.env` and `renar admin-grant`, not `.env` and `uv run`
 - `.env.example` lacked `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR`, and said that sign-ups skip an empty Turnstile key: they are refused unless the check is off. The documentation says that the Rust server reads its process environment only and has no `/docs`
+- An episode that TMDB no longer listed left the series in the Rust server, and what people had watched of it stayed in their history. It stayed in the list before, so the series could never be finished
+- A series known from TheTVDB got TMDB's list of episodes in the Rust server once it had its TMDB number, instead of both lists together
+- An old copy of a season, given while TMDB was silent, no longer passed for the whole season in the Rust server, so a finished series got the rest of its episodes marked later
+- The next episode to watch was never a special in the Rust server, and was also found when the last one watched wasn't in the list
+- An episode could be marked on the day it aired by the caller's clock (`X-UTC-Offset`) in the Rust server, not only once that day had begun in UTC
+- An import of TV Time's into the Rust server no longer counted specials and episodes still to air among those to watch, which kept finished series unfinished
+- A watch dated in the future in an imported file counted as one without a date in the Rust server. It kept its title on top of Home until that day
+- An import into the Rust server whose sender hung up at its start no longer counted as running for ever, which refused every later one
+- The account's other apps heard of an import into the Rust server when it ended, also halfway, and of the profile it changed
 
 ## [0.34.0] - 2026-12-27
 

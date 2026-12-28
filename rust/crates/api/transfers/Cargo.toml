@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.259371
-#+ Revised: 	2026/12/25 21:08:14.278168
+#+ Revised: 	2026/12/28 04:21:22.241629
 # ------------------------------------------------------------------------------
 
 [package]
@@ -37,7 +37,7 @@ renar-platform-pictures.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sevenz-rust2.workspace = true
-tokio = { workspace = true, features = ["io-util", "rt"] }
+tokio = { workspace = true, features = ["io-util", "rt", "time"] }
 tracing.workspace = true
 zip.workspace = true
 

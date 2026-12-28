@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.410712
-+ Revised: 	2026/12/28 02:13:32.197112
++ Revised: 	2026/12/28 04:21:21.878020
 */
 
 //! Writing down what the film catalogue says of a title, and who is in it.
@@ -11,7 +11,7 @@ use std::time::Instant;
 use renar_api_shared::App;
 use renar_model_titles::fields::objects;
 use renar_model_titles::{Credited, Facts, Kind, MOST_CAST, credited};
-use renar_outside_tmdb::Payload;
+use renar_outside_tmdb::{Payload, TmdbError};
 use renar_platform_database::{CacheSlot, Failure, NO_SEASON, Role, Title, Work};
 
 use crate::stored::{Fetch, Wanted, without_credits};
@@ -97,14 +97,22 @@ pub async fn store_details(work: &mut Work, title: &Title, told: &Payload) -> Re
 /// stores them with changes of its own. None when the catalogue gives no answer: whatever the
 /// caller does goes on without them. They may be a few hours old, since whoever adds a title was on
 /// its page moments ago.
-pub async fn current_details(app: &App, (kind, number): (Kind, i32)) -> Option<Payload> {
+pub async fn current_details(app: &App, title: (Kind, i32)) -> Option<Payload> {
+    ask_details(app, title).await.ok()
+}
+
+/// The same for a caller with many titles, who has to know why there are none.
+///
+/// # Errors
+///
+/// When the catalogue has none, or gives no answer.
+pub async fn ask_details(app: &App, (kind, number): (Kind, i32)) -> Result<Payload, TmdbError> {
     let told = Fetch::english(Wanted::Details)
         .ask(app, (kind, number))
         .await;
     told.inspect_err(|error| {
         tracing::warn!("the details of {} {number} wait: {error}", kind.name());
     })
-    .ok()
 }
 
 /// The same for a request that waits until a moment at most ([`crate::patience_ends`]).

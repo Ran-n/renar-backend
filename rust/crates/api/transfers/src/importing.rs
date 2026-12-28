@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/27 23:59:18.824290
++ Revised: 	2026/12/28 04:21:22.314188
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -16,10 +16,11 @@ use renar_platform_database::transfers::ImportJob;
 use serde::Serialize;
 use serde_json::Value;
 use tokio::fs::File;
+use tokio::time::Instant;
 
 use crate::archives::patience::{Patience, in_turn};
 use crate::jobs::{Claimed, Imports, Progress, Reporter, Source};
-use crate::limits::{LONGEST_COMING_IN, MOST_UPLOADED};
+use crate::limits::{LONGEST_COMING_IN, LONGEST_IMPORT, MOST_UPLOADED};
 use crate::refusal::Refusal;
 use crate::renar;
 use crate::scratch::Scratch;
@@ -71,11 +72,47 @@ pub async fn require_active(work: &mut Work, user: i32) -> Result<(), Refusal> {
     }
 }
 
-/// Begins one step of an import, for as long as its account may do anything.
-pub async fn begin(app: &App, user: i32) -> Result<Work, Refusal> {
+/// When an import has to end.
+#[derive(Debug, Clone, Copy)]
+pub struct Deadline(Instant);
+
+impl Deadline {
+    /// For one that begins now.
+    pub fn from_now() -> Self {
+        Self(Instant::now() + LONGEST_IMPORT)
+    }
+
+    fn check(self) -> Result<(), Refusal> {
+        if Instant::now() >= self.0 {
+            return Err(Refusal::TooLong);
+        }
+        Ok(())
+    }
+}
+
+/// Begins one step of an import, for as long as its account may do anything and it isn't over time.
+/// What was committed before stays.
+pub async fn begin((app, user): (&App, i32), deadline: Deadline) -> Result<Work, Refusal> {
+    deadline.check()?;
+    begin_anyway(app, user).await
+}
+
+/// The same for what puts right what an import that is over time has written already.
+pub async fn begin_anyway(app: &App, user: i32) -> Result<Work, Refusal> {
     let mut work = app.database.begin().await?;
     require_active(&mut work, user).await?;
     Ok(work)
+}
+
+/// Goes by the watches for when each entry was last watched: the home screen does, and a file's rows
+/// don't say. `ended` is how the import went until here; one that ran out of time gets this too.
+pub async fn restamp((app, user): (&App, i32), ended: Result<(), Refusal>) -> Result<(), Refusal> {
+    if matches!(ended, Ok(()) | Err(Refusal::TooLong)) {
+        let mut work = begin_anyway(app, user).await?;
+        work.restamp_last_watched(user).await?;
+        work.commit().await?;
+    }
+    ended
 }
 
 /// Where files may be from.
@@ -198,6 +235,7 @@ async fn look(imports: &Imports, received: &Received) -> Result<Source, ApiError
 /// Runs an import to its end. One that panics has failed: its owner isn't told for ever that it
 /// runs.
 async fn run(app: App, (reporter, source): (Reporter, Source), upload: Upload) {
+    reporter.save_start().await;
     let of_the_run = reporter.clone();
     let running = tokio::spawn(async move {
         match source {
@@ -224,13 +262,16 @@ pub async fn import(mut call: Call) -> Answer {
     let kept = imports.kept.take(kept).ok_or(BUSY)?;
     let source = look(&imports, &received).await?;
     let slot = imports.slot(source).ok_or(BUSY)?;
-    let reporter = Reporter::begin(&call.app, (user, source)).await;
+    // Nothing is waited for from here on: a caller who hangs up would leave it running for ever.
+    let reporter = Reporter::begin(&call.app, (user, source));
     let app = call.app.clone();
     call.app.later(async move {
-        run(app, (reporter, source), received.upload).await;
+        run(app.clone(), (reporter, source), received.upload).await;
         // Given back in this order: once the claim is, another file may come.
         drop((kept, slot));
         drop(claim);
+        // However it went: one that stopped halfway has changed the library too.
+        app.events.publish(user, "library_changed");
     });
     let started = StartedOut {
         status: "started",

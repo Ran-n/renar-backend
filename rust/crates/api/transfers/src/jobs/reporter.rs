@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.935756
-+ Revised: 	2026/12/25 19:45:12.135191
++ Revised: 	2026/12/28 04:21:22.377755
 */
 
 //! What an import tells of itself while it runs: to its owner, and to a server started since.
@@ -27,18 +27,21 @@ pub struct Reporter {
 }
 
 impl Reporter {
-    /// Begins an import: from here on its owner sees it as running.
-    pub async fn begin(app: &App, (user, source): (i32, Source)) -> Self {
+    /// Begins an import: from here on its owner sees it as running, until [`Reporter::end`].
+    pub fn begin(app: &App, (user, source): (i32, Source)) -> Self {
         let imports = app.memory::<Imports>();
         imports.begin(user, source);
-        let reporter = Self {
+        Self {
             app: app.clone(),
             imports,
             user,
             source,
-        };
-        reporter.save((false, None), None).await;
-        reporter
+        }
+    }
+
+    /// Writes down that it began, for a server started since.
+    pub async fn save_start(&self) {
+        self.save((false, None), None).await;
     }
 
     /// Begins a stage of so many rows.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.821264
-+ Revised: 	2026/12/25 21:08:14.345171
++ Revised: 	2026/12/28 04:21:23.134807
 */
 
 //! The pictures: the account's two, and those in place of a title's or of an episode's. An
@@ -248,6 +248,9 @@ impl Pictures<'_, '_> {
             holder.hang(&mut work, (user, picture)).await?;
             work.commit().await?;
             self.import.summary.pictures += 1;
+            if slot.place.entry().is_none() {
+                self.import.app.events.publish(user, "settings_changed");
+            }
         }
         self.tick(1);
         Ok(())

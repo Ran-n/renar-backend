@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.766067
-+ Revised: 	2026/12/25 19:45:12.506519
++ Revised: 	2026/12/28 04:21:23.060786
 */
 
 //! The JSON files of an export, taken out of its archive.
@@ -16,7 +16,7 @@ use crate::archives::patience::{Patience, in_turn};
 use crate::archives::seven::Seven;
 use crate::importing::Upload;
 use crate::jobs::Imports;
-use crate::limits::MOST_READ;
+use crate::limits::{MOST_COMMENTS, MOST_READ, MOST_TITLES};
 use crate::refusal::Refusal;
 use crate::rows::{Listed, Rows, object, split};
 use crate::scratch::Scratch;
@@ -43,6 +43,19 @@ pub struct Members {
     pub reviews: Rows,
     pub comments: Rows,
     pub social: Row,
+}
+
+impl Members {
+    /// Refuses more than any library has, before anything is written.
+    pub fn check_counts(&self) -> Result<(), Refusal> {
+        if self.library.count() > MOST_TITLES {
+            return Err(Refusal::TooManyTitles);
+        }
+        if self.comments.count() > MOST_COMMENTS {
+            return Err(Refusal::TooManyComments);
+        }
+        Ok(())
+    }
 }
 
 /// Where the files were put, and which there were.

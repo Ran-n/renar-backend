@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.484201
-+ Revised: 	2026/12/25 17:42:53.237344
++ Revised: 	2026/12/28 04:21:21.368911
 */
 
 //! People's own lists of titles.
@@ -14,6 +14,7 @@ pub use items::{add_item, remove_item, reorder};
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use renar_api_shared::{Answer, ApiError, Call, Fields, Page, Text, Whole, empty, json, moment};
+use renar_api_titles::{language, translated};
 use renar_platform_database::library::UserList;
 use renar_platform_database::{Account, Work};
 use serde::Serialize;
@@ -64,14 +65,17 @@ fn list_number(call: &Call) -> (Fields, i64) {
     (path, id)
 }
 
-async fn detail(work: &mut Work, account: &Account, id: i64) -> Answer {
+async fn read(work: &mut Work, account: &Account, id: i64) -> Result<Detail, ApiError> {
     let list = owned_list(work, account, id).await?;
     let items = work.list_contents(list.id).await?;
-    let out = Detail {
+    Ok(Detail {
         overview: list.into(),
         items: items.into_iter().map(Item::from).collect(),
-    };
-    json(StatusCode::OK, &out)
+    })
+}
+
+async fn detail(work: &mut Work, account: &Account, id: i64) -> Answer {
+    json(StatusCode::OK, &read(work, account, id).await?)
 }
 
 /// `GET /lists`
@@ -108,8 +112,18 @@ pub async fn create(mut call: Call) -> Answer {
 pub async fn show(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in(&call.asked).await?;
     let (path, id) = list_number(&call);
-    path.finish()?;
-    detail(&mut work, &account, id).await
+    let mut query = call.query();
+    let language = language(&mut query);
+    Fields::finish_all([path, query])?;
+    let mut list = read(&mut work, &account, id).await?;
+    let titles: Vec<i32> = list.items.iter().map(|item| item.title_id).collect();
+    let mut names = translated(&call.app, &mut work, (&titles, language.as_deref())).await?;
+    for item in &mut list.items {
+        if let Some(name) = names.remove(&item.title_id) {
+            item.title = name;
+        }
+    }
+    json(StatusCode::OK, &list)
 }
 
 /// `PATCH /lists/{list_id}`

@@ -2581,6 +2581,7 @@ dependencies = [
  "renar-api-shared",
  "renar-api-social",
  "renar-api-statistics",
+ "renar-api-titles",
  "renar-api-transfers",
  "renar-fake-service",
  "renar-model-auth",

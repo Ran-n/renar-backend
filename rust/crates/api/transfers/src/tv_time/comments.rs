@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.520646
-+ Revised: 	2026/12/27 23:59:19.466086
++ Revised: 	2026/12/28 04:21:23.552045
 */
 
 //! The comments of an export, which are only its owner's. An answer to someone else's is left
 //! out: that one isn't in the file, and the answer by itself would seem to be about the title.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use renar_platform_database::Work;
@@ -17,6 +17,7 @@ use renar_platform_database::transfers::RestoredComment;
 use super::Import;
 use super::export::{Comment, On};
 use crate::importing::require_active;
+use crate::limits::COMMENTS_AT_ONCE;
 use crate::refusal::Refusal;
 use crate::tally::Tally;
 use crate::threads::{Fate, Settled, Threads, Written};
@@ -26,8 +27,12 @@ struct Comments<'a, 'b> {
     import: &'a mut Import<'b>,
     dropped: Tally,
     threads: Threads<Comment>,
-    /// The title of each entry of the account, as long as both are there.
+    /// The title of each entry of the account.
     titles: HashMap<i32, i32>,
+    /// How many were gone through.
+    count: usize,
+    /// The new ones of the transaction that is open.
+    written: usize,
 }
 
 impl Comments<'_, '_> {
@@ -41,15 +46,18 @@ impl Comments<'_, '_> {
         }
     }
 
-    /// Where a comment that starts a thread goes.
-    fn root(&self, on: &On) -> Option<ThreadRoot> {
+    /// Where a comment that starts a thread goes, held.
+    async fn root(&self, work: &mut Work, on: &On) -> Result<Option<ThreadRoot>, Refusal> {
         let (entry, episode) = match on {
-            On::Series(series, episode) => (self.import.series.get(series)?, *episode),
-            On::Film(key) => (self.import.films.get(key)?, None),
-            On::Unknown => return None,
+            On::Series(series, episode) => (self.import.series.get(series), *episode),
+            On::Film(key) => (self.import.films.get(key), None),
+            On::Unknown => return Ok(None),
         };
-        let title_id = *self.titles.get(entry)?;
-        Some(ThreadRoot::Starts { title_id, episode })
+        let Some(title_id) = entry.and_then(|entry| self.titles.get(entry)).copied() else {
+            return Ok(None);
+        };
+        let is_there = !work.hold_titles(&[title_id]).await?.is_empty();
+        Ok(is_there.then_some(ThreadRoot::Starts { title_id, episode }))
     }
 
     /// Writes one down unless it is there already.
@@ -67,13 +75,31 @@ impl Comments<'_, '_> {
                 at,
             })
             .await?;
-        self.import.summary.comments += usize::from(is_new);
+        self.written += usize::from(is_new);
         self.settle(comment.id, Settled::Written(Written { id, depth }));
         Ok(())
     }
 
+    /// Keeps what was written so far once it is many, and goes on in another transaction.
+    async fn keep_many(&mut self, work: Work) -> Result<Work, Refusal> {
+        self.count += 1;
+        if !self.count.is_multiple_of(COMMENTS_AT_ONCE) {
+            return Ok(work);
+        }
+        self.keep(work).await?;
+        self.import.begin().await
+    }
+
+    async fn keep(&mut self, mut work: Work) -> Result<(), Refusal> {
+        // Many may have taken a while, and everybody reads them.
+        require_active(&mut work, self.import.user).await?;
+        work.commit().await?;
+        self.import.summary.comments += std::mem::take(&mut self.written);
+        Ok(())
+    }
+
     /// Writes the comments that start a thread. The others wait.
-    async fn roots(&mut self, work: &mut Work, comments: Vec<Comment>) -> Result<(), Refusal> {
+    async fn roots(&mut self, mut work: Work, comments: Vec<Comment>) -> Result<Work, Refusal> {
         for (place, comment) in comments.into_iter().enumerate() {
             if (place + 1) % 100 == 0 {
                 self.import.reporter.done(place + 1);
@@ -82,12 +108,14 @@ impl Comments<'_, '_> {
                 self.threads.wait(parent, comment);
                 continue;
             }
-            match self.root(&comment.on).filter(|_| !comment.text.is_empty()) {
-                Some(root) => self.write(work, (root, 0, comment)).await?,
+            let root = self.root(&mut work, &comment.on).await?;
+            match root.filter(|_| !comment.text.is_empty()) {
+                Some(root) => self.write(&mut work, (root, 0, comment)).await?,
                 None => self.settle(comment.id, Settled::Skipped),
             }
+            work = self.keep_many(work).await?;
         }
-        Ok(())
+        Ok(work)
     }
 
     /// Writes an answer where it goes, if it goes anywhere.
@@ -97,7 +125,9 @@ impl Comments<'_, '_> {
         (answer, fate): (Comment, Fate),
     ) -> Result<(), Refusal> {
         match fate {
-            Fate::Beneath(above) if !answer.text.is_empty() => {
+            Fate::Beneath(above)
+                if !answer.text.is_empty() && work.hold_answered(above.id).await? =>
+            {
                 let place = ThreadRoot::Answers(above.id.into());
                 self.write(work, (place, above.depth + 1, answer)).await?;
             }
@@ -111,39 +141,39 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    async fn answers(&mut self, work: &mut Work) -> Result<(), Refusal> {
+    async fn answers(&mut self, mut work: Work) -> Result<Work, Refusal> {
         let mut ready = self.threads.ready();
         while let Some(parent) = ready.pop_front() {
             let (fate, answers) = self.threads.answers(&parent);
             for answer in answers {
                 ready.extend(answer.id.clone());
-                self.answer(work, (answer, fate)).await?;
+                self.answer(&mut work, (answer, fate)).await?;
+                work = self.keep_many(work).await?;
             }
         }
         self.import.summary.comments_skipped += self.threads.left();
-        Ok(())
+        Ok(work)
     }
 }
 
-/// Imports the comments, all of them or, if that fails, none.
+/// Imports the comments, some hundreds at a time. Those before a failure are kept, and the next import
+/// of the same file adds the rest.
 pub async fn import(import: &mut Import<'_>, comments: Vec<Comment>) -> Result<(), Refusal> {
     import.reporter.stage("Importing comments", comments.len());
     let mut work = import.begin().await?;
     let entries = work.library_index(import.user).await?;
-    let titles: Vec<i32> = entries.iter().map(|entry| entry.title_id).collect();
-    let held: HashSet<i32> = work.hold_titles(&titles).await?.into_iter().collect();
     let titles = entries.iter().map(|entry| (entry.entry_id, entry.title_id));
     let mut comments_of = Comments {
         import,
         dropped: Tally::default(),
         threads: Threads::default(),
-        titles: titles.filter(|(_, title)| held.contains(title)).collect(),
+        titles: titles.collect(),
+        count: 0,
+        written: 0,
     };
-    comments_of.roots(&mut work, comments).await?;
-    comments_of.answers(&mut work).await?;
-    // Many may have taken a while, and everybody reads them.
-    require_active(&mut work, comments_of.import.user).await?;
-    work.commit().await?;
+    let work = comments_of.roots(work, comments).await?;
+    let work = comments_of.answers(work).await?;
+    comments_of.keep(work).await?;
     comments_of.dropped.log(comments_of.import.user, "comments");
     Ok(())
 }

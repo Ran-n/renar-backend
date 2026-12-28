@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 18:13:07.553379
-+ Revised: 	2026/12/27 18:13:07.553379
++ Revised: 	2026/12/28 04:21:25.753412
 */
 
 //! Where an entry is in its series.
@@ -66,9 +66,11 @@ async fn the_next_episode_follows_the_last_one_seen() {
         ((Some(1), Some(1)), Some("1x1"), Some((1, 2))),
         ((Some(1), Some(2)), Some("1x2"), Some((2, 1))),
         ((Some(2), Some(1)), Some("2x1"), None),
-        ((None, None), None, Some((0, 1))),
-        ((Some(1), None), None, Some((0, 1))),
-        ((Some(1), Some(9)), None, Some((0, 1))),
+        ((None, None), None, Some((1, 1))),
+        ((Some(1), None), None, Some((1, 1))),
+        ((Some(0), Some(1)), Some("0x1"), Some((1, 1))),
+        ((Some(1), Some(9)), None, Some((2, 1))),
+        ((Some(3), Some(1)), None, None),
     ];
     let found = positions(&episodes, &cases.map(|case| case.0)).await;
     for (position, (at, current, expected)) in found.iter().zip(cases) {
@@ -96,7 +98,7 @@ async fn a_season_counts_what_was_shown_up_to_the_episode_named() {
         ((2, 2), (Some(2), Some(3))), // seen before its day
         ((2, 3), (Some(3), Some(1))),
         ((3, 1), (Some(1), None)),
-        ((9, 1), (None, Some(2))),
+        ((9, 1), (None, None)),
     ];
     let places = cases.map(|((season, number), _)| (Some(season), Some(number)));
     let found = positions(&episodes, &places).await;

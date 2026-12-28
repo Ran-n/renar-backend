@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 18:36:25.401368
-+ Revised: 	2026/12/27 18:12:53.798337
++ Revised: 	2026/12/28 04:21:25.039254
 */
 
 //! How many episodes of their series entries have, and how many are left to see.
@@ -12,6 +12,7 @@ use chrono::Utc;
 use renar_model_library::{EpisodeCounts, Status};
 use sqlx::FromRow;
 
+use super::standing::{specials, unlisted};
 use crate::{Result, Work};
 
 #[derive(FromRow)]
@@ -31,14 +32,19 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn episode_counts(&mut self, entries: &[i32]) -> Result<HashMap<i32, EpisodeCounts>> {
-        let list = "SELECT media_items.id, status::text AS status, aired, episodes_watched
-                - (SELECT count(*)::int FROM episode_watches
-                    WHERE media_item_id = media_items.id AND season <= 0) AS watched
+        let list = concat!(
+            "SELECT media_items.id, status::text AS status, aired, episodes_watched
+                - ",
+            specials!(),
+            " - ",
+            unlisted!(),
+            " AS watched
             FROM media_items JOIN titles ON titles.id = title_id
             CROSS JOIN LATERAL (SELECT count(*) AS known,
                     (count(*) FILTER (WHERE air_date <= $2))::int AS aired
                 FROM episodes WHERE title_id = titles.id AND season > 0) AS shown
-            WHERE media_items.id = ANY($1) AND media_type = 'tv_show' AND known > 0";
+            WHERE media_items.id = ANY($1) AND media_type = 'tv_show' AND known > 0"
+        );
         let list = sqlx::query_as(list)
             .bind(entries)
             .bind(Utc::now().date_naive());

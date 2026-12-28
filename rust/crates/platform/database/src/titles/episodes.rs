@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.186665
-+ Revised: 	2026/12/28 00:58:24.836364
++ Revised: 	2026/12/28 04:21:25.546742
 */
 
 //! The episodes of series.
@@ -31,6 +31,8 @@ pub struct NewEpisode {
 pub struct SeasonState {
     /// The number of its last episode.
     pub last: i32,
+    /// How many it has.
+    pub count: i32,
     /// The day that one was shown.
     pub shown_on: Option<NaiveDate>,
     /// Whether it is known how long any of its episodes runs.
@@ -81,6 +83,78 @@ impl Work {
         Ok(new.into_iter().filter(|is_new| *is_new).count())
     }
 
+    /// Makes a season what its catalogue lists: the episodes that aren't among these go. For a list
+    /// that is whole and was told just now only; an empty one changes nothing. Gives how many went.
+    /// Whoever watched one keeps that, and has their status looked at again. The caller holds the
+    /// title.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn replace_season(
+        &mut self,
+        (title, season): (i32, i32),
+        episodes: &[NewEpisode],
+    ) -> Result<u64> {
+        if episodes.is_empty() {
+            return Ok(0);
+        }
+        self.store_episodes(title, episodes).await?;
+        let listed: Vec<i32> = episodes.iter().map(|one| one.number).collect();
+        let delete = "DELETE FROM episodes
+            WHERE title_id = $1 AND season = $2 AND episode_number <> ALL($3)";
+        let delete = sqlx::query(delete).bind(title).bind(season).bind(listed);
+        let gone = delete.execute(&mut *self.0).await?.rows_affected();
+        self.settle_after_loss(title, gone).await?;
+        Ok(gone)
+    }
+
+    async fn settle_after_loss(&mut self, title: i32, gone: u64) -> Result<()> {
+        if gone > 0 {
+            tracing::info!("title {title} lost {gone} episodes its catalogue doesn't list");
+            self.settle_entries(title).await?;
+        }
+        Ok(())
+    }
+
+    /// Notes that the episodes of a title, if it has any, aren't those of the film catalogue, whose
+    /// number it has now: they stand in until all of that one's are there
+    /// ([`Work::end_borrowing`]).
+    pub(super) async fn borrow_episodes(&mut self, title: i32) -> Result<()> {
+        let note = "INSERT INTO borrowed_episodes (title_id)
+            SELECT $1 WHERE EXISTS (SELECT FROM episodes WHERE title_id = $1)
+            ON CONFLICT DO NOTHING";
+        let note = sqlx::query(note).bind(title);
+        note.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Whether a title's episodes are still those of another catalogue than its own.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn borrows_episodes(&mut self, title: i32) -> Result<bool> {
+        let find = "SELECT EXISTS (SELECT FROM borrowed_episodes WHERE title_id = $1)";
+        let find = sqlx::query_scalar(find).bind(title);
+        Ok(find.fetch_one(&mut *self.0).await?)
+    }
+
+    /// Ends that, once every season of the title's own catalogue is there: the seasons that aren't
+    /// among these go, specials too. The caller holds the title.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn end_borrowing(&mut self, title: i32, seasons: &[i32]) -> Result<()> {
+        let delete = "DELETE FROM episodes WHERE title_id = $1 AND season <> ALL($2)";
+        let delete = sqlx::query(delete).bind(title).bind(seasons);
+        let gone = delete.execute(&mut *self.0).await?.rows_affected();
+        let end = sqlx::query("DELETE FROM borrowed_episodes WHERE title_id = $1").bind(title);
+        end.execute(&mut *self.0).await?;
+        self.settle_after_loss(title, gone).await
+    }
+
     /// What is stored of a season; none when nothing is.
     ///
     /// # Errors
@@ -88,6 +162,7 @@ impl Work {
     /// When the database fails.
     pub async fn season_state(&mut self, title: i32, season: i32) -> Result<Option<SeasonState>> {
         let find = "SELECT episode_number AS last, air_date AS shown_on,
+                (SELECT count(*)::int FROM episodes WHERE title_id = $1 AND season = $2) AS count,
                 EXISTS (SELECT FROM episodes WHERE title_id = $1 AND season = $2
                     AND runtime_minutes IS NOT NULL) AS has_runtimes
             FROM episodes WHERE title_id = $1 AND season = $2
@@ -96,13 +171,15 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
-    /// Which of these seasons have episodes stored.
+    /// Which of these seasons have episodes stored. None of a title whose episodes are another
+    /// catalogue's.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn known_seasons(&mut self, title: i32, seasons: &[i32]) -> Result<Vec<i32>> {
-        let list = "SELECT DISTINCT season FROM episodes WHERE title_id = $1 AND season = ANY($2)";
+        let list = "SELECT DISTINCT season FROM episodes WHERE title_id = $1 AND season = ANY($2)
+            AND NOT EXISTS (SELECT FROM borrowed_episodes WHERE title_id = $1)";
         let list = sqlx::query_scalar(list).bind(title).bind(seasons);
         Ok(list.fetch_all(&mut *self.0).await?)
     }

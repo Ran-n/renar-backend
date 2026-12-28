@@ -1,11 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.981642
-+ Revised: 	2026/12/26 01:26:06.360815
++ Revised: 	2026/12/28 04:21:22.504633
 */
 
 //! What an uploaded file may hold. Its bytes are a stranger's: an archive of a few KB can unpack
-//! to terabytes, and one cell can ask for billions of rows. The numbers are the Python server's.
+//! to terabytes, and one cell can ask for billions of rows. Most numbers are the Python server's.
 
 use std::time::Duration;
 
@@ -61,6 +61,20 @@ pub const MOST_JSON_VALUES: u64 = 2_000_000;
 /// The longest thing of a JSON file that is in memory at once: a series with every episode of
 /// decades watched takes a third of it.
 pub const LONGEST_JSON: u64 = 8 * MIB;
+
+/// The titles of one file: those of its library, and those its lists name. A large library has a few
+/// thousand.
+pub const MOST_TITLES: usize = 100_000;
+/// The comments of one file.
+pub const MOST_COMMENTS: usize = 20_000;
+/// How long an import may take in all. One of ten thousand titles, each asked about at a catalogue,
+/// takes well under an hour.
+pub const LONGEST_IMPORT: Duration = Duration::from_hours(6);
+/// How many comments are written in one transaction: whoever reads or answers one waits for no more.
+pub const COMMENTS_AT_ONCE: usize = 200;
+/// How many questions in a row a catalogue may leave without an answer. Each was asked several times
+/// already, so nothing more is asked of it after that.
+pub const MOST_UNANSWERED: usize = 3;
 
 /// The rewatches of one episode a file may ask for.
 pub const MOST_EPISODE_REWATCHES: i64 = 1000;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.665289
-+ Revised: 	2026/12/25 19:45:12.423390
++ Revised: 	2026/12/28 04:21:22.916428
 */
 
 //! The library. Each row of the file finds the entry it is about, or becomes a new one with the
@@ -28,11 +28,12 @@ use super::index::Index;
 use super::pictures::Slots;
 use super::refs::TitleRef;
 use super::watches::{self, Added};
+use crate::importing::begin_anyway;
 use crate::progress;
 use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
-use crate::values::{Row, is_something, link, moment, rating, status, title_name};
+use crate::values::{Row, happened, is_something, link, rating, status, title_name};
 use entry::Opened;
 
 /// The statuses of one entry that are read. A real library has a row for each change, far fewer.
@@ -66,7 +67,7 @@ struct Change {
 }
 
 /// The statuses an entry had, the oldest first; a file has them the other way round. One without
-/// a date that can be read is kept without.
+/// a date that can be read, or with one still to come, is kept without.
 fn history(row: &Row, status_now: Status) -> Vec<(Status, Option<DateTime<Utc>>)> {
     let given = row.get("status_history").and_then(Value::as_array);
     let given = given.into_iter().flatten().take(MOST_STATUSES);
@@ -75,7 +76,7 @@ fn history(row: &Row, status_now: Status) -> Vec<(Status, Option<DateTime<Utc>>)
         if found.is_none() {
             tracing::info!("a status of an import is unknown: skipped");
         }
-        Some((found?, moment(one.get("changed_at"))))
+        Some((found?, happened(one.get("changed_at"))))
     });
     let mut rows: Vec<_> = read.collect();
     rows.reverse();
@@ -155,6 +156,20 @@ impl Library<'_, '_> {
         Ok(Some((entry.id, item)))
     }
 
+    async fn import_all(&mut self, (rows, slots): (&mut Rows, &mut Slots)) -> Result<(), Refusal> {
+        let mut done = 0;
+        while let Some(row) = rows.read()? {
+            done += 1;
+            if done % 50 == 0 {
+                self.import.reporter.done(done);
+            }
+            if let Some((entry, item)) = self.import(row).await? {
+                slots.add_entry(entry, (item.named.kind, &item.row));
+            }
+        }
+        Ok(())
+    }
+
     /// Counts what became of an entry: one that was there was updated if anything in it was.
     fn count(&mut self, entry: i32, change: &Change) {
         let added = change.added;
@@ -191,7 +206,7 @@ impl Library<'_, '_> {
     /// Puts the statuses right that this import may have left wrong, each with no known moment.
     async fn settle(&mut self) -> Result<(), Refusal> {
         for entry in std::mem::take(&mut self.touched) {
-            let mut work = self.import.begin().await?;
+            let mut work = begin_anyway(self.import.app, self.import.user).await?;
             if let Some(entry) = work.lock_entry(entry).await? {
                 settle_entry(&mut work, &entry).await?;
             }
@@ -225,16 +240,10 @@ pub async fn restore(
         editions: Editions::default(),
         touched: BTreeSet::new(),
     };
-    let mut done = 0;
-    while let Some(row) = rows.read()? {
-        done += 1;
-        if done % 50 == 0 {
-            library.import.reporter.done(done);
-        }
-        if let Some((entry, item)) = library.import(row).await? {
-            slots.add_entry(entry, (item.named.kind, &item.row));
-        }
-    }
+    let read = library.import_all((rows, slots)).await;
     library.dropped.log(library.import.user, "library");
-    library.settle().await
+    if matches!(read, Ok(()) | Err(Refusal::TooLong)) {
+        library.settle().await?;
+    }
+    read
 }

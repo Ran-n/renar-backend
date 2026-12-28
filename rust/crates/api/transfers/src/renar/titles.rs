@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.170724
-+ Revised: 	2026/12/25 19:45:12.800439
++ Revised: 	2026/12/28 04:21:23.263104
 */
 
 //! The titles that rows name. Everyone shares them, so what is kept of one comes from its
 //! catalogue: a file can't write its own idea of a title over what others see.
 //!
-//! A catalogue is asked before a transaction is begun, never inside one.
+//! A catalogue is asked before a transaction is begun, never inside one. One that is silent isn't asked
+//! about every row: the titles go by what the file says, and the daily tasks fetch the rest.
 
-use renar_api_titles::{book_title, current_details, store_details};
+use renar_api_titles::{ask_details, book_title, store_details};
 use renar_model_titles::{Book, Kind};
 use renar_outside_tmdb::Payload;
 use renar_platform_database::{Title, TitleSpec, Work};
@@ -52,11 +53,17 @@ impl Prepared {
 }
 
 impl Import<'_> {
-    /// A film or series, with its details the first time this import names it.
+    /// A film or series, with its details the first time this import names it, if its catalogue tells
+    /// them.
     pub async fn screen_title(&mut self, spec: TitleSpec) -> Prepared {
         let number = spec.tmdb_id.map(|number| (spec.kind, number));
-        let details = match number.filter(|number| self.asked.insert(*number)) {
-            Some(number) => current_details(self.app, number).await,
+        let number = number.filter(|number| self.asked.insert(*number));
+        let details = match number.filter(|_| !self.films.is_lasting()) {
+            Some(number) => {
+                let told = ask_details(self.app, number).await;
+                self.films.note(&told);
+                told.ok()
+            }
             None => None,
         };
         Prepared {
@@ -88,7 +95,7 @@ impl Import<'_> {
     ) -> Result<Option<Prepared>, Refusal> {
         if named.kind == Kind::Book {
             let spec = books::spec((row, named, name), dropped);
-            return books::prepare(self.app, spec, dropped).await;
+            return books::prepare((self.app, &self.books), spec, dropped).await;
         }
         let spec = TitleSpec {
             kind: named.kind,

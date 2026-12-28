@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.532291
-+ Revised: 	2026/12/26 01:26:06.458719
++ Revised: 	2026/12/28 04:21:22.768505
 */
 
 //! What is a book's own in an export: its work, its authors and pages, and how far its reader is.
 
 use renar_api_shared::App;
-use renar_api_titles::{Trouble, read_book};
+use renar_api_titles::{Trouble, ask_book};
 use renar_model_titles::{Author, Kind};
 use renar_outside_open_library::OpenLibraryError;
 use renar_platform_database::TitleSpec;
@@ -17,6 +17,7 @@ use serde_json::Value;
 use super::refs::TitleRef;
 use super::titles::Prepared;
 use crate::refusal::Refusal;
+use crate::silence::Silence;
 use crate::tally::Tally;
 use crate::values::{Row, is_given, title_name, whole, year};
 
@@ -65,15 +66,29 @@ pub fn spec((row, named, name): (&Row, &TitleRef, String), dropped: &mut Tally) 
     }
 }
 
-/// Asks the catalogue about a book. One it no longer has goes by its name; None when it has none.
+/// Asks the catalogue about a book, unless it is silent. One it no longer has goes by its name; None
+/// when it has none.
 pub async fn prepare(
-    app: &App,
+    (app, silence): (&App, &Silence),
     mut spec: TitleSpec,
     dropped: &mut Tally,
 ) -> Result<Option<Prepared>, Refusal> {
-    match read_book(app, &spec).await {
-        Ok(book) => return Ok(Some(Prepared::book(spec, book))),
-        Err(Trouble::Books(OpenLibraryError::NotFound)) => {}
+    if silence.is_lasting() {
+        return Ok(Some(Prepared::book(spec, None)));
+    }
+    match ask_book(app, &spec).await {
+        Ok(book) => {
+            // Without one nobody was asked: it is known here already, or has no number.
+            if book.is_some() {
+                silence.answered();
+            }
+            return Ok(Some(Prepared::book(spec, book)));
+        }
+        Err(Trouble::Books(OpenLibraryError::NotFound)) => silence.answered(),
+        Err(Trouble::Books(OpenLibraryError::Unavailable)) => {
+            silence.unanswered();
+            return Ok(Some(Prepared::book(spec, None)));
+        }
         Err(trouble) => return Err(trouble.into()),
     }
     if spec.title.is_empty() {

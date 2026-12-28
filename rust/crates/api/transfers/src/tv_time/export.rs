@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.621436
-+ Revised: 	2026/12/25 19:45:13.174889
++ Revised: 	2026/12/28 04:21:23.625044
 */
 
 //! What an import uses of an export of TV Time's, read out of its tables:
@@ -27,12 +27,13 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Datelike, NaiveDateTime, Utc};
 use renar_model_auth::strip;
+use renar_model_library::is_ahead;
 use renar_outside_tvdb::series_id;
 
 use super::tables::{Cells, Table, Tables};
 use crate::archives::patience::Patience;
 use crate::archives::zipped::Zipped;
-use crate::limits::MOST_EPISODE_REWATCHES;
+use crate::limits::{MOST_COMMENTS, MOST_EPISODE_REWATCHES, MOST_TITLES};
 use crate::refusal::Refusal;
 use crate::values::{episode_cell, number_cell, season_cell, title_cell};
 
@@ -132,7 +133,7 @@ pub struct Export {
     by_name: HashMap<String, Option<i32>>,
 }
 
-/// A date in an export, which is in UTC.
+/// A date in an export, which is in UTC. None for one still to come: nothing in one is.
 fn moment(cell: Option<&str>) -> Option<DateTime<Utc>> {
     let text = strip(cell?);
     let read = NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S");
@@ -141,7 +142,8 @@ fn moment(cell: Option<&str>) -> Option<DateTime<Utc>> {
     }
     let years = 1..=9999;
     let read = read.ok().filter(|moment| years.contains(&moment.year()));
-    read.map(|moment| moment.and_utc())
+    let read = read.map(|moment| moment.and_utc());
+    read.filter(|moment| !is_ahead(*moment, Utc::now()))
 }
 
 fn number(cells: &Cells<'_>, column: usize) -> Option<i32> {
@@ -185,6 +187,23 @@ impl Export {
         export.comments = comments::read(&mut tables, &export.by_name)?;
         export.read_rewatches(&mut tables)?;
         Ok(export)
+    }
+
+    /// Refuses more than anyone has, before anything is written.
+    ///
+    /// # Errors
+    ///
+    /// When there is.
+    pub fn check_counts(&self) -> Result<(), Refusal> {
+        let listed = self.lists.iter().flatten().map(|list| list.items.len());
+        let titles = self.series.len() + self.films.every.len();
+        if titles > MOST_TITLES || listed.sum::<usize>() > MOST_TITLES {
+            return Err(Refusal::TooManyTitles);
+        }
+        if self.comments.len() > MOST_COMMENTS {
+            return Err(Refusal::TooManyComments);
+        }
+        Ok(())
     }
 
     fn read_series(&mut self, tables: &mut Tables<'_>) -> Result<(), Refusal> {

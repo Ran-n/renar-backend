@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.147704
-+ Revised: 	2026/12/25 19:45:13.618166
++ Revised: 	2026/12/28 04:21:23.831597
 */
 
 //! Moments, in the forms Python's `fromisoformat` reads.
 
 use chrono::{DateTime, FixedOffset, NaiveDateTime, NaiveTime, TimeZone, Utc};
-use renar_model_library::iso_date;
+use renar_model_library::{is_ahead, iso_date};
 use serde_json::Value;
 
 use super::Row;
@@ -95,8 +95,14 @@ fn iso_moment(text: &str) -> Option<DateTime<Utc>> {
 }
 
 /// A date in a file.
-pub fn moment(value: Option<&Value>) -> Option<DateTime<Utc>> {
+fn moment(value: Option<&Value>) -> Option<DateTime<Utc>> {
     iso_moment(value?.as_str()?)
+}
+
+/// The date of a watch or a status: none for one still to come, further off than the app takes from
+/// a clock that is ahead.
+pub fn happened(value: Option<&Value>) -> Option<DateTime<Utc>> {
+    moment(value).filter(|at| !is_ahead(*at, Utc::now()))
 }
 
 /// The date of something that has happened: none for one still to come.

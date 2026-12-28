@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.933365
-+ Revised: 	2026/12/27 23:59:16.499261
++ Revised: 	2026/12/28 04:21:21.602111
 */
 
 //! What came out already: the episodes that aired and the films released, the latest first.
@@ -15,13 +15,13 @@ use std::time::Instant;
 use axum::http::StatusCode;
 use chrono::{NaiveDate, Utc};
 use renar_api_shared::{Answer, ApiError, App, Call, Text, Whole, json};
-use renar_api_titles::{Synced, patience_ends, sync_for_an_answer};
+use renar_api_titles::{Synced, language, patience_ends, sync_for_an_answer};
 use renar_model_library::{iso_date, quoted};
 use renar_model_titles::Kind;
 use renar_platform_database::library::Followed;
 use renar_platform_database::{Account, Entry, Work};
 
-use super::{Release, followed, release};
+use super::{Release, followed, name_in, release};
 use left::fetch_later;
 
 /// What one page keeps.
@@ -119,6 +119,7 @@ pub async fn history(call: Call) -> Answer {
     let followed = followed(&mut query, &account);
     let before = query.optional("before", &Text::any());
     let limit = query.or("limit", &Whole::between(1, 100), 20);
+    let language = language(&mut query);
     query.finish()?;
     let today = Utc::now().date_naive();
     let cut = Cut {
@@ -139,5 +140,8 @@ pub async fn history(call: Call) -> Answer {
     // A stable sort: of one day, the episodes stay before the films.
     releases.sort_by_key(|one| Reverse(one.date));
     let limit = usize::try_from(cut.limit).unwrap_or(usize::MAX);
-    json(StatusCode::OK, &whole_days(releases, limit))
+    let mut out = whole_days(releases, limit);
+    let mut work = call.app.database.begin().await?;
+    name_in((&call.app, &mut work), &mut out, language.as_deref()).await?;
+    json(StatusCode::OK, &out)
 }

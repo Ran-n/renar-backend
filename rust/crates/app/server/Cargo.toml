@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:51.430263
-#+ Revised: 	2026/12/26 00:47:28.007984
+#+ Revised: 	2026/12/28 04:21:23.895971
 # ------------------------------------------------------------------------------
 
 [package]
@@ -51,6 +51,7 @@ http-body-util.workspace = true
 p256.workspace = true
 rand.workspace = true
 image.workspace = true
+renar-api-titles.workspace = true
 renar-fake-service.workspace = true
 renar-model-auth.workspace = true
 renar-outside-access.workspace = true

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:02.001666
-+ Revised: 	2026/12/25 16:38:35.493153
++ Revised: 	2026/12/28 04:21:24.474360
 */
 
 //! Where someone is with a title.
@@ -101,6 +101,9 @@ pub struct Standing {
     pub watched: i32,
     /// How many of those were specials, which finishing a series doesn't take.
     pub specials: i32,
+    /// How many were regular ones that their catalogue doesn't list, or not any more. They don't stand
+    /// for one that is still to see.
+    pub unlisted: i32,
     /// How many there are to see, if that is known.
     pub total: Option<i32>,
     /// Whether it is a series that goes on.
@@ -108,11 +111,23 @@ pub struct Standing {
 }
 
 impl Standing {
+    /// Whether every episode there is to see was seen. What was finished isn't opened again because
+    /// its catalogue numbers it in another way now.
+    #[must_use]
+    pub fn has_seen_all(&self) -> bool {
+        let unlisted = match self.status {
+            Status::Completed => 0,
+            _ => self.unlisted,
+        };
+        let total = self.total.filter(|total| *total != 0);
+        total.is_some_and(|total| self.watched - self.specials - unlisted >= total)
+    }
+
     /// The status that fits.
     #[must_use]
     pub fn settled(&self, cause: Cause) -> Status {
         let total = self.total.filter(|total| *total != 0);
-        if total.is_some_and(|total| self.watched - self.specials >= total) {
+        if self.has_seen_all() {
             return self.caught_up();
         }
         let is_refresh = cause == Cause::Catalogue;

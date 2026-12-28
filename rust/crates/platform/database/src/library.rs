@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:05.836410
-+ Revised: 	2026/12/27 21:29:40.640631
++ Revised: 	2026/12/28 04:21:24.977241
 */
 
 //! What people have in their libraries.
@@ -44,5 +44,6 @@ pub use moment::{Moment, Origin, Scope, WatchPlace};
 pub use positions::Position;
 pub use ratings::{EpisodeGrades, Grades, LibraryKey};
 pub use sheets::EntrySheet;
+pub use standing::Marked;
 pub use stills::Still;
 pub use upcoming::{Aired, Coming, Followed};

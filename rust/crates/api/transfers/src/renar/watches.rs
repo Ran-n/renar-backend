@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.203821
-+ Revised: 	2026/12/25 19:45:12.833810
++ Revised: 	2026/12/28 04:21:23.339822
 */
 
 //! The watches of an entry: its episodes, every time any of it was watched, and the grades of
@@ -19,7 +19,7 @@ use serde_json::Value;
 use super::Import;
 use crate::refusal::Refusal;
 use crate::tally::Tally;
-use crate::values::{Row, episode, is_given, moment, rating, rows, season, utc_offset, whole};
+use crate::values::{Row, episode, happened, is_given, rating, rows, season, utc_offset, whole};
 
 const SCREENS: [&str; 5] = ["tv", "computer", "tablet", "phone", "cinema"];
 
@@ -51,12 +51,20 @@ impl Import<'_> {
             if known.is_some_and(|known| *known != Service::Unanswered) {
                 continue;
             }
+            if known.is_some() && self.films.is_lasting() {
+                continue;
+            }
             let told = match store_service(self.app, (id, "")).await {
                 Ok(true) => Service::Stored,
                 Ok(false) => Service::Unlisted,
                 Err(Trouble::Films(_)) => Service::Unanswered,
                 Err(trouble) => return Err(trouble.into()),
             };
+            match told {
+                Service::Stored => {}
+                Service::Unlisted => self.films.answered(),
+                Service::Unanswered => self.films.unanswered(),
+            }
             self.services.0.insert(id, told);
         }
         Ok(())
@@ -156,8 +164,9 @@ impl Reader<'_> {
             if !known.insert(numbers) {
                 continue;
             }
-            let at = moment(row.get("watched_at")).unwrap_or_else(|| {
-                let reason = "episode watches with an unreadable date, kept with the import time";
+            let at = happened(row.get("watched_at")).unwrap_or_else(|| {
+                let reason =
+                    "episode watches with an unreadable or future date, kept with the import time";
                 self.dropped.drop_one(reason);
                 Utc::now()
             });
@@ -180,9 +189,10 @@ impl Reader<'_> {
         } else {
             None
         };
-        let at = moment(row.get("watched_at"));
+        let at = happened(row.get("watched_at"));
         if at.is_none() {
-            self.dropped.drop_one("watch events without a date");
+            self.dropped
+                .drop_one("watch events without a date that can be");
         }
         Some((numbers, at?))
     }

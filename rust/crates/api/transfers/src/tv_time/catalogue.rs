@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.487628
-+ Revised: 	2026/12/26 03:16:37.132420
++ Revised: 	2026/12/28 04:21:23.482853
 */
 
 //! Finding what TV Time means in the catalogues. A row costs a few questions, and nothing in the
 //! database is held while they are asked. A catalogue that fails finds nothing: the title is then
-//! kept by its name, and the import goes on.
+//! kept by its name, and the import goes on. Once the film catalogue is silent it isn't asked about every
+//! row that is left.
 
 use std::sync::Arc;
 
@@ -19,6 +20,7 @@ use renar_platform_database::NewEpisode;
 
 use super::answers::{Details, Match, details};
 use super::names::{split_year, without_spaces};
+use crate::silence::Silence;
 use crate::values::title_name;
 
 /// How alike two names must be for one to be taken for the other. A wrong title in someone's
@@ -51,7 +53,11 @@ pub enum Found {
 
 /// Asks the catalogues for an import.
 #[derive(Clone, Copy)]
-pub struct Catalogue<'a>(pub &'a App);
+pub struct Catalogue<'a> {
+    pub app: &'a App,
+    /// Of the film catalogue.
+    pub silence: &'a Silence,
+}
 
 /// The one most like a name, if it is like it.
 fn nearest(name: &str, found: Vec<Match>) -> Option<Match> {
@@ -77,7 +83,12 @@ fn new_episode(episode: SeriesEpisode) -> NewEpisode {
 
 impl Catalogue<'_> {
     async fn ask(&self, path: &str, query: &[(&str, &str)]) -> Result<Payload, TmdbError> {
-        self.0.catalogues.tmdb.get(path, query).await
+        if self.silence.is_lasting() {
+            return Err(TmdbError::Unavailable);
+        }
+        let told = self.app.catalogues.tmdb.get(path, query).await;
+        self.silence.note(&told);
+        told
     }
 
     /// Searches by name, among those of a year if one is given.
@@ -188,7 +199,7 @@ impl Catalogue<'_> {
             let details = self.details(&found).await;
             return Found::Films(found, details);
         }
-        let series = self.0.catalogues.tvdb.series(tvdb_id).await;
+        let series = self.app.catalogues.tvdb.series(tvdb_id).await;
         let names = series.iter().flat_map(|series| &series.names);
         for name in names {
             if let Some(found) = self.series_named(name).await {
@@ -204,7 +215,7 @@ impl Catalogue<'_> {
         let Some((name, series)) = known else {
             return Found::Nothing;
         };
-        let episodes = self.0.catalogues.tvdb.episodes(tvdb_id).await;
+        let episodes = self.app.catalogues.tvdb.episodes(tvdb_id).await;
         Found::Tvdb(Fallback {
             name,
             series,

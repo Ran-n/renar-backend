@@ -1,14 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.564716
-+ Revised: 	2026/12/27 23:59:19.088850
++ Revised: 	2026/12/28 04:21:22.832740
 */
 
 //! The comments, those that start a thread first and then the answers beneath them. An answer to
 //! someone else's comment is left out: that comment isn't in the file, and to put the answer
 //! anywhere else would have it say what it never did.
 //!
-//! All of them are written in one transaction, so an import that fails leaves none. The titles
+//! They are written some hundreds at a time, so that nobody waits long for what they are about. An
+//! import that fails keeps those before, and the next one of the same file adds the rest. The titles
 //! are made ready before that: no catalogue is waited for with a transaction open.
 
 use chrono::{DateTime, Utc};
@@ -21,6 +22,7 @@ use serde_json::Value;
 use super::Import;
 use super::refs::TitleRef;
 use crate::importing::require_active;
+use crate::limits::COMMENTS_AT_ONCE;
 use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
@@ -49,6 +51,8 @@ struct Comments<'a, 'b> {
     dropped: Tally,
     threads: Threads<Reply>,
     done: usize,
+    /// The new ones of the transaction that is open.
+    written: usize,
 }
 
 /// What a comment is called by those that answer it: a number or a text, told apart.
@@ -176,8 +180,25 @@ impl Comments<'_, '_> {
             at,
         };
         let (id, is_new) = work.restore_comment(&comment).await?;
-        self.import.summary.comments += usize::from(is_new);
+        self.written += usize::from(is_new);
         Ok(id)
+    }
+
+    /// Keeps what was written so far once it is many, and goes on in another transaction.
+    async fn keep_many(&mut self, work: Work, count: usize) -> Result<Work, Refusal> {
+        if !count.is_multiple_of(COMMENTS_AT_ONCE) {
+            return Ok(work);
+        }
+        self.keep(work).await?;
+        self.import.begin().await
+    }
+
+    async fn keep(&mut self, mut work: Work) -> Result<(), Refusal> {
+        // Many may have taken a while, and everybody reads them.
+        require_active(&mut work, self.import.user).await?;
+        work.commit().await?;
+        self.import.summary.comments += std::mem::take(&mut self.written);
+        Ok(())
     }
 
     async fn write_root(&mut self, work: &mut Work, root: Root) -> Result<(), Refusal> {
@@ -221,6 +242,11 @@ impl Comments<'_, '_> {
             }
             Fate::Beneath(parent) => parent,
         };
+        if !work.hold_answered(parent.id).await? {
+            let reason = "replies to a comment deleted during the import";
+            self.skip_one(reply.id, reason);
+            return Ok(own);
+        }
         let at = self.written_at(reply.at);
         let place = ThreadRoot::Answers(parent.id.into());
         let id = self.write(work, (place, &reply.text, at)).await?;
@@ -234,21 +260,24 @@ impl Comments<'_, '_> {
 
     async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
         let mut work = self.import.begin().await?;
+        let mut count = 0;
         for root in roots {
             self.write_root(&mut work, root).await?;
+            count += 1;
+            work = self.keep_many(work, count).await?;
         }
         let mut ready = self.threads.ready();
         while let Some(parent) = ready.pop_front() {
             let (fate, replies) = self.threads.answers(&parent);
             for reply in replies {
                 ready.push_back(self.write_reply(&mut work, (reply, fate)).await?);
+                count += 1;
+                work = self.keep_many(work, count).await?;
             }
         }
         let left = self.threads.left();
         self.skip("replies to a comment outside the export", left);
-        // Many may have taken a while, and everybody reads them.
-        require_active(&mut work, self.import.user).await?;
-        Ok(work.commit().await?)
+        self.keep(work).await
     }
 }
 
@@ -260,6 +289,7 @@ pub async fn restore(import: &mut Import<'_>, rows: &mut Rows) -> Result<(), Ref
         dropped: Tally::default(),
         threads: Threads::default(),
         done: 0,
+        written: 0,
     };
     let roots = comments.roots(rows).await?;
     rows.rewind()?;

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.113296
-+ Revised: 	2026/12/25 17:01:23.113296
++ Revised: 	2026/12/28 04:21:24.321442
 */
 
 //! Which date a watch may have. Air dates don't matter here: a premiere can be watched before it
@@ -11,6 +11,12 @@ use chrono::{DateTime, TimeDelta, TimeZone, Utc};
 
 /// Phone clocks drift: a date a few minutes ahead of the server is taken.
 const AHEAD: TimeDelta = TimeDelta::minutes(5);
+
+/// Whether a moment is still to come, as `now` sees it, further off than clocks drift.
+#[must_use]
+pub fn is_ahead(at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    at > now + AHEAD
+}
 
 /// Whether something can have been watched at a moment, as `now` sees it.
 ///
@@ -22,7 +28,7 @@ pub fn check_watched_at(at: DateTime<Utc>, now: DateTime<Utc>) -> Result<(), &'s
     if earliest.is_some_and(|earliest| at < earliest) {
         return Err("watched_at is before 1900");
     }
-    if at > now + AHEAD {
+    if is_ahead(at, now) {
         return Err("watched_at is more than 5 minutes ahead of the server");
     }
     Ok(())

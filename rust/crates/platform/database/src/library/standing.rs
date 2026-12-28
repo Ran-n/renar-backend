@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.118030
-+ Revised: 	2026/12/28 00:57:51.954355
++ Revised: 	2026/12/28 04:21:25.229928
 */
 
 //! What a change of a series makes of the entries of everyone who has it, a thousand at a time: one
@@ -17,12 +17,42 @@ use crate::{Database, Result, Work};
 /// How many entries are looked at in one go.
 const AT_ONCE: i64 = 1000;
 
+/// How many specials the owner of an entry of `media_items` marked.
+macro_rules! specials {
+    () => {
+        "(SELECT count(*)::int FROM episode_watches WHERE media_item_id = media_items.id
+            AND season <= 0)"
+    };
+}
+/// How many regular episodes they marked that their series doesn't list, or not any more. Those count
+/// in what was watched, but not as one of the episodes there are. None as long as none are known.
+macro_rules! unlisted {
+    () => {
+        "(SELECT count(*)::int FROM episode_watches AS mark WHERE media_item_id = media_items.id
+            AND season > 0 AND NOT EXISTS (SELECT FROM episodes WHERE title_id = media_items.title_id
+                AND season = mark.season AND episode_number = mark.episode)
+            AND EXISTS (SELECT FROM episodes WHERE title_id = media_items.title_id AND season > 0))"
+    };
+}
+pub(super) use {specials, unlisted};
+
+/// How many episodes are marked in an entry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
+pub struct Marked {
+    /// All of them.
+    pub watched: i32,
+    /// The specials.
+    pub specials: i32,
+    /// The regular ones that the series doesn't list, or not any more.
+    pub unlisted: i32,
+}
+
 #[derive(FromRow)]
 struct Row {
     id: i32,
     status: String,
-    watched: i32,
-    specials: i64,
+    #[sqlx(flatten)]
+    marked: Marked,
 }
 
 /// The entries whose status changes: each with what it was looked at with, and the new one.
@@ -43,15 +73,16 @@ impl Settled {
             };
             let standing = Standing {
                 status,
-                watched: row.watched,
-                specials: i32::try_from(row.specials).unwrap_or(i32::MAX),
+                watched: row.marked.watched,
+                specials: row.marked.specials,
+                unlisted: row.marked.unlisted,
                 total,
                 is_airing: !has_ended(title.show_status.as_deref()),
             };
             let settled = standing.settled(Cause::Catalogue);
             if settled != status {
                 changed.ids.push(row.id);
-                changed.watched.push(row.watched);
+                changed.watched.push(row.marked.watched);
                 changed.before.push(row.status);
                 changed.after.push(settled.name());
             }
@@ -77,6 +108,23 @@ impl Work {
             .bind(Utc::now().date_naive());
         let (known, shown): (i32, i32) = count.fetch_one(&mut *self.0).await?;
         Ok((known > 0).then_some(shown))
+    }
+
+    /// How many episodes are marked in an entry.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn marked(&mut self, entry: i32) -> Result<Marked> {
+        let count = concat!(
+            "SELECT (SELECT count(*)::int FROM episode_watches WHERE media_item_id = $1) AS watched, ",
+            specials!(),
+            " AS specials, ",
+            unlisted!(),
+            " AS unlisted FROM media_items WHERE id = $1"
+        );
+        let count = sqlx::query_as(count).bind(entry);
+        Ok(count.fetch_one(&mut *self.0).await?)
     }
 
     /// Has the status of those who are watching a series or have finished it looked at again, after the
@@ -106,11 +154,14 @@ impl Work {
 
     /// Looks at the entries after one, as many as fit. The last of them, unless it was the title's.
     async fn settle_after(&mut self, title: &Title, after: i32) -> Result<Option<i32>> {
-        let entries = "SELECT id, status::text AS status, episodes_watched AS watched,
-                (SELECT count(*) FROM episode_watches WHERE media_item_id = media_items.id
-                    AND season <= 0) AS specials
-            FROM media_items WHERE title_id = $1 AND id > $2
-                AND status IN ('watching', 'completed') ORDER BY id LIMIT $3";
+        let entries = concat!(
+            "SELECT id, status::text AS status, episodes_watched AS watched, ",
+            specials!(),
+            " AS specials, ",
+            unlisted!(),
+            " AS unlisted FROM media_items WHERE title_id = $1 AND id > $2
+                AND status IN ('watching', 'completed') ORDER BY id LIMIT $3"
+        );
         let entries = sqlx::query_as(entries).bind(title.id).bind(after);
         let rows: Vec<Row> = entries.bind(AT_ONCE).fetch_all(&mut *self.0).await?;
         let is_full = i64::try_from(rows.len()).is_ok_and(|count| count >= AT_ONCE);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.444117
-+ Revised: 	2026/12/26 19:24:45.136107
++ Revised: 	2026/12/28 04:21:21.286824
 */
 
 //! Looking through a library.
@@ -11,15 +11,14 @@ use chrono::{DateTime, Utc};
 use renar_api_shared::{
     Answer, ApiError, Call, Choice, Fields, Flag, Text, Whole, json, some_moment,
 };
-use renar_api_titles::EntryOut;
+use renar_api_titles::{EntryOut, language, translated};
 use renar_model_library::{EpisodeCounts, Status};
 use renar_model_titles::Kind;
 use renar_platform_database::library::{LibraryKey, Listed};
-use renar_platform_database::{Account, Entry, Title, Work};
+use renar_platform_database::{Account, Entry, Work};
 use serde::Serialize;
 
 use crate::owned::{NOT_FOUND, owned, told};
-use crate::translations::{language, translated};
 
 const PAGE_SIZE: HeaderName = HeaderName::from_static("x-page-size");
 const USUAL: i64 = 60;
@@ -87,7 +86,7 @@ pub async fn list(call: Call) -> Answer {
         let entries = wishes.entries(&mut work).await?;
         work.sheets(entries).await?
     };
-    let titles: Vec<&Title> = sheets.iter().map(|sheet| &sheet.entry.title).collect();
+    let titles: Vec<i32> = sheets.iter().map(|sheet| sheet.entry.title.id).collect();
     let language = wishes.language.as_deref();
     let names = translated(&call.app, &mut work, (&titles, language)).await?;
     let out: Vec<EntryOut> = sheets
@@ -119,12 +118,12 @@ struct Key {
 }
 
 impl Key {
-    fn of(key: LibraryKey, counts: EpisodeCounts) -> Self {
+    fn of(key: LibraryKey, counts: EpisodeCounts, name: Option<String>) -> Self {
         let is_book = key.kind == Kind::Book;
         Self {
             media_type: key.kind.stored(),
             title_id: key.title_id,
-            title: key.title,
+            title: name.unwrap_or(key.title),
             url: key.url,
             entry_id: key.entry_id,
             status: key.status.name(),
@@ -139,14 +138,20 @@ impl Key {
 /// `GET /media/keys`
 pub async fn keys(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in(&call.asked).await?;
+    let mut query = call.query();
+    let language = language(&mut query);
+    query.finish()?;
     let keys = work.library_keys(account.id).await?;
+    let titles: Vec<i32> = keys.iter().map(|key| key.title_id).collect();
+    let names = translated(&call.app, &mut work, (&titles, language.as_deref())).await?;
     let ids: Vec<i32> = keys.iter().map(|key| key.entry_id).collect();
     let counts = work.episode_counts(&ids).await?;
     let out: Vec<Key> = keys
         .into_iter()
         .map(|key| {
             let counts = counts.get(&key.entry_id).copied().unwrap_or_default();
-            Key::of(key, counts)
+            let name = names.get(&key.title_id).cloned();
+            Key::of(key, counts, name)
         })
         .collect();
     json(StatusCode::OK, &out)

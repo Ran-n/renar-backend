@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:04.549309
-+ Revised: 	2026/12/25 16:38:40.238452
++ Revised: 	2026/12/28 04:21:24.692693
 */
 
 //! The film catalogue, `TMDB` (<https://www.themoviedb.org>): films, series, people and their
@@ -21,6 +21,12 @@ const API: &str = "https://api.themoviedb.org/3";
 const WAIT: Duration = Duration::from_secs(15);
 const KEEP: Duration = Duration::from_hours(6);
 const MOST_KEPT: usize = 2048;
+/// The memory of all the answers that are kept, in bytes. The details of a series with a large cast
+/// take a hundred times what a search does, so their number alone says little.
+const HEAVIEST_KEPT: usize = 32 * 1024 * 1024;
+/// What a field of an object takes besides its name and its value: the text's own place, its hash and
+/// its line in the index.
+const FIELD: usize = size_of::<String>() + 2 * size_of::<usize>();
 /// A key of the newer kind is a signed token, which goes in a header.
 const TOKEN_START: &str = "eyJ";
 /// What a details request asks besides: it then serves the page of the credits too.
@@ -60,6 +66,32 @@ fn cache_key(path: &str, query: &[(&str, &str)]) -> String {
     format!("{path} {query:?}")
 }
 
+/// About how much memory an answer takes. It is walked through once, which costs far less than
+/// reading it did.
+fn weight(answer: &Map<String, Value>) -> usize {
+    let mut left: Vec<&Value> = Vec::new();
+    let mut weight = 0;
+    let mut open = Some(answer);
+    loop {
+        if let Some(object) = open.take() {
+            for (name, value) in object {
+                weight += FIELD + name.len();
+                left.push(value);
+            }
+        }
+        let Some(value) = left.pop() else {
+            return weight;
+        };
+        weight += size_of::<Value>();
+        match value {
+            Value::Object(object) => open = Some(object),
+            Value::Array(values) => left.extend(values),
+            Value::String(text) => weight += text.len(),
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+}
+
 fn read(path: &str, reply: &Reply) -> Result<Payload, TmdbError> {
     match reply.status {
         200 => {}
@@ -96,7 +128,7 @@ impl Tmdb {
             api: api.to_owned(),
             images: images.to_owned(),
             key,
-            answers: Cache::new(KEEP, MOST_KEPT),
+            answers: Cache::new(KEEP, MOST_KEPT).weighing_at_most(HEAVIEST_KEPT),
         }
     }
 
@@ -112,7 +144,9 @@ impl Tmdb {
             return Ok(kept);
         }
         let answer = self.get_anew(path, query).await?;
-        self.answers.put(key, Arc::clone(&answer));
+        let weight = weight(&answer);
+        self.answers
+            .put_weighing(key, (Arc::clone(&answer), weight));
         Ok(answer)
     }
 
@@ -160,5 +194,29 @@ impl Tmdb {
     pub async fn picture(&self, size: &str, file: &str) -> Result<Bytes, NoPicture> {
         let address = format!("{}/{size}{file}", self.images);
         self.pictures.picture(&address).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::weight;
+
+    #[test]
+    fn an_answer_weighs_at_least_its_text_and_all_that_is_in_it() {
+        let person = json!({"id": 1, "name": "Ada", "roles": [{"character": "The keeper"}]});
+        let of = |count: usize| {
+            let answer = json!({"cast": vec![person.clone(); count]});
+            let text = answer.to_string().len();
+            let Value::Object(answer) = answer else {
+                panic!("an object")
+            };
+            (weight(&answer), text)
+        };
+        let ((one, _), (many, text)) = (of(1), of(1001));
+        assert!(many > text, "{many} for a text of {text}");
+        let (each, rest) = ((many - one) / 1000, (many - one) % 1000);
+        assert_eq!((one > each, rest), (true, 0), "each person counts");
     }
 }

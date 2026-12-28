@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 02:00:23.626015
++ Revised: 	2026/12/28 04:24:42.989123
 -->
 
 # Design decisions
@@ -482,8 +482,9 @@ known by its TVDB id alone. Two titles are merged only by the daily
 `unmatched_title_retry`, which asks TMDB itself, and by a book's page.
 
 An entry that moves keeps its notes and all its episode watches, also those of
-episodes the numbered title doesn't list: they still count and are exported, but
-the title's episode list doesn't show them. When the importer already has an
+episodes the numbered title doesn't list: they stay in the history and the watch
+time and are exported, but the title's episode list doesn't show them, and they
+don't count towards finishing it (see "Episodes a catalogue takes back"). When the importer already has an
 entry on the numbered title, that one stays and the other goes with its watches,
 as in a merge; the import then adds the watches in the file to the one that stays.
 The title given up is left to the daily title cleanup once nobody uses it.
@@ -510,6 +511,27 @@ Open Library's for a book, when it is added or its page opens
 (`book_titles.fill_book_gaps`, `named_as_stored`), TheTVDB's for a series
 only it knows (`tvtime_import._store_tvdb_facts`). `title_key` isn't touched: a
 numbered title has none, so a new name can't collide with another title.
+
+### Episodes a catalogue takes back, and episodes another one lent (decided 2026-12-28)
+
+Storing a season only ever added episodes. One that TMDB deleted or renumbered stayed, so a series could never be
+finished, and one whose episodes came from TheTVDB kept them beside TMDB's once it got its TMDB number.
+
+- **A season's answer replaces its list** (`Work::replace_season`) when it is of today, every row of it could be read
+  and it isn't empty. An old copy, given because TMDB is silent, a damaged one and an empty one only add: what they lack
+  may be there. A season that has more episodes than the series' details count is asked for again, even when it was over.
+- **A list from another catalogue is only lent** (`borrowed_episodes`) once its title gets a TMDB number, from an import,
+  the daily match or by joining two titles. It stays until every season of TMDB's own has been answered. Then what TMDB
+  doesn't list goes, seasons and specials too (`Work::end_borrowing`). Until then the reader sees the old list, not none.
+  Joining two titles no longer mixes their lists: the one that stays keeps its own, or takes the other's when it has none.
+- **What people did stays.** Watches, grades and events of an episode that went stay in the history, the watch time and the
+  exports. They no longer count as seen episodes of the list, so what is left to watch is right, and none can stand
+  in for an episode nobody saw. A series that somebody finished isn't unfinished by a renumbering.
+- **Locks:** whoever changes a list holds the title only, and notes its entries to be settled afterwards
+  (`unsettled_titles`), because whoever holds a title takes no entries.
+
+A last season that TMDB drops whole isn't noticed when the list was TMDB's own: nobody asks for a season
+that the details don't count.
 
 ### TV Time special episodes and rewatch counters (decided 2026-12-15)
 
@@ -2346,6 +2368,9 @@ Read-only catalog responses are cached process-locally with a bounded
 entry count (`CACHE_MAX_ENTRIES`). Recently used entries are kept (LRU order); when a
 write overflows the cache, expired entries are dropped first, then the least
 recently used, so a live entry goes only when no expired one is left.
+In the Rust server the entries may also weigh 32 MiB together at most, because
+2,000 details pages with their credits could take most of a 1 GB server. An answer's
+weight is about what it takes in memory, added up from its values once.
 
 **Why:** TMDB has free-tier rate limits, and search/trending results don't
 change meaningfully within a day on TMDB's side. A 6-hour TTL cuts
@@ -3244,6 +3269,8 @@ later episode of it as last aired or next to air (`_announced_episodes`).
 - **`check_new_episodes` syncs the seasons it finds behind**
   (`sync_announced_seasons`), so the notification and Home agree in the same
   pass instead of waiting for the separate history job.
+- **An old copy isn't an answer:** when TMDB is silent and a season comes from a copy that is out of date, the series
+  counts as known in part only, so what waits for it (`late_seasons`) tries again.
 - **Episode inserts use a savepoint each:** that check and the history job
   start together and can insert the same row.
 
@@ -3603,6 +3630,23 @@ how many rows it left out and why, in one line.
 the parser hundreds of bytes), one CSV cell can ask for billions
 of rows, and a stored value the API would refuse makes every later
 `/auth/me` fail.
+
+### An import has a most of everything, also of time (decided 2026-12-28)
+
+A file may have 100,000 titles and 20,000 comments (`api/transfers/src/limits.rs`). One with more fails before anything
+of it is written, and the status of the import says why. An import ends after 6 hours, says so, and keeps what it had
+imported by then, with each entry's date of last watch put right as at the end of a whole one. Comments are written 200
+at a time, so none holds its transaction for long and a failure keeps the earlier ones.
+
+After three questions in a row that a catalogue doesn't answer, an import asks it nothing more (`silence.rs`): each
+unanswered one takes many seconds, and there may be thousands. The titles come in with the names in the file, and the daily
+match finds them later. "No such title" is an answer.
+
+**Why:** a file within the limits of its bytes could hold millions of short rows, and one with a silent TMDB kept its
+place among the running imports for days. The numbers are far above what anyone has.
+
+A watch or a change of status dated in the future, by more than the five minutes the API allows, counts as one without a
+date. It would keep its title on top of Home until that day.
 
 ### An uploaded 7z is read in a process of its own
 
@@ -5098,13 +5142,13 @@ panel role as a pill (`_user_roles.py`), one query per page of ids.
 
 A free account gets at most 60 entries per `GET /media` and a premium one
 240 (the largest size the app offers), whatever `limit` asks for; below the
-cap `limit` works as before, and 1..2000 stays the valid range (422 outside
-it). Every answer carries `X-Page-Size`, the size used after the cap, and
+cap `limit` works as before, and 1..500 is the valid range (422 outside
+it), as for every paged list. Every answer carries `X-Page-Size`, the size used after the cap, and
 CORS exposes it so the web app can read it.
 
 **Why:** the page size is a premium setting, but only the app enforced it,
-so a script with a free account could make this 1 GB server build 2000 full
-entries per request. Asking for more gets the capped page rather than an
+so a script with a free account could make this 1 GB server build hundreds of
+full entries per request. Asking for more gets the capped page rather than an
 error so older apps and scripts keep working. The header exists because the
 app decides "there is more" by comparing what it got with what it asked
 for: an app that still believes it is premium would ask for 240, get 60 and
@@ -5150,6 +5194,9 @@ counted on the UTC day before, and the diary used the offset of today for every 
 never refuses a watch: a missing or invalid value stores NULL. It is a header and not a body field because five
 endpoints record watches.
 
+The same header says whether an episode is out yet: marking one is allowed from the day it airs where the caller is,
+or in UTC if that day begins sooner. An offset over 14 hours either way isn't one, so nobody marks far ahead with it.
+
 Stats and the diary read each watch's day from its own offset, else from the request's `utc_offset`. The 7 and 30
 day counts stay rolling 24-hour windows, so they do not depend on the offset, and a request with no offsets gives the
 numbers it gave before. Old watches, imports and older apps keep NULL: the offset is not guessed.
@@ -5158,8 +5205,8 @@ numbers it gave before. Old watches, imports and older apps keep NULL: the offse
 
 `media_items.last_watched_at` is the newest watch of the entry (`refresh_last_watched` in `catalog/watch_dates.py`),
 not the moment of the last write. Before item 60, every episode write set it to now, so unmarking an old episode or
-grading it moved its show to the top of Home. An entry with no watch left (a show started by hand, or every episode
-unmarked) keeps its stamp.
+grading it moved its show to the top of Home. An entry with no watch left (every episode unmarked) has its stamp
+cleared, and one that never had a watch has none.
 
 The date of a watch can be given or corrected (`PATCH .../watch-date`, `PATCH .../rewatch-events/{id}/date`, and a
 `watched_at` on the marking requests). Two rules keep the history sensible: a first watch can't be later than one of

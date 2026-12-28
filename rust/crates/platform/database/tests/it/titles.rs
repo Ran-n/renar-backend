@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/27 18:48:12.800736
++ Revised: 	2026/12/28 04:21:25.896896
 */
 
 //! Titles: found, made, seen and joined.
@@ -240,7 +240,7 @@ async fn joined_titles_keep_one_entry_a_person_and_the_old_number_leads_on() {
     assert_eq!(schema.lines(entries).await, ["12 1 2", "22 2 2"]);
     let episodes = "SELECT title_id || ' ' || episode_number || ' ' || coalesce(runtime_minutes, 0)
         FROM episodes ORDER BY episode_number";
-    assert_eq!(schema.lines(episodes).await, ["2 1 44", "2 2 0"]);
+    assert_eq!(schema.lines(episodes).await, ["2 1 44"]);
     done((schema, database)).await;
 }
 

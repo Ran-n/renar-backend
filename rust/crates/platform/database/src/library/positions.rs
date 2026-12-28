@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 18:13:07.258597
-+ Revised: 	2026/12/27 18:13:07.258597
++ Revised: 	2026/12/28 04:21:25.165523
 */
 
 //! Where entries are among the episodes of their series, and what comes next. The episodes stay in
@@ -24,8 +24,8 @@ pub struct Position {
     /// How many episodes of its season were shown, and never fewer than there are up to it: it may
     /// have been seen before its day.
     pub current_total: Option<i64>,
-    /// The season of the next one to see. Whoever is nowhere, or at an episode nobody knows, has
-    /// the first one next.
+    /// The season of the next one to see, never a special. Whoever is nowhere has the first one next;
+    /// whoever is at an episode that isn't listed, or not any more, the first after it.
     pub next_season: Option<i32>,
     /// Its number there.
     pub next_episode: Option<i32>,
@@ -57,7 +57,7 @@ macro_rules! season_total {
     };
 }
 
-/// Nothing comes before the lowest number there is, so it stands for being nowhere.
+/// Seasons begin at one, as specials are no episode to go on with, so nought stands for being nowhere.
 const POSITIONS: &str = concat!(
     "SELECT entry, seen.name AS current_name, ",
     season_total!("at_season", "at_number"),
@@ -70,8 +70,9 @@ const POSITIONS: &str = concat!(
     LEFT JOIN episodes AS seen ON seen.title_id = title AND seen.season = at_season
         AND seen.episode_number = at_number
     LEFT JOIN LATERAL (SELECT season, episode_number, name FROM episodes
-        WHERE title_id = title AND (season, episode_number)
-            > (coalesce(seen.season, -2147483648), coalesce(seen.episode_number, -2147483648))
+        WHERE title_id = title AND season > 0 AND (season, episode_number)
+            > (CASE WHEN at_number IS NULL THEN 0 ELSE coalesce(at_season, 0) END,
+                coalesce(at_number, 0))
         ORDER BY season, episode_number LIMIT 1) AS next ON true"
 );
 

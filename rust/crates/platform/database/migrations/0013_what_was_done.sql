@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:34.703405
-+ Revised: 	2026/12/28 00:59:34.703405
++ Revised: 	2026/12/28 04:21:24.852368
 */
 
 -- What the periodic tasks have done already or still have to do, so that they don't look for it in everything there is.
@@ -24,6 +24,20 @@ SELECT media_item_id, season, episode, max(created_at) FROM notifications
 WHERE kind = 'new_episode' AND media_item_id IS NOT NULL AND season IS NOT NULL AND episode IS NOT NULL
     AND created_at > now() - interval '30 days'
 GROUP BY media_item_id, season, episode;
+
+-- The titles whose episodes aren't those of the catalogue whose number they have: they were TheTVDB's alone when their
+-- episodes were stored. Those stand in until every season of the film catalogue is there, and then they go.
+CREATE TABLE borrowed_episodes (
+    title_id integer NOT NULL,
+    CONSTRAINT borrowed_episodes_pkey PRIMARY KEY (title_id),
+    CONSTRAINT borrowed_episodes_title_id_fkey FOREIGN KEY (title_id) REFERENCES titles(id) ON DELETE CASCADE
+);
+
+-- What the film catalogue told of a season was always kept beside its episodes.
+INSERT INTO borrowed_episodes (title_id)
+SELECT DISTINCT episodes.title_id FROM episodes JOIN titles ON titles.id = title_id
+WHERE tmdb_id IS NOT NULL AND NOT EXISTS (SELECT FROM tmdb_cache AS told WHERE told.title_id = episodes.title_id
+    AND told.kind = 'season' AND told.season = episodes.season AND told.language = 'en');
 
 -- The books whose edition nobody looked for yet. Among the entries they can't be told from films, which have none either.
 CREATE TABLE unguessed_books (

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/27 23:59:23.267833
++ Revised: 	2026/12/28 04:21:25.291814
 */
 
 //! What someone watched, and when.
@@ -16,6 +16,7 @@ use renar_model_library::{Cause, Standing, has_ended};
 
 use super::Entry;
 use super::moment::{Moment, Scope, WatchPlace};
+use super::standing::Marked;
 use crate::{Result, Work};
 
 impl Work {
@@ -205,15 +206,17 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn follow_watches(&mut self, entry: &Entry) -> Result<()> {
-        let count = "SELECT count(*)::int, (count(*) FILTER (WHERE season <= 0))::int
-            FROM episode_watches WHERE media_item_id = $1";
-        let count = sqlx::query_as(count).bind(entry.id);
-        let (watched, specials): (i32, i32) = count.fetch_one(&mut *self.0).await?;
+        let Marked {
+            watched,
+            specials,
+            unlisted,
+        } = self.marked(entry.id).await?;
         let shown = self.shown_episodes(entry.title.id).await?;
         let standing = Standing {
             status: entry.status,
             watched,
             specials,
+            unlisted,
             total: shown.or(entry.title.total_episodes),
             is_airing: !has_ended(entry.title.show_status.as_deref()),
         };

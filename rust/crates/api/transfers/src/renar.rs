@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.499284
-+ Revised: 	2026/12/27 23:59:18.989769
++ Revised: 	2026/12/28 04:21:22.704703
 */
 
 //! Importing an export of Renar's own, a 7z of JSON files: the other half of the right to take
@@ -44,11 +44,12 @@ use serde_json::Value;
 
 use crate::archives::patience::Patience;
 use crate::archives::seven::Seven;
-use crate::importing::{Upload, begin};
+use crate::importing::{Deadline, Upload, begin, restamp};
 use crate::jobs::Reporter;
-use crate::limits::{MOST_READ, MOST_REWATCHES};
+use crate::limits::{MOST_READ, MOST_REWATCHES, MOST_TITLES};
 use crate::refusal::Refusal;
 use crate::scratch::Scratch;
+use crate::silence::Silence;
 use members::{MANIFEST, Members, PROFILE};
 use pictures::Slots;
 use summary::Summary;
@@ -65,11 +66,17 @@ struct Import<'a> {
     /// The films and series whose details were asked for: once each.
     asked: HashSet<(Kind, i32)>,
     services: Services,
+    deadline: Deadline,
+    /// Of the film catalogue, and of the book catalogue.
+    films: Silence,
+    books: Silence,
+    /// How many more titles its lists may name.
+    listed_left: usize,
 }
 
 impl Import<'_> {
     async fn begin(&self) -> Result<Work, Refusal> {
-        begin(self.app, self.user).await
+        begin((self.app, self.user), self.deadline).await
     }
 }
 
@@ -96,10 +103,8 @@ async fn import_parts(import: &mut Import<'_>, members: &mut Members) -> Result<
     import.reporter.stage("Restoring profile settings", 0);
     profile::restore(import, &members.profile).await?;
     let mut slots = Slots::of_profile(&members.profile);
-    library::restore(import, (&mut members.library, &mut slots)).await?;
-    let mut work = import.begin().await?;
-    work.restamp_last_watched(import.user).await?;
-    work.commit().await?;
+    let library = library::restore(import, (&mut members.library, &mut slots)).await;
+    restamp((import.app, import.user), library).await?;
     lists::restore(import, &mut members.lists).await?;
     reviews::restore(import, &mut members.reviews).await?;
     comments::restore(import, &mut members.comments).await?;
@@ -109,6 +114,7 @@ async fn import_parts(import: &mut Import<'_>, members: &mut Members) -> Result<
 
 async fn import_file(import: &mut Import<'_>, upload: &Upload) -> Result<(), Refusal> {
     let mut members = members::read(import, upload).await?;
+    members.check_counts()?;
     let slots = import_parts(import, &mut members).await?;
     // Let go before the pictures, which take the most room.
     drop(members);
@@ -125,6 +131,10 @@ pub async fn run(app: &App, reporter: &Reporter, upload: Upload) {
         rewatches_left: MOST_REWATCHES,
         asked: HashSet::new(),
         services: Services::default(),
+        deadline: Deadline::from_now(),
+        films: Silence::default(),
+        books: Silence::default(),
+        listed_left: MOST_TITLES,
     };
     let ended = import_file(&mut import, &upload).await;
     let summary = serde_json::to_value(&import.summary).unwrap_or(Value::Null);

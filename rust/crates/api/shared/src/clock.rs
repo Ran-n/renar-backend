@@ -1,11 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.510572
-+ Revised: 	2026/12/25 16:38:31.853043
++ Revised: 	2026/12/28 04:21:21.684586
 */
 
 //! The caller's own clock. The app sends how far it is from UTC, so a watch counts on the day it
 //! was for whoever watched.
+
+use chrono::{DateTime, NaiveDate, TimeDelta, Utc};
 
 use crate::Asked;
 
@@ -25,6 +27,14 @@ impl Asked {
         }
         minutes
     }
+
+    /// The day it is for the caller, `now`, or the day in UTC if that is later: an episode is out on
+    /// its day wherever that begins first, and a watch is never refused for a clock that is behind.
+    #[must_use]
+    pub fn latest_day(&self, now: DateTime<Utc>) -> NaiveDate {
+        let ahead = self.utc_offset().unwrap_or_default().max(0);
+        (now + TimeDelta::minutes(ahead.into())).date_naive()
+    }
 }
 
 #[cfg(test)]
@@ -32,17 +42,28 @@ mod tests {
     use std::net::{Ipv4Addr, SocketAddr};
 
     use axum::http::{HeaderMap, HeaderValue, Method, Uri};
+    use chrono::{Datelike, TimeZone};
 
     use super::*;
 
+    fn asked(offset: &'static str) -> Asked {
+        let mut headers = HeaderMap::new();
+        headers.insert("x-utc-offset", HeaderValue::from_static(offset));
+        let socket = SocketAddr::from((Ipv4Addr::LOCALHOST, 1));
+        Asked::new((Method::GET, &Uri::from_static("/"), headers), socket)
+    }
+
+    #[test]
+    fn a_day_begins_with_the_callers_clock_or_with_utc() {
+        let now = Utc.with_ymd_and_hms(2026, 5, 1, 22, 30, 0).unwrap();
+        let day = |offset| asked(offset).latest_day(now).day();
+        assert_eq!(["120", "89", "0"].map(day), [2, 1, 1]);
+        assert_eq!(["-840", "9999", "two"].map(day), [1, 1, 1]);
+    }
+
     #[test]
     fn a_clock_that_cant_be_is_unknown() {
-        let read = |given: &'static str| {
-            let mut headers = HeaderMap::new();
-            headers.insert("x-utc-offset", HeaderValue::from_static(given));
-            let socket = SocketAddr::from((Ipv4Addr::LOCALHOST, 1));
-            Asked::new((Method::GET, &Uri::from_static("/"), headers), socket).utc_offset()
-        };
+        let read = |given| asked(given).utc_offset();
         let read = ["120", " -840 ", "841", "two", ""].map(read);
         assert_eq!(read, [Some(120), Some(-840), None, None, None]);
     }
