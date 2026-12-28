@@ -1,10 +1,10 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/20 00:00:00.000000
-+ Revised: 	2026/12/23 12:39:47.613060
++ Revised: 	2026/12/28 08:18:33.331660
 -->
 
-# Terms of Service — Renar
+# Terms of Service · Renar
 
 To be published at <https://renar.app/terms/>. This file is the source; the
 page is `renar-frontend/landing/terms/index.html` and must be updated in

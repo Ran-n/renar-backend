@@ -1,10 +1,10 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 05:19:21.151993
++ Revised: 	2026/12/28 08:18:33.268855
 -->
 
-# Privacy Policy — Renar
+# Privacy Policy · Renar
 
 Published at <https://renar.app/privacy>. This file is the source; the
 page is `renar-frontend/landing/privacy/index.html` and must be updated in
@@ -172,14 +172,14 @@ unless the abuse continues, and can be reviewed by a person on request.
 Service providers that process data on our behalf, under data processing
 agreements (article 28 GDPR):
 
-- **Hetzner Online GmbH** (Germany) — hosts the server and database where
+- **Hetzner Online GmbH** (Germany): hosts the server and database where
   your account and library data are stored.
-- **Cloudflare, Inc.** (USA) — all traffic to Renar passes through
+- **Cloudflare, Inc.** (USA): all traffic to Renar passes through
   Cloudflare's network (DNS, TLS, DDoS protection), so Cloudflare sees
   your IP address and request metadata. Registration uses **Cloudflare
   Turnstile**, a bot check that processes your IP address and browser or
   device signals to tell humans from bots.
-- **Brevo (Sendinblue SAS)** (France) — sends account email such as
+- **Brevo (Sendinblue SAS)** (France): sends account email such as
   confirmation codes. It receives your email address and the message.
 
 **Google** distributes the Android app through Google Play and processes
@@ -196,12 +196,12 @@ To show posters, titles, episode lists, and other metadata for the movies,
 shows and books you track, our server queries:
 
 - **The Movie Database (TMDB)**
-- **TheTVDB** — used only as a fallback to resolve titles TMDB can't
+- **TheTVDB**: used only as a fallback to resolve titles TMDB can't
   match, mostly during TV Time imports
-- **Open Library** (run by the Internet Archive) — for books: the text you
+- **Open Library** (run by the Internet Archive), for books: the text you
   type in a book search, the ISBN you type or scan, and the ids of the
   books, editions and covers you open
-- **Wikidata** (run by the Wikimedia Foundation) — to know which films and
+- **Wikidata** (run by the Wikimedia Foundation): to know which films and
   series are based on which books: only the ids of those titles
 
 These lookups are by title/ID, not by your personal account information:
@@ -263,7 +263,7 @@ Under the GDPR you have the right to:
 - **Access** the personal data we hold about you
 - **Correct** inaccurate data (most of this you can already edit directly
   in your profile settings)
-- **Delete** your account and associated data — available directly in the
+- **Delete** your account and associated data, available directly in the
   app, on our web account-deletion page, or by contacting
   privacy@renar.app
 - **Export** your data in a portable format (available in the app)
@@ -312,7 +312,7 @@ where required, you (articles 33 and 34 GDPR).
 Your account and library data are stored in the EU. Cloudflare, Inc. is a
 US company and runs a global network, so your requests may be processed in
 data centres outside the EU/EEA. Transfers to Cloudflare rely on the
-EU–US Data Privacy Framework, under which Cloudflare is certified (the
+EU-US Data Privacy Framework, under which Cloudflare is certified (the
 European Commission's adequacy decision of 10 July 2023, article 45 GDPR),
 and on the European Commission's Standard Contractual Clauses in
 Cloudflare's data processing agreement (article 46 GDPR). You can ask us

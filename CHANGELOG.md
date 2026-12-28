@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 07:30:42.234681
++ Revised: 	2026/12/28 08:24:41.474259
 -->
 
 # Changelog
@@ -28,6 +28,7 @@ All of this is about the Rust server, unless it says otherwise.
 
 ### Changed
 - Updated the privacy policy, dated 28 December 2026: what is kept with a mailed code and when an authenticator is turned on, for how long sign-in times, daily request counts, codes and names given up are kept, and that only the Windows app asks the forges for updates
+- Took the long dashes out of the privacy policy and the terms, in both languages. What they say is the same
 - Ended every other session of an account when its authenticator is turned on. The device it was turned on with stays signed in
 - Made a name that somebody gives up by changing it stay closed to others as long as a deleted account's, 30 days unless set otherwise. Its owner may take it back meanwhile, and an account keeps its last five
 - Made two names that differ only by spaces count as the same. The update stops, and says the numbers of the accounts, if two of them would now have one name

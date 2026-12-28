@@ -1,10 +1,10 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 05:19:21.182841
++ Revised: 	2026/12/28 08:18:33.389552
 -->
 
-# Política de privacidad — Renar
+# Política de privacidad · Renar
 
 Para publicar en <https://renar.app/es/privacy/>. Este archivo es la fuente; la
 página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
