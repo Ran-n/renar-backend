@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.858196
-+ Revised: 	2026/12/28 04:41:25.387034
++ Revised: 	2026/12/28 13:19:17.275817
 */
 
 //! The lists of an export. One goes into the account's list of its name, or a new one. What is in
@@ -24,7 +24,8 @@ struct Titles {
     /// The title of each entry of the account.
     of_entries: HashMap<i32, i32>,
     series: HashMap<i32, Option<i32>>,
-    films: HashMap<String, Option<i32>>,
+    /// By the key of the name and the year.
+    films: HashMap<(String, Option<String>), Option<i32>>,
 }
 
 impl Import<'_> {
@@ -119,12 +120,12 @@ impl Import<'_> {
                 Ok(title)
             }
             Item::Film(name, year) => {
-                let key = title_key(name);
+                let key = (title_key(name), year.clone());
                 if let Some(known) = titles.films.get(&key) {
                     return Ok(*known);
                 }
-                let title = match self.films.get(&key) {
-                    Some(entry) => titles.of_entries.get(entry).copied(),
+                let title = match self.films.of(&key) {
+                    Some(entry) => titles.of_entries.get(&entry).copied(),
                     None => self.listed_film(name, year.as_deref()).await?,
                 };
                 titles.films.insert(key, title);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.370041
-+ Revised: 	2026/12/25 19:45:12.976996
++ Revised: 	2026/12/28 13:19:16.602951
 */
 
 //! Which answer goes beneath which comment. A file has them in any order, and names each by an
@@ -41,6 +41,15 @@ pub enum Fate {
     TooDeep,
     /// Nowhere: what it answers was left out.
     Orphaned,
+}
+
+/// The comments that these answers go beneath.
+pub fn answered<A>(answers: &[(A, Fate)]) -> Vec<i32> {
+    let above = answers.iter().filter_map(|(_, fate)| match fate {
+        Fate::Beneath(above) => Some(above.id),
+        Fate::TooDeep | Fate::Orphaned => None,
+    });
+    above.collect()
 }
 
 /// The comments of a file by their ids there, and the answers that wait for them.
@@ -85,7 +94,7 @@ impl<A> Threads<A> {
     }
 
     /// The answers to a settled comment, with where they go. They wait no longer.
-    pub fn answers(&mut self, id: &str) -> (Fate, Vec<A>) {
+    fn answers(&mut self, id: &str) -> (Fate, Vec<A>) {
         let fate = match self.settled.get(id) {
             Some(Settled::Written(parent)) if parent.depth + 1 < MOST_DEPTH => {
                 Fate::Beneath(*parent)
@@ -96,8 +105,61 @@ impl<A> Threads<A> {
         (fate, self.waiting.remove(id).unwrap_or_default())
     }
 
+    /// The next answers, at most so many, with where they go. What they answer is settled, so that it can
+    /// be held before the first of them is written. The ids of those that are written then go to the end
+    /// of `ready`.
+    pub fn next(&mut self, ready: &mut VecDeque<String>, most: usize) -> Vec<(A, Fate)> {
+        let mut next = Vec::new();
+        while next.len() < most {
+            let Some(parent) = ready.pop_front() else {
+                break;
+            };
+            let (fate, mut answers) = self.answers(&parent);
+            let rest = answers.split_off(answers.len().min(most - next.len()));
+            if !rest.is_empty() {
+                self.waiting.insert(parent.clone(), rest);
+                ready.push_front(parent);
+            }
+            next.extend(answers.into_iter().map(|answer| (answer, fate)));
+        }
+        next
+    }
+
     /// How many answers still wait: what they answer isn't in the file.
     pub fn left(&self) -> usize {
         self.waiting.values().map(Vec::len).sum()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Many answers to one comment go over several steps, and what answers them comes after.
+    #[test]
+    fn answers_come_a_few_at_a_time_once_what_they_answer_is_settled() {
+        let mut threads = Threads::default();
+        for (parent, answer) in [("a", 1), ("a", 2), ("a", 3), ("1", 4), ("lost", 5)] {
+            threads.wait(parent.to_owned(), answer);
+        }
+        let written = Settled::Written(Written { id: 9, depth: 0 });
+        threads.settle("a".to_owned(), written);
+        let mut ready = threads.ready();
+        let mut steps = Vec::new();
+        loop {
+            let some = threads.next(&mut ready, 2);
+            if some.is_empty() {
+                break;
+            }
+            for (answer, _) in &some {
+                threads.settle(answer.to_string(), Settled::TooDeep);
+                ready.push_back(answer.to_string());
+            }
+            let above = answered(&some);
+            steps.push((some.into_iter().map(|(one, _)| one).collect(), above));
+        }
+        let expected = [(vec![1, 2], vec![9, 9]), (vec![3, 4], vec![9])];
+        assert_eq!(steps, expected);
+        assert_eq!(threads.left(), 1);
     }
 }

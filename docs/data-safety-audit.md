@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/28 10:09:20.705747
++ Revised: 	2026/12/28 13:19:15.831640
 -->
 
 # Data Safety Audit
@@ -13,7 +13,7 @@ in Google Play's Data Safety form and Apple's Privacy Nutrition Label when the a
 `TODO.md`. What users read is the [privacy policy](privacy-policy.md): whoever changes one of the two checks the other.
 
 **Scope:** the database of the Rust server (`rust/crates/platform/database/migrations/`: `baseline.sql` and the changes up to
-`0017_fresh_statistics`), its files, its logs and its backups. The tables have the names they have in the database. At the end
+`0018_books_put_off`), its files, its logs and its backups. The tables have the names they have in the database. At the end
 are [the tables that hold nothing about a person](#tables-without-personal-data), so that every table is in this document.
 "The account" as a retention means until the account is deleted (see [Account deletion](#account-deletion)).
 
@@ -78,7 +78,7 @@ What hangs from an entry (`media_items`) goes with it: when its owner removes th
 | `status_changes` (`status`, `changed_at`) | Each status and since when | The entry |
 | `late_seasons` (`watched_at`, `utc_offset_minutes`, `next_try`) | A finished series whose episodes are still to be marked | A day at most, or the entry |
 | `told_episodes` (`season`, `episode`, `told_at`) | Which new episodes its owner was told of, so that a deleted notice isn't made again | 30 days or the entry |
-| `unguessed_books` | Books whose edition is still to be looked for | Until looked for or the entry |
+| `unguessed_books` | Books whose edition is still to be looked for, and when that last failed | Until looked for or the entry |
 | `lists` (`name`, `created_at`, `updated_at`), `list_items` | Lists, which only their owner sees | Until deleted or the account |
 | `user_badges` (`badge_code`, `title_id`, `tier`, `earned_at`, `seen_at`, `showcase_position`), `user_badge_titles` | Badges, the titles they are about and which are shown first; others see them on the profile | The account |
 | `user_streaks` (`last_day`, `run_days`, `longest`) | The daily streak; others see it on the profile | The account |

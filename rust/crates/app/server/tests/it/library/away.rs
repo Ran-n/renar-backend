@@ -1,15 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:10:52.849403
-+ Revised: 	2026/12/25 17:10:52.849403
++ Revised: 	2026/12/28 13:19:17.644759
 */
 
 //! With the catalogues away, the limits, and what only premium may.
 
+use renar_fake_service::{Canned, FakeService, Received};
 use serde_json::{Value, json};
 
 use super::{FILM, TITLES, read, token};
-use crate::around::nobody;
+use crate::around::{catalogues, nobody};
 use crate::running::Running;
 
 const PREMIUM: &str = "UPDATE users SET premium_until = now() + interval '1 day' WHERE id = 1;";
@@ -110,5 +111,68 @@ async fn a_list_holds_no_more_than_its_most() {
     let refused = server.ask("POST /lists/7/items", &token(1), item).await;
     let reason = json!("A list holds at most 2000 titles");
     assert_eq!((refused.status, detail(&refused.body)), (409, reason));
+    server.stop().await.remove().await;
+}
+
+/// A book nobody could match, and the catalogue's own of that name with an edition that is stored.
+const UNMATCHED: &str = "INSERT INTO titles (id, media_type, openlibrary_work_id, title, created_at, updated_at)
+        VALUES (3, 'book', 'OL1W', 'Salt Roads', now(), now()), (4, 'book', NULL, 'Salt roads', now(), now()),
+            (5, 'book', 'OL2W', 'The Amber Tide', now(), now());
+    INSERT INTO editions (id, title_id, openlibrary_edition_id) VALUES (7, 3, 'OL11M'), (8, 5, 'OL21M');
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+        updated_at) VALUES (1, 1, 4, 'watching', 0, false, now(), now());";
+
+/// Editions of two books by their number and one by its ISBN, another that isn't there, and the rest fails.
+fn editions(asked: &Received) -> Canned {
+    let edition = |id: &str, work: &str| json!({"key": format!("/books/{id}"), "works": [{"key": format!("/works/{work}")}]});
+    match asked.path.as_str() {
+        "/books/OL11M.json" => Canned::json(200, &edition("OL11M", "OL1W")),
+        "/books/OL21M.json" | "/isbn/9780306406157.json" => {
+            Canned::json(200, &edition("OL21M", "OL2W"))
+        }
+        "/isbn/9781861972712.json" => Canned::json(404, &json!({})),
+        _ => Canned::json(500, &json!({})),
+    }
+}
+
+/// The entry of a book moves to the catalogue's only with an edition of it.
+#[tokio::test]
+async fn an_edition_that_cant_be_had_moves_no_entry() {
+    let books = FakeService::start(editions).await.expect("a port");
+    let outside = catalogues((books.address(), books.address()));
+    let server = Running::beside(outside, &format!("{TITLES}{UNMATCHED}")).await;
+    let on = "SELECT title_id || ' ' || coalesce(edition_id::text, '-') FROM media_items";
+    for (edition, refusal) in [
+        (
+            r#""edition_id": 8"#,
+            (422, "That edition belongs to another book"),
+        ),
+        (r#""edition_id": 9"#, (404, "Not found")),
+        (
+            r#""isbn": "9780306406157""#,
+            (422, "That edition belongs to another book"),
+        ),
+        (
+            r#""isbn": "9781861972712""#,
+            (404, "No book with that ISBN"),
+        ),
+        (
+            r#""isbn": "9783161484100""#,
+            (502, "The book catalog is unavailable"),
+        ),
+    ] {
+        let change = format!("{{\"title_id\": 3, {edition}}}");
+        let refused = server.ask("PATCH /media/1", &token(1), &change).await;
+        let (status, reason) = refusal;
+        assert_eq!(
+            (refused.status, detail(&refused.body)),
+            (status, json!(reason))
+        );
+        assert_eq!(server.schema.lines(on).await, ["4 -"], "{edition}");
+    }
+    let change = r#"{"title_id": 3, "edition_id": 7}"#;
+    let moved = server.ask("PATCH /media/1", &token(1), change).await;
+    assert_eq!(moved.status, 200);
+    assert_eq!(server.schema.lines(on).await, ["3 7"]);
     server.stop().await.remove().await;
 }

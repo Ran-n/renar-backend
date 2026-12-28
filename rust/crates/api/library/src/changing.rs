@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.346850
-+ Revised: 	2026/12/27 23:59:16.023013
++ Revised: 	2026/12/28 13:19:16.098296
 */
 
 //! Changing an entry, and taking it out of the library.
@@ -19,7 +19,7 @@ use renar_api_titles::{Synced, patience_ends, sync_for_an_answer};
 use renar_model_library::Status;
 use renar_model_titles::Kind;
 use renar_platform_database::library::Moment;
-use renar_platform_database::{Account, Entry};
+use renar_platform_database::{Account, Entry, Title};
 
 use crate::edition::{Chosen, OTHER_BOOK, named_edition};
 use crate::finishing::ring;
@@ -27,10 +27,10 @@ use crate::fitting::refuse_other_kinds;
 use crate::owned::{held, owned, told};
 use wanted::Changes;
 
-/// The edition a change gives the entry: none when it says nothing of it.
+/// The edition of its title that a change gives the entry: none when it says nothing of it.
 async fn edition_of(
     call: &Call,
-    entry: &Entry,
+    title: &Title,
     changes: &Changes,
 ) -> Result<Option<Chosen>, renar_api_shared::ApiError> {
     if !changes.names_an_edition() {
@@ -42,10 +42,10 @@ async fn edition_of(
         // chosen, so the daily guess leaves it alone.
         return Ok(Some((None, "picked")));
     }
-    if entry.title.work_id.is_none() {
+    if title.work_id.is_none() {
         return Err(OTHER_BOOK);
     }
-    named_edition(&call.app, by, entry.title.work_id.as_ref()).await
+    named_edition(&call.app, by, title.work_id.as_ref()).await
 }
 
 /// `PATCH /media/{item_id}`
@@ -59,10 +59,16 @@ pub async fn change(mut call: Call) -> Answer {
     refuse_other_kinds(entry.title.kind, &changes.present)?;
     drop(work);
     let until = patience_ends();
-    if let Some(picked) = changes.title_id {
+    let picked = match changes.title_id {
+        Some(picked) => Some(relink::picked(&call.app, (&entry, picked)).await?),
+        None => None,
+    };
+    // Before the entry moves: a change that is refused changes nothing.
+    let title = picked.as_ref().unwrap_or(&entry.title);
+    let edition = edition_of(&call, title, &changes).await?;
+    if let Some(picked) = picked {
         entry = relink::relink((&call, until), &account, (entry, picked, &changes)).await?;
     }
-    let edition = edition_of(&call, &entry, &changes).await?;
     let synced = if completes_a_series(&entry, &changes) {
         sync_for_an_answer(&call.app, &entry.title, until).await?
     } else {

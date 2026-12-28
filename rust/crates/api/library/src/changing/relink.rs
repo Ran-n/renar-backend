@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.064367
-+ Revised: 	2026/12/28 04:41:17.619210
++ Revised: 	2026/12/28 13:19:16.155936
 */
 
 //! Moving an entry that no catalogue knows onto the catalogue's title its owner picked: the way
@@ -63,6 +63,16 @@ async fn picked_title(work: &mut Work, (entry, picked): (&Entry, i32)) -> Result
     Err(ApiError::Explained(StatusCode::CONFLICT, reason))
 }
 
+/// The title that a request picked for an entry.
+///
+/// # Errors
+///
+/// When the entry can't move onto it.
+pub async fn picked(app: &App, (entry, picked): (&Entry, i32)) -> Result<Title, ApiError> {
+    let mut work = app.database.begin().await?;
+    picked_title(&mut work, (entry, picked)).await
+}
+
 /// Holds what the move writes, in the order that everybody does: the account, and then both titles, since
 /// a grade goes from one to the other.
 async fn hold_both(work: &mut Work, (entry, picked): (&Entry, i32)) -> Result<(), ApiError> {
@@ -81,17 +91,15 @@ async fn guess(app: &App, account: &Account, title: &Title) -> Option<Chosen> {
     usual_edition(app, title, &account.language).await
 }
 
-/// Moves the entry, with the title's details as the catalogue has them now, if it says them in time.
-/// A book that the request names no edition for gets a guess, as one that is added does.
+/// Moves the entry to the title that was [`picked`], with its details as the catalogue has them now, if it
+/// says them in time. A book that the request names no edition for gets a guess, as one that is added does.
 pub async fn relink(
     (call, until): (&Call, Instant),
     account: &Account,
-    (entry, picked, changes): (Entry, i32, &Changes),
+    (entry, title, changes): (Entry, Title, &Changes),
 ) -> Result<Entry, ApiError> {
     let app = &call.app;
-    let mut work = app.database.begin().await?;
-    let title = picked_title(&mut work, (&entry, picked)).await?;
-    drop(work);
+    let picked = title.id;
     let details = match title.tmdb_id.filter(|_| title.kind != Kind::Book) {
         Some(number) => details_in_time(app, (title.kind, number), until).await,
         None => None,

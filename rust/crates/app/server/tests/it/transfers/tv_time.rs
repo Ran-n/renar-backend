@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.550612
-+ Revised: 	2026/12/27 23:59:21.548698
++ Revised: 	2026/12/28 13:19:17.860926
 */
 
 //! What an import of TV Time's makes of its series and films.
@@ -503,4 +503,80 @@ async fn a_planned_film_with_a_grade_gets_the_day_the_export_says() {
     assert_eq!(again, json!({"skipped": 1, "unmatched": ["Heat"]}));
     assert_eq!(server.schema.lines(&events).await, dated);
     server.stop().await.remove().await;
+}
+
+/// Two films called Heat, one of whose rows doesn't say which it is but by its id, and one called Ran, whose
+/// watch has neither.
+fn namesakes() -> Vec<u8> {
+    let on_both = "[map[type:movie uuid:b] map[type:movie uuid:a]]";
+    tv_time(&[
+        films(&[
+            "Heat,watch,,,2020-01-01 10:00:00,a",
+            "Heat,towatch,,1986-08-01,,b",
+            "Heat,follow,10200,1995-12-15,,a",
+            "Ran,watch,,,2021-01-01 10:00:00,",
+            "Ran,follow,,1985-06-01,,c",
+        ]),
+        table(
+            "lists-prod-lists",
+            &["objects,type,name", &format!("{on_both},list,Both")],
+        ),
+        table(
+            "comments-prod-comments",
+            &["uuid,type,movie_name,text", "x,comment,Heat,seen"],
+        ),
+    ])
+}
+
+#[tokio::test]
+async fn two_films_of_one_name_stay_two() {
+    let catalogue = FakeService::start(answer).await.expect("a service");
+    let server = beside(&catalogue, "").await;
+    let file = namesakes();
+    let done = import(&server, PLAIN, &file).await;
+    let all = json!({"movies": 3, "lists": 1, "list_items": 2, "comments": 1, "unmatched": []});
+    assert_eq!(done, all);
+    let again = import(&server, PLAIN, &file).await;
+    assert_eq!(
+        (&again["skipped"], &again["movies"]),
+        (&json!(3), &json!(null))
+    );
+    let schema = server.stop().await;
+    let entries = [
+        "film|949|Heat|1995|completed|f|0",
+        "film|950|Heat|1986|want_to_watch|f|0",
+        "film|951|Ran|1985|completed|f|0",
+    ];
+    assert_eq!(schema.lines(ENTRIES).await, entries);
+    let listed = "SELECT tmdb_id::text FROM list_items JOIN titles ON titles.id = title_id
+        ORDER BY position";
+    assert_eq!(schema.lines(listed).await, ["950", "949"]);
+    // A comment has only the name: it goes to the one that was watched.
+    let about = "SELECT tmdb_id::text FROM comments JOIN titles ON titles.id = title_id";
+    assert_eq!(schema.lines(about).await, ["949"]);
+    schema.remove().await;
+}
+
+/// The entry that no catalogue knew at the first import is that of the film of its year. It wasn't watched since, so
+/// nothing is looked up for it and it stays without a number.
+#[tokio::test]
+async fn an_unmatched_film_is_found_again_by_its_year_beside_its_namesake() {
+    let catalogue = FakeService::start(answer).await.expect("a service");
+    let first = has("film", ("NULL", "NULL"), "Heat");
+    let first = format!("{first} UPDATE titles SET year = 1986;");
+    let server = beside(&catalogue, &first).await;
+    let done = import(&server, PLAIN, &namesakes()).await;
+    assert_eq!(
+        (&done["movies"], &done["errors"]),
+        (&json!(2), &json!(null)),
+        "{done}"
+    );
+    let schema = server.stop().await;
+    let entries = [
+        "film|Heat|1986|watching|f|0",
+        "film|949|Heat|1995|completed|f|0",
+        "film|951|Ran|1985|completed|f|0",
+    ];
+    assert_eq!(schema.lines(ENTRIES).await, entries);
+    schema.remove().await;
 }

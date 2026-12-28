@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.647258
-+ Revised: 	2026/12/25 16:38:30.681226
++ Revised: 	2026/12/28 13:19:16.026129
 */
 
 //! The services someone may say they watched at.
@@ -10,7 +10,7 @@ use axum::http::header::HeaderName;
 use axum::http::{HeaderValue, StatusCode};
 use renar_api_shared::{Answer, Call, List, Text, json};
 use renar_api_titles::services;
-use renar_model_titles::{IMAGE_BASE, OWN_SERVICES, mark_of};
+use renar_model_titles::{OWN_SERVICES, artwork_id, artwork_url, mark_of};
 use renar_platform_database::StreamingService;
 use serde::Serialize;
 
@@ -35,9 +35,10 @@ fn is_country(text: &str) -> bool {
     text.len() == 2 && text.bytes().all(|byte| byte.is_ascii_uppercase())
 }
 
+/// Where this server gives a logo, as it does every other picture: no device is sent to the catalogue's host.
+/// It is fetched the first time that anyone sees it. None for what isn't a file there.
 fn logo(path: Option<&str>) -> Option<String> {
-    let path = path?.trim();
-    (!path.is_empty()).then(|| format!("{IMAGE_BASE}/{LOGO_SIZE}{path}"))
+    artwork_id(path?.trim()).map(|id| artwork_url(&id, LOGO_SIZE))
 }
 
 /// The services, and after them the places that no catalogue lists.

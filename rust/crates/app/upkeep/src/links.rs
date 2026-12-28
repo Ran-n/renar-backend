@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.734805
-+ Revised: 	2026/12/25 18:37:27.734805
++ Revised: 	2026/12/28 13:19:18.048443
 */
 
 //! Asking Wikidata again which films and series are based on which books.
@@ -11,6 +11,7 @@ use renar_api_shared::App;
 use renar_api_titles::{Trouble, refresh_links};
 use renar_platform_database::Failure;
 
+use crate::books::MOST_IN_A_ROW;
 use crate::refresh::passed;
 use crate::run::{Done, Failed};
 
@@ -33,6 +34,8 @@ async fn put_off(app: &App, title: i32) -> Result<(), Failure> {
 struct Count {
     done: usize,
     failed: usize,
+    /// How many a service gave no answer for, one after the other.
+    in_a_row: usize,
 }
 
 impl Count {
@@ -40,7 +43,7 @@ impl Count {
     ///
     /// # Errors
     ///
-    /// When a service is away, which ends the run.
+    /// When the database fails.
     async fn note(
         &mut self,
         (app, title): (&App, i32),
@@ -48,6 +51,7 @@ impl Count {
     ) -> Result<(), Failed> {
         let Err(trouble) = done else {
             self.done += 1;
+            self.in_a_row = 0;
             return Ok(());
         };
         put_off(app, title).await?;
@@ -57,9 +61,9 @@ impl Count {
                 self.failed += 1;
             }
             Trouble::Links(_) | Trouble::Books(_) => {
-                return Err(Failed::Told(format!(
-                    "stopped at title {title}: {trouble:?}"
-                )));
+                tracing::warn!("the links of title {title} wait a day: {trouble:?}");
+                self.failed += 1;
+                self.in_a_row += 1;
             }
             Trouble::Films(_) | Trouble::Gone => {
                 tracing::warn!("the links of title {title} wait a day: {trouble:?}");
@@ -70,7 +74,8 @@ impl Count {
 }
 
 /// Asks about the titles whose links are a month old, the oldest first. A title nobody opened yet
-/// is asked about when somebody does.
+/// is asked about when somebody does. One that fails waits a day and keeps no other; after a few in a row
+/// the service is away, and the rest wait for the next run.
 pub async fn refresh_oldest(app: App) -> Done {
     let before = Utc::now() - AGAIN_AFTER;
     let due = app
@@ -87,11 +92,15 @@ pub async fn refresh_oldest(app: App) -> Done {
         };
         let done = refresh_links(&app, &title, usize::MAX).await;
         count.note((&app, id), done).await?;
+        if count.in_a_row == MOST_IN_A_ROW {
+            tracing::warn!("{MOST_IN_A_ROW} titles in a row had no answer: the rest wait");
+            break;
+        }
     }
     if count.failed > 0 {
         let text = format!(
-            "{} titles failed, the others were asked about",
-            count.failed
+            "{} titles failed and wait a day, {} were refreshed",
+            count.failed, count.done
         );
         return Err(Failed::Told(text));
     }

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 11:39:54.141930
++ Revised: 	2026/12/28 13:19:15.638981
 -->
 
 # Changelog
@@ -137,6 +137,14 @@ All of this is about the Rust server, unless it says otherwise.
 - Made `renar-server migrate` and `schema` answer `--help` and refuse anything else. `migrate --help` changed the database
 - Made the message about an update that couldn't be undone name the unit that ends it, and let `sudo renar update --recover` start that unit. The command `renar` does so once `units --replace` has renewed it
 - Corrected the message about the retired admin login, which now names `/etc/renar/renar.env` and `renar admin-grant`
+- Gave the logos of streaming platforms from this server (`/images/artwork/{id}`), like every other picture. `GET /streaming/providers` named TMDB's host, which readers' devices then asked, and the new app showed no logo
+- Kept two films of one name in a TV Time export apart by their year. "Dune" of 1984 and of 2021 became one, with the watches of both
+- Made the daily search for editions pass a book that Open Library fails on, and look for it again after all the others (`0018_books_put_off`). One such book ended every run where it began. That search and the refresh of links stop after three failures in a row
+- Made publishing the same app release again put its file back when that is gone or cut short. It answered that all was well
+- Made publishing and deleting an app release go on to their end when the caller hangs up, which left a file without its release
+- Wrote app releases and pictures down to the disk before the database names them, so that a power cut leaves no empty file
+- Stopped a change that links an entry to a catalogue title from linking it when the edition or ISBN in the same request is refused
+- Ended two more deadlocks: between an import's comments and the deletion of a thread or of unused titles, and between two books or films whose links make the same new titles
 - Put `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR` in `.env.example`, and said that sign-ups are refused without a Turnstile key unless the check is off
 - Made the nightly backup (`renar-backup`) say at its start that `b3sum` is missing, delete old dumps also on a night that fails, and never delete the newest
 - Stopped the nightly renewal of the certificate from starting a server that an update has stopped, in the middle of its dump. Who has installed `certbot-renar.service` installs it again (`docs/user-guide.md`)

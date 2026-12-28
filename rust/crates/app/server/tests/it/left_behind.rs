@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 06:30:08.911507
-+ Revised: 	2026/12/28 09:32:43.071398
++ Revised: 	2026/12/28 13:19:17.588911
 */
 
 //! Files that nothing in the database leads to any more: that a caller who hangs up leaves none, that
@@ -26,7 +26,7 @@ use serde_json::json;
 use tokio::time::timeout;
 
 use crate::around::nobody;
-use crate::held::{until_one_waits_for, until_two_wait};
+use crate::held::{until_it_waits_for, until_two_wait};
 use crate::inside::Inside;
 use crate::running::KEY;
 use crate::upkeep::bench::Bench;
@@ -89,7 +89,7 @@ async fn hang_up(inside: &Inside, asked: Request, (table, mut held): (&str, Sess
         let mut answer = pin!(inside.ask(FROM, asked));
         tokio::select! {
             _ = &mut answer => panic!("it is answered while the row is held"),
-            () = until_one_waits_for(schema, table) => {}
+            () = until_it_waits_for(schema, table) => {}
         }
     }
     assert!(held.tries("COMMIT").await, "the row is let go");
@@ -111,7 +111,7 @@ async fn a_caller_who_hangs_up_leaves_no_profile_picture_behind() {
         let held = bench.schema.stay(ACCOUNT_HELD).await;
         let change = json!({ "avatar_b64": picture(shade) });
         let change = request(("PATCH", PROFILE), &change);
-        hang_up(&inside, change, ("'users'::regclass", held)).await;
+        hang_up(&inside, change, ("users", held)).await;
         bench.has(PICTURES, &["1"]).await;
         assert_eq!(pictures_of(&bench.app), 1, "one file for the one picture");
     }
@@ -130,7 +130,7 @@ async fn a_caller_who_hangs_up_leaves_no_poster_or_still_behind() {
             let held = bench.schema.stay(ENTRY_HELD).await;
             let change = json!({ "image_b64": picture(shade + count) });
             let change = request(("PUT", path), &change);
-            hang_up(&inside, change, ("'media_items'::regclass", held)).await;
+            hang_up(&inside, change, ("media_items", held)).await;
             bench.has(PICTURES, &[&count.to_string()]).await;
             assert_eq!(pictures_of(&bench.app), usize::from(count), "{path}");
         }
@@ -280,4 +280,65 @@ async fn pictures_that_were_left_behind_are_found() {
     storing.commit().await.expect("it is stored");
     bench.has("SELECT count(*)::text FROM images", &["2"]).await;
     bench.end().await;
+}
+
+const API_TOKEN: &str = "an-invented-token-of-the-panel-0123456789";
+const APP: &[u8] = b"PK\x03\x04an invented package of an app";
+
+/// A request of the script that publishes releases.
+fn scripted(path: &str, kind: &str, body: Vec<u8>) -> Request {
+    let request = Request::post(path)
+        .header("authorization", format!("Bearer {API_TOKEN}"))
+        .header("content-type", kind)
+        .header("content-length", body.len());
+    request.body(Body::from(body)).expect("a request")
+}
+
+fn upload() -> Request {
+    let mut body = Vec::new();
+    for (name, value) in [("platform", "android-arm64-v8a"), ("version", "1.0.0")] {
+        let part =
+            format!("--edge\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n");
+        body.extend(part.bytes());
+    }
+    let file = "--edge\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a\"\r\n\r\n";
+    body.extend(file.bytes());
+    body.extend_from_slice(APP);
+    body.extend(b"\r\n--edge--\r\n");
+    scripted(
+        "/admin/app-releases",
+        "multipart/form-data; boundary=edge",
+        body,
+    )
+}
+
+/// Whoever publishes hangs up while the row waits for another of the same version, which then isn't made; and
+/// whoever deletes, while somebody has the row.
+#[tokio::test]
+async fn a_caller_who_hangs_up_leaves_no_release_half_done() {
+    let given = [("ADMIN_API_TOKEN", API_TOKEN)];
+    let inside = Inside::given(nobody(), "", &given).await;
+    let bench = &inside.bench;
+    let count = "SELECT count(*)::text FROM app_releases";
+    let folder = bench.app.settings.media_dir.join("app-releases");
+    let twin = "BEGIN; INSERT INTO app_releases
+            (platform, version, blake3, sha256, size_bytes, uploaded_at)
+        VALUES ('android-arm64-v8a', '1.0.0', 'x', 'x', 1, now());
+        DELETE FROM app_releases";
+    let held = bench.schema.stay(twin).await;
+    hang_up(&inside, upload(), ("app_releases", held)).await;
+    bench.has(count, &["1"]).await;
+    assert_eq!(files_in(&folder).len(), 1, "the release and no part of it");
+    let id = &bench
+        .schema
+        .lines("SELECT id::text FROM app_releases")
+        .await[0];
+    let row = "BEGIN; SELECT FROM app_releases FOR UPDATE";
+    let held = bench.schema.stay(row).await;
+    let path = format!("/admin/app-releases/{id}/delete");
+    let remove = scripted(&path, "application/x-www-form-urlencoded", Vec::new());
+    hang_up(&inside, remove, ("app_releases", held)).await;
+    bench.has(count, &["0"]).await;
+    assert_eq!(files_in(&folder).len(), 0);
+    inside.bench.end().await;
 }

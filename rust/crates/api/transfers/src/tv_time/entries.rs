@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.552475
-+ Revised: 	2026/12/28 10:02:09.776527
++ Revised: 	2026/12/28 13:19:17.024953
 */
 
 //! The entry of a series or film of an export: the one that is there, or a new one.
@@ -15,7 +15,7 @@ use renar_platform_database::{
 };
 
 use super::Import;
-use super::known::Names;
+use super::known::{ByName, Names};
 use crate::refusal::Refusal;
 
 /// What an entry that is there takes from an export.
@@ -37,6 +37,8 @@ pub struct Row {
     pub tvdb_id: Option<i32>,
     /// The key of its name in the export.
     pub key: String,
+    /// What leads from that name to an entry that is there.
+    pub by_name: ByName,
     pub status: Status,
     pub is_favorite: bool,
     pub rating: Option<i32>,
@@ -227,6 +229,7 @@ impl Import<'_> {
             tmdb_id: row.spec.tmdb_id,
             tvdb_id: row.tvdb_id,
             key: &row.key,
+            by_name: row.by_name,
         };
         if let Some(entry) = self.known.find(names) {
             return self.fill(row, entry).await;

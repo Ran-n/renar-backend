@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.065117
-+ Revised: 	2026/12/28 09:32:43.017972
++ Revised: 	2026/12/28 13:19:17.461862
 */
 
 //! An account that changes while a request about it is under way. The test holds its row, waits
@@ -48,6 +48,21 @@ pub async fn until_one_waits_for(schema: &TestSchema, tables: &str) {
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     panic!("nobody waits for a row of {tables}");
+}
+
+/// Waits until somebody who has to do with a table waits for a row.
+pub async fn until_it_waits_for(schema: &TestSchema, table: &str) {
+    let waiting = format!(
+        "SELECT (count(*) > 0)::text FROM pg_locks AS at JOIN pg_locks AS wanted USING (pid)
+        WHERE at.relation = '{table}'::regclass AND NOT wanted.granted"
+    );
+    for _ in 0..1000 {
+        if schema.lines(&waiting).await == ["true"] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nobody waits for a row of {table}");
 }
 
 /// Waits until two requests wait for the account. The first has the row's lock for whoever waits, and

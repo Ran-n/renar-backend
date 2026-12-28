@@ -2211,6 +2211,7 @@ dependencies = [
  "renar-model-titles",
  "renar-platform-database",
  "renar-platform-settings",
+ "renar-platform-updates",
  "renar-test-database",
  "serde",
  "serde_json",

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/28 10:02:09.928040
++ Revised: 	2026/12/28 13:19:17.338628
 */
 
 //! The series of an export.
@@ -15,6 +15,7 @@ use renar_platform_database::{NewEpisode, TitleSpec};
 use super::catalogue::{Catalogue, Found};
 use super::entries::{Outcome, Row, Takes};
 use super::export::{Export, Marks, Series};
+use super::known::ByName;
 use super::{AT_ONCE, Import};
 use crate::refusal::Refusal;
 use crate::values::title_cell;
@@ -80,6 +81,7 @@ fn row(series: &Series, (found, marks): (Found, &Marks)) -> Row {
         spec: spec(series, &found),
         tvdb_id: Some(series.id),
         key: title_key(&series.name),
+        by_name: ByName::Alone,
         status: marks.status(series.id),
         is_favorite: series.is_favorite,
         rating: marks.grades.get(&series.id).copied().flatten(),

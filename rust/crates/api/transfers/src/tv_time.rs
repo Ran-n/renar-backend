@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/28 10:24:17.000276
++ Revised: 	2026/12/28 13:19:16.875880
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -47,6 +47,7 @@ use crate::renar;
 use crate::silence::Silence;
 use catalogue::Catalogue;
 use export::Export;
+use films::FilmEntries;
 use known::Known;
 use summary::Summary;
 
@@ -63,8 +64,7 @@ struct Import<'a> {
     known: Known,
     /// The entry of each series of the export, by its number at `TheTVDB`.
     series: HashMap<i32, i32>,
-    /// The entry of each film, by the key of its name.
-    films: HashMap<String, i32>,
+    films: FilmEntries,
     /// The series that no catalogue knows, by the name they are told as.
     unmatched: HashMap<String, i32>,
     deadline: Deadline,
@@ -177,7 +177,7 @@ pub async fn run(app: &App, reporter: &Reporter, upload: Upload) {
         summary: Summary::default(),
         known: Known::default(),
         series: HashMap::new(),
-        films: HashMap::new(),
+        films: FilmEntries::default(),
         unmatched: HashMap::new(),
         deadline: Deadline::from_now(),
         films_silence: &films_silence,

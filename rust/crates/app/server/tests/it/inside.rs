@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.096630
-+ Revised: 	2026/12/28 04:43:53.104602
++ Revised: 	2026/12/28 13:19:17.526041
 */
 
 //! The server asked without a port, so a test can let go of a request, or of an answer, at any
@@ -35,7 +35,12 @@ pub struct Inside {
 
 impl Inside {
     pub async fn new(outside: Outside, first: &str) -> Self {
-        let bench = Bench::new(outside, first).await;
+        Self::given(outside, first, &[]).await
+    }
+
+    /// One with these settings too.
+    pub async fn given(outside: Outside, first: &str, settings: &[(&str, &str)]) -> Self {
+        let bench = Bench::given(outside, first, settings).await;
         let read = load_site_settings(&bench.app).await;
         read.expect("the settings");
         let server = Server::new(bench.app.clone(), routes());

@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.803993
-+ Revised: 	2026/12/28 06:30:08.661614
++ Revised: 	2026/12/28 13:19:18.281260
 */
 
 //! The folder of pictures. A file's name is the BLAKE3 hash of its bytes, so the same picture is
 //! kept once, and `images/3f/a2/3fa29c….jpg` keeps any one folder from growing without end.
 
-use std::io::ErrorKind;
+use std::fs::File;
+use std::io::{ErrorKind, Write as _};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -111,12 +112,19 @@ impl Pictures {
     }
 }
 
+/// Writes a file down to the disk. A power cut would leave an empty one else, whose row says it is there.
+fn write_whole(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
+}
+
 /// Writes next to the place, then renames: nobody ever sees half a picture.
 fn write_beside(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let folder = path.parent().unwrap_or(path);
     fs::create_dir_all(folder)?;
     let part = folder.join(format!(".{:032x}.part", rand::random::<u128>()));
-    let written = fs::write(&part, bytes).and_then(|()| fs::rename(&part, path));
+    let written = write_whole(&part, bytes).and_then(|()| fs::rename(&part, path));
     if written.is_err() {
         // The first failure is the one that counts.
         drop(fs::remove_file(&part));

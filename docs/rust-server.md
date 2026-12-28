@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 11:07:46.770771
++ Revised: 	2026/12/28 13:19:15.958009
 -->
 
 # The Rust server
@@ -205,7 +205,8 @@ uv run python rust/scripts/unicode_tables.py       # how letters fold
 ```
 
 A few files were changed by hand afterwards, since the Rust server differs there on purpose, and recording them anew undoes
-that. For the headers of refusals to another origin and of preflights: `rust/contract/origins.json`, and in
+that. For the logos of `GET /streaming/providers`: the three files of `catalogue/streaming-services` in
+`tests/contract/recorded/main`. For the headers of refusals to another origin and of preflights: `rust/contract/origins.json`, and in
 `tests/contract/recorded/main` `admin/sign-in/15`, `server/basics/09`, `12` and `13`. For long inputs, quoted in part:
 `rust/contract/code_step.json`, and there `comments/reviews/09`, `comments/comments/10`, `library/save-and-list/14`,
 `library/custom-pictures/03` and `social/reporting-a-profile/05`.
@@ -263,6 +264,8 @@ On purpose, and only where no client can depend on it:
 - The guard forgets old counts and offences once a minute, not on a request.
 - `LOG_LEVEL=CRITICAL` logs errors too, and a log line never holds a line break.
 
+- The logos of `GET /streaming/providers` are at `/images/artwork/{id}?size=w92` here, like every other picture. The Python
+  server gives their addresses at TMDB, so the reader's device fetched them there.
 - `GET /images/{hash}` sends no `ETag`, no `Last-Modified` and no part of a
   file. The address is the picture's own hash and may be kept for a year, so no
   client asks twice.
@@ -299,10 +302,9 @@ On purpose, and only where no client can depend on it:
 - A follow, block, reaction or report the database refuses because what it
   names is gone answers 404, whatever rule refused it. The Python server
   answers 500 for any refusal but that one.
-- Every catalogue is asked before an entry is held, so linking an entry to a
-  catalogue title is kept even when the episodes or the edition asked for in the
-  same request then fail. An entry deleted twice at the same moment answers 404
-  to the second request.
+- Every catalogue is asked before an entry is held. An edition or an ISBN that can't be had, or that is another book's, is
+  found out before the entry is linked to a catalogue title in the same request, so a refused change changes nothing. An
+  entry deleted twice at the same moment answers 404 to the second request.
 - A name missing in the reader's language is fetched with the request for a title's full details, so its credits
   in that language are stored too. The Python server asks for the plain details.
 - Where `/stats` breaks a tie (shows watched as much, genres, weekdays), the
@@ -364,6 +366,13 @@ On purpose, and only where no client can depend on it:
 - A series' number in a TV Time table is a number: `0100` is the series `100`.
 - `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
   unusable, wherever it is. The Python server takes some of it.
+- Films of one name in a TV Time export are told apart by their year, so "Dune" of 1984 and of 2021 stay two. A row without a
+  year is about the film that its id has elsewhere, or the only one of its name. What has only a name, a comment or a
+  special, goes to the one that was watched. Two that TMDB doesn't know become one all the same, because a title without a
+  number goes by its name alone. The Python server makes one of every name.
+- The search for editions passes a book that Open Library fails on, and looks for it again after all the others. It and the
+  refresh of links stop after three failures in a row. The Python server's stop at the first.
+- Publishing the same app release again puts its file back when that is gone or cut short.
 - A film or series TMDB finds without a name keeps the name in the file. It ends the Python server's import.
 - A series known only by its number at TheTVDB can't always be given its TMDB number: another title has that, or, for a
   series of the export itself, other people use the title. What the file's owner has on the old one (its place in a list,
@@ -521,12 +530,15 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
 - **An answer that names many titles** (`Work::see_screens`, `see_books`) looks first which are to be written, and holds
   those by number before it writes them. The order of the catalogue's keys is another one.
 - **An import** takes the entry it finds, then the account, then the title. For a new entry it holds the account before the
-  title, and lets both go when the account turns out to have the title already. TV Time's gives way besides, and the titles
-  of the comments of an export are held together, by number.
+  title, and lets both go when the account turns out to have the title already. TV Time's gives way besides. The titles
+  of an import's comments are held together, by number, and so are the comments that its answers go beneath
+  (`Work::hold_titles`, `hold_answered`), up to 200 of either in a transaction.
+- **The links of a title** (`refresh_links`): each title at the other end that nobody has is made in a transaction of its own.
+  They are held together, by number, only once all have one.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
 - **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
 - **Publishing and deleting an app release** take turns with a lock of the process (`CHANGING` in `releases/store.rs`), because
-  the file goes with the row. It is taken before a connection. The command `app-release-delete` is another process and
+  the file goes with the row. Both go to their end when the caller hangs up. It is taken before a connection. The command `app-release-delete` is another process and
   doesn't wait for it: don't publish the same file meanwhile.
 - **Whoever deletes a comment** first holds its whole branch, by number: every reply beneath it, the placeholders above it,
   which may go with their last reply, and the first comment over those that somebody wrote (`Work::hold_branches`). It lets
@@ -551,7 +563,7 @@ and says their numbers: rename one of them with the version you had (`renar user
 The Python server doesn't start on a database with any of these changes: alembic doesn't know their names.
 
 `0010_large_numbers` writes `episode_watches`, `watch_events` and `status_changes` anew with numbers of eight bytes, which takes as long as
-copying them and as much disk, once (all the changes took 14 s with two million rows of each of the first two). The last change has PostgreSQL look at the tables that the others filled (`ANALYZE`): one
+copying them and as much disk, once (all the changes took 14 s with two million rows of each of the first two). `0017_fresh_statistics` has PostgreSQL look at the tables that those before it filled (`ANALYZE`): one
 that fills a table adds it to that list, or to one of its own.
 
 An index on a table of millions of rows takes seconds to build, and the server is stopped meanwhile (18 s for the first
@@ -675,7 +687,7 @@ What others call or need to know:
 - **What is kept for a time:** `email_confirmation_cleanup` forgets mailed codes a day after they expired, `account_purge` sign-ins
   and daily request counts after 400 days, the check for new episodes what it told 30 days ago. Notifications are kept.
 - **Lists of what waits** are kept by triggers, so a task never looks for its work in every entry: `unguessed_books` (books whose
-  edition nobody looked for), `unsettled_titles`, `owed_watch_minutes`, `new_lengths`, `accounts_to_recount`.
+  edition nobody looked for; `put_off_book` puts one that failed behind the others), `unsettled_titles`, `owed_watch_minutes`, `new_lengths`, `accounts_to_recount`.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
 - **A new command** needs an entry in the `COMMANDS` of a file in `app/upkeep/src/commands/`; a new file of them, one in
   `AREAS` (`commands.rs`). A test compares the names with those of `pyproject.toml`. What changes something calls
