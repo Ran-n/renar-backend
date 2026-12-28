@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/20 00:00:00.000000
-+ Revised: 	2026/12/28 08:18:33.331660
++ Revised: 	2026/12/28 11:10:58.034635
 -->
 
 # Terms of Service · Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/terms/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 23 December 2026_
+_Last updated: 28 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -19,8 +19,8 @@ This document is also available in Spanish. Both versions have the same value; i
 
 These Terms of Service ("Terms") are the contract between you and the
 provider of Renar ("Renar", "we", "us"), a personal tracker for films,
-series and anime run by an individual under the trade name Breren. They
-cover the Renar mobile apps, web app, and backend service. You accept
+series, anime and books run by an individual under the trade name Breren. They
+cover the Renar apps, on phones, on Windows and on the web, and the backend service. You accept
 them by ticking the box that says so when you create your account. How we handle your personal data is
 explained in our [Privacy Policy](https://renar.app/privacy/), which is
 information for you and not part of this contract.

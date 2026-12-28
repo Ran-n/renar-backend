@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 10:09:20.641321
++ Revised: 	2026/12/28 11:10:57.734830
 -->
 
 # Privacy Policy · Renar
@@ -17,9 +17,9 @@ This document is also available in Spanish. Both versions have the same value; i
 
 ## Who we are
 
-Renar ("Renar", "we", "us") is a personal tracker for films, series and
-anime, run by an individual under the trade name Breren. This policy
-covers the Renar mobile apps, web app, and backend service, and gives you
+Renar ("Renar", "we", "us") is a personal tracker for films, series, anime
+and books, run by an individual under the trade name Breren. This policy
+covers the Renar apps, on phones, on Windows and on the web, and the backend service, and gives you
 the information required by articles 13 and 14 of the EU General Data
 Protection Regulation (GDPR) and the Spanish data protection law (Ley
 Orgánica 3/2018, LOPDGDD). It is information for you, not a contract.

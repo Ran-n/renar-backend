@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.008587
-+ Revised: 	2026/12/28 08:18:33.467001
++ Revised: 	2026/12/28 11:10:58.646626
 -->
 
 # Términos del servicio · Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/terms/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 23 de diciembre de 2026_
+_Última actualización: 28 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -19,8 +19,8 @@ Ambas versiones lingüísticas de este documento tienen el mismo valor; si difie
 
 Estos Términos del servicio («Términos») son el contrato entre tú y el
 prestador de Renar («Renar», «nosotros»), un gestor personal de seguimiento de
-películas, series y anime que gestiona una persona física bajo el nombre
-comercial Breren. Cubren las aplicaciones móviles de Renar, la aplicación web y
+películas, series, anime y libros que gestiona una persona física bajo el nombre
+comercial Breren. Cubren las aplicaciones de Renar, para móviles, para Windows y para la web, y
 el servicio de backend. Los aceptas marcando la casilla que lo indica al crear
 tu cuenta. Cómo tratamos tus datos personales se explica en nuestra [Política
 de privacidad](https://renar.app/es/privacy/), que es información para ti y no

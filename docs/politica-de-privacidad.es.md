@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 10:09:20.673324
++ Revised: 	2026/12/28 11:10:58.447665
 -->
 
 # Política de privacidad · Renar
@@ -17,9 +17,9 @@ Ambas versiones lingüísticas de este documento tienen el mismo valor; si difie
 
 ## Quiénes somos
 
-Renar («Renar», «nosotros») es un gestor personal de seguimiento de películas, series
-y anime, que gestiona una persona física bajo el nombre comercial Breren. Esta política
-abarca las aplicaciones móviles de Renar, la aplicación web y el servicio de backend, y
+Renar («Renar», «nosotros») es un gestor personal de seguimiento de películas, series,
+anime y libros, que gestiona una persona física bajo el nombre comercial Breren. Esta política
+abarca las aplicaciones de Renar, para móviles, para Windows y para la web, y el servicio de backend, y
 te proporciona la información exigida por los artículos 13 y 14 del Reglamento General
 de Protección de Datos (RGPD) y por la normativa española de protección de datos, la
 Ley Orgánica 3/2018, de 5 de diciembre, de Protección de Datos Personales y garantía de

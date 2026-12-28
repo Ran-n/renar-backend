@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 10:09:20.770212
++ Revised: 	2026/12/28 11:10:58.863336
 -->
 
 # Changelog
@@ -28,6 +28,7 @@ All of this is about the Rust server, unless it says otherwise.
 
 ### Changed
 - Updated the privacy policy, dated 28 December 2026: what is kept with a mailed code and when an authenticator is turned on, for how long sign-in times, daily request counts, codes and names given up are kept, and that only the Windows app asks the forges for updates. Also what others see of a library, what is kept of an import, a report, a moderation decision and a paired phone, what notifications are for, and what Brevo, TMDB, the log files and the backups hold
+- Named the Windows app and books at the start of the privacy policy and the terms, in both languages, which spoke of the phone and web apps and of films, series and anime
 - Took the long dashes out of the privacy policy and the terms, in both languages. What they say is the same
 - Ended every other session of an account when its authenticator is turned on. The device it was turned on with stays signed in
 - Made a name that somebody gives up by changing it stay closed to others as long as a deleted account's, 30 days unless set otherwise. Its owner may take it back meanwhile, and an account keeps its last five
