@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:32.135539
-+ Revised: 	2026/12/25 17:08:54.877704
++ Revised: 	2026/12/28 04:41:27.947888
 */
 
 //! Writing and deleting comments.
 
 use chrono::Utc;
+use sqlx::FromRow;
 
 use crate::{Result, Work};
 
@@ -33,6 +34,15 @@ pub struct NewComment<'a> {
     pub place: ThreadRoot,
     /// What it says.
     pub text: &'a str,
+}
+
+/// A comment that is held, and where it hangs.
+#[derive(Debug, Clone, Copy, FromRow)]
+pub(crate) struct HeldComment {
+    pub(crate) id: i32,
+    pub(crate) parent_id: Option<i32>,
+    /// None for a placeholder.
+    pub(crate) user_id: Option<i32>,
 }
 
 impl Work {
@@ -67,29 +77,36 @@ impl Work {
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 
+    /// Holds comments and every reply beneath them, by number, for whoever deletes them.
+    pub(crate) async fn hold_threads(&mut self, roots: &[i64]) -> Result<Vec<HeldComment>> {
+        let beneath = "WITH RECURSIVE thread AS (
+                SELECT id FROM comments WHERE id = ANY($1::bigint[]::integer[])
+                UNION
+                SELECT reply.id FROM comments AS reply JOIN thread ON reply.parent_id = thread.id
+            )
+            SELECT id, parent_id, user_id FROM comments WHERE id IN (SELECT id FROM thread)
+            ORDER BY id FOR UPDATE";
+        // Asked until nothing new comes: a reply written while the others were being held is
+        // only seen by the next look, and once a comment is held nothing more can answer it.
+        let mut held = Vec::new();
+        loop {
+            let look = sqlx::query_as(beneath).bind(roots);
+            let found: Vec<HeldComment> = look.fetch_all(&mut *self.0).await?;
+            if found.len() == held.len() {
+                return Ok(held);
+            }
+            held = found;
+        }
+    }
+
     /// Deletes a comment with every reply beneath it, their reactions and reports.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn delete_comment(&mut self, id: i64) -> Result<()> {
-        let beneath = "WITH RECURSIVE thread AS (
-                SELECT id FROM comments WHERE id = $1::bigint::integer
-                UNION ALL
-                SELECT reply.id FROM comments AS reply JOIN thread ON reply.parent_id = thread.id
-            )
-            SELECT id FROM comments WHERE id IN (SELECT id FROM thread) ORDER BY id FOR UPDATE";
-        // Asked until nothing new comes: a reply written while the others were being held is
-        // only seen by the next look, and once a comment is held nothing more can answer it.
-        let mut held: Vec<i32> = Vec::new();
-        loop {
-            let look = sqlx::query_scalar(beneath).bind(id);
-            let found: Vec<i32> = look.fetch_all(&mut *self.0).await?;
-            if found.len() == held.len() {
-                break;
-            }
-            held = found;
-        }
+        let held = self.hold_threads(&[id]).await?;
+        let held: Vec<i32> = held.iter().map(|comment| comment.id).collect();
         let statements = [
             "DELETE FROM comment_likes WHERE comment_id = ANY($1)",
             "DELETE FROM comment_reports WHERE comment_id = ANY($1)",

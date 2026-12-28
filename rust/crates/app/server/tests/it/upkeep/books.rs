@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.315498
-+ Revised: 	2026/12/25 18:42:36.315498
++ Revised: 	2026/12/28 04:41:26.284603
 */
 
 //! Editions that wait for the book catalogue, and links that wait for Wikidata.
@@ -12,6 +12,7 @@ use serde_json::json;
 
 use super::bench::{Bench, Catalogue};
 use crate::around::{catalogues, nobody};
+use crate::held::until_one_waits_for;
 
 const ENTRIES: &str = "SELECT media_items.id || ' ' || coalesce(edition_source::text, '-') || ' '
         || coalesce(openlibrary_edition_id, '-')
@@ -109,5 +110,42 @@ async fn while_wikidata_is_away_the_run_ends_and_the_first_waits_a_day() {
     let turn = bench.turn("adaptations_refresh").await;
     assert_eq!(turn, "error: run failed, see server logs");
     bench.has(AGES, &["1 29", "2 35", "3 2", "4 -"]).await;
+    bench.end().await;
+}
+
+/// ana grades her book while an edition is stored for it.
+#[tokio::test]
+async fn an_edition_is_kept_beside_a_grade_of_the_same_entry() {
+    let books = library().await;
+    let bench = Bench::new(catalogues((books.address(), books.address())), BOOKS).await;
+    let hold = "BEGIN; SELECT FROM media_items WHERE id = 1 FOR UPDATE";
+    let mut request = bench.schema.stay(hold).await;
+    let grade = async {
+        until_one_waits_for(&bench.schema, "'media_items'::regclass").await;
+        let grade = "UPDATE media_items SET rating = 80 WHERE id = 1; COMMIT";
+        request.tries(grade).await
+    };
+    let (turn, graded) = tokio::join!(bench.turn("book_edition_guess"), grade);
+    assert!(graded, "the request isn't ended for it");
+    assert_eq!(turn, "ok: 3 editions guessed");
+    bench.end().await;
+}
+
+#[tokio::test]
+async fn a_book_that_fails_keeps_no_other_waiting() {
+    let books = library().await;
+    let refuse = "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql
+            AS $$ BEGIN RAISE EXCEPTION 'not this one'; END; $$;
+        CREATE TRIGGER refuse BEFORE UPDATE ON media_items FOR EACH ROW WHEN (new.id = 1)
+            EXECUTE FUNCTION refuse();";
+    let outside = catalogues((books.address(), books.address()));
+    let bench = Bench::new(outside, &format!("{BOOKS}{refuse}")).await;
+    let turn = bench.turn("book_edition_guess").await;
+    assert_eq!(turn, "error: run failed, see server logs");
+    let expected = ["1 - -", "2 guess OL21M", "3 picked -", "4 guess OL21M"];
+    bench.has(ENTRIES, &expected).await;
+    bench.schema.run("DROP TRIGGER refuse ON media_items").await;
+    let turn = bench.turn("book_edition_guess").await;
+    assert_eq!(turn, "ok: 1 editions guessed");
     bench.end().await;
 }

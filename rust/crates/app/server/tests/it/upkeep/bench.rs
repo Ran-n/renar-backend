@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.270195
-+ Revised: 	2026/12/25 18:42:36.270195
++ Revised: 	2026/12/28 04:41:26.161097
 */
 
 //! The parts of a server on a schema of the test's own, without a port: the tasks and the
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use renar_api_shared::{App, Outside};
+use renar_api_shared::{App, Outside, load_chosen_tasks};
 use renar_fake_service::{Canned, FakeService};
 use renar_server::prepare_with;
 use renar_test_database::TestSchema;
@@ -53,7 +53,9 @@ impl Bench {
     /// Has a task take its turn, and gives what the panel would say of it.
     pub async fn turn(&self, key: &str) -> String {
         let task = tasks().into_iter().find(|task| task.key() == key);
-        task.expect("a task").turn(&self.app, &mut None).await;
+        let read = load_chosen_tasks(&self.app).await;
+        read.expect("what is chosen");
+        task.expect("a task").turn(&self.app).await;
         let told = format!(
             "SELECT last_status || ': ' || last_detail FROM periodic_task_runs
              WHERE task_key = '{key}'"

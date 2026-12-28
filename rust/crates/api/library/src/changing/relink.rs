@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.064367
-+ Revised: 	2026/12/27 23:59:16.203246
++ Revised: 	2026/12/28 04:41:17.619210
 */
 
 //! Moving an entry that no catalogue knows onto the catalogue's title its owner picked: the way
@@ -63,6 +63,17 @@ async fn picked_title(work: &mut Work, (entry, picked): (&Entry, i32)) -> Result
     Err(ApiError::Explained(StatusCode::CONFLICT, reason))
 }
 
+/// Holds what the move writes, in the order that everybody does: the account, and then both titles, since
+/// a grade goes from one to the other.
+async fn hold_both(work: &mut Work, (entry, picked): (&Entry, i32)) -> Result<(), ApiError> {
+    work.lock_account(entry.user_id).await?;
+    let picked = work.resolve_title(picked).await?;
+    let picked = picked.map(|title| title.id);
+    let both: Vec<i32> = picked.into_iter().chain([entry.title.id]).collect();
+    work.lock_titles(&both).await?;
+    Ok(())
+}
+
 async fn guess(app: &App, account: &Account, title: &Title) -> Option<Chosen> {
     if title.kind != Kind::Book {
         return None;
@@ -92,6 +103,7 @@ pub async fn relink(
     };
     let mut work = app.database.begin().await?;
     let entry = held(&mut work, account, entry.id).await?;
+    hold_both(&mut work, (&entry, picked)).await?;
     let title = picked_title(&mut work, (&entry, picked)).await?;
     if !work.move_entry(entry.id, title.id).await? {
         return Err(HAS_IT);

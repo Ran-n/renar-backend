@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.511840
-+ Revised: 	2026/12/25 16:38:49.850348
++ Revised: 	2026/12/28 04:41:28.467541
 */
 
 //! Answers from the titles people have, for when a catalogue is down.
@@ -46,7 +46,8 @@ impl Work {
         Ok(search.fetch_all(&mut *self.0).await?)
     }
 
-    /// The films or series most people have.
+    /// The films or series most people have, by the count that is kept of each title: an index has them
+    /// in this order.
     ///
     /// # Errors
     ///
@@ -55,9 +56,9 @@ impl Work {
         let popular = concat!(
             "SELECT ",
             title_columns!(),
-            " FROM titles JOIN media_items ON title_id = titles.id
-            WHERE media_type = $1::mediatype AND tmdb_id IS NOT NULL
-            GROUP BY titles.id ORDER BY count(media_items.id) DESC LIMIT $2"
+            " FROM title_trackers JOIN titles ON titles.id = title_id
+            WHERE trackers > 0 AND media_type = $1::mediatype AND tmdb_id IS NOT NULL
+            ORDER BY trackers DESC, title_id DESC LIMIT $2"
         );
         let popular = sqlx::query_as(popular).bind(kind.stored()).bind(most);
         Ok(popular.fetch_all(&mut *self.0).await?)

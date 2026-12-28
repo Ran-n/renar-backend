@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 04:21:20.758392
++ Revised: 	2026/12/28 04:41:13.825144
 -->
 
 # Changelog
@@ -63,6 +63,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's memory of TMDB's answers was limited to 32 MiB besides 2,048 answers
 - An import into the Rust server wrote comments 200 at a time instead of all in one transaction
 - An import into the Rust server asked TMDB, or Open Library, nothing more after three questions in a row without an answer. It went on asking about every title of the file, many seconds each
+- The titles shown while TMDB is away are read by the count kept of each title (`title_trackers`), not by counting every entry of every account
+- The panel's list of comments reads the reported ones and then the newest by an index, and says "about" when the number of all of them is estimated. It counted and sorted every comment
+- The indexes of the lists of followers and followed accounts can be made before the update, while the old server works, as those of the other large tables, and so can the one of the newest comments
 
 ### Removed
 - Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -107,6 +110,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A watch dated in the future in an imported file counted as one without a date in the Rust server. It kept its title on top of Home until that day
 - An import into the Rust server whose sender hung up at its start no longer counted as running for ever, which refused every later one
 - The account's other apps heard of an import into the Rust server when it ended, also halfway, and of the profile it changed
+- A periodic task that is turned on or given another interval in the panel or by a command follows within 5 seconds, as the commands and the user guide say. It could take up to a week
+- Deleting an account in the panel or with `user-delete` gives way to a request of its owner and tries again. The database could end either of them
+- An account whose comment was being answered at that moment is deleted, and the answer stays. The deletion failed
+- "Likes" in the panel's list of comments counts no dislikes and no suspended accounts
+- Storing the edition of a book, linking an entry to a catalogue's title and an import that moves entries to another title no longer end in a deadlock with a grade or a suspension at the same moment
+- A book whose edition can't be stored no longer keeps the others waiting for the next run
+- A title that nobody has is deleted also when it once had grades of episodes, whose empty totals kept it for ever
+- A mistake (panic) in one of the server's chores, such as counting calls or handing out minutes, no longer stops it until the server is started again: it is logged and the chore begins again after 10 seconds
+- An account whose watch time can't be counted anew is named in the log and passed, without counting the ones before it again, and while the database is away none is passed
 
 ## [0.34.0] - 2026-12-27
 

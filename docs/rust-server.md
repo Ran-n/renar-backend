@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 04:21:20.953880
++ Revised: 	2026/12/28 04:41:14.739323
 -->
 
 # The Rust server
@@ -114,7 +114,12 @@ of an answer is taken; a slow one, or a quiet `/events`, stays. Only the upload 
 hour, which the largest file meets at 1 Mbit/s.
 
 **Periodic tasks:** they begin 15 seconds after the start, each in a loop of its own. `site-task` shows them, and the
-table `periodic_task_runs` says how the last run of each went.
+table `periodic_task_runs` says how the last run of each went. Every 5 seconds one query reads which are on and how often
+(`keep_chosen_tasks`), and a change wakes them: one that was turned on, or whose new interval has passed since its last run,
+runs at once.
+
+**What goes on beside the answers** (all the `keep_…` of `run.rs` and the tasks) runs within `renar_upkeep::unending`: when one
+panics, that is logged and it begins again 10 seconds later, instead of standing still until the next start.
 
 **Books read most:** Open Library takes up to six seconds for Explore's two lists, and their answers are kept for six hours,
 in memory only. So the server fetches both when it starts and every five hours (`renar_api_catalogue::keep_book_lists`),
@@ -398,6 +403,10 @@ On purpose, and only where no client can depend on it:
 - What a catalogue changes of a title, its length or that the show ended, reaches the watch time and the status of those who have it
   some 5 seconds later, not at once.
 - The sign-ins and the daily requests that the panel and `user-list` count are those of the last 400 days.
+- The panel's list of comments counts as likes what the app does: no dislikes, and nobody who is suspended. The Python server
+  counts every reaction there. With more than about 50,000 comments the number of all of them is estimated and says "about".
+- A periodic task that is turned on, or gets another interval, follows within 5 seconds. In the Python server it does
+  when its present wait ends.
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
 - **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
   app then shows no calendar.
@@ -452,8 +461,9 @@ A piece two areas need goes in a shared crate. These are there:
 | Telling a person's open apps | `App::events` |
 | After a watch changed | `App::watched`, once it is committed: it wakes what listens and returns at once. The badges are worked out after the answer, and the live event `badge_earned` tells the app |
 | Something a change of a title means for everyone who has it | Never in the transaction that changes the title: note it, and have `keep_shared_out` do it in steps, as `Work::settle_entries` and the triggers of `0004_shared_out_changes.sql` do |
-| Work that holds very many rows | `Database::begin_giving_way` within `patiently`, which tries again: see [the order of locks](#the-order-of-locks) |
+| Work that holds very many rows, or takes them in another order | `Database::begin_giving_way` within `patiently`, which tries again: see [the order of locks](#the-order-of-locks) |
 | Work for after the answer | `App::later` |
+| Whether a periodic task is on, and how often | `App::chosen_task`, which also wakes whoever waits when that changes |
 | Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
@@ -478,8 +488,12 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
 - **Whoever holds a title takes no entry and no account of others.** A refresh writes down what they are owed or that they have to
   be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
-- **What can't follow the order gives way**: `merge_titles` holds two titles and then their last 250 entries, and
-  deleting an account holds the account first. They use `Database::begin_giving_way`, which stops with
+- **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
+- **Whoever deletes a thread** holds it whole, by number, and looks again until nobody has answered meanwhile
+  (`Work::hold_threads`).
+- **What can't follow the order gives way**: `merge_titles` holds two titles and then their last 250 entries, deleting an
+  account, whoever asks for it, holds the account first, and an import that moves what somebody has to another title
+  (`Work::move_own`) learns which entries those are when it holds the titles. They use `Database::begin_giving_way`, which stops with
   `Failure::gave_way` before the database would end a request.
 
 ### To change the schema

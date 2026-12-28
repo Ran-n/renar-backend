@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:51:20.312343
-+ Revised: 	2026/12/28 00:59:11.092779
++ Revised: 	2026/12/28 05:07:05.549684
 */
 
 //! What a change of a title means for everyone who has it: never done by whoever changes it.
@@ -61,7 +61,9 @@ pub async fn recount(schema: &TestSchema, database: &Database) {
         schema.run("UPDATE new_lengths SET until = '3'").await;
         assert_eq!(database.find_racers().await, Ok(true));
     }
-    while database.recount_next().await.expect("it runs") {}
+    while let Some(user) = database.next_to_recount(0).await.expect("it runs") {
+        database.recount_noted(user).await.expect("it runs");
+    }
 }
 
 pub async fn assert_right(schema: &TestSchema, when: &str) {

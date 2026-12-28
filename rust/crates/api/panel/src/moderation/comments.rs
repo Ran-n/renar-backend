@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.443287
-+ Revised: 	2026/12/26 02:34:25.916271
++ Revised: 	2026/12/28 04:41:19.134772
 */
 
 //! `GET /admin/comments`: every comment, the most reported first, and what a moderator does with
@@ -25,6 +25,8 @@ struct CommentsPage<'a> {
     frame: Frame<'a>,
     comments: Vec<FlaggedComment>,
     total: i64,
+    /// Whether that is only about right.
+    is_estimate: bool,
     /// Whose comments are shown, when they are only one's.
     author: Option<Person>,
     /// Whether nothing is done to what somebody with a role wrote.
@@ -63,15 +65,16 @@ async fn read(visit: Visit, admin: Admin) -> Shown {
         None => None,
     };
     let only = author.as_ref().map(|author| author.id);
-    let (comments, total) = work.flagged_comments(only).await?;
+    let found = work.flagged_comments(only).await?;
     show_ok(&CommentsPage {
         frame: Frame {
             root: visit.root(),
             title: "Comment Manager",
             icon: "&#x1F4AC;",
         },
-        comments,
-        total,
+        comments: found.comments,
+        total: found.total,
+        is_estimate: found.is_estimate,
         author,
         is_moderator: admin.role != PanelRole::Admin,
     })

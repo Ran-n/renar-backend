@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:51:20.378809
-+ Revised: 	2026/12/28 00:59:06.358844
++ Revised: 	2026/12/28 04:41:29.271816
 */
 
 //! The changes made since the baseline, on a database that people used before.
@@ -123,12 +123,15 @@ async fn a_missing_extension_is_named_with_its_cure() {
 }
 
 /// The indexes that may be made before the update, by the names the changes look for.
-const BEFOREHAND: [&str; 7] = [
+const BEFOREHAND: [&str; 10] = [
     "ix_users_ranking",
     "ix_users_username_parts",
     "ix_users_shortest_name",
     "ix_users_username_key_parts",
     "ix_media_items_title_id_id",
+    "ix_follows_followed_id_created_at",
+    "ix_follows_follower_id_created_at",
+    "ix_comments_created_at",
     "ix_watch_events_media_item_id_watched_at",
     "ix_episode_watches_media_item_id_watched_at",
 ];
@@ -146,7 +149,7 @@ async fn an_index_that_failed_beforehand_is_made_again() {
     }
     let broken = "SELECT count(*)::text FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
         WHERE NOT i.indisvalid AND c.relnamespace = current_schema()::regnamespace";
-    assert_eq!(schema.lines(broken).await, ["7"]);
+    assert_eq!(schema.lines(broken).await, ["10"]);
     database.migrate(History::OURS).await.expect("all of them");
     assert_eq!(schema.lines(broken).await, ["0"]);
     let there = format!(
@@ -154,7 +157,7 @@ async fn an_index_that_failed_beforehand_is_made_again() {
             AND tablename <> 'titles' AND indexname IN ('{}')",
         BEFOREHAND.join("', '")
     );
-    assert_eq!(schema.lines(&there).await, ["7"]);
+    assert_eq!(schema.lines(&there).await, ["10"]);
     drop(session);
     done((schema, database)).await;
 }

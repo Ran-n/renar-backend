@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.424435
-+ Revised: 	2026/12/28 00:57:38.016882
++ Revised: 	2026/12/28 04:41:27.092864
 */
 
 -- How many people have each title, counted as entries come and go. An entry notes that number when it is made, and counting
@@ -16,6 +16,9 @@ CREATE TABLE title_trackers (
 
 INSERT INTO title_trackers (title_id, trackers)
     SELECT title_id, count(*) FROM media_items GROUP BY title_id;
+
+-- The titles most people have, for when the film catalogue is away.
+CREATE INDEX ix_title_trackers_trackers ON title_trackers USING btree (trackers, title_id);
 
 -- Every one of these takes the titles in order, so two that change the same ones wait instead of blocking each other.
 CREATE FUNCTION trg_title_trackers_insert() RETURNS trigger

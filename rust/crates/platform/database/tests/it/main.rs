@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/28 04:21:25.829138
++ Revised: 	2026/12/28 04:41:29.122045
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -9,6 +9,7 @@
 mod bans;
 mod dues;
 mod failures;
+mod flagged;
 mod follows;
 mod giving_way;
 mod joining;
@@ -20,7 +21,9 @@ mod numbers;
 mod ours;
 mod panel;
 mod pictures;
+mod popular;
 mod recounts;
+mod removal;
 mod schema;
 mod shared_out;
 mod site;
@@ -33,6 +36,8 @@ mod transfers;
 mod upkeep;
 mod usage;
 mod year_titles;
+
+use std::time::Duration;
 
 use renar_platform_database::{Database, History};
 use renar_platform_settings::{DatabaseLimits, Env, Seeds, Settings};
@@ -83,6 +88,22 @@ async fn filled(schema: TestSchema) -> (TestSchema, Database) {
 async fn done((schema, database): (TestSchema, Database)) {
     database.close().await;
     schema.remove().await;
+}
+
+/// Waits until somebody waits for a row of a table.
+async fn until_one_waits_for(schema: &TestSchema, table: &str) {
+    // Who waits for a row that is being deleted waits for the transaction, not for the row.
+    let waiting = format!(
+        "SELECT count(*)::text FROM pg_locks AS at JOIN pg_locks AS wanted USING (pid)
+        WHERE at.relation = '{table}'::regclass AND NOT wanted.granted"
+    );
+    for _ in 0..1000 {
+        if schema.lines(&waiting).await != ["0"] {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("nobody waits for a row of {table}");
 }
 
 /// The seeds of an environment.

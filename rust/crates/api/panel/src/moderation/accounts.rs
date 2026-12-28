@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:09.912260
-+ Revised: 	2026/12/27 23:59:16.999425
++ Revised: 	2026/12/28 04:41:18.791104
 */
 
 //! Suspending, closing and reinstating accounts, and who may write reviews.
@@ -10,7 +10,7 @@
 //! in force instead of recording it twice, and a failure takes the decision back too.
 
 use axum::http::StatusCode;
-use renar_api_shared::{ApiError, Route};
+use renar_api_shared::{ApiError, Route, patiently};
 use renar_api_transfers::delete_export;
 use renar_platform_database::Work;
 use renar_platform_database::panel::{Action, Person, Reported};
@@ -177,7 +177,20 @@ impl Acting<'_> {
     ///
     /// When it isn't there or is the last admin's, or the reason doesn't fit.
     pub async fn delete_account(self, id: i64, ruling: &Ruling) -> Result<(), Stop> {
-        let mut work = self.app.database.begin().await?;
+        // It holds the account before its library, the other way round than a request of its owner.
+        let (user, pictures) = patiently(|| self.close_account(id, ruling)).await?;
+        self.app.drop_pictures(pictures).await;
+        // The copy of its data that the account had made is a file: it goes once the account is gone.
+        delete_export(self.app, user).await;
+        tracing::info!("deleted account id={user}");
+        tracing::info!("admin={} deleted user id={id}", self.who);
+        Ok(())
+    }
+
+    /// The decision and the deletion, in one transaction that gives way to requests. Gives the
+    /// account's number and the pictures that were only its. The letters go out once it is committed.
+    async fn close_account(self, id: i64, ruling: &Ruling) -> Result<(i32, Vec<i32>), Stop> {
+        let mut work = self.app.database.begin_giving_way().await?;
         let user = person(&mut work, id).await?;
         if work.is_last_admin(user.id).await? {
             return Err(last_admin(&user.username));
@@ -195,11 +208,6 @@ impl Acting<'_> {
         }
         let pictures = work.remove_account(user.id).await?;
         close(self.app, work, due).await?;
-        self.app.drop_pictures(pictures).await;
-        // The copy of its data that the account had made is a file: it goes once the account is gone.
-        delete_export(self.app, user.id).await;
-        tracing::info!("deleted account id={}", user.id);
-        tracing::info!("admin={who} deleted user id={id}");
-        Ok(())
+        Ok((user.id, pictures))
     }
 }

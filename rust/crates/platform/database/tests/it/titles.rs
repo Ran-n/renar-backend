@@ -1,18 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.496582
-+ Revised: 	2026/12/28 04:21:25.896896
++ Revised: 	2026/12/28 04:41:29.515432
 */
 
 //! Titles: found, made, seen and joined.
 
 use std::time::Duration;
 
+use crate::{done, made, until_one_waits_for};
 use renar_model_titles::{Author, Closeness, Credited, Kind};
 use renar_platform_database::{Adopts, Identity, NewEpisode, Scope, Seen, Title, TitleSpec, Work};
-use renar_test_database::TestSchema;
-
-use crate::{done, made};
 
 /// Two people, the first with an entry of title 1 and both with one of title 2.
 const LIBRARY: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
@@ -244,20 +242,6 @@ async fn joined_titles_keep_one_entry_a_person_and_the_old_number_leads_on() {
     done((schema, database)).await;
 }
 
-/// Waits until somebody waits for the totals of a title's grades.
-async fn until_one_waits_for_totals(schema: &TestSchema) {
-    // Who waits for a row that is being deleted waits for the transaction, not for the row.
-    let waiting = "SELECT count(*)::text FROM pg_locks AS at JOIN pg_locks AS wanted USING (pid)
-        WHERE at.relation = 'episode_rating_aggregates'::regclass AND NOT wanted.granted";
-    for _ in 0..1000 {
-        if schema.lines(waiting).await != ["0"] {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("nobody waits for the totals");
-}
-
 /// Entry 11 alone is graded. Its episode 1 was graded once, so that has totals, of nobody.
 const GRADED: &str = "DELETE FROM episode_watches WHERE media_item_id = 12;
     DELETE FROM media_items WHERE id = 12;
@@ -288,7 +272,7 @@ async fn a_grade_written_while_others_move_away_is_counted() {
             let moved = moving.move_own((1, &from), &known).await;
             moved.expect("it moves");
             let (graded, ()) = tokio::join!(grading.copy_grade(grade, Some(60)), async {
-                until_one_waits_for_totals(&schema).await;
+                until_one_waits_for(&schema, "episode_rating_aggregates").await;
                 moving.commit().await.expect("a commit");
             });
             graded.expect("it is graded");

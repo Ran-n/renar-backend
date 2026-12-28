@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:17.545380
-+ Revised: 	2026/12/28 00:59:17.545380
++ Revised: 	2026/12/28 05:07:03.074795
 */
 
 //! Work on what very many people have: in steps that give way to requests.
@@ -104,7 +104,13 @@ async fn hand_out(app: &App) -> Result<(), Failure> {
 
 async fn recount_racers(app: &App) -> Result<(), Failure> {
     while app.database.find_racers().await? {}
-    while patiently(|| app.database.recount_next()).await? {}
+    let mut after = 0;
+    while let Some(user) = app.database.next_to_recount(after).await? {
+        after = user;
+        let counted = patiently(|| app.database.recount_noted(user)).await;
+        let what = format!("the watch time of account id={user} can't be counted anew");
+        told(app, &what, counted);
+    }
     Ok(())
 }
 
@@ -117,6 +123,32 @@ pub async fn share_out(app: &App) {
     told(app, "what people are owed can't be handed out", handed_out);
     let recounted = recount_racers(app).await;
     told(app, "watch time can't be counted anew", recounted);
+}
+
+/// Counts the watch time of a few accounts anew, those after one, and says after which to go on: none once
+/// all were counted. One that can't be counted is logged and passed.
+///
+/// # Errors
+///
+/// When the database doesn't answer at all. It goes on with the same account then.
+pub async fn recount_some(app: &App, after: &mut Option<i32>) -> Result<(), Failure> {
+    let Some(from) = *after else {
+        return Ok(());
+    };
+    let users = app.database.accounts_after(from).await?;
+    if users.is_empty() {
+        *after = None;
+    }
+    for user in users {
+        let counted = patiently(|| app.database.recount_account(user)).await;
+        if counted.is_err() && !app.database.answers().await {
+            return counted;
+        }
+        let what = format!("the watch time of account id={user} can't be counted anew");
+        told(app, &what, counted);
+        *after = Some(user);
+    }
+    Ok(())
 }
 
 /// Counting everybody's watch time anew, a few accounts at a time, at most once a day each.
@@ -140,13 +172,7 @@ impl Round {
             self.begun = Instant::now();
             self.after = Some(0);
         }
-        let Some(after) = self.after else {
-            return Ok(());
-        };
-        let counted = patiently(|| app.database.recount_after(after)).await;
-        // One that can't be counted keeps the others waiting only until it is passed.
-        self.after = counted.as_ref().map_or(Some(after + 1), |next| *next);
-        counted.map(|_| ())
+        recount_some(app, &mut self.after).await
     }
 }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/28 04:21:22.314188
++ Revised: 	2026/12/28 04:41:24.665777
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -113,6 +113,18 @@ pub async fn restamp((app, user): (&App, i32), ended: Result<(), Refusal>) -> Re
         work.commit().await?;
     }
     ended
+}
+
+/// The same as [`begin`] for a step that moves what the account has to another title: it gives way to requests, so it is
+/// done with [`renar_api_shared::patiently`].
+pub async fn begin_giving_way(
+    (app, user): (&App, i32),
+    deadline: Deadline,
+) -> Result<Work, Refusal> {
+    deadline.check()?;
+    let mut work = app.database.begin_giving_way().await?;
+    require_active(&mut work, user).await?;
+    Ok(work)
 }
 
 /// Where files may be from.

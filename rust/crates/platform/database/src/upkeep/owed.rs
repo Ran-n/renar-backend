@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:00.265000
-+ Revised: 	2026/12/28 00:58:54.541809
++ Revised: 	2026/12/28 05:07:02.170597
 */
 
 //! Handing out the minutes that a change of a title or its episodes adds to the accounts of those who
@@ -68,7 +68,7 @@ impl Database {
     }
 
     /// Finds whoever may have marked something of a title with its old length while a new one was being
-    /// written, so that [`Database::recount_next`] counts them anew. One title at a time, once everybody
+    /// written, so that [`Database::recount_noted`] counts them anew. One title at a time, once everybody
     /// who was at it then is done. Whether there was one.
     ///
     /// # Errors
@@ -94,25 +94,31 @@ impl Database {
         Ok(true)
     }
 
-    /// Counts the next account anew that [`Database::find_racers`] found. Whether there was one.
+    /// The next account after one that [`Database::find_racers`] found. None once there are no more.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn next_to_recount(&self, after: i32) -> Result<Option<i32>> {
+        let next =
+            "SELECT user_id FROM accounts_to_recount WHERE user_id > $1 ORDER BY user_id LIMIT 1";
+        let next = sqlx::query_scalar(next).bind(after);
+        let mut work = self.begin().await?;
+        Ok(next.fetch_optional(&mut *work.0).await?)
+    }
+
+    /// Counts one of them anew, unless another server did. It stays noted when that fails.
     ///
     /// # Errors
     ///
     /// When the database fails, or it gave way to a request ([`crate::Failure::gave_way`]).
-    pub async fn recount_next(&self) -> Result<bool> {
+    pub async fn recount_noted(&self, user: i32) -> Result<()> {
         let mut work = self.begin_giving_way().await?;
-        let take = "DELETE FROM accounts_to_recount WHERE user_id = (SELECT user_id
-            FROM accounts_to_recount ORDER BY user_id LIMIT 1 FOR UPDATE SKIP LOCKED)
-            RETURNING user_id";
-        let taken: Option<i32> = sqlx::query_scalar(take)
-            .fetch_optional(&mut *work.0)
-            .await?;
-        let Some(user) = taken else {
-            return Ok(false);
-        };
-        work.recount(user).await?;
-        work.commit().await?;
-        Ok(true)
+        let take = sqlx::query("DELETE FROM accounts_to_recount WHERE user_id = $1").bind(user);
+        if take.execute(&mut *work.0).await?.rows_affected() > 0 {
+            work.recount(user).await?;
+        }
+        work.commit().await
     }
 
     /// The number of any account, to begin at: a server that is started again and again would otherwise
@@ -127,27 +133,30 @@ impl Database {
         Ok(sqlx::query_scalar(any).fetch_one(&mut *work.0).await?)
     }
 
-    /// Counts the minutes of the accounts after one anew, a few of them, each in a transaction of its
-    /// own. The last one, unless none is left. A total that was wrong is written to the log: something
+    /// The next accounts to be counted anew after one, a few of them. None once there are no more.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn accounts_after(&self, after: i32) -> Result<Vec<i32>> {
+        let list = "SELECT id FROM users WHERE id > $1 ORDER BY id LIMIT $2";
+        let list = sqlx::query_scalar(list).bind(after).bind(RECOUNTED);
+        let mut work = self.begin().await?;
+        Ok(list.fetch_all(&mut *work.0).await?)
+    }
+
+    /// Counts the minutes of an account anew. A total that was wrong is written to the log: something
     /// made it so.
     ///
     /// # Errors
     ///
     /// When the database fails, or it gave way to a request ([`crate::Failure::gave_way`]).
-    pub async fn recount_after(&self, after: i32) -> Result<Option<i32>> {
-        let list = "SELECT id FROM users WHERE id > $1 ORDER BY id LIMIT $2";
-        let list = sqlx::query_scalar(list).bind(after).bind(RECOUNTED);
-        let mut work = self.begin().await?;
-        let users: Vec<i32> = list.fetch_all(&mut *work.0).await?;
-        drop(work);
-        for user in &users {
-            let mut work = self.begin_giving_way().await?;
-            if work.recount(*user).await? {
-                tracing::warn!("the watch time of account id={user} was wrong and is counted anew");
-            }
-            work.commit().await?;
+    pub async fn recount_account(&self, user: i32) -> Result<()> {
+        let mut work = self.begin_giving_way().await?;
+        if work.recount(user).await? {
+            tracing::warn!("the watch time of account id={user} was wrong and is counted anew");
         }
-        Ok(users.last().copied())
+        work.commit().await
     }
 }
 

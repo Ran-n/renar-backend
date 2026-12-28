@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.367360
-+ Revised: 	2026/12/28 00:57:43.302229
++ Revised: 	2026/12/28 04:41:27.439356
 */
 
 //! Connections, and the transactions requests work in.
@@ -136,6 +136,11 @@ impl Database {
     /// Opens a transaction for the server's own chores, without time limits.
     pub(crate) async fn begin_chore(&self) -> Result<Transaction<'static, Postgres>> {
         Ok(self.pool.begin().await?)
+    }
+
+    /// Whether it answers at all: after a failure, whether to go on with something else.
+    pub async fn answers(&self) -> bool {
+        sqlx::query("SELECT").execute(&self.pool).await.is_ok()
     }
 
     /// After a failure of [`Kind::StalePlan`]: no connection opened so far is used again.

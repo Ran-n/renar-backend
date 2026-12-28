@@ -1,11 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.552475
-+ Revised: 	2026/12/26 03:16:37.286890
++ Revised: 	2026/12/28 04:41:25.257990
 */
 
 //! The entry of a series or film of an export: the one that is there, or a new one.
 
+use renar_api_shared::patiently;
 use renar_model_library::Status;
 use renar_platform_database::library::Kept;
 use renar_platform_database::transfers::Restored;
@@ -186,6 +187,16 @@ impl Row {
     }
 }
 
+/// What became of a row that had no entry.
+enum Made {
+    /// It has one now. With the pictures that nothing shows any more.
+    New(i32, Vec<i32>),
+    /// The account has one of that title already.
+    Theirs(i32),
+    /// The one it had went away meanwhile.
+    Nothing,
+}
+
 impl Import<'_> {
     /// Finds or makes the entry of a row and puts into it what the row has. None when the entry
     /// went away meanwhile.
@@ -203,7 +214,30 @@ impl Import<'_> {
     }
 
     async fn make(&self, row: &Row) -> Result<Option<Outcome>, Refusal> {
-        let mut work = self.begin().await?;
+        match patiently(|| self.make_once(row)).await? {
+            Made::New(entry, gone) => {
+                self.app.drop_pictures(gone).await;
+                Ok(Some(Outcome {
+                    entry,
+                    is_new: true,
+                    is_changed: false,
+                    is_twice: false,
+                }))
+            }
+            Made::Theirs(entry) => {
+                let filled = self.fill(row, entry).await?;
+                Ok(filled.map(|outcome| Outcome {
+                    is_twice: true,
+                    ..outcome
+                }))
+            }
+            Made::Nothing => Ok(None),
+        }
+    }
+
+    /// One try, in a transaction that gives way: it may move what the account has to another title.
+    async fn make_once(&self, row: &Row) -> Result<Made, Refusal> {
+        let mut work = self.begin_giving_way().await?;
         let whose = (self.user, Adopts::OwnOf(self.user));
         let (title, gone) = work.title_for(whose, &row.spec).await?;
         let new = row.new_entry(self.user, title.id);
@@ -213,31 +247,32 @@ impl Import<'_> {
         };
         let Some(entry) = work.restore_entry(&new, &restored).await? else {
             let theirs = work.entry_of(self.user, title.id).await?;
-            drop(work);
-            let Some(theirs) = theirs else {
-                return Ok(None);
-            };
-            let filled = self.fill(row, theirs).await?;
-            return Ok(filled.map(|outcome| Outcome {
-                is_twice: true,
-                ..outcome
-            }));
+            return Ok(theirs.map_or(Made::Nothing, Made::Theirs));
         };
         work.date_latest_status(entry, None).await?;
         row.store_series(&mut work, &title).await?;
         work.commit().await?;
-        self.app.drop_pictures(gone).await;
-        Ok(Some(Outcome {
-            entry,
-            is_new: true,
-            is_changed: false,
-            is_twice: false,
-        }))
+        Ok(Made::New(entry, gone))
     }
 
     async fn fill(&self, row: &Row, entry: i32) -> Result<Option<Outcome>, Refusal> {
-        let mut work = self.begin().await?;
-        let Some(there) = work.entry(entry.into()).await? else {
+        let filled = patiently(|| self.fill_once(row, entry)).await?;
+        let Some((outcome, gone)) = filled else {
+            return Ok(None);
+        };
+        self.app.drop_pictures(gone).await;
+        Ok(Some(outcome))
+    }
+
+    /// One try, as [`Import::make_once`]. Gives the pictures that nothing shows after it, too.
+    async fn fill_once(
+        &self,
+        row: &Row,
+        entry: i32,
+    ) -> Result<Option<(Outcome, Vec<i32>)>, Refusal> {
+        let mut work = self.begin_giving_way().await?;
+        // The entry before its title, as everywhere.
+        let Some(there) = work.lock_entry(entry).await? else {
             return Ok(None);
         };
         let gone = if has_no_number(&there.title) {
@@ -256,12 +291,12 @@ impl Import<'_> {
         };
         let is_changed = row.put_into(&mut work, &entry).await?;
         work.commit().await?;
-        self.app.drop_pictures(gone).await;
-        Ok(Some(Outcome {
+        let outcome = Outcome {
             entry: entry.id,
             is_new: false,
             is_changed,
             is_twice: false,
-        }))
+        };
+        Ok(Some((outcome, gone)))
     }
 }

@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:59.386382
-+ Revised: 	2026/12/25 17:57:59.386382
++ Revised: 	2026/12/28 04:41:21.355890
 */
 
 //! Why a request of the panel ends early.
 
 use axum::response::Response;
-use renar_api_shared::{Answer, ApiError};
+use renar_api_shared::{Answer, ApiError, GaveWay};
 use renar_platform_database::Failure;
 
 /// An answer given in place of the route's.
@@ -36,6 +36,12 @@ impl From<Failure> for Stop {
 impl From<Response> for Stop {
     fn from(page: Response) -> Self {
         Self::Page(Box::new(page))
+    }
+}
+
+impl GaveWay for Stop {
+    fn gave_way(&self) -> bool {
+        matches!(self, Self::Error(error) if error.gave_way())
     }
 }
 

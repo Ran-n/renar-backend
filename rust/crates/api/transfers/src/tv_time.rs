@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/28 04:21:23.405662
++ Revised: 	2026/12/28 04:41:25.067357
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -40,7 +40,7 @@ use serde_json::Value;
 
 use crate::archives::patience::{Patience, in_turn};
 use crate::archives::zipped::Zipped;
-use crate::importing::{Deadline, Upload, begin, restamp};
+use crate::importing::{Deadline, Upload, begin, begin_giving_way, restamp};
 use crate::jobs::{Imports, Reporter};
 use crate::refusal::Refusal;
 use crate::renar;
@@ -98,6 +98,10 @@ fn watch(episode: (i32, i32), at: Option<DateTime<Utc>>) -> RestoredWatch {
 impl<'a> Import<'a> {
     async fn begin(&self) -> Result<Work, Refusal> {
         begin((self.app, self.user), self.deadline).await
+    }
+
+    async fn begin_giving_way(&self) -> Result<Work, Refusal> {
+        begin_giving_way((self.app, self.user), self.deadline).await
     }
 
     const fn catalogue(&self) -> Catalogue<'a> {

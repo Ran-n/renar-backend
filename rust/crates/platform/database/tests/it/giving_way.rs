@@ -1,19 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:47.388036
-+ Revised: 	2026/12/28 00:59:47.388036
++ Revised: 	2026/12/28 04:41:28.967690
 */
 
 //! Who waits for whom: no two block each other, and what holds much lets requests pass.
-
-use std::time::Duration;
 
 use renar_platform_database::{Database, Failure};
 use renar_test_database::TestSchema;
 
 use crate::joining::{BOTH, assert_counted};
 use crate::shared_out::hand_out_all;
-use crate::{done, made};
+use crate::{done, made, until_one_waits_for};
 
 /// Both graded all of these titles, which each account took in another order.
 const GRADED: &str = "INSERT INTO titles (id, media_type, title, created_at, updated_at)
@@ -103,7 +101,7 @@ async fn joining_titles_gives_way_to_a_request() {
     let request = "BEGIN; SELECT FROM media_items WHERE id = 9 FOR UPDATE";
     let mut request = schema.stay(request).await;
     let end = async {
-        tokio::time::sleep(Duration::from_millis(150)).await;
+        until_one_waits_for(&schema, "media_items").await;
         let grade = "UPDATE media_items SET rating = 10 WHERE id = 9; COMMIT";
         request.tries(grade).await
     };
@@ -112,5 +110,36 @@ async fn joining_titles_gives_way_to_a_request() {
     assert!(graded, "the request goes on");
     join(&database).await.expect("they are joined now");
     assert_counted(&schema, "at the end").await;
+    done((schema, database)).await;
+}
+
+/// Accounts 1 and 2 graded the same 300 episodes of title 1, one from the first on and the other from
+/// the last.
+const EPISODES: &str = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
+        SELECT n, 'u' || n, 'u' || n, 'u' || n || '@example.com', 'x', now() FROM generate_series(1, 2) n;
+    INSERT INTO titles (id, media_type, title, created_at, updated_at)
+        SELECT n, 'tv_show', 'T' || n, now(), now() FROM generate_series(1, 2) n;
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at, updated_at)
+        SELECT n, n, 1, 'watching', 300, false, now(), now() FROM generate_series(1, 2) n;
+    INSERT INTO episode_watches (media_item_id, season, episode, rating, watched_at)
+        SELECT 1, 1, n, 50, now() FROM generate_series(1, 300) n ORDER BY n;
+    INSERT INTO episode_watches (media_item_id, season, episode, rating, watched_at)
+        SELECT 2, 1, n, 50, now() FROM generate_series(1, 300) n ORDER BY n DESC;";
+
+/// Each entry goes to the other title and back, with the grades of its episodes.
+#[tokio::test]
+async fn two_entries_that_move_at_once_wait_for_each_other() {
+    let (schema, database) = made().await;
+    schema.run(EPISODES).await;
+    let go = async |entry: i32| {
+        // Read as they were written, as PostgreSQL does with an entry of very many.
+        let mut session = schema.stay("SET enable_indexscan = off").await;
+        let turn = format!("UPDATE media_items SET title_id = 3 - title_id WHERE id = {entry}");
+        for _ in 0..20 {
+            assert!(session.tries(&turn).await, "entry {entry}");
+        }
+    };
+    tokio::join!(go(1), go(2));
+    assert_counted(&schema, "both are back").await;
     done((schema, database)).await;
 }
