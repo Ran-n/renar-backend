@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 08:53:58.614278
++ Revised: 	2026/12/28 09:24:50.808819
 -->
 
 # Changelog
@@ -99,6 +99,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Made an import go on after one picture or one edition of a book that didn't come: it asks again, and stops after three in a row
 - Kept an export that is asked for at the moment the daily clean-up deletes the last one
 - Ended the deadlock between deleting a reply and its whole thread at the same moment
+- Ended the deadlock between adding a title and linking another entry of the same account to it, or suspending the account, at the same moment
 - Stopped telling again of a new episode to whoever deleted its notice
 - Made a film that was graded before it was watched have its first watch when its owner starts or finishes it. It kept the day of the grade, which no streak or badge counts
 - Made watches of imported and dropped entries without a last date count in the diary and the streak

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.383920
-+ Revised: 	2026/12/27 21:29:42.103230
++ Revised: 	2026/12/28 09:26:53.398816
 */
 
 //! A throwaway schema for a test, in the same local database the Python tests use.
@@ -77,6 +77,12 @@ impl Default for TestSchema {
     }
 }
 
+/// Ends a connection whose work is done. That the database may have gone first, which Windows tells as an error, is
+/// no failure of a test.
+async fn hang_up(connection: PgConnection) {
+    drop(connection.close().await);
+}
+
 impl TestSchema {
     /// Makes an empty schema.
     ///
@@ -110,7 +116,7 @@ impl TestSchema {
                 "the tests' account may make databases: ALTER ROLE reska CREATEDB, as an administrator",
             );
         }
-        connection.close().await.expect("the connection closes");
+        hang_up(connection).await;
         let (place, _) = schema.server.rsplit_once('/').expect("an address");
         let own = format!("{place}/{name}");
         schema.made_in = Some(std::mem::replace(&mut schema.server, own));
@@ -143,7 +149,7 @@ impl TestSchema {
         let mut connection = self.connection().await;
         let run = sqlx::raw_sql(AssertSqlSafe(statements.to_owned()));
         connection.execute(run).await.expect("the statements run");
-        connection.close().await.expect("the connection closes");
+        hang_up(connection).await;
     }
 
     /// Runs statements in the schema, functions that name later tables included.
@@ -181,7 +187,7 @@ impl TestSchema {
     pub async fn lines(&self, query: &str) -> Vec<String> {
         let mut session = self.stay("").await;
         let lines = session.lines(query).await;
-        session.0.close().await.expect("the connection closes");
+        hang_up(session.0).await;
         lines
     }
 

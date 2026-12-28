@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:10:52.918366
-+ Revised: 	2026/12/28 04:41:25.733839
++ Revised: 	2026/12/28 09:24:50.737646
 */
 
 //! Two requests at the same moment.
@@ -111,6 +111,27 @@ async fn a_relink_beside_an_add_of_the_same_title_leaves_one_entry_with_it() {
     let kept = "SELECT count(*)::text FROM media_items WHERE title_id = 9";
     assert_eq!(schema.lines(kept).await, ["1"]);
     schema.remove().await;
+}
+
+/// Whoever holds the account takes titles next, as a suspension and a relink do. Adding held the title first, and one of
+/// the two was ended.
+#[tokio::test]
+async fn an_add_waits_for_the_account_before_it_holds_the_title() {
+    let server = Running::beside(nobody(), TITLES).await;
+    let token = token(1);
+    // The session was just used, so the next request doesn't write that down.
+    assert_eq!(server.ask("GET /auth/me", &token, "").await.status, 200);
+    let hold = "BEGIN; SELECT FROM users WHERE id = 1 FOR NO KEY UPDATE";
+    let mut other = server.schema.stay(hold).await;
+    let go_on = async {
+        until_one_waits_for(&server.schema, "'users'::regclass").await;
+        let titles = "SET LOCAL lock_timeout = '5s'; SELECT FROM titles FOR NO KEY UPDATE; COMMIT";
+        other.tries(titles).await
+    };
+    let (added, went_on) = tokio::join!(server.ask("POST /media", &token, FILM), go_on);
+    assert!(went_on, "the title was held already");
+    assert_eq!(added.status, 201);
+    server.stop().await.remove().await;
 }
 
 /// An entry moves from title 5 to title 9 beside what a suspension does: it holds the account and then

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 08:55:21.806933
++ Revised: 	2026/12/28 09:24:50.771536
 -->
 
 # The Rust server
@@ -511,7 +511,8 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
 - **Triggers count too.** Writing a watch or an entry's status writes the account, a grade writes the title, a call writes the
   totals of its route.
 - **Whoever holds a title takes no entry and no account of others.** A refresh writes down what they are owed or that they have to
-  be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
+  be looked at, and `keep_shared_out` does it. Adding a title to one's own library holds the account and then the title, and makes the entry last: nobody holds a new one,
+  but it waits for another entry that is being moved to that title, by who holds the account.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
 - **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
 - **Whoever deletes a comment** first holds its whole branch, by number: every reply beneath it, the placeholders above it,

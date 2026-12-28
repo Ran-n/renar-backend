@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/28 08:29:08.660920
++ Revised: 	2026/12/28 09:24:50.703401
 */
 
 //! Adding a title to a library.
@@ -91,6 +91,9 @@ async fn make(
     (title, edition, synced): (i32, Option<Chosen>, Synced),
 ) -> Result<i32, ApiError> {
     let mut work = app.database.begin().await?;
+    // Before the title, as everybody does: a watch writes the account, and the entry waits for one that is
+    // being moved to this title.
+    work.lock_account(account.id).await?;
     let title = hold_title(&mut work, title).await?;
     let edition = match edition {
         Some((Some(edition), source)) => {
