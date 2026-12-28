@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 00:56:34.946479
++ Revised: 	2026/12/28 05:19:21.182841
 -->
 
 # Política de privacidad — Renar
@@ -36,7 +36,9 @@ lo exige para un servicio de nuestro tamaño y naturaleza.
 mientras la cambias, la nueva dirección pendiente de confirmación) y contraseña, que se
 almacena únicamente como un hash con sal (bcrypt): nunca almacenamos ni podemos recuperar
 tu contraseña en texto plano. Los códigos de un solo uso que te enviamos por correo
-electrónico también se almacenan solo como hashes y caducan a los 15 minutos. Conservamos
+electrónico también se almacenan solo como hashes y caducan a los 15 minutos. Con cada código
+guardamos un hash de la dirección a la que se envió, para que nadie pueda hacer que reciba
+demasiados. Conservamos
 también la fecha de creación de tu cuenta, el momento en que marcaste la casilla de
 registro que acepta los Términos del servicio y esta política y confirma que tienes 14 años
 o más, y, si creas códigos de invitación, qué códigos creaste. De forma opcional: un avatar
@@ -55,7 +57,9 @@ moderador o administrador), guardamos su secreto cifrado (AES-256-GCM, con una c
 guardada fuera de la base de datos), el intervalo del último código que usaste (para que el
 mismo código no pueda usarse dos veces) y tus diez códigos de recuperación solo como hashes,
 cada uno marcado en cuanto se usa. Desactivar el autenticador, o eliminar tu cuenta, los
-borra.
+borra. Al activarlo se cierra la sesión en tus demás dispositivos: para ello guardamos el
+momento y un hash del token de inicio de sesión del dispositivo que usaste, hasta que elimines
+tu cuenta.
 
 **Datos de la biblioteca.** Los títulos que sigues, su estado de visionado y cuándo cambió cada estado, tus valoraciones
 (incluidas las valoraciones por temporada y por episodio), notas, un enlace opcional que
@@ -166,8 +170,7 @@ no enviamos tu correo electrónico, tu nombre de usuario ni tu contraseña a est
 imágenes las descarga nuestro servidor, de modo que tu dispositivo no contacta con ellos. Las
 políticas de privacidad de estos servicios rigen cómo tratan las peticiones que les enviamos.
 
-**Comprobación de actualizaciones desde tu dispositivo.** La aplicación de escritorio
-(Windows, Linux y macOS) comprueba si hay una versión más reciente preguntando directamente a
+**Comprobación de actualizaciones desde tu dispositivo.** La aplicación de Windows comprueba si hay una versión más reciente preguntando directamente a
 GitHub (api.github.com) y GitLab (gitlab.com), no a nuestro servidor, y descarga de ahí la
 actualización. Esas peticiones llevan tu dirección IP y la versión de la aplicación (como
 `User-Agent: Renar/<versión>`), nunca los datos de tu cuenta. La aplicación de Android
@@ -179,7 +182,7 @@ peticiones.
 - **Cuenta, biblioteca, contenido social y preferencias:** mientras exista tu cuenta. Al eliminar tu cuenta (en la aplicación, en nuestra página web de eliminación de cuentas o mediante una solicitud a privacy@renar.app) se inicia un período de gracia de 30 días, durante el cual tu cuenta permanece activa y visible para los demás, y volver a iniciar sesión cancela la eliminación. Después, eliminamos tu registro de usuario y todas las entradas de biblioteca, el historial de visionado, las valoraciones, las reseñas, los comentarios (uno con respuestas de otras personas queda como «comentario eliminado» vacío y sin tu nombre, para conservar esas respuestas), las listas, los seguimientos, los bloqueos, las denuncias hechas por ti o sobre ti, las notificaciones, los registros de inicio de sesión y de uso, las imágenes y las preferencias.
 - **Cuentas no confirmadas:** se eliminan a los 14 días si la dirección de correo electrónico nunca se confirma.
 - **Horas de inicio de sesión y recuentos diarios de peticiones:** se eliminan a los 400 días, o con tu cuenta si es antes. El recuento de peticiones a cada parte del servicio se conserva mientras exista tu cuenta.
-- **Códigos de un solo uso** que te enviamos por correo: se eliminan en los dos días siguientes a su caducidad.
+- **Códigos de un solo uso** que te enviamos por correo, y el hash de la dirección: se eliminan en los dos días siguientes a su caducidad.
 - **Exportaciones de datos** que solicites: se eliminan automáticamente a los 7 días (1 día para las cuentas premium).
 - **Denuncias:** hasta que la persona denunciante las retire, se elimine el contenido denunciado o se elimine cualquiera de las dos cuentas.
 - **Registros de moderación** (decisiones, motivos, textos eliminados, reclamaciones): mientras la medida sea aplicable y durante hasta 6 meses después, para que pueda ser impugnada, o más tiempo si es necesario para una reclamación judicial.
@@ -221,7 +224,7 @@ privacy@renar.app y la eliminaremos.
 
 Las contraseñas se almacenan como hashes con sal, nunca en texto plano. La autenticación usa
 tokens de inicio de sesión firmados (JWT) que caducan al cabo de una semana y dejan de
-funcionar en cuanto cambias tu contraseña. Las imágenes subidas y los datos de la cuenta se
+funcionar en cuanto cambias tu contraseña o activas un autenticador en otro dispositivo. Las imágenes subidas y los datos de la cuenta se
 almacenan en servidores operados por Hetzner Online GmbH, en Alemania (UE). Usamos HTTPS para
 cifrar los datos en tránsito.
 

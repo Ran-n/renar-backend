@@ -1,10 +1,11 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.143654
-+ Revised: 	2026/12/25 14:35:50.143654
++ Revised: 	2026/12/28 04:43:51.695069
 */
 
-//! Which other origins' pages may read the answers (CORS).
+//! Which other origins' pages may read the answers (CORS). Those of the panel are for its own pages
+//! only: a browser would send its cookie along, so a script of the web app could read them.
 
 use axum::http::header::{
     ACCESS_CONTROL_ALLOW_CREDENTIALS, ACCESS_CONTROL_ALLOW_HEADERS, ACCESS_CONTROL_ALLOW_METHODS,
@@ -15,6 +16,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 
 use crate::answer::{plain, set};
+use crate::headers::is_admin;
 use crate::{App, Asked};
 
 const ALLOWED_METHODS: &str = "GET, POST, PUT, PATCH, DELETE";
@@ -32,9 +34,13 @@ fn allowed(app: &App, asked: &Asked) -> Option<HeaderValue> {
     asked.headers.get(ORIGIN).filter(|_| listed).cloned()
 }
 
-/// The answer to a browser asking beforehand whether it may send a request.
+/// The answer to a browser asking beforehand whether it may send a request. For the panel there is
+/// none: it is a request like any other, for a method no route has.
 pub(crate) fn preflight(app: &App, asked: &Asked) -> Option<Response> {
-    if asked.method != Method::OPTIONS || !asked.headers.contains_key(ORIGIN) {
+    if asked.method != Method::OPTIONS
+        || !asked.headers.contains_key(ORIGIN)
+        || is_admin(app, &asked.path)
+    {
         return None;
     }
     let method = asked.header(ACCESS_CONTROL_REQUEST_METHOD)?;
@@ -100,7 +106,7 @@ fn allow(response: &mut Response, origin: Option<HeaderValue>) {
 /// Adds what a browser needs to let a page read the answer.
 pub(crate) fn share(app: &App, asked: &Asked, response: &mut Response) {
     set(response, VARY, "Origin");
-    if asked.headers.contains_key(ORIGIN) {
+    if asked.headers.contains_key(ORIGIN) && !is_admin(app, &asked.path) {
         set(response, ACCESS_CONTROL_ALLOW_CREDENTIALS, "true");
         set(response, ACCESS_CONTROL_EXPOSE_HEADERS, EXPOSED);
         allow(response, allowed(app, asked));

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.581800
-+ Revised: 	2026/12/25 15:41:04.103979
++ Revised: 	2026/12/28 04:43:52.533162
 */
 
 //! Numbers.
@@ -22,7 +22,7 @@ const OVER: Side = Side("greater_than", "greater than", "gt");
 fn past(Side(kind, words, name): Side, limit: (String, Value), given: &Value) -> Vec<Problem> {
     let (written, limit) = limit;
     let msg = format!("Input should be {words} {written}");
-    vec![Problem::new(kind, msg, given.clone()).with(name, limit)]
+    vec![Problem::new(kind, msg, given).with(name, limit)]
 }
 
 /// A whole number. One too large for the database is as large as a number here can be.
@@ -90,7 +90,7 @@ impl Rule for Whole {
     fn read(&self, given: &Value) -> Result<i64, Vec<Problem>> {
         const TYPE: &str = "Input should be a valid integer";
         let refuse = |kind, why: &str| {
-            let problem = Problem::new(kind, format!("{TYPE}{why}"), given.clone());
+            let problem = Problem::new(kind, format!("{TYPE}{why}"), given);
             vec![problem]
         };
         let number = match given {
@@ -171,7 +171,7 @@ impl Number {
         let limit = |limit: f64| (limit.to_string(), Value::from(limit));
         if let Some(step) = self.step.filter(|step| number % step != 0.0) {
             let msg = format!("Input should be a multiple of {step}");
-            let problem = Problem::new("multiple_of", msg, given.clone());
+            let problem = Problem::new("multiple_of", msg, given);
             return wrong(problem.with("multiple_of", step));
         }
         if let Some(most) = self.most.filter(|most| number > *most) {
@@ -197,9 +197,9 @@ impl Rule for Number {
             Value::Number(number) => number.as_f64().unwrap_or(f64::MAX),
             Value::String(text) => text.trim().replace('_', "").parse().map_err(|_| {
                 let msg = format!("{TYPE}, unable to parse string as a number");
-                vec![Problem::new("float_parsing", msg, given.clone())]
+                vec![Problem::new("float_parsing", msg, given)]
             })?,
-            _ => return wrong(Problem::new("float_type", TYPE, given.clone())),
+            _ => return wrong(Problem::new("float_type", TYPE, given)),
         };
         self.check(number, given)?;
         Ok(number)

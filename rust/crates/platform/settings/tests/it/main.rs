@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.166544
-+ Revised: 	2026/12/27 18:12:54.329787
++ Revised: 	2026/12/28 04:43:55.143488
 */
 
 //! The settings against what the Python server makes of the same environments (`contract/vectors/settings.json`).
@@ -36,6 +36,20 @@ fn case(given: &Map<String, Value>) -> Result<Settings, Vec<String>> {
         .map(|(name, value)| (name.as_str(), value.as_str().expect("a text")));
     let address = ("DATABASE_URL", "postgresql+psycopg://u@127.0.0.1/d");
     read(&std::iter::once(address).chain(given).collect::<Vec<_>>())
+}
+
+/// Callers' addresses are compared in one form, so one in another would exempt nobody.
+#[test]
+fn addresses_let_off_are_kept_in_one_form() {
+    let address = ("DATABASE_URL", "postgresql://u@127.0.0.1/d");
+    let with = |given| read(&[address, ("EXEMPT_IPS", given)]);
+    let given = r#"["::ffff:203.0.113.7", " 2001:DB8:0::7 "]"#;
+    let exempt = with(given).expect("addresses").seeds.exempt_ips;
+    assert_eq!(exempt, ["203.0.113.7", "2001:db8::7"]);
+    for wrong in [r#"["203.0.113.0/24"]"#, r#"["127.0.0.1", "localhost"]"#] {
+        let refused = with(wrong).expect_err("it is no address");
+        assert_eq!(refused, ["EXEMPT_IPS"], "{wrong}");
+    }
 }
 
 #[test]

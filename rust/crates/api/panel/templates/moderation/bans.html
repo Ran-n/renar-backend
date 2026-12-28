@@ -5,6 +5,9 @@
         <h2 class="card-title">Permanently banned IPs</h2>
         <span class="pill">{{ bans.len() }} entries</span>
       </div>
+      {% if !are_all %}
+      <p class="empty">Only the newest {{ bans.len() }} are listed. To lift an older one, run <code>renar-server admin-unban</code> with its address on the server.</p>
+      {% endif %}
       <div style="overflow-x:auto">
       <table>
         <thead>

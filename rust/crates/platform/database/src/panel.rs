@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.376216
-+ Revised: 	2026/12/28 00:57:55.127916
++ Revised: 	2026/12/28 04:43:54.547234
 */
 
 //! What the admin panel reads and changes.
@@ -29,7 +29,7 @@ pub use decisions::{Action, Decision, NewDecision, Outcome, Person, Reason};
 pub use flagged::{BannedAddress, FlaggedComment, FlaggedProfile, FlaggedReview};
 pub use holders::{Belonging, Holder, PanelRole};
 pub use invites::{InviteChange, ListedInvite};
-pub use legal::UnmailedNotice;
+pub use legal::{UnmailedNotice, Untold};
 pub use listing::{ListedUser, SiteTotals};
 pub use named::UnknownName;
 pub use phones::Phone;

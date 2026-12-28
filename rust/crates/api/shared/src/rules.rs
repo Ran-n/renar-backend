@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.320073
-+ Revised: 	2026/12/25 15:41:03.847996
++ Revised: 	2026/12/28 04:43:52.250804
 */
 
 //! What a field may be. Each rule reads a JSON value the way pydantic does, `"5"` for a number
@@ -38,6 +38,16 @@ pub trait Rule {
     ///
     /// What is wrong with it.
     fn read(&self, given: &Value) -> Result<Self::Out, Vec<Problem>>;
+
+    /// The same of a value that may be lent on. It is as it was in the end. Only for a rule that
+    /// would have to copy what it reads.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with it.
+    fn take(&self, given: &mut Value) -> Result<Self::Out, Vec<Problem>> {
+        self.read(given)
+    }
 }
 
 fn wrong<T>(problem: Problem) -> Result<T, Vec<Problem>> {
@@ -65,6 +75,6 @@ fn check_count(
     };
     let limit_items = items(limit);
     let msg = format!("{what} should have at {side} {limit_items} after validation, not {count}");
-    let problem = Problem::new(kind, msg, given.clone()).with("field_type", what);
+    let problem = Problem::new(kind, msg, given).with("field_type", what);
     wrong(problem.with(name, limit).with("actual_length", count))
 }

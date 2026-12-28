@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.288142
-+ Revised: 	2026/12/27 23:59:22.909281
++ Revised: 	2026/12/28 04:43:54.342649
 */
 
 //! Bans, stored so a restart forgets none.
 //!
 //! A ban for good keeps the address it was given for, as an operator and the website know it, and
-//! holds for its whole network (`network_of`). Offences are counted, so they are stored by network.
+//! holds for its whole network (`network_of`), which the database keeps beside it: no two are of one.
+//! Offences are counted, so they are stored by network.
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_model_guard::{Limits, canonical, network_of};
@@ -18,12 +19,6 @@ use crate::{Database, Result, Work};
 const REASON_CHARS: usize = 255;
 /// The longest temporary ban, in minutes.
 const LONGEST_BAN: i64 = 24 * 60;
-
-/// The addresses banned for good that may be of the network `$1`: that one, and every IPv6 one, which
-/// only a colon tells. Older versions stored an IPv4 one as an IPv6 one if it was given so.
-const BANNED: &str = "SELECT ip FROM banned_ips WHERE ip = $1 OR ip LIKE '%:%'";
-/// The same of those with offences. Older versions counted them by address.
-const STRUCK: &str = "SELECT ip FROM strikes WHERE ip = $1 OR ip LIKE '%:%'";
 
 /// What an offence led to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,16 +47,7 @@ fn ban_length(count: i32, limits: &Limits) -> TimeDelta {
 }
 
 impl Work {
-    /// The addresses that `find` lists of the network of `ip`, as they are written.
-    async fn like(&mut self, find: &'static str, ip: &str) -> Result<Vec<String>> {
-        let network = network_of(ip);
-        let find = sqlx::query_scalar(find).bind(&network);
-        let found: Vec<String> = find.fetch_all(&mut *self.0).await?;
-        let holds = |stored: &String| network_of(stored) == network;
-        Ok(found.into_iter().filter(holds).collect())
-    }
-
-    /// Lifts every ban of an address and of its network, and forgets its offences: with them, the
+    /// Lifts the ban of an address's network, and forgets its offences: with them, the
     /// next one would ban it for good again at once. How many bans and how many counts of offences
     /// there were.
     ///
@@ -69,11 +55,10 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn unban_address(&mut self, ip: &str) -> Result<(u64, u64)> {
-        let bans = self.like(BANNED, ip).await?;
-        let lift = sqlx::query("DELETE FROM banned_ips WHERE ip = ANY($1)").bind(bans);
+        let network = network_of(ip);
+        let lift = sqlx::query("DELETE FROM banned_ips WHERE network = $1").bind(&network);
         let bans = lift.execute(&mut *self.0).await?.rows_affected();
-        let strikes = self.like(STRUCK, ip).await?;
-        let forget = sqlx::query("DELETE FROM strikes WHERE ip = ANY($1)").bind(strikes);
+        let forget = sqlx::query("DELETE FROM strikes WHERE ip = $1").bind(&network);
         let strikes = forget.execute(&mut *self.0).await?.rows_affected();
         Ok((bans, strikes))
     }
@@ -107,11 +92,8 @@ impl Database {
     ///
     /// When the database fails.
     pub async fn ban_ip(&self, ip: &str, reason: &str) -> Result<()> {
-        if !self.begin().await?.like(BANNED, ip).await?.is_empty() {
-            return Ok(());
-        }
         let ban = "INSERT INTO banned_ips (ip, reason, created_at) VALUES ($1, $2, $3)
-            ON CONFLICT (ip) DO NOTHING";
+            ON CONFLICT DO NOTHING";
         let ban = sqlx::query(ban)
             .bind(canonical(ip))
             .bind(storable(reason))

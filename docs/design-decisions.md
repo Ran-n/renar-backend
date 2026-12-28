@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 04:41:14.243815
++ Revised: 	2026/12/28 04:43:50.005992
 -->
 
 # Design decisions
@@ -5547,6 +5547,31 @@ widths. Tests use a real PostgreSQL schema each, which takes a fraction of a sec
 axum serves the connections, but the choice of route is Renar's own (`routes.rs`, 100 lines): the first that fits wins,
 a wrong method names only that route's method, `HEAD` isn't `GET`, and a missing or extra slash at the end redirects.
 axum's router answers each of those differently, and so does tower-http's CORS layer with a preflight that fails.
+
+The panel gets no CORS headers (decided 2026-12-28). A browser sends the panel's cookie along with a request of the web
+app's page, which has the same site, so with them any script on that page could read the panel. Its own pages need none.
+
+### Long bodies have places instead of a queue (decided 2026-12-28)
+
+Up to 20 MB of pictures come as base 64 in JSON, so all of it is in memory until it is decoded: up to 60 MB with its copies.
+Two places for an account let a phone and a computer send at once, and five in all stay within about 300 MB of a server with
+1 GB. Whoever finds none is refused at once, since a queue would hold what it was meant to keep out. A place is held for 3
+minutes at most while the body comes in: the connection's own limit only ends one that is still, not one that trickles.
+
+### Mailed codes are counted in their own table (decided 2026-12-28)
+
+An account has 10 codes mailed a day and an address gets 5, whichever accounts ask. The day's count reads
+`email_confirmation_codes`, which has each code anyway and keeps it a day after it expired. In memory a restart would forget
+it, and a second server would have its own. Another table would keep more about people for longer. The one new column,
+`address_hash`, is a BLAKE3 hash of the address's key, and goes with the code. The short limit (3 in five minutes) stays in
+memory: a restart costs little there, and it also counts the tries that mail nothing.
+
+### An authenticator ends the other sessions (decided 2026-12-28)
+
+Whoever turns one on may do it because somebody else is signed in. A session from before it never showed a code, so all end but
+the one that asked. That app expects no new token in the answer, so the server keeps the hash of the token it has
+(`user_authenticators.kept_session`) and lets that one go on until it expires or the password changes. Turning the
+authenticator off brings none back.
 
 ### Spaces don't make another name (decided 2026-12-27)
 

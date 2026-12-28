@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.253445
-+ Revised: 	2026/12/25 20:36:49.654386
++ Revised: 	2026/12/28 04:43:50.715780
 */
 
 //! `POST /auth/login`: the password step.
@@ -13,7 +13,7 @@ use renar_model_auth::{Challenge, Stage, access_token, fingerprint, issue_challe
 use renar_platform_database::Account;
 use serde::Serialize;
 
-use crate::credentials::{BANNED, Typed, WRONG, authenticate};
+use crate::credentials::{BANNED, Typed, WRONG, authenticate, unchanged};
 
 /// What the client must send as `grant_type` when it sends one.
 const GRANT: &str = "password";
@@ -113,13 +113,18 @@ pub fn may_sign_in(app: &App, account: &Account) -> Result<(), ApiError> {
 ///
 /// # Errors
 ///
-/// `refused` when the password was changed since `account` was read: it is the old one that was
-/// proved, and its session would outlive the change.
+/// `refused` when the password or the authenticator was changed since `account` was read: it is the
+/// old one that was proved, or none, and its session would outlive the change.
 pub async fn finish(app: &App, account: &Account, refused: ApiError) -> Result<Token, ApiError> {
     let mut work = app.database.begin().await?;
     let (id, now) = (account.id, Utc::now());
-    if !work.record_login((id, &account.password_hash), now).await? {
-        tracing::info!("the sign-in of account {id} is refused: its password just changed");
+    let present = unchanged(&mut work, account.into()).await?;
+    let is_same = present
+        .is_some_and(|present| present.authenticator_version == account.authenticator_version);
+    if !is_same || !work.record_login((id, &account.password_hash), now).await? {
+        tracing::info!(
+            "the sign-in of account {id} is refused: its password or codes just changed"
+        );
         return Err(refused);
     }
     work.commit().await?;

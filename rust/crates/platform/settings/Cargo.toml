@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:55.738407
-#+ Revised: 	2026/12/25 15:41:02.298664
+#+ Revised: 	2026/12/28 04:43:55.005216
 # ------------------------------------------------------------------------------
 
 [package]
@@ -15,6 +15,7 @@ publish.workspace = true
 
 [dependencies]
 rand.workspace = true
+renar-model-guard.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 

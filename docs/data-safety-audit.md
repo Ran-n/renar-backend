@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/28 00:56:29.969903
++ Revised: 	2026/12/28 04:43:49.934617
 -->
 
 # Data Safety Audit
@@ -74,7 +74,8 @@ isn't user data and is out of scope.
 | `LoginEvent.user_id` + timestamp | Per-day login chart on the admin panel | 400 days, or until account deletion (daily task `account_purge`) |
 | `EndpointStat` | Aggregated per-route request counters (usage metrics), keyed by `user_id` where authenticated | Until account deletion (aggregated counts, not raw request logs); `endpoint_totals` holds the sum of each route, of nobody in particular |
 | `RequestDay` | Requests per account and day (usage metrics) | 400 days, or until account deletion (daily task `account_purge`) |
-| `email_confirmation_codes` | Hashes of the one-time codes sent by e-mail | A day after they expire (task `email_confirmation_cleanup`) |
+| `email_confirmation_codes` | Hashes of the one-time codes sent by e-mail, and of the address each went to, which limits the codes an address gets in a day (Rust server) | A day after they expire (task `email_confirmation_cleanup`) |
+| `user_authenticators.sessions_since`, `kept_session` | When an authenticator was turned on, and the hash of the session that did it: every other older session has ended (Rust server) | Until account deletion |
 | `told_episodes` | Which new episodes an entry's owner was told of, so that a deleted notice isn't made again | 30 days, or until the entry is deleted |
 | `BannedIP.ip`, `Strike.ip` | Abuse-prevention: banned/repeat-offender client IPs | `BannedIP` until an admin unbans; `Strike` until the ban threshold or the row ages out (see `docs/anti-abuse.md`) |
 | Request IP (rate-limit middleware) | Transient in-process rate/flood detection (see `docs/anti-abuse.md`) | Not persisted per-account; only `BannedIP`/`Strike` (keyed by IP, not by user) survive a restart |

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.704701
-+ Revised: 	2026/12/25 15:41:04.216163
++ Revised: 	2026/12/28 04:43:52.624403
 */
 
 //! Texts.
@@ -120,14 +120,14 @@ impl Text {
         };
         let plural = if limit == 1 { "" } else { "s" };
         let msg = format!("String should have at {side} {limit} character{plural}");
-        wrong(Problem::new(kind, msg, given.clone()).with(name, limit))
+        wrong(Problem::new(kind, msg, given).with(name, limit))
     }
 
     fn check_pattern(&self, text: &str, given: &Value) -> Result<(), Vec<Problem>> {
         match self.pattern {
             Some((written, fits)) if !fits(text) => {
                 let msg = format!("String should match pattern '{written}'");
-                let problem = Problem::new("string_pattern_mismatch", msg, given.clone());
+                let problem = Problem::new("string_pattern_mismatch", msg, given);
                 wrong(problem.with("pattern", written))
             }
             _ => Ok(()),
@@ -137,12 +137,12 @@ impl Text {
 
 fn text_of(given: &Value) -> Result<&str, Vec<Problem>> {
     let msg = "Input should be a valid string";
-    let problem = || vec![Problem::new("string_type", msg, given.clone())];
+    let problem = || vec![Problem::new("string_type", msg, given)];
     given.as_str().ok_or_else(problem)
 }
 
 fn run(checks: &[Check], text: &str, given: &Value) -> Result<(), Vec<Problem>> {
-    let refused = |reason: String| vec![Problem::refused(&reason, given.clone())];
+    let refused = |reason: String| vec![Problem::refused(&reason, given)];
     checks
         .iter()
         .try_for_each(|check| check(text))
@@ -178,7 +178,7 @@ impl Rule for Email {
     fn read(&self, given: &Value) -> Result<String, Vec<Problem>> {
         read_address(text_of(given)?).map_err(|reason| {
             let msg = format!("value is not a valid email address: {reason}");
-            let problem = Problem::new("value_error", msg, given.clone());
+            let problem = Problem::new("value_error", msg, given);
             vec![problem.with("reason", reason.to_string())]
         })
     }

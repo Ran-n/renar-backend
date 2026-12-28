@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.994872
-+ Revised: 	2026/12/27 23:59:21.678253
++ Revised: 	2026/12/28 04:43:53.417940
 */
 
 //! What an operator does on the server's own machine: `renar-server site-task title_gc off`. Each
@@ -30,7 +30,7 @@ mod testers;
 use std::pin::Pin;
 
 use renar_api_panel::{Acting, Actor, BREACHES, Stop};
-use renar_api_shared::{ApiError, App, Problem, load_site_settings};
+use renar_api_shared::{ApiError, App, BUSY, Problem, load_site_settings};
 use renar_platform_database::panel::Reason;
 use renar_platform_database::{Account, Failure};
 
@@ -69,6 +69,7 @@ impl From<ApiError> for Refusal {
             ApiError::Refused(_, why) | ApiError::SignedOut(why) | ApiError::Throttled(why, _) => {
                 refused(why)
             }
+            ApiError::Busy(_) => refused(BUSY),
             ApiError::Explained(_, why) | ApiError::Crash(why) => refused(why),
             ApiError::Invalid(problems) => refused(problems.first().map_or("", Problem::message)),
         }

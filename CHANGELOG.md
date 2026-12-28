@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 04:41:13.825144
++ Revised: 	2026/12/28 05:19:21.120332
 -->
 
 # Changelog
@@ -62,6 +62,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - In the Rust server a name that somebody gives up by changing it is kept from others as long as a deleted account's (30 days unless set otherwise), and its owner may take it back meanwhile; an account keeps its last five (`0014_former_names`)
 - The unit `certbot-renar.service` is for a server with the Rust server alone: it renews in `/var/lib/renar/certs` and restarts `renar-server`, only when there is a new certificate
 - The user guide gives the Rust server's form of every command and setting first, and says what the update to 0.35.0 needs: PostgreSQL's contrib package, and no two accounts whose names or addresses count as the same
+- The Rust server reads a body with pictures over 1 MB only from a session the database still knows, 2 at once of an account and 5 in all, and for 3 minutes at most. Without a free place it answers 503 and says when to come back
+- In the Rust server an account has at most 10 codes mailed a day and an address gets at most 5, also after a restart, with the answer the short limit has. A sign-up refused so makes no account, and over 200 codes of the whole site in a day leave a warning in the log
+- Turning an authenticator on ends every other session of the account in the Rust server. The device it was turned on with stays signed in
+- The Rust server keeps one ban for a network and finds it by an index, and joins those older versions stored (`0015_bans_codes_sessions`). The panel lists the 500 newest bans
+- The panel's chart of sign-ups reads an index, and the page of legal notices estimates the count of very many accounts and says "about"
 - The Rust server's list of streaming services is fetched by one request while the others get the list there is, and after a failure nobody asks TMDB for 30 seconds
 - The Rust server's memory of TMDB's answers was limited to 32 MiB besides 2,048 answers
 - An import into the Rust server wrote comments 200 at a time instead of all in one transaction
@@ -86,6 +91,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - One title whose entries couldn't be settled no longer keeps every other, and the handing out of minutes, waiting
 - The page of a title names its poster with `https` behind a proxy such as Cloudflare. It said `http`, which Cloudflare answers with 404, so chats showed no poster
 - The Rust server's database tests give a statement 30 seconds instead of one, so accounts deleted at once no longer fail on a busy computer
+- The Rust server's validation errors quote an input of up to 1 KB, and the start of a longer one, and list 100 problems at most. An answer could be several times as long as the request
+- The panel of the Rust server gives other origins no CORS headers, so a script on the web app's page can't read it
+- The Rust server counts and bars requests from other sites' pages before it refuses them, and that refusal and the answers to preflights have the security headers
+- A rename in the Rust server counts in the budget of the sign-up's username check, as its answer tells the same
+- Beginning to set an authenticator up, and the signed-in ways to have a code mailed, count as guesses in the Rust server like the other steps of signing in
+- The Rust server reads the addresses of `EXEMPT_IPS` as the panel's form does, and doesn't start with one that is no address. One written in another form exempted nobody
 - The Rust server counts, limits and bans an IPv6 address by its first 64 bits everywhere, and an IPv4 address written as an IPv6 one as itself. Whoever had such a network got around every limit and ban by changing address. Older bans of a whole address hold for its network, and those of an IPv4 address stored in its IPv6 form can be lifted
 - Two accounts can't have addresses that differ only by look-alike letters outside ASCII (`users.email_key`, unique)
 - Signing in reads an e-mail address as the sign-up does, so another spelling of the same accents or the `xn--` form of a domain finds the account

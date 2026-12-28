@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.856774
-+ Revised: 	2026/12/25 20:57:15.248432
++ Revised: 	2026/12/28 04:43:50.923614
 */
 
 //! Setting an authenticator up and managing it.
@@ -21,7 +21,9 @@ use serde::Serialize;
 use crate::code_step::{EXPIRED, open};
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, WRONG, check_code, reserve_guess};
 use crate::credentials::{self, prove_password};
-use crate::enrolment::{Enrolled, begin_enrolment, finish_enrolment, replace_recovery_codes};
+use crate::enrolment::{
+    Enrolled, Enrolling, begin_enrolment, finish_enrolment, replace_recovery_codes,
+};
 use crate::login::{Token, finish, may_sign_in};
 
 /// The longest password that is looked at.
@@ -129,7 +131,8 @@ pub async fn begin(mut call: Call) -> Answer {
 }
 
 /// `POST /auth/authenticator/confirm`: turns the secret on with a code from it. Gives the recovery
-/// codes, shown once, and a session when this ends a sign-in.
+/// codes, shown once, and a session when this ends a sign-in. A session that asks goes on with the
+/// token it has, since the apps people have look for no other; every other one ends.
 pub async fn confirm(mut call: Call) -> Answer {
     let sent = call.json().await?;
     let (account, shown) = caller(&call).await?;
@@ -140,11 +143,25 @@ pub async fn confirm(mut call: Call) -> Answer {
         Shown::Session => credentials::WRONG,
         Shown::Challenge => EXPIRED,
     };
-    let typed = (code.as_str(), &*app.client_ip(&call.asked));
-    let recovery_codes = turn_on(app, &account, typed, changed).await?;
+    let bearer = App::bearer(&call.asked)?;
+    let enrolling = Enrolling {
+        seen: (&account).into(),
+        code: &code,
+        token: (shown == Shown::Session).then_some(&bearer),
+    };
+    let ip = app.client_ip(&call.asked);
+    let recovery_codes = turn_on(app, enrolling, (&ip, changed)).await?;
     let token = match shown {
         Shown::Session => None,
-        Shown::Challenge => Some(finish(app, &account, EXPIRED).await?),
+        Shown::Challenge => {
+            // As it is now: turning it on is one more change of the authenticator.
+            let authenticator_version = account.authenticator_version + 1;
+            let account = Account {
+                authenticator_version,
+                ..account
+            };
+            Some(finish(app, &account, EXPIRED).await?)
+        }
     };
     let confirmed = Confirmed {
         recovery_codes,
@@ -157,13 +174,12 @@ pub async fn confirm(mut call: Call) -> Answer {
 /// was checked and none counts. `changed` is the answer when the account has another password by now.
 async fn turn_on(
     app: &App,
-    account: &Account,
-    (code, ip): (&str, &str),
-    changed: ApiError,
+    enrolling: Enrolling<'_>,
+    (ip, changed): (&str, ApiError),
 ) -> Result<Vec<String>, ApiError> {
-    let id = account.id;
+    let id = enrolling.seen.id;
     let guess = reserve_guess(app, &Subject::AuthenticatorCode(id), ip)?;
-    match finish_enrolment(app, (account.into(), code), guess).await? {
+    match finish_enrolment(app, enrolling, guess).await? {
         Enrolled::Done(codes) => Ok(codes),
         Enrolled::Restart => Err(START_AGAIN),
         Enrolled::PasswordChanged => Err(changed),

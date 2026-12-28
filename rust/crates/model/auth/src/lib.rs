@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.401508
-+ Revised: 	2026/12/27 21:29:39.580606
++ Revised: 	2026/12/28 04:43:53.635437
 */
 
 //! The rules of signing in: names, passwords, tokens, the challenge of a second step and its codes.
@@ -21,7 +21,7 @@ mod recovery;
 mod token;
 mod unicode;
 
-pub use access::{Access, access_token, read_access};
+pub use access::{Access, access_token, read_access, session_hash};
 pub use authenticator::{
     Sealed, current_code, matching_step, new_secret, open_sealed, seal, secret_link,
 };
@@ -29,7 +29,9 @@ pub use challenge::{
     Challenge, Claimed, Spent, Stage, fingerprint, issue_challenge, read_challenge,
 };
 pub use email::{AddressProblem, read_address};
-pub use name::{NameProblem, casefold, email_key, normalize_email, typed_email, username_key};
+pub use name::{
+    NameProblem, casefold, email_hash, email_key, normalize_email, typed_email, username_key,
+};
 pub use panel::{
     PANEL_SESSION_S, PanelSession, PanelStage, issue_panel_session, panel_fingerprint,
     read_panel_session,

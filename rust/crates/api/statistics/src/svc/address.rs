@@ -1,37 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:08:59.859077
-+ Revised: 	2026/12/27 23:59:18.551776
++ Revised: 	2026/12/28 04:43:52.942356
 */
 
 //! An IPv4 or IPv6 address as Python's `ipaddress` reads and writes it, but an IPv4 one written as an
 //! IPv6 one is itself. Only such a one is ever banned, in one form, so a typo or a host name can't
 //! land in the list.
 
-use std::net::{IpAddr, Ipv6Addr};
+pub use renar_model_guard::typed_address as canonical;
 
 const NOT_ONE: &str = "ip must be an IPv4 or IPv6 address";
 
-/// Python's `str.strip` also takes the four separators below the space.
-fn is_space(letter: char) -> bool {
-    letter.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&letter)
-}
-
-/// The address in its one written form; `None` when it is none.
-pub fn canonical(given: &str) -> Option<String> {
-    let text = given.trim_matches(is_space);
-    let Some((address, zone)) = text.split_once('%') else {
-        return text
-            .parse::<IpAddr>()
-            .ok()
-            .map(|address| address.to_canonical().to_string());
-    };
-    let is_zone = !zone.is_empty() && !zone.contains('%');
-    let address = address.parse::<Ipv6Addr>().ok().filter(|_| is_zone)?;
-    Some(format!("{address}%{zone}"))
-}
-
-/// The same as a rule of a field.
+/// Whether it is one, as a rule of a field.
 pub fn check(given: &str) -> Result<(), String> {
     canonical(given).map(drop).ok_or_else(|| NOT_ONE.to_owned())
 }

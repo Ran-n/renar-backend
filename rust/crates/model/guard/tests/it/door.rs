@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.823931
-+ Revised: 	2026/12/27 21:29:40.016032
++ Revised: 	2026/12/28 04:43:54.100083
 */
 
 use renar_model_guard::{Barred, Door, Pass, Visit};
@@ -47,6 +47,33 @@ fn guesses_registrations_and_username_checks_have_their_own_limits() {
     assert_eq!(checks[..3], [Pass::In, Pass::In, Pass::UsernameBurst(59)]);
     // the fourth is over the ceiling every path shares
     assert_eq!(checks[3], Pass::Wait(60));
+}
+
+/// A guess at a password or a code, or a code mailed, is none of the ordinary requests.
+#[test]
+fn every_way_to_guess_or_to_have_a_code_mailed_is_counted_together() {
+    for path in [
+        "/auth/authenticator/begin",
+        "/auth/authenticator/confirm",
+        "/auth/resend-confirmation",
+        "/auth/resend-confirmation-session",
+        "/auth/change-unconfirmed-email",
+        "/auth/change-unconfirmed-email-session",
+    ] {
+        let door = Door::default();
+        let count = |path| door.count(visit(path), &LIMITS, at(0));
+        assert_eq!([count("/auth/login"), count(path)], [Pass::In, Pass::In]);
+        assert_eq!(count("/auth/login"), Pass::Wait(60), "{path}");
+    }
+}
+
+#[test]
+fn every_look_at_a_username_is_counted_together() {
+    let door = Door::default();
+    let look = |second| door.count_name_look(IP, &LIMITS, at(second));
+    assert_eq!([look(0), look(1)], [Pass::In, Pass::In]);
+    let check = door.count(visit("/auth/username-available"), &LIMITS, at(2));
+    assert!(matches!(check, Pass::UsernameBurst(_)), "{check:?}");
 }
 
 #[test]

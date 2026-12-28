@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.751327
-+ Revised: 	2026/12/25 18:17:05.999310
++ Revised: 	2026/12/28 04:43:51.418865
 */
 
 //! Making answers.
@@ -99,12 +99,12 @@ pub fn retry_after(mut response: Response, seconds: i64) -> Response {
     response
 }
 
+/// What one request too many is told.
+pub(crate) const TOO_MANY: &str = "Too many requests";
+
 /// The answer to one request too many.
 pub(crate) fn too_many(seconds: i64) -> Response {
-    retry_after(
-        detail(StatusCode::TOO_MANY_REQUESTS, "Too many requests"),
-        seconds,
-    )
+    retry_after(detail(StatusCode::TOO_MANY_REQUESTS, TOO_MANY), seconds)
 }
 
 pub(crate) fn not_found() -> Response {

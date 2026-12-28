@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.596455
-+ Revised: 	2026/12/25 20:36:55.259186
++ Revised: 	2026/12/28 04:43:51.989694
 */
 
 //! Reading a JSON body the way `FastAPI` does, down to what it says of one that isn't JSON.
@@ -97,7 +97,14 @@ impl Call {
             return Ok(Sent(Some(Value::String(text))));
         }
         let read = if body.len() > LONG {
-            aside(move || read(&body)).await?
+            // The place goes along: the reading goes on when whoever waits for it is gone.
+            let place = self.place.clone();
+            aside(move || {
+                let read = read(&body);
+                drop((body, place));
+                read
+            })
+            .await?
         } else {
             read(&body)
         };

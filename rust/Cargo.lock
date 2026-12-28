@@ -2541,6 +2541,7 @@ name = "renar-platform-settings"
 version = "0.1.0"
 dependencies = [
  "rand",
+ "renar-model-guard",
  "serde_json",
  "thiserror",
 ]

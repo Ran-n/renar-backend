@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.266839
-+ Revised: 	2026/12/25 18:34:03.266839
++ Revised: 	2026/12/28 04:43:54.677983
 */
 
 //! Who was told that the legal texts changed.
@@ -25,24 +25,41 @@ pub struct UnmailedNotice {
     pub applies_on: NaiveDate,
 }
 
+/// How many are still to be told.
+#[derive(Debug, Clone, Copy, FromRow)]
+pub struct Untold {
+    /// The accounts from before the texts that weren't told yet.
+    pub accounts: i64,
+    /// The e-mails that are due.
+    pub mails: i64,
+    /// Whether the accounts were counted from a part of them, so that it is only about right.
+    pub is_estimate: bool,
+}
+
 /// The day the texts are from, as the moment it began.
 fn start(of: NaiveDate) -> DateTime<Utc> {
     of.and_time(chrono::NaiveTime::MIN).and_utc()
 }
 
 impl Work {
-    /// How many accounts from before the texts weren't told yet, and how many e-mails are due.
+    /// How many accounts from before the texts weren't told yet, and how many e-mails are due. Of very
+    /// many accounts a part is read.
     ///
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn count_untold(&mut self, dated: NaiveDate) -> Result<(i64, i64)> {
+    pub async fn count_untold(&mut self, dated: NaiveDate) -> Result<Untold> {
+        let shares = self.shares(&["users"]).await?;
         let count = "SELECT
-            (SELECT count(*) FROM users WHERE created_at < $2 AND NOT EXISTS (
-                SELECT FROM legal_notices WHERE user_id = users.id AND document_date = $1)),
+            (SELECT (count(*) * 100 / $3)::bigint FROM users TABLESAMPLE SYSTEM ($3)
+                WHERE created_at < $2 AND NOT EXISTS (
+                    SELECT FROM legal_notices WHERE user_id = users.id AND document_date = $1)
+            ) AS accounts,
             (SELECT count(*) FROM legal_notices JOIN users ON users.id = user_id
-                WHERE document_date = $1 AND emailed_at IS NULL AND email_confirmed)";
+                WHERE document_date = $1 AND emailed_at IS NULL AND email_confirmed) AS mails,
+            $4 AS is_estimate";
         let count = sqlx::query_as(count).bind(dated).bind(start(dated));
+        let count = count.bind(shares.of(0)).bind(shares.is_partial());
         Ok(count.fetch_one(&mut *self.0).await?)
     }
 

@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.880985
-+ Revised: 	2026/12/25 20:57:15.579691
++ Revised: 	2026/12/28 04:43:51.550798
 */
 
 //! A request, as the layers and the routes see it.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::header::{AsHeaderName, HOST};
@@ -15,10 +16,18 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use http_body_util::{BodyExt, LengthLimitError, Limited};
 use percent_encoding::percent_decode;
 use renar_model_guard::Origin;
+use tokio::time::timeout;
 
+use crate::places::Place;
 use crate::{ApiError, App, Fields};
 
 pub(crate) const TOO_LARGE: &str = "Request body too large";
+/// How long a body that takes room from others may take to come in: 20 MB on a line of 1 Mbit/s.
+const LONGEST_COMING_IN: Duration = Duration::from_mins(3);
+const TOO_SLOW: ApiError = ApiError::Refused(
+    StatusCode::REQUEST_TIMEOUT,
+    "The upload took too long. Please try again on a faster connection.",
+);
 
 /// A request without its body.
 #[derive(Debug, Clone)]
@@ -112,6 +121,8 @@ pub struct Call {
     /// locked.
     pub(crate) body: Mutex<Body>,
     pub(crate) limit: usize,
+    /// Its place among the long bodies in memory, if it has one.
+    pub(crate) place: Option<Arc<Place>>,
 }
 
 /// `a=1&b=2`, percent-decoded. The last of two with one name wins.
@@ -161,10 +172,17 @@ impl Call {
     ///
     /// # Errors
     ///
-    /// When it is too long, or the caller hangs up.
+    /// When it is too long or too slow, or the caller hangs up.
     pub async fn body(&mut self) -> Result<Bytes, ApiError> {
         let body = std::mem::take(self.body.get_mut().unwrap_or_else(PoisonError::into_inner));
-        let read = Limited::new(body, self.limit).collect().await;
+        let coming = Limited::new(body, self.limit).collect();
+        let read = if self.place.is_some() {
+            timeout(LONGEST_COMING_IN, coming)
+                .await
+                .map_err(|_| TOO_SLOW)?
+        } else {
+            coming.await
+        };
         read.map(http_body_util::Collected::to_bytes)
             .map_err(|error| {
                 if error.is::<LengthLimitError>() {

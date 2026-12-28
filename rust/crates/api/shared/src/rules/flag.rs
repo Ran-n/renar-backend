@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.458851
-+ Revised: 	2026/12/25 15:41:03.966384
++ Revised: 	2026/12/28 04:43:52.403858
 */
 
 //! Yes or no.
@@ -35,10 +35,10 @@ impl Rule for Flag {
             Value::Number(_) => None,
             _ => {
                 let msg = "Input should be a valid boolean";
-                return wrong(Problem::new("bool_type", msg, given.clone()));
+                return wrong(Problem::new("bool_type", msg, given));
             }
         };
         let msg = "Input should be a valid boolean, unable to interpret input";
-        read.ok_or_else(|| vec![Problem::new("bool_parsing", msg, given.clone())])
+        read.ok_or_else(|| vec![Problem::new("bool_parsing", msg, given)])
     }
 }

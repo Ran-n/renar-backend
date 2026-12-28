@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.770513
-+ Revised: 	2026/12/25 15:41:04.280367
++ Revised: 	2026/12/28 04:43:52.739906
 */
 
 //! Dates and moments.
@@ -70,7 +70,7 @@ impl Rule for WrittenMoment {
     fn read(&self, given: &Value) -> Result<Written, Vec<Problem>> {
         const TYPE: &str = "Input should be a valid datetime";
         let refuse = |kind, words: String, why: &str| {
-            let problem = Problem::new(kind, format!("{words}, {why}"), given.clone());
+            let problem = Problem::new(kind, format!("{words}, {why}"), given);
             wrong(problem.with("error", why))
         };
         let read = match (epoch(given), given) {
@@ -92,7 +92,7 @@ impl Rule for WrittenMoment {
                     }
                 }
             }
-            _ => return wrong(Problem::new("datetime_type", TYPE, given.clone())),
+            _ => return wrong(Problem::new("datetime_type", TYPE, given)),
         };
         if read.has_year() {
             Ok(read)
@@ -112,7 +112,7 @@ impl Rule for Day {
     fn read(&self, given: &Value) -> Result<NaiveDate, Vec<Problem>> {
         const TYPE: &str = "Input should be a valid date";
         let refuse = |kind, words: &str, why: &str| {
-            let problem = Problem::new(kind, format!("{TYPE}{words}, {why}"), given.clone());
+            let problem = Problem::new(kind, format!("{TYPE}{words}, {why}"), given);
             wrong(problem.with("error", why))
         };
         let read = match (epoch(given), given) {
@@ -126,7 +126,7 @@ impl Rule for Day {
                     })
                 },
             ),
-            _ => return wrong(Problem::new("date_type", TYPE, given.clone())),
+            _ => return wrong(Problem::new("date_type", TYPE, given)),
         };
         let read = match read {
             Ok(read) => read,
@@ -137,7 +137,7 @@ impl Rule for Day {
         }
         if read.local.time() != chrono::NaiveTime::MIN {
             let msg = "Datetimes provided to dates should have zero time - e.g. be exact dates";
-            let problem = Problem::new("date_from_datetime_inexact", msg, given.clone());
+            let problem = Problem::new("date_from_datetime_inexact", msg, given);
             return wrong(problem);
         }
         Ok(read.local.date())

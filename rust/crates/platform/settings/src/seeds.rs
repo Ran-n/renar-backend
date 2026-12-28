@@ -1,10 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.090072
-+ Revised: 	2026/12/25 14:35:56.090072
++ Revised: 	2026/12/28 04:43:55.078211
 */
 
 //! What the settings an admin changes in the panel start from.
+
+use renar_model_guard::typed_address;
 
 use crate::Env;
 
@@ -56,7 +58,7 @@ impl Seeds {
             turnstile_enabled: env.on_by_default("TURNSTILE_ENABLED"),
             turnstile_dev_hostnames: env.list("TURNSTILE_DEV_HOSTNAMES", &[]),
             trust_proxy_headers: env.off_by_default("TRUST_PROXY_HEADERS"),
-            exempt_ips: env.list("EXEMPT_IPS", &["127.0.0.1", "::1"]),
+            exempt_ips: exempt_ips(env),
             email_sender_address: env.text("EMAIL_SENDER_ADDRESS", "noreply@renar.app"),
             email_sender_name: env.text("EMAIL_SENDER_NAME", "Renar"),
             numbers: NUMBERS
@@ -64,4 +66,17 @@ impl Seeds {
                 .to_vec(),
         }
     }
+}
+
+/// The addresses in the one form that callers' addresses are compared in, as the panel's form
+/// writes them: one in another form would exempt nobody.
+fn exempt_ips(env: &mut Env) -> Vec<String> {
+    const NAME: &str = "EXEMPT_IPS";
+    let given = env.list(NAME, &["127.0.0.1", "::1"]);
+    let read: Option<Vec<String>> = given.iter().map(|given| typed_address(given)).collect();
+    read.unwrap_or_else(|| {
+        let wanted = "must hold IP addresses only, such as [\"203.0.113.7\", \"2001:db8::7\"]";
+        env.refuse(NAME, wanted);
+        Vec::new()
+    })
 }

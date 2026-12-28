@@ -661,7 +661,7 @@ beforehand.
   that importing that copy later brings back no badges and no streak: the file can be edited, so an import never gives any. Why 7 days: enough to see
   the notice and export; there are only a few, mostly test, accounts.
 - Wiped, because they hang off an account. `TRUNCATE users CASCADE` reaches every one of them by its foreign keys (checked
-  on 2026-12-28 on the schema of `0015_fresh_statistics`): `users`, `media_items` (the library entries),
+  on 2026-12-28 on the schema of `0016_fresh_statistics`): `users`, `media_items` (the library entries),
   `episode_watches`, `watch_events`, `status_changes`, `season_ratings`, `episode_custom_stills`, `follows`,
   `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`, `review_reports`, `review_whitelist`,
   `comments`, `comment_likes`, `comment_reports`, `notifications`, `import_jobs`, `export_jobs`, `invite_codes`,

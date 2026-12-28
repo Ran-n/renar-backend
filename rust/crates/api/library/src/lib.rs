@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.257919
-+ Revised: 	2026/12/28 04:21:21.207779
++ Revised: 	2026/12/28 04:43:51.063928
 */
 
 //! Someone's own library: the films, series and books they mean to watch or read, are at, or have
@@ -29,7 +29,7 @@ mod summary;
 mod upcoming;
 
 use axum::http::Method;
-use renar_api_shared::{App, PICTURES, Route};
+use renar_api_shared::Route;
 
 pub use finishing::keep_late_seasons;
 
@@ -69,8 +69,7 @@ fn media() -> [Route; 16] {
         Route::new(Method::GET, "/media/{item_id}", owned::show),
         Route::new(Method::PATCH, "/media/{item_id}", changing::change),
         Route::new(Method::DELETE, "/media/{item_id}", changing::remove),
-        Route::new(Method::PUT, "/media/{item_id}/poster", pictures::set_poster)
-            .long_bodies(PICTURES, App::has_token),
+        Route::new(Method::PUT, "/media/{item_id}/poster", pictures::set_poster).with_pictures(),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/poster",
@@ -81,7 +80,7 @@ fn media() -> [Route; 16] {
             "/media/{item_id}/backdrop",
             pictures::set_backdrop,
         )
-        .long_bodies(PICTURES, App::has_token),
+        .with_pictures(),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/backdrop",
@@ -98,7 +97,7 @@ fn stills() -> [Route; 2] {
             "/media/{item_id}/episodes/{season}/{episode}/still",
             pictures::set_still,
         )
-        .long_bodies(PICTURES, App::has_token),
+        .with_pictures(),
         Route::new(
             Method::DELETE,
             "/media/{item_id}/episodes/{season}/{episode}/still",

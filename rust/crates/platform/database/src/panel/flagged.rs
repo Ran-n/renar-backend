@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:15.541861
-+ Revised: 	2026/12/28 04:41:27.593189
++ Revised: 	2026/12/28 04:43:54.610269
 */
 
 //! The lists that moderators work through: comments, reported reviews, reported profiles and
@@ -242,14 +242,17 @@ impl Work {
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
-    /// The addresses banned for good, the newest first.
+    /// The addresses banned for good, the newest first. An older one than are listed is found by
+    /// [`Work::unban_address`].
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn banned_addresses(&mut self) -> Result<Vec<BannedAddress>> {
-        let list = "SELECT id, ip, reason, created_at FROM banned_ips ORDER BY created_at DESC, id";
-        Ok(sqlx::query_as(list).fetch_all(&mut *self.0).await?)
+        let list = "SELECT id, ip, reason, created_at FROM banned_ips
+            ORDER BY created_at DESC, id LIMIT $1";
+        let list = sqlx::query_as(list).bind(MOST);
+        Ok(list.fetch_all(&mut *self.0).await?)
     }
 
     /// One of them.

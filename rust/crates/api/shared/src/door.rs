@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.269511
-+ Revised: 	2026/12/27 23:59:18.392465
++ Revised: 	2026/12/28 04:43:51.770848
 */
 
 //! The guard at work: turns away banned and hurried addresses, and bans those that ask for it.
@@ -10,11 +10,16 @@
 use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use chrono::{DateTime, TimeDelta, Utc};
-use renar_model_guard::{Barred, Pass, ROBOTS_TXT, Visit, is_honeypot};
+use renar_model_guard::{Barred, Limits, Pass, ROBOTS_TXT, Visit, is_honeypot};
 use renar_platform_database::{Failure, Strike};
 
-use crate::answer::{detail, not_found, plain, too_many};
-use crate::{App, Asked};
+use crate::answer::{TOO_MANY, detail, not_found, plain, too_many};
+use crate::{ApiError, App, Asked};
+
+fn note_name_burst(ip: &str, limits: &Limits) {
+    let most = limits.username_check_per_minute;
+    tracing::warn!("username checks from {ip} over {most} a minute");
+}
 
 impl App {
     /// The answer to a request that isn't let in.
@@ -86,10 +91,30 @@ impl App {
                 Some(too_many(60))
             }
             Pass::UsernameBurst(seconds) => {
-                let most = site.limits.username_check_per_minute;
-                tracing::warn!("username checks from {ip} over {most} a minute");
+                note_name_burst(ip, &site.limits);
                 Some(too_many(seconds))
             }
+        }
+    }
+
+    /// Counts a request that tells whether a username is free, as the sign-up's check of one is
+    /// counted.
+    ///
+    /// # Errors
+    ///
+    /// When its address had as many answers as it may.
+    pub fn count_name_look(&self, asked: &Asked) -> Result<(), ApiError> {
+        let (ip, site) = (self.client_ip(asked), self.site());
+        if !self.settings.abuse_guard_enabled || site.exempt_ips.contains(&ip) {
+            return Ok(());
+        }
+        match self.door.count_name_look(&ip, &site.limits, Utc::now()) {
+            Pass::Wait(seconds) => Err(ApiError::Throttled(TOO_MANY, seconds)),
+            Pass::UsernameBurst(seconds) => {
+                note_name_burst(&ip, &site.limits);
+                Err(ApiError::Throttled(TOO_MANY, seconds))
+            }
+            Pass::In | Pass::Flood => Ok(()),
         }
     }
 

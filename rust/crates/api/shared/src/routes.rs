@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.126631
-+ Revised: 	2026/12/25 20:57:16.519792
++ Revised: 	2026/12/28 04:43:52.179023
 */
 
 //! Which route answers a request.
@@ -46,11 +46,20 @@ impl Route {
         }
     }
 
-    /// The same, taking bodies of up to `most` bytes from whoever `may` send them. Everybody else,
+    /// The same, taking a file of up to `most` bytes from whoever `may` send it, for a route that
+    /// asks the database who that is and then writes it to the disk as it comes. Everybody else,
     /// and every other route, gets the ordinary limit of 1 MB.
     #[must_use]
     pub const fn long_bodies(mut self, most: usize, may: MaySend) -> Self {
-        self.long_bodies = Some(LongBodies { most, may });
+        self.long_bodies = Some(LongBodies::File { most, may });
+        self
+    }
+
+    /// The same, taking bodies of up to 20 MB with pictures in them from whoever is signed in. They
+    /// are read into memory, where there is room for a few: the next is told to come back.
+    #[must_use]
+    pub const fn with_pictures(mut self) -> Self {
+        self.long_bodies = Some(LongBodies::Pictures);
         self
     }
 

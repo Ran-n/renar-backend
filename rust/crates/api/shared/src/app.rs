@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/27 18:04:51.176685
++ Revised: 	2026/12/28 04:43:51.486004
 */
 
 //! The server's parts, shared by every request.
@@ -25,6 +25,7 @@ use tokio_util::task::TaskTracker;
 use crate::counter::Counter;
 use crate::events::Events;
 use crate::outside::{Catalogues, Outside};
+use crate::places::Places;
 use crate::site::Site;
 use crate::watched::Watched;
 
@@ -35,6 +36,13 @@ const PENALTIES: usize = 4;
 /// How many pictures are decoded at once. One of 50 million pixels, as phones take them, needs
 /// some 300 to 400 MB while it is turned and scaled, which a small server has once at most.
 const DECODED_AT_ONCE: usize = 1;
+/// How many bodies of over 1 MB are in memory at once, of one account and of all. One takes twice
+/// its 20 MB while it is read, so all of them 200 MB, beside the picture being decoded: more
+/// wouldn't fit in a server of 1 GB. Two let someone set two pictures at once, and leave room for
+/// others.
+const LONG_BODIES: (usize, usize) = (2, 5);
+/// How many pictures of requests wait to be decoded or are, of one account and of all.
+const PICTURES: (usize, usize) = (3, 10);
 
 /// What the server is made of.
 pub struct Options {
@@ -68,6 +76,10 @@ pub struct Parts {
     pub penalties: Semaphore,
     /// Room to decode a picture ([`App::decode`]).
     pub(crate) decoding: Arc<Semaphore>,
+    /// Room for long bodies in memory.
+    pub(crate) long_bodies: Places,
+    /// Room for the pictures of requests that wait for it ([`App::decode_for`]).
+    pub(crate) undecoded: Places,
     /// Makes password hashes.
     pub hasher: Hasher,
     /// Sends e-mail.
@@ -114,6 +126,8 @@ impl App {
             spent: Spent::default(),
             penalties: Semaphore::new(PENALTIES),
             decoding: Arc::new(Semaphore::new(DECODED_AT_ONCE)),
+            long_bodies: Places::new(LONG_BODIES),
+            undecoded: Places::new(PICTURES),
             hasher: Hasher::new(options.outside.hash_cost),
             mailer: options.outside.mailer,
             turnstile: options.outside.turnstile,
