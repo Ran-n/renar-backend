@@ -1,0 +1,17 @@
+# ------------------------------------------------------------------------------
+#+ Authors: 	Ran# <ran.hash@proton.me>
+#+ Created: 	2026/12/28 03:01:01.037111
+#+ Revised: 	2026/12/28 03:01:01.037111
+# ------------------------------------------------------------------------------
+
+# What `cargo audit` lets pass, each with why. scripts/ci.sh runs it from the folder rust/ and lets nothing else pass.
+[advisories]
+ignore = [
+    # basic-toml has no maintainer any more; no hole is known. Only askama's macros use it, to read their settings while
+    # the server is compiled: none of it is in the program, and nothing from outside reaches it. It goes when askama
+    # leaves it.
+    "RUSTSEC-2026-0374",
+    # chrono has no maintainer any more; no hole is known, and no version is without the notice. Every time the server
+    # reads, stores and shows is one of its types, so another crate in its place is a work of its own.
+    "RUSTSEC-2026-0543",
+]

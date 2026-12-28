@@ -1,11 +1,11 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/01 08:53:47.051283
-#+ Revised: 	2026/12/27 23:59:23.932440
+#+ Revised: 	2026/12/28 03:01:14.965039
 # ------------------------------------------------------------------------------
 
 # Renews the certificate of a Rust server that speaks HTTPS itself. Installed
-# at /etc/systemd/system/certbot-renar.service and started nightly by a timer.
+# at /etc/systemd/system/certbot-renar.service and started nightly by certbot-renar.timer.
 # It needs the computer's own certbot, with the plugin that proves the name.
 # certbot works as renar in the folder the server reads, and runs the deploy
 # hook only after a renewal. The ExecStartPost step (root, because of the

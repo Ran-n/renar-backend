@@ -608,6 +608,10 @@ changing it:
   enough for `\restrict`. They run them as themselves; only the job on GitHub changes the account.
 - A real update under systemd runs in the job `update` of `.github/workflows/rust-server.yml`, with
   `rust/scripts/update_check.sh`: no test on Windows can tell whether the units allow what the updater needs.
+  `released_update_check.sh`, beside it, has the released 0.34.0 lead the update to this build. Its signature is checked, and
+  then the public key in it is changed for the made-up one, because it installs only what the real key signed.
+- `renar-update-recover.service` tries every two minutes for as long as `journal.json` is there. It has no limit, because
+  the server may be away until it is done.
 
 ### Upkeep
 
@@ -631,8 +635,8 @@ What others call or need to know:
 These stay in Python, because they run on the developer's PC: signing a release (`release_sign.py`), fetching backups
 (`backup_pull.py`, `backup_remote.py`) and deploying (`deploy_*.py`).
 
-**`deploy-prod` has to change**, since prod runs this server now (the service `renar-server`) and the command still
-deploys the Python one: don't use it until then. It stays the second way, for a release that the button
+**`deploy-prod` is still for the Python server**, and prod runs this one now (the service `renar-server`): the command asks
+systemd and refuses there. Updates go through the button or `sudo renar update`. Once changed, it can be the second way, for a release that the button
 can't install, such as one that needs a new setting in the same restart:
 
 - Steps 1 to 4 (archive, checks, dump, upload) and 6 to 9 (swap, `uv sync`, alembic, start) are the updater's now. What
@@ -654,7 +658,8 @@ itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0` and `
 **The certificate on prod is still renewed in the Python server's folder.** Its `certbot-renar.service` runs the certbot of
 that project there, and after a renewal copies the certificate to `/var/lib/renar/certs` and restarts `renar-server`. The
 one in `scripts/deploy/` is for a server without that folder: it needs `certbot` with its DNS plugin from the system's
-packages, and certbot's folder in `/var/lib/renar/certs/certbot-config`, owned by `renar`. To change over, move that folder
+packages, and certbot's folder in `/var/lib/renar/certs/certbot-config`, owned by `renar`. `certbot-renar.timer`, beside it, starts it
+every night. To change over, move that folder
 and the file with the DNS token, mend the paths in `renewal/api.renar.app.conf`, try `certbot renew --dry-run` as `renar` with
 the unit's folders, and only then install the unit and delete the old project.
 

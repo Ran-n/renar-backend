@@ -5731,6 +5731,9 @@ able to replace itself: whoever breaks into it would stay in it for good. So the
   and at the database's revision, not at a list of steps done: if both are the new ones, only the check was missing;
   otherwise the dump and the old program are put back, whichever isn't there. `renar-update-recover.service` does so
   when the computer starts and whenever the updater dies.
+- **Going back that fails too**, as when the disk is full. The server may be away until somebody mends it, maybe hours later,
+  so `renar-update-recover.service` tries every two minutes without a limit, and ends when the journal is gone. It used to
+  stop after 20 attempts, and systemd then refused a start by hand as well. More often would only write the same dump again.
 - **A migration.** The new program makes it, because only that has it, with the server stopped. It is one transaction. If the program
   is killed in the middle, the updater waits for the database's own lock before it looks at the revision, so a
   transaction that is still being undone, or that was committed after all, isn't mistaken.

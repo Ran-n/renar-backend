@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/29 02:38:03.459843
-Revised: 2026/12/08 23:52:54.632739
+Revised: 2026/12/28 03:07:46.687198
 
 ``deploy-prod``: the hand deploy that can't take prod down the way 0.25.0's
 copy-pasted recipe did.
@@ -16,6 +16,7 @@ What this file pins down:
 - A failure after the stop rolls back (downgrade only once the migration
   ran) and waits for the old version; a failed rollback exits 2.
 - ``--check`` only reads; a bad tag never reaches prod.
+- Where the Rust server runs, it refuses before asking anything else.
 
 The server is a fake that keeps the running version, answers ``GET /`` and
 fails the steps a test names. The release and the shell commands are in
@@ -107,6 +108,27 @@ def test_a_failed_check_or_preparation_leaves_prod_running(prod, reason, caplog)
     assert not prod.ran("systemctl stop")
     assert prod.running == "0.25.0"
     assert reason in caplog.text
+
+
+@pytest.mark.parametrize(
+    "states",
+    ["active\nenabled\n", "activating\nenabled\n", "active\ndisabled\n", "inactive\nenabled\n", "failed\nenabled\n"],
+    ids=["running", "starting", "started-by-hand", "stopped", "failed"],
+)
+def test_where_the_rust_server_runs_nothing_is_deployed(states, caplog):
+    """Regression: it only knew the Python service, and would have run alembic on the Rust server's
+    database and started a second server beside it."""
+    prod = FakeProd(rust=states)
+    with caplog.at_level(logging.ERROR):
+        assert run_deploy(prod) == EXIT_UNCHANGED
+    assert "sudo renar update" in caplog.text and "nothing was changed" in caplog.text
+    assert prod.log[0] == deploy_remote.rust_service_state()
+    assert not prod.ran("curl") and not prod.ran("pg_dump") and not prod.uploads
+    assert not prod.ran("systemctl stop") and prod.running == "0.25.0"
+
+
+def test_a_rust_service_that_is_off_and_not_enabled_is_no_obstacle():
+    assert run_deploy(FakeProd(rust="inactive\ndisabled\n")) == EXIT_OK
 
 
 def test_foreign_objects_are_found_before_the_backup():
@@ -262,7 +284,14 @@ def offline(monkeypatch, repo):
 
 def test_check_only_reads(offline, repo):
     assert deploy_prod.main(["v1.2.3", "--repo", str(repo), "--check"]) == EXIT_OK
-    assert not offline.ran("pg_dump") and not offline.ran("systemctl")
+    asked = [command for command in offline.log if "systemctl" in command]
+    assert asked == [deploy_remote.rust_service_state()]  # only whether the Rust server runs
+    assert not offline.ran("pg_dump")
+
+
+def test_check_refuses_the_rust_server_too(offline, repo):
+    offline.rust = "active\nenabled\n"
+    assert deploy_prod.main(["v1.2.3", "--repo", str(repo), "--check"]) == EXIT_UNCHANGED
 
 
 def test_without_check_it_deploys(offline, repo):

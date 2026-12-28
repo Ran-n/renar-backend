@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/07 13:28:52.145659
-+ Revised: 	2026/12/26 00:47:27.906313
++ Revised: 	2026/12/28 03:01:07.121400
 -->
 
 <div align="center">
@@ -83,42 +83,39 @@ fingerprint.
 
 ## Install on a server
 
-You need [uv](https://docs.astral.sh/uv/), Git and an empty [PostgreSQL](https://www.postgresql.org/) database.
+The server is one program, for an x86_64 Linux with systemd. It needs a [PostgreSQL](https://www.postgresql.org/) database,
+version 15 or newer, and nothing else. The [user guide](docs/user-guide.md#install-the-rust-server-on-linux) goes through
+each step, with the commands to copy:
 
-```sh
-git clone https://github.com/Ran-n/renar-backend.git
-cd renar-backend
-uv sync --no-dev --locked
-cp .env.example .env                       # then set DATABASE_URL and SECRET_KEY in it
-uv run --no-dev alembic upgrade head       # creates the tables
-uv run --no-dev be                         # starts the server on port 8000
-```
+1. Make the database.
+2. Download `renar-server-<version>-linux-x86_64` from the [newest release](https://github.com/Ran-n/renar-backend/releases/latest),
+   check it, and put it in `/opt/renar/`.
+3. Write its two settings, `DATABASE_URL` and `SECRET_KEY`.
+4. Let it install its services, and start it.
+5. Put it behind HTTPS.
 
-The [user guide](docs/user-guide.md#install) goes through each step, HTTPS and running it as a service included.
 Later versions install from the admin panel's **Server Update** page.
 
-Each [release](https://github.com/Ran-n/renar-backend/releases/latest) also carries the code as files:
-
-| File | What it is |
+| File of a release | What it is |
 |---|---|
-| `renar_backend-<version>.tar.gz` | **The server's code, and what the panel's Update button installs.** |
-| `renar_backend-<version>-py3-none-any.whl` | The same as a Python package, without the database migrations |
-| `renar-server-<version>-linux-x86_64` | The [Rust server](docs/user-guide.md#install-the-rust-server-on-linux), one program for Linux; from the first release that has it |
+| `renar-server-<version>-linux-x86_64` | **The server, and what the panel's Update button installs.** |
+| `renar_backend-<version>.tar.gz` | The code, with the older server in Python, which stays until it is removed ([how to run it](docs/user-guide.md#install)) |
+| `renar_backend-<version>-py3-none-any.whl` | The Python server as a package, without the database migrations |
 
 ### Check a download
 
 <details>
 <summary><b>Check that a download is genuine</b></summary>
 
-The code archive and the Linux program come each with a `.b3` checksum and a `.minisig` signature. With
+The program and the code archive come each with a `.b3` checksum and a `.minisig` signature. With
 [b3sum](https://github.com/BLAKE3-team/BLAKE3) and [minisign](https://jedisct1.github.io/minisign/):
 
 ```sh
-b3sum --check renar_backend-<version>.tar.gz.b3
-minisign -Vm renar_backend-<version>.tar.gz -P <key>
+b3sum --check renar-server-<version>-linux-x86_64.b3
+minisign -Vm renar-server-<version>-linux-x86_64 -P <key>
 ```
 
-For the program, put its name in both lines. `<key>` is the first of these two release keys. The second is kept offline and only signs a change of key:
+For the code archive, put its name in both lines. `<key>` is the first of these two release keys. The second is kept offline and only signs a change of key:
 
 ```
 RWTAcOZEC+huyKZs2t/qdB0c/ICCnEtyVUEhmq03hy20bk3AUAlBTrX3
@@ -134,8 +131,8 @@ The panel's **Update** button checks every release the same way before it instal
 ## Getting started
 
 1. Install the server as above and open `http://127.0.0.1:8000/`: it answers with its version.
-2. Make your account: `uv run --no-dev user-create <username> <email>`.
-3. Give it the panel: `uv run --no-dev admin-grant <username> admin`.
+2. Make your account: `sudo renar user-create <username> <email>`.
+3. Give it the panel: `sudo renar admin-grant <username> admin`.
 4. Open `http://127.0.0.1:8000/admin`, sign in, and scan the code with an authenticator app.
 5. Put the server behind HTTPS, then [point your Renar app at it](docs/user-guide.md#connect-the-app).
 
@@ -147,7 +144,7 @@ Everything else, from backups to moderation: the [user guide](docs/user-guide.md
 
 - **No ads, no trackers.** The server has no advertising and no third-party analytics.
 - **What it asks others.** Titles, posters and books come from The Movie Database, TheTVDB, Open Library and Wikidata; they get the search or the title, never who asked.
-- **E-mail and the human check are optional.** Confirmation codes go out through Brevo and the sign-up check is Cloudflare Turnstile, only if you give the server their keys.
+- **E-mail and the human check are optional.** Confirmation codes go out through Brevo and the sign-up check is Cloudflare Turnstile, only if you give the server their keys. Without Turnstile's, switch the check off, or nobody can sign up ([how](docs/user-guide.md#install-the-rust-server-on-linux)).
 - **Passwords can't be read back.** They are stored only as salted hashes, and authenticator secrets are encrypted.
 - **People can take their data or delete it.** Each account can ask for its export, and deleting it removes its data after a grace period you set (30 days unless you change it).
 
@@ -178,14 +175,15 @@ No. The app works with Renar's own server as soon as you make an account. This i
 <details><summary><b>Do I need any key?</b></summary>
 
 A free one from [The Movie Database](https://www.themoviedb.org/settings/api) to search films and series. Books need
-none, and the keys for e-mail and the sign-up check are optional.
+none, and the one for e-mail is optional. The check of who signs up needs two free ones of Cloudflare's, or to be
+switched off.
 
 </details>
 
 <details><summary><b>Which computers does it run on?</b></summary>
 
-Linux and Windows, with Python 3.14 (uv installs it) and PostgreSQL. On Windows an update that changes a compiled
-package has to be installed by hand, so Linux is the better choice for a server that stays on.
+Linux on x86_64, with systemd and glibc 2.31 or newer (Debian 11, Ubuntu 20.04 or later), and PostgreSQL. The older server
+in Python also runs on Windows, but its database can't be shared with the new one.
 
 </details>
 
@@ -227,7 +225,8 @@ See [Reporting Bugs](CONTRIBUTING.md#reporting-bugs) and open an issue on
 
 ## Run from source
 
-You need [uv](https://docs.astral.sh/uv/) and a local [PostgreSQL](https://www.postgresql.org/).
+The server is in `rust/`; [its guide](docs/rust-server.md#running-it) says how to run and change it. The older one in Python
+needs [uv](https://docs.astral.sh/uv/) and a local [PostgreSQL](https://www.postgresql.org/):
 
 ```sh
 git clone https://github.com/Ran-n/renar-backend.git
@@ -260,7 +259,7 @@ Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how. Cont
 | [User guide](docs/user-guide.md) | Installing, updating, backups, the admin panel, every command, troubleshooting |
 | [Development guide](docs/development.md) | Layout, set-up, schema changes, tests, releases |
 | [API reference](docs/api.md) | Every endpoint |
-| [Environment variables](docs/environment-variables.md) | Every setting in `.env` |
+| [Environment variables](docs/environment-variables.md) | Every setting |
 | [Anti-abuse](docs/anti-abuse.md) | How rate limits, bans and traps work |
 | [Design decisions](docs/design-decisions.md) | Why it is built the way it is |
 | [Data safety audit](docs/data-safety-audit.md) | What personal data is kept, and for how long |
@@ -269,7 +268,7 @@ Contributions are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how. Cont
 | [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 | [CONTRIBUTORS](CONTRIBUTORS) | Who contributed, and the revenue-share record |
 
-**Built with** Python, FastAPI, SQLAlchemy, Alembic and PostgreSQL.
+**Built with** Rust, axum, sqlx and PostgreSQL; the older server with Python, FastAPI, SQLAlchemy and Alembic.
 
 **Credits:** film and TV data and images from [The Movie Database (TMDB)](https://www.themoviedb.org) (this product
 uses the TMDB API but is not endorsed or certified by TMDB); show lookups during TV Time imports from

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 22:05:14.438875
-#+ Revised: 	2026/12/26 03:14:40.424062
+#+ Revised: 	2026/12/28 03:01:03.708900
 # ------------------------------------------------------------------------------
 
 name: rust-server
@@ -71,9 +71,16 @@ jobs:
           path: rust/target/release/renar-server
           retention-days: 7
 
-  # What no test can tell on another system: whether systemd lets the updater do its work, and nothing else.
+  # What no test can tell on another system: whether systemd lets the updater do its work, and nothing else. Each check
+  # has a computer of its own, because it installs into the system.
   update:
     runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - update_check           # this build updates itself
+          - released_update_check  # the released 0.34.0 updates itself to this build
     services:
       postgres:
         image: postgres:17
@@ -127,17 +134,29 @@ jobs:
           getfacl /opt || ls -ld /opt
           sudo chown root:root /opt
           sudo chmod 755 /opt
-      - name: two builds that trust a made-up key, and what signs with it
+      - name: what signs with a made-up key, which the builds trust
         run: |
           mkdir "$RUNNER_TEMP/builds"
           cargo build --release --locked -p renar-test-release
           cp target/release/renar-test-release "$RUNNER_TEMP/builds/"
           target/release/renar-test-release key > crates/outside/forges/data/release_keys.txt
+        working-directory: rust
+      - name: this build
+        if: matrix.check == 'update_check'
+        run: |
           cargo build --release --locked --bin renar-server
           cp target/release/renar-server "$RUNNER_TEMP/builds/old"
+        working-directory: rust
+      - name: what checks the signature of the released program
+        if: matrix.check == 'released_update_check'
+        run: sudo apt-get install --yes minisign
+      - name: this build as a newer version
+        run: |
           sed -i 's/^version = ".*"/version = "999.0.0"/' ../pyproject.toml
           cargo build --release --locked --bin renar-server
           cp target/release/renar-server "$RUNNER_TEMP/builds/new"
         working-directory: rust
       - name: install the server and update it
-        run: bash rust/scripts/update_check.sh "$RUNNER_TEMP/builds" "$ADDRESS"
+        run: bash "rust/scripts/$CHECK.sh" "$RUNNER_TEMP/builds" "$ADDRESS"
+        env:
+          CHECK: ${{ matrix.check }}

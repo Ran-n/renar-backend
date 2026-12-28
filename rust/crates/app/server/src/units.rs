@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:41:21.358311
-+ Revised: 	2026/12/26 01:58:44.403643
++ Revised: 	2026/12/28 03:19:20.346544
 */
 
 //! `renar-server units`: puts what runs the server on Linux where systemd looks for it. The files
@@ -220,6 +220,15 @@ mod tests {
             assert!(unit.contains(&handing_over));
         }
         assert!(update.contains(&"OnFailure=renar-update-recover.service"));
+        // Without a limit, or systemd would leave the server away after so many attempts.
+        for line in [
+            "ConditionPathExists=/var/lib/renar-update/journal.json",
+            "StartLimitIntervalSec=0",
+            "Restart=on-failure",
+            "RestartSec=2min",
+        ] {
+            assert!(recover.contains(&line), "{line}");
+        }
         let path = unit("/renar-update.path");
         assert!(path.contains(&"PathChanged=/var/lib/renar-update/asked/now"));
     }

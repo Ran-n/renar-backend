@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/08 23:29:01.541796
-Revised: 2026/12/08 23:52:54.551977
+Revised: 2026/12/28 03:01:18.130076
 
 A fake prod server for the deploy-prod tests (test_deploy_prod.py): it keeps
 the running version, answers ``GET /`` and fails the steps a test names, plus
@@ -27,6 +27,7 @@ class ProdOptions:
     revision: str = "e9b27d5a1c48"
     secret: str = "43 ok"
     refused: tuple[str, ...] = ()
+    rust: str = "inactive\nnot-found\n"
 
 
 class FakeProd:
@@ -40,6 +41,7 @@ class FakeProd:
         # refused command fragments: ("downgrade",) is the e8a69e2d19d3 INT32 refusal,
         # ("irreversible",) a revision with no way back
         self.refused = opts.refused
+        self.rust = opts.rust  # what systemd says of the Rust server: whether it runs, whether it starts by itself
         self.running: str | None = "0.25.0"
         self.installed = "0.25.0"
         self.never_starts = False
@@ -64,6 +66,8 @@ class FakeProd:
         return self._effect(command)
 
     def _effect(self, command: str) -> str:
+        if "is-active renar-server" in command:
+            return self.rust
         if "SET ROLE" in command:
             return self.foreign
         if "SECRET_KEY" in command:

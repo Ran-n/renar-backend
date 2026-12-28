@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.681853
-+ Revised: 	2026/12/27 18:04:50.440872
++ Revised: 	2026/12/28 03:01:10.346887
 -->
 
 # Development guide
@@ -27,12 +27,12 @@ folder, so clone both side by side.
 
 | Path | What it is |
 |---|---|
-| `src/renar_backend/` | The server: `routers/` (the routes), `catalog/`, `tmdb/`, `openlibrary/`, `wikidata/` and `tvdb/` (titles and where they come from), `media/`, `social/`, `badges/`, `moderation/`, `users/`, and one `*_cli.py` per group of server commands |
-| `src/renar_backend/models.py` | The database tables |
-| `alembic/versions/` | The migrations; they own the schema |
-| `rust/` | The Rust server being ported from `src/`; see [rust-server.md](rust-server.md) |
-| `tests/` | The suite; `tests/integration/` starts a real server, and `tests/contract/` holds what the server answers to about a thousand requests, for the Rust rewrite to match |
-| `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units |
+| `src/renar_backend/` | The Python server, which the Rust one replaced. It stays until it is removed, and what runs on the developer's PC (signing, backups) is here too: `routers/` (the routes), `catalog/`, `tmdb/`, `openlibrary/`, `wikidata/` and `tvdb/` (titles and where they come from), `media/`, `social/`, `badges/`, `moderation/`, `users/`, and one `*_cli.py` per group of server commands |
+| `src/renar_backend/models.py` | The Python server's database tables |
+| `alembic/versions/` | Its migrations, up to the revision the Rust server starts from |
+| `rust/` | **The server**, in Rust: what Renar's own server runs and releases carry; see [rust-server.md](rust-server.md) |
+| `tests/` | The Python suite; `tests/integration/` starts a real server, and `tests/contract/` holds what the Python server answers to about a thousand requests, which the Rust one has to match |
+| `scripts/backup/`, `scripts/deploy/` | The nightly backup and the certificate renewal, as systemd units with their timers; `deploy/server/` has the Rust server's own units |
 | `docs/` | These documents, and the legal texts users accept |
 | `assets/renar-mark.svg` | The Renar mark in the README, light and dark in one file |
 | `assets/breren-logo.svg` | Breren's original logo (README footer) |
@@ -92,7 +92,8 @@ bash scripts/ci.sh full    # before a release: every test under the coverage gat
 ```
 
 Format, lint and the size limits run first, then the Rust server's lint, its tests and
-the recorded contract (`rust/scripts/contract_check.py`), and a failure in any ends the run. It needs a Rust toolchain (1.95 or newer).
+the recorded contract (`rust/scripts/contract_check.py`), and a failure in any ends the run. It needs a Rust toolchain (1.95 or newer) and `cargo install cargo-audit --locked`, which
+looks for known holes in the crates; what it lets pass, and why, is in `rust/.cargo/audit.toml`.
 The whole default run took 54 minutes on the dev PC while other builds kept it
 busy, so its slowest group, the tests of single migrations, runs only in `full`;
 without them it takes about 45 minutes, with three workers.

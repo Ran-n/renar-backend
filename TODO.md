@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/27 23:59:14.584688
++ Revised: 	2026/12/28 03:01:08.122240
 -->
 
 # TODO
@@ -31,12 +31,12 @@ Next item number: 103
 
 - [22. Publish the Terms of Service](#22-publish-the-terms-of-service)
 - [27. Turn on admin sign-in and the one-click update on the dev PC and the Hetzner VPS](#27-turn-on-admin-sign-in-and-the-one-click-update-on-the-dev-pc-and-the-hetzner-vps)
-- [29. Switch prod to the hashed admin password and lock `.env` to the service user](#29-switch-prod-to-the-hashed-admin-password-and-lock-env-to-the-service-user)
+- [29. Let only who needs them read prod's settings and keys](#29-let-only-who-needs-them-read-prods-settings-and-keys)
 - [30. Put the prod admin panel behind Cloudflare Access](#30-put-the-prod-admin-panel-behind-cloudflare-access)
 - [31. Turn on the Cloudflare Access header check on prod](#31-turn-on-the-cloudflare-access-header-check-on-prod)
 - [52. Build the Android admin app](#52-build-the-android-admin-app)
 - [53. Release and update the Android admin app](#53-release-and-update-the-android-admin-app)
-- [54. Let the certificate renewal restart the backend](#54-let-the-certificate-renewal-restart-the-backend)
+- [54. Let the certificate renewal restart the server](#54-let-the-certificate-renewal-restart-the-server)
 - [56. Replace the Cloudflare Global API key with a limited token](#56-replace-the-cloudflare-global-api-key-with-a-limited-token)
 - [57. Tell users about the new legal texts](#57-tell-users-about-the-new-legal-texts)
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
@@ -142,133 +142,83 @@ only the two human steps below remain.
 
 **[Pending manual review]** · Area: Operations
 
-**Why:** the admin panel now signs in with a password plus an authenticator
-code and has a Server Update page, but both need one-time setup on each host
-that only the operator can do. Until `ADMIN_TOTP_SECRET` is set, the panel
-answers 503; and the Update page needs the server able to write its own
-project directory.
-**Status (2026-11-21):** prod already has `ADMIN_TOTP_SECRET`,
-`ADMIN_API_TOKEN` and `ADMIN_PASSWORD_HASH` in `.env`, and its systemd unit
-has `ReadWritePaths=/opt/renar-backend` (step 4 is done). The dev PC's
-`.env` still has neither `ADMIN_TOTP_SECRET` nor `ADMIN_API_TOKEN`; the owner
-does step 1 later. Steps 3, 5 and 6 are still open.
-
-**Since 2026-11-30 (item 50):** the shared `.env` login is gone. Steps 1
-and 2 below are replaced by: register or pick your account, `uv run
-admin-grant <username> admin`, delete `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`
-and `ADMIN_TOTP_SECRET` from `.env`, restart, sign in and set up the
-authenticator (save the recovery codes). Back up `admin.key` apart from the
-database.
+**Why:** the admin panel signs in with an account that has a role, its password and an authenticator code, and has a Server
+Update page. Both need a one-time setup on each host that only the operator can do. Until an account has a role, the
+panel answers 503.
+**Status (2026-12-28):** prod runs the Rust server: the program in `/opt/renar`, its settings in `/etc/renar/renar.env`, the
+service `renar-server`, and an updater of its own (`renar-update`). It has an `ADMIN_API_TOKEN`. The dev PC still runs the
+Python server from its checkout, with the settings in `.env`, and has none.
 **Goal:** on both hosts the admin can sign in with an authenticator code,
-`uv run build apk --split --publish` uploads with the API token, and the
-Update button updates and rolls back for real.
+`uv run build apk --split --publish` uploads with the API token, and prod's Update button updates for real.
 
 ### Behaviour
-- Dev PC (`api.dev.renar.app`, the renar-backend checkout there) and
-  prod (`api.renar.app`, Hetzner VPS `/opt/renar-backend`, systemd
-  `renar-backend.service` as user `renar`) each get their own
-  `ADMIN_TOTP_SECRET` and `ADMIN_API_TOKEN`.
+- Dev PC (`api.dev.renar.app`) and prod (`api.renar.app`, Hetzner VPS) each have their own admin account with its
+  authenticator, and their own `ADMIN_API_TOKEN`.
 - The operator's own public IP is in Exempt IPs (`<ADMIN_PATH>/settings`) on
-  both, so failed sign-ins never ban it. If it changes and a ban happens:
-  `ssh` to the host, `uv run admin-unban <ip>`, then restart the service.
+  both, so failed sign-ins never ban it. If it changes and a ban happens on prod: `ssh` to the host,
+  `sudo renar admin-unban <ip>`, then `sudo systemctl restart renar-server`.
 
 ### Out of scope
 - Any code change, unless a step below finds a bug (then add an item for it).
+- A failed update on prod to see it go back: the job `update` of `.github/workflows/rust-server.yml` tries that on a
+  computer of its own, and a release that fails on purpose would have to be signed with the real key.
 
 ### Implementation
-1. Dev PC (`ADMIN_PASSWORD_HASH` is already in `.env`; `uv run
-   admin-password` makes a new one): `uv run admin-totp`, scan the QR
-   (entry "renar (dev)"), put `ADMIN_TOTP_SECRET=…` and a new
-   `ADMIN_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")`
-   in `.env`, restart `uv run be`, sign in at `<ADMIN_PATH>`.
-2. Prod, over SSH: 0.20.0 is deployed (by tarball) and `.env` already has an
-   `ADMIN_API_TOKEN`. Run `sudo -u renar /opt/renar-backend/.local/bin/uv run admin-totp`
-   in `/opt/renar-backend`, add `ADMIN_TOTP_SECRET=…` to `.env`,
-   `sudo systemctl restart renar-backend`, sign in. From the release
-   that hashes the admin password on, `.env` also needs
-   `ADMIN_PASSWORD_HASH` (item 29 step 2) before that restart.
+1. Dev PC: `uv run admin-grant <username> admin` for your account, delete `ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` and
+   `ADMIN_TOTP_SECRET` from `.env` if they are there, put a new
+   `ADMIN_API_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")` in it, restart `uv run be`, sign in at
+   `<ADMIN_PATH>`, set up the authenticator and save the recovery codes.
+2. Prod, if your account has no role yet: `sudo renar admin-grant <username> admin`, sign in and set up the authenticator the
+   same way. Back up `/var/lib/renar/admin.key` apart from the database.
 3. Both panels: add the operator's public IP to Exempt IPs.
-4. Prod, so the Update button works: systemd's `ReadWritePaths` must cover
-   `/opt/renar-backend` itself (the update renames `src/`, `alembic/`,
-   `pyproject.toml`… and writes `.self-update/`, not only `media`, `logs`,
-   `certs`, `.cache`); `systemctl daemon-reload` and restart. Prod stays a
-   tarball deploy (no git): the page installs release tarballs. The first
-   release with the tarball updater has to be deployed by hand, since 0.20.0
-   still carries the git-based one.
-5. Build PC: store the publish credentials per renar-frontend's `docs/development.md` "Build"
+4. Build PC: store the publish credentials per renar-frontend's `docs/development.md` "Build"
    for `api.dev.renar.app` (`api.renar.app` is stored): `<host>:api_token`
    and `<host>:admin_path`.
-6. One real update on prod across a release that adds a migration; one with
-   a deliberately failing migration, from a scratch release on a fork, with
-   `UPDATE_RELEASE_URL` pointed at it for the test and restored after. On
-   the dev PC (a git checkout, so it follows `origin/master`): one real
-   update across a commit that adds a migration, and one forced failure from
-   a scratch remote's `master`.
+5. One real update on prod with the button, across a release that changes the database. 0.34.0 to 0.35.0 is the first:
+   read "From 0.34 to 0.35" in `docs/user-guide.md` before.
 
 ### Tests
-- None new; this is configuration. The code is covered by
-  `tests/test_admin_login.py`, `test_admin_cli.py`, `test_update_check.py`,
-  `test_self_update.py` and `test_admin_update.py`.
+- None new; this is configuration. The code is covered by the tests of `rust/crates/app/update`,
+  `rust/crates/app/server/tests/it/panel/`, and for the dev PC by `tests/test_admin_login.py` and `test_admin_cli.py`.
 
 ### Docs
 - None, unless a step differs from `docs/user-guide.md` "Setting up admin
-  sign-in" / "Updating the server": then fix that guide.
+  sign-in" / "Updating the Rust server": then fix that guide.
 
 ### Done when
 - [ ] Both panels show the login page, and a live authenticator code signs in.
 - [ ] Operator IP in Exempt IPs on both.
 - [ ] `uv run build apk --split --publish` uploads to prod with the token.
-- [ ] Prod's Update page shows "Up to date" (not Blocked) on the latest release.
-- [ ] A real update ends with the green "Updated A → B" banner; a forced migration failure ends "rolled back" with the old version running.
+- [ ] Prod's Update page says that it runs the newest release.
+- [ ] A real update that changes the database ends with the green "Updated A → B" banner.
 
-## 29. Switch prod to the hashed admin password and lock `.env` to the service user
+## 29. Let only who needs them read prod's settings and keys
 
 **[Pending manual review]** · Area: Admin panel / Security
 
-**Why:** the server now only accepts an Argon2id hash of the admin password
-(`ADMIN_PASSWORD_HASH`, made by `uv run admin-password`) and refuses to boot
-while a plain `ADMIN_PASSWORD` is in `.env`. The dev PC's `.env` was
-converted on 2026-11-15. Prod still runs the old release with the plain
-password, and on the VPS nothing restricts `.env` beyond the `renar` user
-owning `/opt/renar-backend`.
-**Goal:** prod signs in against the hash, a leaked `.env` no longer gives
-the password, and `.env` and the Cloudflare credentials file are readable
-only by `renar`.
-**Since 2026-11-30 (item 50):** the hashed `.env` password is gone with the
-shared login; what remains here is step 4 (the database password file) and
-keeping `admin.key` as `renar:renar 600`.
-
-**Status (2026-11-21):** steps 2 and 3 are done. Prod's `.env` has
-`ADMIN_PASSWORD_HASH` and no `ADMIN_PASSWORD` (the hash was made during the
-0.23.0 deploy on 2026-11-16). `.env` and `cloudflare.ini` are
-`renar:renar 600`, and `/root/renar-backups` is `700`. Left: step 1 (sign in
-on the dev PC, which needs the owner's password) and step 4 (the owner
-first saves the password in KeePass).
-
-### Behaviour
-- The release that carries this change will not start on prod until its
-  `.env` has `ADMIN_PASSWORD_HASH` and no `ADMIN_PASSWORD`: do step 2 as
-  part of that deploy, before the restart.
+**Why:** the settings hold the database's password and the keys of every service, and `admin.key` opens the
+authenticators. The shared admin login with a password in the settings is gone since 2026-11-30, so what is left is who may
+read these files. Prod has moved to the Rust server since: its settings are in `/etc/renar/renar.env`, which only root
+reads (systemd gives them to the server), and `admin.key` is in `/var/lib/renar`. The Python server's old folder,
+`/opt/renar-backend`, is still there for the certificate (item 54).
+**Goal:** no account of the server but root reads the settings, only `renar` reads `admin.key`, no old copy of either is
+left, and the prod database's password is only in the owner's password manager.
 
 ### Implementation
-1. Dev PC: restart `uv run be` and sign in at `<ADMIN_PATH>` with the usual
-   password, to confirm the converted `.env` works.
-2. VPS, while deploying the release:
-   `sudo -u renar HOME=/opt/renar-backend /opt/renar-backend/.local/bin/uv run --no-dev admin-password`,
-   paste the printed line (with its single quotes) into `.env`, delete the
-   `ADMIN_PASSWORD` line.
-3. VPS: `chown renar:renar /opt/renar-backend/.env /opt/renar-backend/.secrets/cloudflare.ini`,
-   `chmod 600` both, `chmod 700 /root/renar-backups`,
-   `systemctl restart renar-backend`, sign in.
-4. Delete `D:\tmp\renar_db_pw.txt` (the prod database password, written
-   during the VPS migration) once its value is in a password manager.
+1. VPS: `sudo chown root:root /etc/renar /etc/renar/renar.env`, `sudo chmod 700 /etc/renar`,
+   `sudo chmod 600 /etc/renar/renar.env`, `sudo chown renar:renar /var/lib/renar/admin.key`,
+   `sudo chmod 600 /var/lib/renar/admin.key`, `sudo chmod 700 /root/renar-backups`.
+2. VPS: look for the Python server's settings, `/opt/renar-backend/.env`. Nothing reads them any more: compare them with
+   `/etc/renar/renar.env`, then delete them. Item 54 removes the rest of that folder, with the DNS token that certbot reads,
+   which stays `renar:renar 600` until then.
+3. The prod database's password was once written to a file during the move to the VPS. Save it in the password manager,
+   then delete the file. Where: see the owner's private notes.
 
 ### Done when
-- [ ] `grep ADMIN_PASSWORD= .env` is empty on the VPS, and sign-in works on
-      both hosts.
-- [ ] `stat -c '%U:%G %a'` shows `renar:renar 600` for `.env` and
-      `cloudflare.ini` on the VPS, and `700` for `/root/renar-backups`.
-- [ ] `D:\tmp\renar_db_pw.txt` no longer exists.
+- [ ] `sudo stat -c '%U:%G %a' /etc/renar/renar.env /var/lib/renar/admin.key` says `root:root 600` and `renar:renar 600`.
+- [ ] `sudo grep -c ADMIN_PASSWORD /etc/renar/renar.env` says 0, and signing in to the panel works.
+- [ ] There is no `/opt/renar-backend/.env` on the VPS.
+- [ ] The file with the database's password no longer exists.
 
 ## 30. Put the prod admin panel behind Cloudflare Access
 
@@ -300,7 +250,7 @@ keeps uploading to prod without a browser.
   1 year).
 - Policy 3 "admin phones", action Service Auth: include Service Token =
   `renar-admin-phone` (duration 1 year); its id and secret go in prod's
-  `.env` as `CF_ACCESS_PHONE_CLIENT_ID` / `CF_ACCESS_PHONE_CLIENT_SECRET`,
+  `/etc/renar/renar.env` as `CF_ACCESS_PHONE_CLIENT_ID` / `CF_ACCESS_PHONE_CLIENT_SECRET`,
   so each pairing QR code carries them to the admin app.
 - Everything outside the admin path (the app API, `/app-releases/latest`, the
   APK download, `/health`, `/robots.txt`, the `/admin` honeypot) is untouched.
@@ -349,19 +299,18 @@ allowing only Cloudflare's IP ranges doesn't prove a request went through
 *your* zone and its Access policy: anyone with their own Cloudflare account
 can point a proxied record at the VPS IP and reach the origin from a
 Cloudflare IP, skipping Access. The server can now check the signed header
-Access adds (`users/cf_access.py`, see `docs/anti-abuse.md` "Cloudflare
+Access adds (`rust/crates/outside/access`, see `docs/anti-abuse.md` "Cloudflare
 Access in front of the admin path"), but the check is off until its two
-settings are in prod's `.env`. After item 30, and after the release with
-the check is deployed.
+settings are in prod's `/etc/renar/renar.env`. After item 30.
 **Goal:** on prod, a request to the admin path without a valid Access token
 gets the same 404 an unknown path gets.
 
 ### Implementation
-1. VPS `.env`: `CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com` and
+1. VPS, `sudoedit /etc/renar/renar.env`: `CF_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com` and
    `CF_ACCESS_AUD=<the application's Audience tag>` (Zero Trust → Access →
    Applications → renar admin (prod) → Overview). Setting only one stops
    the server at boot.
-2. `systemctl restart renar-backend`.
+2. `sudo systemctl restart renar-server`.
 
 ### Done when
 - [ ] On prod, the admin path works in the browser after the Cloudflare code
@@ -374,7 +323,7 @@ gets the same 404 an unknown path gets.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: KeePass backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** the owner wants to manage the server from the phone with the
 sign-in saved, at any time. The panel's pages already work at phone width,
@@ -458,7 +407,7 @@ there, signed in.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: KeePass backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on the three forges, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** item 52 builds the app; without releases each change needs a cable.
 After item 52.
@@ -480,7 +429,7 @@ app installs new versions itself after checking them.
 
 ### Implementation
 1. A new signing keystore and minisign key, kept as the release-key rule
-   says (`~/.release-keys`, backup in the owner's KeePass); the public keys
+   says (backup in the owner's password manager); the public keys
    in the README and in the app.
 2. The updater module and the tag-driven draft release per the build-matrix
    rule.
@@ -497,54 +446,53 @@ app installs new versions itself after checking them.
 - [ ] Version N on the owner's phone updates itself to N+1.
 - [ ] The release is on the three forges with its `.b3` and `.minisig`.
 
-## 54. Let the certificate renewal restart the backend
+## 54. Let the certificate renewal restart the server
 
 **[Pending manual review]** · Area: Deploy
 
-The repo side is done: `scripts/deploy/certbot-renar.service` and `tests/test_deploy_units.py`. Since 0.35.0 the repo's
-unit is for a server with the Rust server alone, so step 2 as written no longer holds: prod still renews in the Python
-server's folder and has a unit of its own. Installing the repo's needs certbot's folder moved first (`docs/rust-server.md`,
-"What is left"), which waits for the owner's yes.
+The repo side is done: `scripts/deploy/certbot-renar.service`, its timer `certbot-renar.timer` and
+`tests/test_deploy_units.py`. What is left is on prod, and waits for the owner's yes.
 
-**Why:** on prod `certbot-renar.service` has ended in failure every night since at least 2026-11-10. The renewal
-itself works ("not yet due"), but its last step, `ExecStartPost=/bin/systemctl restart renar-backend`, runs as
-`User=renar`, who may not restart services ("Access denied", status 4). Two things are wrong: a failed unit every
-day hides a real failure, and after the next renewal (due about 8 January 2027; the certificate ends on
-7 February 2027) the backend keeps serving the old one until something else restarts it. As written it would also
-restart the backend every night even when nothing was renewed.
-**Goal:** the unit succeeds every night, and the backend restarts only on a night it got a new certificate.
+**Why:** prod speaks HTTPS itself, so after a renewal `renar-server` has to be restarted to serve the new certificate. Prod's
+own unit still runs the certbot of the Python server's project in `/opt/renar-backend`, then copies the certificate to
+`/var/lib/renar/certs` and restarts `renar-server`. So that whole project has to stay on the server for one program.
+The next renewal is due about 8 January 2027; the certificate ends on 7 February 2027.
+**Goal:** the certificate is renewed with the system's own certbot in the folder the server reads, `renar-server` restarts only
+on a night it got a new one, and `/opt/renar-backend` is gone.
 
 ### Behaviour
 - Nothing renewed: no restart, the unit succeeds.
-- Renewed: the backend restarts once and serves the new certificate.
-- The renewal fails: the unit fails and the backend keeps running.
+- Renewed: `renar-server` restarts once and serves the new certificate.
+- The renewal fails: the unit fails and the server keeps running.
 
 ### Out of scope
 - Who issues the certificate and the DNS method.
 
 ### Implementation
-1. New `scripts/deploy/certbot-renar.service` in the repo: the unit as it is on prod
-   (`/etc/systemd/system/certbot-renar.service`), so it stops living only on the server. `ExecStart` gets
-   `--deploy-hook "touch /opt/renar-backend/certs/renewed"` (certbot runs it only after a renewal), and
-   `ExecStartPost=` becomes
-   `+/bin/sh -c 'if [ -e /opt/renar-backend/certs/renewed ]; then rm /opt/renar-backend/certs/renewed && systemctl restart renar-backend; fi'`.
-   The `+` runs that one step as root while the renewal stays with `renar`.
-2. Copy it to prod, `systemctl daemon-reload`, `systemctl reset-failed certbot-renar.service`.
-3. `docs/design-decisions.md`, the certificate section (about line 1235): where the unit lives and why the restart
-   step needs the `+`.
+1. If it is after 8 January 2027, first look whether prod's own unit renewed: `systemctl status certbot-renar.service`, and
+   the date of the certificate that `https://api.renar.app` shows.
+2. Install `certbot` and its Cloudflare DNS plugin from the system's packages.
+3. Move certbot's folder to `/var/lib/renar/certs/certbot-config` and the file with the DNS token beside it, both owned by
+   `renar`, the token's with mode 600. Mend their paths in `renewal/api.renar.app.conf`.
+4. As `renar`, with the folders of the unit: `certbot renew --dry-run`. Go on only when it succeeds.
+5. Install the unit and the timer as `docs/user-guide.md` says ("The certificate of Renar's own server"), and
+   `sudo systemctl reset-failed certbot-renar.service`. A timer of the same name that prod has already is replaced.
+6. `sudo systemctl restart renar-server`, and look that `https://api.renar.app/health` answers with the certificate.
+7. Delete `/opt/renar-backend` once nothing in it is used: `sudo grep -r renar-backend /etc/systemd/system` finds nothing.
 
 ### Tests
-- `tests/test_deploy_units.py` (new): the unit file keeps `User=renar`, its restart step starts with `+` and only
-  runs when the marker exists.
-- On prod: `systemctl start certbot-renar.service` ends in success and the backend's start time doesn't change;
-  with the marker created by hand it restarts once and the marker is gone.
+- `tests/test_deploy_units.py` (there): the unit keeps `User=renar`, its restart step starts with `+` and only
+  runs when the marker exists, and the timer starts it every night.
+- On prod: `systemctl start certbot-renar.service` ends in success and the start time of `renar-server` doesn't change;
+  with the marker `/var/lib/renar/certs/renewed` created by hand it restarts once and the marker is gone.
 
 ### Docs
-- Step 3. Changelog: "Fixed: a renewed certificate was not picked up until the next restart".
+- `docs/rust-server.md`, "What is left": the paragraph about the certificate goes.
 
 ### Done when
 - [ ] Both prod checks above, with `systemctl status` output.
-- [ ] The whole suite passes.
+- [ ] `systemctl list-timers certbot-renar.timer` shows the next night.
+- [ ] `/opt/renar-backend` is gone.
 
 ## 56. Replace the Cloudflare Global API key with a limited token
 
@@ -553,18 +501,16 @@ restart the backend every night even when nothing was renewed.
 Checked on 2026-12-01: neither renar-backend nor renar-frontend reads the Global API key (no `X-Auth-Key`,
 `X-Auth-Email` or key variable anywhere outside this item), and neither README names how the legal site is deployed,
 so the repos need no change and the Docs step has nothing to edit until a deploy is written down. What is left starts
-with step 1 (the owner makes the two tokens); then steps 2 and 3 are run here, step 5 is the owner's, and step 6 needs
-the owner's yes before any transcript is touched.
+with step 1 (the owner makes the two tokens); then steps 2 and 3 are run here, and steps 5 and 6 are the owner's.
 
-**Why:** the Cloudflare Global API key was printed in a local chat transcript in November 2026. It opens the whole
-account (domains, Access, Turnstile, Pages), can't be limited, and is used where a small token would do. It left
-nowhere else that is known, but a key that was shown should be replaced.
-**Goal:** the old key no longer works, and deploys and settings changes use tokens that can only do that job.
+**Why:** the Cloudflare Global API key opens the whole account (domains, Access, Turnstile, Pages) and can't be limited,
+where a small token would do. More on it: see the owner's private notes.
+**Goal:** a new Global API key that no program uses, and deploys and settings changes with tokens that can only do that job.
 
 ### Behaviour
 - One token deploys the `renar-site` Pages project. One manages the Turnstile widgets. Access changes (items 30 and
   31) get theirs when done. DNS keeps the limited token it has.
-- The tokens are only in the sealed memory files, never in a repo, a command line or a log.
+- The tokens are only where the owner keeps such keys, never in a repo, a command line or a log.
 
 ### Out of scope
 - Other Cloudflare products and accounts.
@@ -572,12 +518,11 @@ nowhere else that is known, but a key that was shown should be replaced.
 ### Implementation
 1. The owner creates the tokens in the Cloudflare dashboard (My Profile → API Tokens): "Cloudflare Pages: Edit" and
    "Turnstile: Edit", on this account only, with an end date a year away.
-2. Save them in `~/.claude/memory/` as a sealed file (`bin/secrets.py seal`), and change the global-key memory to say
-   it is only for what no token can do.
+2. Save them where the owner's private notes say, and note there that the global key is only for what no token can do.
 3. Check each with a harmless call: `GET /user/tokens/verify`, list the Pages projects, list the widgets.
 4. Grep scripts and notes on the PC and on prod for uses of the global key and move them to a token.
-5. Only then, the owner rolls the Global API key in the dashboard, and the sealed file gets the new one or none.
-6. Delete the printed key from the local transcript, or the transcript.
+5. Only then, the owner rolls the Global API key in the dashboard.
+6. Clean up what the owner's private notes name.
 
 ### Tests
 - None: no code. The checks in step 3 stand in.
@@ -652,22 +597,21 @@ changes. Settle both before the owner approves the text.
 
 **[Pending manual review]** · Area: Security / Mail
 
-No code (checked 2026-12-01: the repos only read `BREVO_API_KEY` from `.env`). It starts with step 1, the owner's
-new key in Brevo; step 3 (prod) and step 7 (the transcript) each wait for the owner's yes.
+No code (checked 2026-12-01: the repos only read `BREVO_API_KEY` from the settings). It starts with step 1, the owner's
+new key in Brevo; step 3 (prod) and step 7 each wait for the owner's yes.
 
-**Why:** on 2026-11-25 a failing test assertion printed the whole `Settings` object, Brevo key included, into a local
-Claude session transcript. Before that day the test suites also ran with the `.env` key, so registrations in tests
-sent real confirmation mails to `@example.com` addresses through it. Both causes are fixed: `Settings` hides every
-secret from `repr()` (`config.py`, `Field(..., repr=False)`; pinned by `tests/test_config.py::
-test_settings_repr_prints_no_secret`), and `tests/conftest.py` and `_test_server.py` set `BREVO_API_KEY=""`. The
-key itself was shown, though, so it should be replaced.
-**Goal:** the old key no longer sends mail, the dev PC and prod send confirmation codes with a new one, and the stray
+**Why:** a key is replaced from time to time, and this one is due: see the owner's private notes. Until 2026-11-25 the test
+suites also ran with the key of `.env`, so registrations in tests sent real confirmation mails to `@example.com`
+addresses. That is fixed: `Settings` hides every secret from `repr()` (`tests/test_config.py::
+test_settings_repr_prints_no_secret`), and `tests/conftest.py` and `_test_server.py` set `BREVO_API_KEY=""`.
+**Goal:** the dev PC and prod send confirmation codes with a new key, the old one is deleted, and the stray
 test mails are known.
 
 ### Behaviour
 - Registration and e-mail-change codes keep arriving on the dev PC and on prod, sent with the new key.
 - A request with the old key is refused by Brevo.
-- The key lives only in the two `.env` files (dev PC and prod), never in a repo, a command line or a log.
+- The key lives only in the settings of the two servers (the dev PC's `.env` and prod's `/etc/renar/renar.env`), never in a
+  repo, a command line or a log.
 
 ### Out of scope
 - Moving mail to another provider, or the sender settings (`email_sender_address`/`email_sender_name`, admin Site
@@ -675,18 +619,17 @@ test mails are known.
 
 ### Implementation
 1. The owner creates a new API key in Brevo (SMTP & API → API Keys), named after its use and date, e.g.
-   `renar-2026-11`.
+   `renar-2026-12`.
 2. Dev PC: put it in `renar-backend/.env` as `BREVO_API_KEY=…` (edit the file by hand, so the key never appears in a
    shell command or its history), then restart the dev server.
-3. Prod: ask before touching it (standing rule). Then do the same in the prod `.env` and restart the service, which
-   is what reads `.env` (`systemctl restart` of the backend unit).
+3. Prod: ask before touching it (standing rule). Then do the same with `sudoedit /etc/renar/renar.env` and
+   `sudo systemctl restart renar-server`.
 4. Check both: register a throwaway account with an address the owner reads, and see the code arrive. On prod use
    the owner's own address and delete the account afterwards.
 5. Only then, the owner deletes the old key in Brevo.
 6. In Brevo's transactional logs, look for mails to `@example.com` addresses before 2026-11-25 and note the count;
    if Brevo flagged the sender for bounces, clear it there.
-7. Delete the printed key from the local transcript (the session `.jsonl` files under `~/.claude/projects/` for this folder), or the
-   transcript.
+7. Clean up what the owner's private notes name.
 
 ### Tests
 - None: no code. Step 4 stands in, and the suite already proves tests can't use the key
@@ -717,24 +660,52 @@ beforehand.
   their account and data will be removed, and that "Export my data" keeps a copy for them. The notice must also say
   that importing that copy later brings back no badges and no streak: the file can be edited, so an import never gives any. Why 7 days: enough to see
   the notice and export; there are only a few, mostly test, accounts.
-- Wiped: every user and everything that hangs off one (`users`, `episode_watches`, `watch_events`, `season_ratings`,
-  `episode_custom_stills`, `follows`, `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`,
-  `review_reports`, `review_whitelist`, `comments`, `comment_likes`, `comment_reports`, `notifications`,
-  `import_jobs`, `export_jobs`, `invite_codes`, `email_confirmation_codes`, `login_events`, `released_usernames`,
-  `moderation_decisions`, `tester_invites`, `user_badges`, `user_streaks`, `turnstile_widget_sessions`), the abuse records (`banned_ips`, `strikes`), the traffic
-  stats (`endpoint_stats`, `request_days`), `app_counters` reset, and the uploaded user images and stored exports on
-  disk.
+- Wiped, because they hang off an account. `TRUNCATE users CASCADE` reaches every one of them by its foreign keys (checked
+  on 2026-12-28 on the schema of `0015_fresh_statistics`): `users`, `media_items` (the library entries),
+  `episode_watches`, `watch_events`, `status_changes`, `season_ratings`, `episode_custom_stills`, `follows`,
+  `user_blocks`, `user_reports`, `lists`, `list_items`, `reviews`, `review_likes`, `review_reports`, `review_whitelist`,
+  `comments`, `comment_likes`, `comment_reports`, `notifications`, `import_jobs`, `export_jobs`, `invite_codes`,
+  `email_confirmation_codes`, `login_events`, `released_usernames`, `moderation_decisions`,
+  `moderation_decision_reporters`, `legal_notices`, `user_badges`, `user_streaks`, `endpoint_stats`, `request_days`,
+  `admin_accounts`, `admin_devices`, `user_authenticators` and `authenticator_recovery_codes`.
+- Wiped too, but named one by one, because no foreign key leads there from an account: `tester_invites`,
+  `turnstile_widget_sessions`, the abuse records (`banned_ips`, `strikes`) and `episode_rating_aggregates` (sums of
+  people's ratings). And the uploaded user images and stored exports on disk.
+- The tables of the Rust server's own migrations. `TRUNCATE` fires no row trigger and none of the statement triggers for
+  `DELETE`, which is all these tables have, so a count stays as it was unless it is emptied as well:
+
+  | Migration | Tables | What they need |
+  |---|---|---|
+  | `0003_title_trackers` | `title_trackers` | Name it. Emptied, every title counts from 0 again; left, each keeps its old number of people for ever |
+  | `0004_shared_out_changes` | `owed_watch_minutes`, `accounts_to_recount` | Name them. They hold numbers of accounts without a foreign key: left, a new account that gets such a number is given somebody else's minutes |
+  | `0004_shared_out_changes` | `new_lengths`, `unsettled_titles` | Name them. They are work to do on entries that are gone |
+  | `0005_year_badge_titles` | `user_badge_titles` | Nothing: `CASCADE` reaches it |
+  | `0006_badge_dues` | `badge_dues`, `badge_evaluations` | Nothing: `CASCADE` reaches them |
+  | `0006_badge_dues` | `title_fact_changes` | Keep it: it is about titles only |
+  | `0009_late_seasons` | `late_seasons` | Nothing: `CASCADE` reaches it |
+  | `0012_follow_counts` | `follow_counts` | Nothing: `CASCADE` reaches it |
+  | `0013_what_was_done` | `told_episodes`, `unguessed_books` | Nothing: `CASCADE` reaches them |
+  | `0013_what_was_done` | `endpoint_totals` | Name it, together with `endpoint_stats`, whose sums it holds |
+
+  `0007`, `0008`, `0010`, `0011`, `0014` and `0015` make no table.
+- Set back in the tables that stay, for the same reason: `titles.rating_sum` and `titles.rating_count` to 0, and
+  `app_counters.total_users` to 0.
+- `RESTART IDENTITY` gives the first new account number 1 again, and a session names its account by that number only. So
+  `SECRET_KEY` in `/etc/renar/renar.env` is changed before the server starts again, or the phone of a deleted tester would be
+  signed in as somebody else.
+- The admins go with their accounts: the panel answers 503 until `sudo renar admin-grant <username> admin` after the
+  wipe.
 - The closed-test testers keep their thank-you: they were promised lifetime premium and the tester mark (owner,
-  2026-12-23), and the wipe deletes the accounts that hold them. Before the wipe, save the addresses `uv run
-  tester-list` prints (outside the repository); after it, `uv run tester-add <addresses>` puts them back on the list,
+  2026-12-23), and the wipe deletes the accounts that hold them. Before the wipe, save the addresses `sudo renar
+  tester-list` prints (outside the repository); after it, `sudo renar tester-add <addresses>` puts them back on the list,
   so each gets the perks again when they sign up with the same address.
 - Kept: `site_settings` (admin settings and legal texts), `app_releases` (the uploaded apps the updater serves),
-  `periodic_task_runs`, and the catalogue caches (`titles`, `episodes`, `genres`, `media_items`, `tmdb_cache`,
-  `external_images`, and the `images` no user uploaded), with `episode_rating_aggregates` emptied since it sums user
-  ratings. Why keep the catalogue: it would be fetched from TMDB/TheTVDB again anyway, and keeping it spares the first
-  users slow pages.
-- The owner confirms the keep/wipe list above before anything runs: it is their call, and a table added after this
-  item was written must be placed on one side.
+  `periodic_task_runs`, `alembic_version`, and the catalogue (`titles` and every table about titles only: `episodes`,
+  `editions`, `genres`, `people`, `companies`, `networks`, `authors`, their `title_…` tables, `streaming_providers`,
+  `tmdb_cache`, `external_images`, and the `images` no user uploaded). Why keep the catalogue: it would be fetched from
+  TMDB/TheTVDB again anyway, and keeping it spares the first users slow pages.
+- The owner confirms the keep/wipe list above before anything runs: it is their call, and a table added after
+  2026-12-28 must be placed on one side.
 - Right after the wipe, the 2-3 test accounts of BACKLOG B37 are created (if B37 is done by then).
 
 ### Out of scope
@@ -749,18 +720,22 @@ beforehand.
 3. On the wipe day, run `uv run backup-pull` with the `--dest` folder the scheduled task uses (`docs/user-guide.md` "Backups") and check that the new dump
    reads with `pg_restore -l`. Also copy the uploaded images folder. Why: the only way back if something kept was
    wiped by mistake.
-4. Stop the backend service on the VPS (systemd) so no request writes during the wipe.
+4. On the VPS, `sudo systemctl stop renar-update.path renar-server`, so that no request writes during the wipe.
 5. Write the wipe as one SQL transaction in `docs/release-1.0-wipe.sql` (`TRUNCATE ... RESTART IDENTITY CASCADE` on
-   the wiped tables, then the `app_counters` reset), so it is reviewed before it runs; then run it. Check with row
-   counts that the kept tables still hold their rows. `CASCADE` follows foreign keys, so check that it reaches no
-   kept table (for example an `images` row a user uploaded that a kept row also points at).
-6. Delete the user image and export folders on disk (the paths from `.env` on the VPS), leaving catalogue images.
-7. Start the service again; check `/health`, a sign-up and a sign-in from the 1.0 app.
+   `users` and every table above that has to be named, then the counters that are set back), so it is reviewed before it
+   runs; then run it. Check with row counts that the kept tables still hold their rows. `CASCADE` follows foreign keys, so
+   look at the tables it says it reaches (`NOTICE: truncate cascades to table ...`): none may be a kept one. End with
+   `ANALYZE`.
+6. Delete the user images and the exports on disk (in `/var/lib/renar/media`, or `MEDIA_DIR` in `/etc/renar/renar.env`),
+   leaving the catalogue's images, and put a new `SECRET_KEY` in `/etc/renar/renar.env`.
+7. `sudo systemctl start renar-server renar-update.path`; check `/health`, a sign-up and a sign-in from the 1.0 app.
 
 ### Tests
 - Run `docs/release-1.0-wipe.sql` first against a local restore of the latest prod dump into a throwaway database
   (never the dev DB): every wiped table is empty, every kept table keeps its row count, and the backend starts against
   it and passes a sign-up and a sign-in.
+- Against the same database: a new account adds a kept title and grades it. The title then has 1 tracker and 1 rating, and
+  the panel counts 1 user.
 - After the prod run: the admin dashboard shows 0 users; the kept settings and app releases are listed.
 
 ### Docs
@@ -775,7 +750,7 @@ beforehand.
 - [ ] The final dump is on the dev PC and reads.
 - [ ] The wiped tables are empty on prod and the kept ones are intact.
 - [ ] Sign-up and sign-in work against prod from the 1.0 app.
-- [ ] `uv run tester-list` shows every tester's address waiting again.
+- [ ] `sudo renar tester-list` shows every tester's address waiting again.
 
 ## 69. Sign each release and check the signature before the one-click update
 
@@ -783,14 +758,10 @@ beforehand.
 
 **[Pending manual review]** · Area: Self-update / Security
 
-**Copies for the backup (2026-12-02):** every renar key still waiting for KeePass is also in `~/Desktop/claudeshareme/renar-release-keys/` (admin, backend and frontend minisign keys, the admin keystore and its `.pass.gpg`). After saving them in KeePass, delete that folder as well (`shred -u ~/Desktop/claudeshareme/renar-release-keys/*`, then remove the folder).
-
 Code, tests and docs are done (`release_signature.py`, `release_sign.py`, `update_check.py`, `docs/development.md` "Releases and
-their signature"), and the key pair is made: the signing key is encrypted at
-`~/.release-keys/renar-backend-release-signing.key.gpg` (checked byte-identical). Left for the owner: save both plain
-files, `~/.release-keys/renar-backend-release-signing.key` and `~/.release-keys/renar-backend-release-backup.key`, in
-KeePass ("renar-backend release signing" / "… backup") and say so; then they are shredded (custody steps 4–6). The
-first signed release goes to prod with `uv run deploy-prod` (asks first), and the three "Done when" checks follow it.
+their signature"), the key pair is made, and prod runs a signed release of the Rust server, whose updater checks the
+signature as well. Left for the owner: save the signing key and its backup key in the password manager, say so, and then
+have the other copies deleted (custody steps 4–6). Where they are: see the owner's private notes.
 
 **Why:** the admin panel's one-click update (`update_check.py` `prepare()`) downloads
 `renar_backend-<version>.tar.gz` and checks it only against the `.b3` BLAKE3 sum published in the
@@ -811,17 +782,14 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
   the built-in key before the tarball download starts; the downloaded tarball must then match that
   sum (as now). Any failure deletes what was downloaded and raises `UpdateError` naming the reason.
 - A git checkout (dev, which follows `origin/master`) is unchanged: it doesn't download releases.
-- The first signed release is installed on prod by hand with `uv run deploy-prod`, since the
-  running version doesn't know about signatures; versions after it update through the button.
 
 ### Out of scope
 - The Android app's own update check (renar-frontend's item for its APK signature).
 
 ### Implementation
 1. Generate the key pair with the signing tool the standard describes (minisign format, key id in
-   the trusted comment); store the secret key GPG-encrypted as
-   `~/.release-keys/renar-backend-release-signing.key.gpg` for unattended signing. The backup copy
-   goes only into the owner's KeePass (a one-time human step: mark this item
+   the trusted comment); store the secret key encrypted, for unattended signing. The backup copy
+   goes only into the owner's password manager (a one-time human step: mark this item
    `[Pending manual review]` until it is done).
 2. `src/renar_backend/release_signature.py` (new): the built-in public key, minisign parsing
    (untrusted comment, signature line, trusted comment, global signature), Ed25519 verification of
@@ -849,7 +817,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 ### Done when
 - [ ] A signed release prepares on the dev PC; an unsigned and a re-signed-with-another-key one are blocked.
 - [ ] The latest release on all three forges carries its `.minisig`, and `minisign -Vm` accepts it.
-- [ ] The secret key is in `~/.release-keys` (encrypted) and in the owner's KeePass.
+- [ ] The secret key is kept encrypted, and in the owner's password manager.
 - [ ] The full suite passes with the coverage gate.
 
 ## 96. Award the history badges from real dates and the book pairs

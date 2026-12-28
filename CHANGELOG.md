@@ -20,6 +20,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Rust server's first own changes of the database (`renar-server migrate`), after which the Python server can't be started on it. `0002_name_search` needs PostgreSQL's extension `pg_trgm`, which the owner of the database can add
 - The Rust server gave the names of titles in the language of `lang` in `GET /upcoming`, `/upcoming/history`, `/lists/{id}`, `/media/keys`, `/feed` and `/users/{id}/media` too
 - An import into the Rust server got a most of 100,000 titles, of 20,000 comments and of 6 hours. One that ran out of time said so and kept what it had imported
+- `scripts/deploy/certbot-renar.timer`, which starts the renewal of the certificate every night. The unit named a timer that the repository lacked
+- A check on GitHub in which the released 0.34.0 updates itself to the current build: what people have must survive, also when the new version doesn't start and 0.34.0 comes back (`rust/scripts/released_update_check.sh`)
+- `scripts/ci.sh` looks for known holes in the Rust crates (`cargo audit`); the two notices it lets pass, both of crates without a maintainer, have their reasons in `rust/.cargo/audit.toml`
 
 ### Changed
 - A saved watch no longer waits for its badges: they are worked out right after the answer, from the new watches alone where that is enough, and the live event `badge_earned` tells the app as before
@@ -66,6 +69,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The titles shown while TMDB is away are read by the count kept of each title (`title_trackers`), not by counting every entry of every account
 - The panel's list of comments reads the reported ones and then the newest by an index, and says "about" when the number of all of them is estimated. It counted and sorted every comment
 - The indexes of the lists of followers and followed accounts can be made before the update, while the old server works, as those of the other large tables, and so can the one of the newest comments
+- `renar-update-recover.service` tries every 2 minutes without a limit, until the update is finished or undone. After 20 attempts systemd had refused it, also by hand
+- `deploy-prod` refuses where the Rust server runs, before it changes or asks anything else. It would have run alembic on that server's database and started the Python one beside it
+- The user guide tells how to go back to 0.34.0 after a good update and what that loses, restores a dump with its ownership and with `pg_trgm`, quotes what an update says of two accounts that count as one, and says that nobody can sign up without Turnstile's keys until its check is switched off
+- The README installs the Rust server, and the documents no longer call it the one to come
 
 ### Removed
 - Two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -119,6 +126,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A title that nobody has is deleted also when it once had grades of episodes, whose empty totals kept it for ever
 - A mistake (panic) in one of the server's chores, such as counting calls or handing out minutes, no longer stops it until the server is started again: it is logged and the chore begins again after 10 seconds
 - An account whose watch time can't be counted anew is named in the log and passed, without counting the ones before it again, and while the database is away none is passed
+- `renar-server migrate --help` changed the database, because `migrate` and `schema` ignored what they were given. Both answer `--help` and refuse anything else
+- When going back from an update failed, the server's message named a command that lacks the server's settings and rights. It names the unit that does it, and `sudo renar update --recover` starts that one
 
 ## [0.34.0] - 2026-12-27
 

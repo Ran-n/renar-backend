@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/27 18:48:41.312559
++ Revised: 	2026/12/28 03:01:04.595127
 -->
 
 # Backlog
@@ -1094,8 +1094,10 @@ the app, a "Test account" badge next to the username tells other users it isn't 
 
 **Added:** 2026-11-29 · Area: tests, tooling
 **Why:** `~/.claude/memory/feedback_clean_code.md` ("Enforcement") and `feedback_tests.md` want linters and tests to
-fail CI on a violation. There is no `.github/workflows/` and no `.gitlab-ci.yml`: `ruff`, the suite and its 100 %
-coverage gate run only when someone remembers.
+fail CI on a violation. Today `scripts/ci.sh` runs `ruff`, the Rust checks and the default tests on the maintainer's PC
+before every push to `master`, and the 100 % coverage gate before a release (`scripts/ci.sh full`). GitHub only checks
+the Rust server on Linux (`.github/workflows/rust-server.yml`: pull requests, by hand, branches named `ci/…`), and GitLab
+runs nothing, so somebody else's change to the Python code is checked by no forge.
 **Goal:** every push runs `ruff format --check`, `ruff check` and `uv run pytest -m "not security" --cov` on GitHub
 Actions and GitLab CI, and a failure shows on the commit.
 

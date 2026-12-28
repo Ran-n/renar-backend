@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.502840
-+ Revised: 	2026/12/26 03:14:41.364980
++ Revised: 	2026/12/28 03:19:20.394843
 */
 
 //! `renar-server update`: the updater, on the computer it runs on. What it does and why is in
@@ -27,6 +27,12 @@ const USAGE: &str = "usage: renar-server update [--recover] [--service NAME | --
     Where the server listens is in SERVER_HOST and SERVER_PORT, for it and for this.";
 /// Who runs `PostgreSQL`'s programs, see `renar-accounts.conf`.
 const POSTGRES: &str = "renar-postgres";
+
+/// What ends an update that went wrong, on a server that systemd runs. By hand the updater would
+/// lack the server's settings and the rights its unit gives it. An older unit refuses to be started
+/// once it was tried too often, until that is forgotten.
+const RECOVER: &str = "sudo systemctl reset-failed renar-update-recover; \
+    sudo systemctl start renar-update-recover";
 
 /// What the updater was started for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,8 +130,20 @@ fn updater(settings: &Settings, control: Control) -> Result<Updater<Host>, Strin
     })
 }
 
-/// How an update ended, in a line. What the operator should look at is an error.
-fn told(status: &Status) -> Ended {
+/// How the operator has an update ended that this one couldn't end.
+fn by_hand(control: &Control) -> String {
+    match control {
+        Control::Service(_) => format!("`{RECOVER}`"),
+        Control::Program(program) => format!(
+            "`renar-server update --recover --control {}` as root, with the server's settings",
+            program.display()
+        ),
+    }
+}
+
+/// How an update ended, in a line. What the operator should look at is an error, and then
+/// `by_hand` is what to run.
+fn told(status: &Status, by_hand: &str) -> Ended {
     let (from, to) = (&status.from_version, &status.to_version);
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
@@ -141,13 +159,14 @@ fn told(status: &Status) -> Ended {
         Outcome::Refused => Err(format!("nothing was changed: {step}: {why}")),
         Outcome::Failed | Outcome::Running => Err(format!(
             "the update to {to} failed at {step} ({why}); see to the server, then run \
-             `renar-server update --recover`{kept}"
+             {by_hand}{kept}"
         )),
     }
 }
 
 async fn work(settings: Settings, wanted: Wanted) -> Ended {
     ignore_interruptions().map_err(|error| error.to_string())?;
+    let by_hand = by_hand(&wanted.control);
     let updater = updater(&settings, wanted.control)?;
     if wanted.task == Task::Rest {
         let rest = updater.recover().await.map_err(|error| error.to_string())?;
@@ -155,14 +174,14 @@ async fn work(settings: Settings, wanted: Wanted) -> Ended {
             || Ok("no update was cut off".to_owned()),
             |status| match status.outcome {
                 // Undone is what it was started for.
-                Outcome::RolledBack => told(&status).or_else(Ok),
-                _ => told(&status),
+                Outcome::RolledBack => told(&status, &by_hand).or_else(Ok),
+                _ => told(&status, &by_hand),
             },
         );
     }
     let newest = updater.forges.latest(&settings.update_feeds);
     let status = updater.update(newest).await;
-    told(&status.map_err(|error| error.to_string())?)
+    told(&status.map_err(|error| error.to_string())?, &by_hand)
 }
 
 /// Updates the server.
@@ -199,14 +218,30 @@ mod tests {
     #[test]
     fn what_needs_a_look_is_an_error() {
         let ended = |outcome| {
-            told(&Status {
+            let status = Status {
                 outcome,
                 ..Status::begun("1.0.0")
-            })
+            };
+            told(&status, "x")
         };
         assert!(ended(Outcome::Ok).is_ok() && ended(Outcome::Current).is_ok());
         for outcome in [Outcome::Refused, Outcome::RolledBack, Outcome::Failed] {
             assert!(ended(outcome).is_err());
         }
+    }
+
+    #[test]
+    fn what_it_says_to_run_is_what_runs_there() {
+        let status = Status {
+            outcome: Outcome::Failed,
+            ..Status::begun("1.0.0")
+        };
+        let said = |control| told(&status, &by_hand(&control)).expect_err("it failed");
+        let service = said(Control::Service("renar-server".to_owned()));
+        assert!(service.contains("start renar-update-recover`"), "{service}");
+        assert!(!service.contains("renar-server update"), "{service}");
+        let program = said(Control::Program("/opt/control".into()));
+        let words = "`renar-server update --recover --control /opt/control` as root";
+        assert!(program.contains(words), "{program}");
     }
 }

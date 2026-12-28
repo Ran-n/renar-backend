@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/26 00:37:02.953810
-#+ Revised: 	2026/12/26 01:58:45.722944
+#+ Revised: 	2026/12/28 03:19:20.530007
 # ------------------------------------------------------------------------------
 
 # Ends an update of Renar's server that was cut off, by a power cut or because the updater was killed: finishes it when
@@ -11,16 +11,18 @@
 Description=Finish or undo an update of Renar's server that was cut off
 ConditionPathExists=/var/lib/renar-update/journal.json
 After=renar-server.service postgresql.service
-StartLimitIntervalSec=1h
-StartLimitBurst=20
+# Until this has done its work the server may be away, so it never gives up: it ends when the journal is gone. By hand:
+# `systemctl stop renar-update-recover` ends the attempts, and `systemctl start renar-update-recover` begins again.
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/renar/renar.env
 ExecStart=/opt/renar/renar-server update --recover
-# The database may not be there yet when the computer starts.
+# The database may not be there yet when the computer starts, or a person has to mend something first. An attempt may dump
+# the whole database, so they aren't close together.
 Restart=on-failure
-RestartSec=30
+RestartSec=2min
 TimeoutStartSec=4h
 UMask=0077
 

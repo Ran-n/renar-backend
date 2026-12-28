@@ -2,7 +2,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/24 11:33:52.794550
-#+ Revised: 	2026/12/27 18:04:54.606764
+#+ Revised: 	2026/12/28 03:01:13.896715
 # ------------------------------------------------------------------------------
 
 # The checks before every push to master, run by the dev PC's pre-push hook (docs/development.md, "Tests"):
@@ -68,6 +68,9 @@ check "size limits" uv run --no-sync pytest -q tests/test_code_limits.py
 check "Rust format" cargo fmt --manifest-path rust/Cargo.toml --all --check
 stop_if_failed # seconds so far: the long run would only repeat the refusal
 check "Rust lint" cargo clippy --manifest-path rust/Cargo.toml --workspace --all-targets --locked -- -D warnings
+# A known hole in any crate, or one that is given up, ends the run (cargo install cargo-audit --locked). It needs the
+# network. rust/.cargo/audit.toml, which is read from that folder only, has what is let pass, and why.
+check "Rust audit" env --chdir=rust cargo audit --deny warnings
 check "Rust tests" cargo test --manifest-path rust/Cargo.toml --workspace --locked
 # The recorded contract: the Rust server answers what the Python one does.
 check "Rust contract server" cargo build --manifest-path rust/Cargo.toml -p renar-contract-server --locked

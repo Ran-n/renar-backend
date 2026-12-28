@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/23 17:53:32.477041
-#+ Revised: 	2026/12/26 20:01:53.686796
+#+ Revised: 	2026/12/28 03:01:02.860853
 # ------------------------------------------------------------------------------
 
 # Breren's logo is the original, byte for byte: no line-ending change in a Windows checkout.
@@ -10,7 +10,8 @@ src/renar_backend/static/breren-logo.svg -text
 
 # What the Rust server's tests compare byte for byte is the same on every machine.
 rust/** text=auto eol=lf
-# A shell on Linux reads no other line ends, and the Rust server carries these files in itself.
-scripts/deploy/server/** text=auto eol=lf
+# A shell on Linux reads no other line ends, and the Rust server carries those of deploy/server in itself.
+scripts/deploy/** text=auto eol=lf
+scripts/backup/** text=auto eol=lf
 # It runs in part inside WSL.
 scripts/build_linux.sh text=auto eol=lf
