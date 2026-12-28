@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/21 18:57:47.874960
-Revised: 2026/12/26 21:38:57.181169
+Revised: 2026/12/28 10:09:20.582576
 
 Pull prod's nightly backups onto this PC: ``uv run backup-pull``.
 
@@ -11,7 +11,9 @@ run by ``renar-backup.timer``) into ``/var/backups/renar``. This command,
 run daily by a scheduled task on the build PC, copies over SSH every dump it
 doesn't have yet (checked against the BLAKE3 ``.b3`` written next to it) and
 mirrors the uploaded images (``/var/lib/renar/media``), so a lost VPS
-loses at most a day. Images deleted on prod are moved to
+loses at most a day. The exports people asked for and what an import unpacks
+are in that folder too and stay on the VPS: they last days or minutes, and
+holding someone's whole account here would restore nothing. Images deleted on prod are moved to
 ``media-deleted/<date>/`` here and kept as long as the dumps, so a dump
 restored from that window still finds its files. A prod that stops dumping,
 or whose image folder comes back empty or mostly gone, fails the pull loudly
@@ -49,6 +51,9 @@ MAX_DUMP_AGE_DAYS = 2
 # media folder, not deleted images.
 MAX_GONE_FRACTION = 0.5
 MIN_GUARDED_IMAGES = 10  # a smaller mirror may well lose half of it
+# Folders of the media folder that are no backup's: exports of accounts, and
+# the files of imports and exports under way.
+NOT_COPIED = ("exports/", "transfers/")
 
 
 def blake3_of(path: Path) -> str:
@@ -123,7 +128,7 @@ def _refuse_mass_deletion(have: dict, wanted: dict, gone: list[str]) -> None:
 def sync_media(remote: Remote, media: Path, deleted: Path) -> tuple[int, int]:
     """Mirror prod's images; returns (fetched, set aside)."""
     media.mkdir(parents=True, exist_ok=True)
-    wanted = {f.path: f for f in remote.list_media()}
+    wanted = {f.path: f for f in remote.list_media() if not f.path.startswith(NOT_COPIED)}
     have = local_media(media)
     changed = [p for p, f in wanted.items() if have.get(p) != f]
     gone = [p for p in have if p not in wanted]

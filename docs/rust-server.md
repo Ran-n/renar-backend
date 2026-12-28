@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 08:55:21.806933
++ Revised: 	2026/12/28 09:32:42.434611
 -->
 
 # The Rust server
@@ -104,7 +104,7 @@ settings, are in the folder it is started from.
 **HTTPS:** when that folder has `certs/certbot-config/live/api.renar.app/fullchain.pem` and `privkey.pem`, it speaks
 HTTPS only, TLS 1.2 or newer, on the same port; with neither, plain HTTP. With only one of them, or files that don't make a
 certificate, it doesn't start. They are read once: after a renewal it has to be restarted, as
-`scripts/deploy/certbot-renar.service` does, only when there is a new one.
+`scripts/deploy/certbot-renar.service` does, only when there is a new one and only a server that runs: one that an update stopped stays stopped.
 
 **Connections:** at most 2,000 are open at once (`SERVER_MAX_CONNECTIONS`), and 200 from one address (an IPv6 one counts by its first 64 bits);
 Cloudflare and proxies on the same computer have no limit of their own. More are closed at once, which the log says once
@@ -514,6 +514,9 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
   be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
 - **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
+- **Publishing and deleting an app release** take turns with a lock of the process (`CHANGING` in `releases/store.rs`), because
+  the file goes with the row. It is taken before a connection. The command `app-release-delete` is another process and
+  doesn't wait for it: don't publish the same file meanwhile.
 - **Whoever deletes a comment** first holds its whole branch, by number: every reply beneath it, the placeholders above it,
   which may go with their last reply, and the first comment over those that somebody wrote (`Work::hold_branches`). It lets
   go and looks again until nobody has answered meanwhile. Holding the replies first and the placeholders afterwards went up and
@@ -568,7 +571,8 @@ What other areas call, and what they should know:
 
 - **Upkeep:** the regular clean-up calls `renar_api_transfers::purge_expired_exports` and `drop_lost_exports`; whoever deletes an account calls
   `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
-  the folders that imports and exports of a killed server left in `<media>/transfers/`.
+  the folders that imports and exports of a killed server left in `<media>/transfers/`. `renar_api_statistics::releases::sweep`,
+  beside it, deletes the parts of uploads (`.incoming-…part`, `.upload-…part`) in `<media>/app-releases/`.
 - **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
   they are asked for, so nothing is called after one.
 - **A file speaks for its owner only.** Titles and authors are everybody's, so an import gives a title a catalogue's

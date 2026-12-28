@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 08:18:33.268855
++ Revised: 	2026/12/28 10:09:20.641321
 -->
 
 # Privacy Policy · Renar
@@ -38,9 +38,13 @@ a salted bcrypt hash: we never store or can recover your plaintext
 password. The one-time codes we email you are also stored only as hashes
 and expire after 15 minutes. With each code we keep a hash of the address
 it went to, so that nobody can have too many sent to it. We also keep your account's creation date,
-when you ticked the sign-up box accepting the Terms of Service and this
+when you last changed your password, when you ticked the sign-up box
+accepting the Terms of Service and this
 policy and confirming you're 14 or older, and, if you create invite
-codes, which codes you created. Optionally: a
+codes, which codes you created. We note until when you have premium,
+whether you have or asked for the verified mark, whether you may write
+reviews, whether your account is suspended, and when we told you, in the
+app and by email, that the Terms or this policy changed. Optionally: a
 profile avatar and background image you upload. Every uploaded image is
 re-encoded on our server, which removes embedded metadata such as camera
 details or location.
@@ -59,15 +63,19 @@ last code you used (so the same code can't be used twice), and your ten
 recovery codes only as hashes, each marked once it's used. Turning the
 authenticator off, or deleting your account, removes them. Turning it on
 signs out your other devices: for that we keep the moment and a hash of
-the login token of the device you used, until you delete your account.
+the login token of the device you used, until you delete your account. If
+you pair a phone with the admin app, we keep its name, its public key, and
+when it was paired, confirmed and last used, until you remove it or lose
+the role.
 
 **Library data.** The titles you track, their watch status and when each status changed, your ratings
 (including per-season and per-episode ratings), notes, an optional link
 you attach to an entry, favorites, per-episode progress, and your watch
 and rewatch history with dates and the clock offset (from UTC) your device had when you watched, and, if you say so, what you watched it on (a TV, a computer, a tablet, a phone or a cinema) and the platform or source it came from. If you set a custom poster, backdrop or
 episode image (a premium feature), that image is stored too. Also your
-lists, and the in-app notifications we create about new episodes and
-releases of titles you track.
+lists, the badges you earn and your daily streak, and the in-app
+notifications we create about new episodes of titles you track, badges and
+changes to our Terms or this policy.
 
 For books: the pages you've read, your own copy's page count if you set
 it, which edition you have (if you pick one, type or scan its ISBN, or we
@@ -78,7 +86,10 @@ who has that edition.
 **Imports.** If you import a TV Time export or a Renar export, we read the
 file to create your library entries, lists and comments, and from a Renar
 export also your settings, reviews, follows, blocks and pictures, and don't
-keep the file itself. To match titles, we send the names or IDs of the
+keep the file itself. We keep a summary of your last import (how many
+titles, episodes, comments and so on were added or left out, any error, and
+up to 20 names of titles we couldn't find) until you import again or delete
+your account. To match titles, we send the names or IDs of the
 shows, films and books in the file (never your account details) to TMDB,
 TheTVDB and Open Library.
 
@@ -90,8 +101,9 @@ colors). These are stored so they follow your account across devices.
 
 - Your IP address is processed for every request to enforce rate limits
   and detect abuse (e.g. brute-force login attempts, scripted registration
-  spam). Only IP addresses that sent abusive traffic are stored, with the
-  number of offences and the reason; some of them are banned.
+  spam). Our database stores only IP addresses that sent abusive traffic,
+  with the number of offences and the reason; some of them are banned. Our
+  log files hold the IP address of every request.
 - We record the time of each login and of your last activity, and keep
   per-account counters of how many requests your account made to each
   part of the service and on each day. These are linked to your account;
@@ -102,14 +114,19 @@ colors). These are stored so they follow your account across devices.
   username or user ID) to find faults and investigate abuse.
 
 **Content visible to other users.** Other signed-in Renar users can see:
-your profile (username, avatar, background, badge, join date, number of
+your profile (username, avatar, background, colors, the badge and marks next
+to your name, join date, number of
 followers, people followed, tracked titles, total watch time, the badges
 you earn by watching and your daily streak); your
-library (your most recent entries with status, rating and progress; the
-notes and the link you attach to an entry are visible only to you); your
+library (every title in it, not only the most recent ones, with its status,
+rating and progress, whether it is a favorite, the edition and pictures you
+chose, and when you added it and last changed it; the notes and the link you
+attach to an entry, and when you last watched it, are visible only to you); your
 library activity, shown in the feeds
 of your followers; your reviews and comments; and who you follow and who
-follows you. Your lists are private. Don't put anything in these fields
+follows you. Your lists are private. There is no setting that hides
+your profile or your library, but you and somebody you block can't see each
+other's. Don't put anything in these fields
 you want to keep private.
 
 **Blocks and reports.** If you block another user, we store that you
@@ -119,8 +136,11 @@ profile, we store who reported what, when, and any reason you typed, so a
 moderator can look into it. Neither is shown to other users: the person
 you block or report is not told. If we moderate content or an account, we
 e-mail the user concerned, and everyone who reported it, the decision and
-its reasons, and keep a record of the decision, its reason, a copy of any
-removed text cut to 300 characters, and any complaint about it.
+its reasons, and keep a record of the decision: its reason and the
+moderator's note, the username concerned, who took it, who reported it, a copy
+of any removed text cut to 300 characters, and any complaint about it. If we
+find nothing wrong, only those who reported it get the e-mail. Either way, the
+reports themselves are deleted once a moderator has decided.
 
 **What we don't collect.** We don't use advertising SDKs, third-party
 analytics or tracking pixels, and we don't collect your location,
@@ -179,8 +199,9 @@ agreements (article 28 GDPR):
   your IP address and request metadata. Registration uses **Cloudflare
   Turnstile**, a bot check that processes your IP address and browser or
   device signals to tell humans from bots.
-- **Brevo (Sendinblue SAS)** (France): sends account email such as
-  confirmation codes. It receives your email address and the message.
+- **Brevo (Sendinblue SAS)** (France): sends our email: confirmation codes,
+  moderation decisions and changes to our Terms or this policy. It receives
+  your email address and the message, which may quote a text we removed.
 
 **Google** distributes the Android app through Google Play and processes
 data about your download and device under its own privacy policy, as an
@@ -195,7 +216,8 @@ us to share it. We don't sell your data or share it with anyone else.
 To show posters, titles, episode lists, and other metadata for the movies,
 shows and books you track, our server queries:
 
-- **The Movie Database (TMDB)**
+- **The Movie Database (TMDB)**, for films and series: the text you type in a
+  search, and the ids of the titles and people you open
 - **TheTVDB**: used only as a fallback to resolve titles TMDB can't
   match, mostly during TV Time imports
 - **Open Library** (run by the Internet Archive), for books: the text you
@@ -238,21 +260,33 @@ own privacy policies govern those requests.
 - **One-time codes** we email you, and the hash of the address: deleted within two days after they expire.
 - **Data exports** you request: deleted automatically after 7 days (1 day
   for premium accounts).
-- **Reports:** until the reporter withdraws them, the reported content is
+- **Notifications:** until you delete them, remove the title they are about
+  or delete your account. The record of which new episodes we told you
+  about is deleted after 30 days.
+- **Reports:** until the reporter withdraws them, a moderator decides on them
+  (also when they are dismissed), the reported content is
   removed, or either account is deleted.
-- **Moderation records** (decisions, reasons, removed text, complaints): as long as the
+- **Moderation records** (decisions, reasons, removed text, who reported it,
+  complaints): as long as the
   measure applies and for up to 6 months after, so that it can be
-  contested, or longer if needed for a legal claim.
+  contested, or longer if needed for a legal claim. For a removed text or a
+  dismissed report, the 6 months count from the decision. If you delete your
+  account, the records no longer say that you reported something.
 - **Abuse records about IP addresses:** offence counters are deleted 30
   days after the last offence; permanent bans last until we lift them.
 - **Server log files:** a new file each day, deleted after 30 days.
 - **Backups:** daily database backups are kept for 14 days, on the server
-  and in a copy under our own control in the EU, so deleted data
-  disappears from them within 14 days.
+  and in a copy under our own control in the EU. That copy also holds the
+  images, but not the data exports, and keeps a deleted image for 14 days. A
+  backup made before each update of the server is kept on it for 14 days
+  too. So deleted data disappears from them within 14 days.
 - **Released usernames:** when an account is deleted, we keep only its
   former username and the date for the username cooldown (30 days unless
   we change it), so nobody else can register it straight away. Nothing else about the account is kept,
-  apart from moderation decisions about it, for the time given above. When
+  apart from moderation decisions about it and what the log files and backups
+  hold, for the times given above. If you were a moderator or admin, your
+  username also stays with the decisions you took, for the same time, and with
+  the invite codes you made, until we delete them. When
   you change your username, the one you gave up is kept from others for the
   same time, together with whose it was, so that you can take it back.
 

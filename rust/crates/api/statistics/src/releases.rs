@@ -1,14 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.291073
-+ Revised: 	2026/12/25 19:20:53.892341
++ Revised: 	2026/12/28 09:32:42.651496
 */
 
 //! The app's own updates: installed apps ask for the newest file for their phone and download it.
 //! Nobody need be signed in, and everyone gets the same files. Publishing and deleting them is
-//! the panel's, through [`store_upload`], [`delete`] and [`all_by_platform`].
+//! the panel's, through [`store_upload`], [`delete`] and [`all_by_platform`]. The server
+//! calls [`sweep`] when it starts.
 
 mod download;
+mod parts;
 mod range;
 mod store;
 mod upload;
@@ -20,6 +22,7 @@ use renar_platform_database::statistics::Release;
 use serde::Serialize;
 
 pub(crate) use download::download;
+pub use parts::{Part, sweep};
 pub use store::{Stored, UploadMeta, all_by_platform, delete, store_upload};
 
 /// One for each kind of phone the app is built for.

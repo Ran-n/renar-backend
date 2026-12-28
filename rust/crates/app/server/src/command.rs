@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:39:39.090480
-+ Revised: 	2026/12/26 00:29:27.424451
++ Revised: 	2026/12/28 09:32:42.761237
 */
 
 //! `renar-server site-task title_gc off`: a command instead of the server. What it did goes to
@@ -73,7 +73,9 @@ fn work(command: &Command, arguments: Vec<String>, root: &Path) -> Said {
 fn run_own(own: &Own, arguments: &[String], root: &Path) -> ExitCode {
     match (own.run)(arguments, root) {
         Ok(said) => say(&said),
-        Err(why) => tell(&format!("{}: {why}", own.name), 1),
+        Err(Refusal::Refused(why)) => tell(&format!("{}: {why}", own.name), 1),
+        // How it is called is in it.
+        Err(Refusal::Usage(why)) => tell(&format!("{}: {why}", own.name), CALLED_WRONGLY),
     }
 }
 

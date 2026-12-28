@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.659075
-+ Revised: 	2026/12/28 04:41:25.527118
++ Revised: 	2026/12/28 09:32:42.861759
 */
 
 //! Listening, and the chores beside it.
@@ -142,6 +142,7 @@ pub async fn serve<P: Listener<Addr = SocketAddr>>(
     stop: impl Future<Output = ()>,
 ) -> io::Result<()> {
     renar_api_transfers::sweep(&app);
+    renar_api_statistics::releases::sweep(&app);
     let mut chores = start_chores(&app, tasks);
     let server = Arc::new(Server::new(app.clone(), routes()));
     let (stopping, stopped) = watch::channel(false);

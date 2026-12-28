@@ -1,12 +1,12 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.662805
-+ Revised: 	2026/12/28 04:43:54.941600
++ Revised: 	2026/12/28 09:32:43.382603
 */
 
 //! What the panel counts: small tables whole, large ones from a part.
 
-use crate::{done, made};
+use crate::{done, made, until_one_waits_for};
 
 const CALLED: &str =
     "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
@@ -87,5 +87,34 @@ async fn very_many_accounts_are_counted_from_a_few() {
     let about = 75_000..125_000;
     assert!(about.contains(&untold.accounts), "{untold:?}");
     drop(work);
+    done((schema, database)).await;
+}
+
+/// The first account was written last, so it lies behind the others in the table: read as they lie,
+/// they would be held before it.
+#[tokio::test]
+async fn confirming_everyone_holds_the_accounts_by_number() {
+    let (schema, database) = made().await;
+    schema.run(CALLED).await;
+    schema
+        .run("UPDATE users SET language = language WHERE id = 1")
+        .await;
+    let account = "BEGIN; SELECT FROM users WHERE id = 1 FOR UPDATE";
+    let mut held = schema.stay(account).await;
+    let mut work = database.begin().await.expect("a transaction");
+    let let_go = async {
+        until_one_waits_for(&schema, "users").await;
+        let mut other = schema.stay("SELECT 1").await;
+        let last = "SELECT FROM users WHERE id = 5 FOR UPDATE NOWAIT";
+        let is_free = other.tries(last).await;
+        assert!(held.tries("COMMIT").await, "the account is let go");
+        assert!(is_free, "the last account is held before the first");
+    };
+    let (confirmed, ()) = tokio::join!(work.confirm_all_addresses(), let_go);
+    assert_eq!(confirmed.expect("they are confirmed"), 5);
+    work.commit().await.expect("it is kept");
+    let waiting = "SELECT id::text FROM users
+        WHERE NOT (email_confirmed AND email_confirmation_bypassed)";
+    assert!(schema.lines(waiting).await.is_empty());
     done((schema, database)).await;
 }

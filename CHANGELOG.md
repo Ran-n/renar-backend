@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 08:53:58.614278
++ Revised: 	2026/12/28 10:09:20.770212
 -->
 
 # Changelog
@@ -27,7 +27,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Added a search for known holes in the Rust crates (`cargo audit`) to `scripts/ci.sh`
 
 ### Changed
-- Updated the privacy policy, dated 28 December 2026: what is kept with a mailed code and when an authenticator is turned on, for how long sign-in times, daily request counts, codes and names given up are kept, and that only the Windows app asks the forges for updates
+- Updated the privacy policy, dated 28 December 2026: what is kept with a mailed code and when an authenticator is turned on, for how long sign-in times, daily request counts, codes and names given up are kept, and that only the Windows app asks the forges for updates. Also what others see of a library, what is kept of an import, a report, a moderation decision and a paired phone, what notifications are for, and what Brevo, TMDB, the log files and the backups hold
 - Took the long dashes out of the privacy policy and the terms, in both languages. What they say is the same
 - Ended every other session of an account when its authenticator is turned on. The device it was turned on with stays signed in
 - Made a name that somebody gives up by changing it stay closed to others as long as a deleted account's, 30 days unless set otherwise. Its owner may take it back meanwhile, and an account keeps its last five
@@ -65,6 +65,7 @@ All of this is about the Rust server, unless it says otherwise.
 - Made `deploy-prod` refuse where the Rust server runs, before it changes anything
 - Put the Rust server first in the README and the user guide, with what the update to 0.35.0 needs, the units to replace after it, how to go back to 0.34.0, how to restore a dump, and how to let people sign up
 - Read translated names in lists from a column that PostgreSQL makes from the stored details (`0016_translated_names`), instead of unpacking the details of every title: 1.1 s became 21 ms for a library of 5,000 titles, and 1.4 s became 29 ms for a search among them
+- Made a command that is called wrongly end with 2 also for `migrate`, `schema`, `units` and `update`, as the others do and the documents say. It was 1
 
 ### Removed
 - Removed two indexes that repeated another (`ix_review_whitelist_user_id`, `ix_moderation_decision_reporters_decision_id`)
@@ -131,6 +132,13 @@ All of this is about the Rust server, unless it says otherwise.
 - Corrected the message about the retired admin login, which now names `/etc/renar/renar.env` and `renar admin-grant`
 - Put `SERVER_HOST`, `SERVER_PORT` and `UPDATE_DIR` in `.env.example`, and said that sign-ups are refused without a Turnstile key unless the check is off
 - Made the nightly backup (`renar-backup`) say at its start that `b3sum` is missing, delete old dumps also on a night that fails, and never delete the newest
+- Stopped the nightly renewal of the certificate from starting a server that an update has stopped, in the middle of its dump. Who has installed `certbot-renar.service` installs it again (`docs/user-guide.md`)
+- Began to delete, at the start, the parts of app releases that a killed server left in `app-releases/`. They stayed for good
+- Kept the file of an app release that is published while the same one is deleted, or whose publication the database stored without its answer arriving
+- Left people's exports and the files of imports out of the copy that `backup-pull` makes. It kept an export on the operator's computer for up to 14 days after it was deleted; those copied before go within 14 days
+- Made two grants of premium at the same moment both count
+- Ended a deadlock between turning the confirmation of addresses off and other changes of several accounts
+- Completed the data safety audit, which now has every table with something of a person
 - Gave the database tests 30 seconds for a statement instead of one, so that they pass on a busy computer
 
 ## [0.34.0] - 2026-12-27

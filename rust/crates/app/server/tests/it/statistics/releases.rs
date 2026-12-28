@@ -1,20 +1,24 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.422961
-+ Revised: 	2026/12/25 18:54:39.558061
++ Revised: 	2026/12/28 09:32:43.176267
 */
 
 //! App releases: publishing and removing them (which the panel does through these functions),
 //! and resuming a download.
 
 use std::path::{Path, PathBuf};
+use std::pin::pin;
+use std::time::Duration;
 
 use renar_api_shared::{ApiError, App};
 use renar_api_statistics::releases::{Stored, UploadMeta, all_by_platform, delete, store_upload};
 use renar_server::prepare;
 use serde_json::{Value, json};
+use tokio::time::timeout;
 
 use super::read;
+use crate::held::until_one_waits_for;
 use crate::running::{Answer, Running, settings};
 
 const APP: &[u8] = b"PK\x03\x04an invented package of an app";
@@ -29,8 +33,11 @@ struct Site {
 
 impl Site {
     async fn new(name: &str) -> Self {
-        let id = std::process::id();
-        let media = std::env::temp_dir().join(format!("renar-releases-{id}-{name}"));
+        Self::over(media_folder(name)).await
+    }
+
+    /// One whose files are in this folder, with what is there already.
+    async fn over(media: PathBuf) -> Self {
         let shown = media.display().to_string();
         let given = [("MEDIA_DIR", shown.as_str())];
         let server = Running::new("", &given).await;
@@ -74,6 +81,11 @@ impl Site {
         self.server.stop().await.remove().await;
         remove(&self.media);
     }
+}
+
+fn media_folder(name: &str) -> PathBuf {
+    let id = std::process::id();
+    std::env::temp_dir().join(format!("renar-releases-{id}-{name}"))
 }
 
 fn remove(folder: &Path) {
@@ -265,5 +277,102 @@ async fn a_release_without_a_usable_file_is_still_deleted() {
     let id = latest["id"].as_i64().expect("an id");
     assert!(delete(&site.app, id).await.expect("deleted"));
     assert!(!delete(&site.app, id).await.expect("gone already"));
+    site.stop().await;
+}
+
+/// The bytes of a release are published again while it is deleted: the file is the new one's then.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_release_published_while_its_like_is_deleted_keeps_its_file() {
+    let site = Site::new("again").await;
+    assert_eq!(came_to(&site.upload(APP, "1.0.0").await), "new");
+    let row = "BEGIN; SELECT FROM app_releases WHERE id = 1 FOR UPDATE";
+    let mut held = site.server.schema.stay(row).await;
+    let publishing = async {
+        until_one_waits_for(&site.server.schema, "'app_releases'::regclass").await;
+        let mut upload = pin!(site.upload(APP, "1.0.0"));
+        let early = timeout(Duration::from_millis(500), &mut upload).await;
+        assert!(early.is_err(), "it waits for the deletion: {early:?}");
+        assert!(held.tries("COMMIT").await, "the row is let go");
+        upload.await
+    };
+    let (deleted, published) = tokio::join!(delete(&site.app, 1), publishing);
+    assert!(deleted.expect("deleted"));
+    assert_eq!(came_to(&published), "new");
+    assert_eq!(site.files().len(), 1);
+    let latest = "GET /app-releases/latest?platform=android-arm64-v8a";
+    assert_eq!(site.server.ask(latest, "", "").await.status, 200);
+    site.stop().await;
+}
+
+/// Has every insert of a release fail, and the table look empty until one did. What `then` says is
+/// how it is read after that; `stored` is how many releases are there all the same: one when only
+/// the answer to the commit was lost. A sequence remembers it, because it isn't rolled back.
+fn failing_insert(stored: usize, then: &str) -> String {
+    let hash = blake3::hash(APP).to_hex();
+    format!(
+        "ALTER TABLE app_releases RENAME TO stored;
+        INSERT INTO stored (platform, version, blake3, sha256, size_bytes, uploaded_at)
+            SELECT 'android-arm64-v8a', '1.0.0', '{hash}', 'x', 1, now() LIMIT {stored};
+        CREATE SEQUENCE tried;
+        CREATE FUNCTION is_read() RETURNS boolean LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NOT (SELECT is_called FROM tried) THEN
+                RETURN false;
+            END IF;
+            {then};
+        END;
+        $$;
+        CREATE VIEW app_releases AS SELECT * FROM stored WHERE is_read();
+        CREATE FUNCTION fail() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            PERFORM nextval('tried');
+            RAISE EXCEPTION 'the connection is lost';
+        END;
+        $$;
+        CREATE TRIGGER fail INSTEAD OF INSERT ON app_releases
+            FOR EACH ROW EXECUTE FUNCTION fail();"
+    )
+}
+
+/// The file goes only when the database says that no release has it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_insert_takes_the_file_only_from_nobody() {
+    for (name, stored, then, is_new, files) in [
+        ("stored", 1, "RETURN true", true, 1),
+        ("unknown", 1, "RAISE EXCEPTION 'no answer'", false, 1),
+        ("nobody", 0, "RETURN true", false, 0),
+    ] {
+        let site = Site::new(name).await;
+        site.server.schema.run(&failing_insert(stored, then)).await;
+        let stored = site.upload(APP, "1.0.0").await;
+        let is_as_said = match &stored {
+            Ok(Stored::New(_)) => is_new,
+            Err(ApiError::Database(_)) => !is_new,
+            _ => false,
+        };
+        assert!(is_as_said, "{name}: {stored:?}");
+        assert_eq!(site.files().len(), files, "{name}");
+        site.stop().await;
+    }
+}
+
+/// What a killed server left is gone before the next one answers, and nothing else is.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_parts_a_killed_server_left_go_when_the_next_one_starts() {
+    let media = media_folder("parts");
+    let folder = media.join("app-releases");
+    std::fs::create_dir_all(folder.join(".upload-7-1.part")).expect("a folder");
+    let kept = [".upload-x-0.part", ".other-4711-0.part", "0f3a.apk"];
+    for name in [".incoming-4711-0.part", ".upload-4711-12.part"]
+        .iter()
+        .chain(&kept)
+    {
+        std::fs::write(folder.join(name), b"PK").expect("a file");
+    }
+    let site = Site::over(media).await;
+    assert_eq!(site.server.ask("GET /", "", "").await.status, 200);
+    let mut expected = [kept.as_slice(), &[".upload-7-1.part"]].concat();
+    expected.sort_unstable();
+    assert_eq!(site.files(), expected);
     site.stop().await;
 }

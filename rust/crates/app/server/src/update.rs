@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/26 00:39:35.502840
-+ Revised: 	2026/12/28 03:19:20.394843
++ Revised: 	2026/12/28 09:32:42.964067
 */
 
 //! `renar-server update`: the updater, on the computer it runs on. What it does and why is in
@@ -15,8 +15,9 @@ use renar_platform_settings::Settings;
 use renar_platform_updates::{KEPT_DAYS, Outcome, Status, Updates};
 use renar_server::version;
 use renar_update::{Account, Control, Host, PATIENCE, Places, Postgres, Updater};
+use renar_upkeep::commands::{Refusal, Said};
 
-use crate::own::{Ended, with_settings};
+use crate::own::with_settings;
 
 const USAGE: &str = "usage: renar-server update [--recover] [--service NAME | --control PROGRAM]\n\n\
     Installs the newest release, and puts everything back when that fails. An update that was cut\n\
@@ -51,7 +52,8 @@ struct Wanted {
     control: Control,
 }
 
-fn read(given: &[String]) -> Result<Wanted, String> {
+fn read(given: &[String]) -> Result<Wanted, Refusal> {
+    let wrong = |name: &str| Refusal::Usage(format!("{name}?\n{USAGE}"));
     let mut wanted = Wanted {
         task: Task::Newest,
         control: Control::Service("renar-server".to_owned()),
@@ -69,11 +71,11 @@ fn read(given: &[String]) -> Result<Wanted, String> {
             }
             _ => {}
         }
-        let value = given.next().ok_or_else(|| format!("{name}?\n{USAGE}"))?;
+        let value = given.next().ok_or_else(|| wrong(name))?;
         match name.as_str() {
             "--service" => wanted.control = Control::Service(value.clone()),
             "--control" => wanted.control = Control::Program(value.into()),
-            _ => return Err(format!("{name}?\n{USAGE}")),
+            _ => return Err(wrong(name)),
         }
     }
     Ok(wanted)
@@ -143,7 +145,7 @@ fn by_hand(control: &Control) -> String {
 
 /// How an update ended, in a line. What the operator should look at is an error, and then
 /// `by_hand` is what to run.
-fn told(status: &Status, by_hand: &str) -> Ended {
+fn told(status: &Status, by_hand: &str) -> Result<String, String> {
     let (from, to) = (&status.from_version, &status.to_version);
     let step = status.failed_step.as_deref().unwrap_or("?");
     let why = status.error.as_deref().unwrap_or("?");
@@ -164,28 +166,30 @@ fn told(status: &Status, by_hand: &str) -> Ended {
     }
 }
 
-async fn work(settings: Settings, wanted: Wanted) -> Ended {
+async fn work(settings: Settings, wanted: Wanted) -> Said {
     ignore_interruptions().map_err(|error| error.to_string())?;
     let by_hand = by_hand(&wanted.control);
     let updater = updater(&settings, wanted.control)?;
     if wanted.task == Task::Rest {
         let rest = updater.recover().await.map_err(|error| error.to_string())?;
-        return rest.map_or_else(
-            || Ok("no update was cut off".to_owned()),
-            |status| match status.outcome {
-                // Undone is what it was started for.
-                Outcome::RolledBack => told(&status, &by_hand).or_else(Ok),
-                _ => told(&status, &by_hand),
-            },
-        );
+        let Some(status) = rest else {
+            return Ok("no update was cut off".to_owned());
+        };
+        let said = told(&status, &by_hand);
+        return Ok(match status.outcome {
+            // Undone is what it was started for.
+            Outcome::RolledBack => said.unwrap_or_else(|undone| undone),
+            _ => said?,
+        });
     }
     let newest = updater.forges.latest(&settings.update_feeds);
     let status = updater.update(newest).await;
-    told(&status.map_err(|error| error.to_string())?, &by_hand)
+    let status = status.map_err(|error| error.to_string())?;
+    Ok(told(&status, &by_hand)?)
 }
 
 /// Updates the server.
-pub fn update(given: &[String], root: &Path) -> Ended {
+pub fn update(given: &[String], root: &Path) -> Said {
     let wanted = read(given)?;
     if wanted.task == Task::Help {
         return Ok(USAGE.to_owned());
@@ -197,7 +201,7 @@ pub fn update(given: &[String], root: &Path) -> Ended {
 mod tests {
     use super::*;
 
-    fn asked(line: &str) -> Result<Wanted, String> {
+    fn asked(line: &str) -> Result<Wanted, Refusal> {
         let words: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
         read(&words)
     }
@@ -211,7 +215,8 @@ mod tests {
         let program = Control::Program("/opt/control".into());
         assert_eq!((other.task, other.control), (Task::Rest, program));
         for wrong in ["--service", "--port 81", "--version 1.2.3", "1.2.3 x"] {
-            assert!(asked(wrong).is_err(), "{wrong}");
+            let refused = asked(wrong).expect_err(wrong);
+            assert!(matches!(refused, Refusal::Usage(_)), "{refused:?}");
         }
     }
 

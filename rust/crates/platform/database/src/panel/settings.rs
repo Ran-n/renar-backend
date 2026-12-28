@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:34:03.153176
-+ Revised: 	2026/12/25 18:34:03.153176
++ Revised: 	2026/12/28 09:32:43.326336
 */
 
 //! Changing the site's settings, and what turning one off does.
@@ -75,9 +75,13 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn confirm_all_addresses(&mut self) -> Result<u64> {
+        // Held first, by number, as everyone takes several accounts.
+        let hold = "SELECT id FROM users WHERE NOT email_confirmed ORDER BY id FOR NO KEY UPDATE";
+        let waiting: Vec<i32> = sqlx::query_scalar(hold).fetch_all(&mut *self.0).await?;
         let confirm = "UPDATE users SET email_confirmed = true, email_confirmation_bypassed = true
-            WHERE NOT email_confirmed";
-        let confirmed = sqlx::query(confirm).execute(&mut *self.0).await?;
+            WHERE id = ANY($1)";
+        let confirm = sqlx::query(confirm).bind(waiting);
+        let confirmed = confirm.execute(&mut *self.0).await?;
         Ok(confirmed.rows_affected())
     }
 }

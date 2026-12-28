@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/28 06:04:29.451295
++ Revised: 	2026/12/28 10:09:20.739556
 -->
 
 # User guide
@@ -178,7 +178,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now certbot-renar.timer
 ```
 
-`systemctl list-timers certbot-renar.timer` shows the next run, and `systemctl --failed` one that failed.
+`systemctl list-timers certbot-renar.timer` shows the next run, and `systemctl --failed` one that failed. `units --replace`
+doesn't renew these two files: run the first two commands again after an update that changes them, as 0.35.0 does.
 
 To change a service, use `sudo systemctl edit renar-server`, which keeps your lines apart from ours. Any
 [server command](#server-commands) runs as `sudo renar <command>`.
@@ -425,7 +426,8 @@ elsewhere a program from [its releases](https://github.com/BLAKE3-team/BLAKE3/re
 scheduled task **Renar prod backup pull** runs `uv run backup-pull --dest <folder>`
 (default `~/backups/renar-prod`) daily at 09:00, or at the next start if the
 PC was off. It copies each new dump (refused unless its BLAKE3 matches),
-mirrors `media/` into `media/`, moves images deleted on prod into
+mirrors `media/` into `media/` (without `exports/` and `transfers/`, which hold
+people's exports and imports under way), moves images deleted on prod into
 `media-deleted/<date>/`, and prunes both after 14 days. It fails and prunes
 nothing when prod's newest dump is over 2 days old, and sets no image aside
 when more than half of them are gone from prod at once. If such a mass
@@ -516,10 +518,12 @@ For a dump from the PC, `scp` it to the VPS first; restore the images with
   - **Banned IPs** (`/bans`) — review and lift honeypot bans.
   - **Site Settings** (`/settings`) — toggle registration open/invite-only and tune
     all anti-abuse limits (rate limits, flood threshold, login backoff, probe
-    detection, ban duration/escalation, and periodic task toggles) without a restart.
+    detection, ban duration/escalation) without a restart.
     Its **About** card at the bottom shows the version and build, the author, the
     publisher Breren with its logo, the license (readable in place), every
     runtime package with its license, and a link to report a problem.
+  - **Periodic Tasks** (`/periodic-tasks`): turn each periodic task on or off, choose how often it runs, and see how
+    its last run went. Site Settings links to it.
   - **Invite Codes** (`/invites`) — generate random invite codes with
     configurable max-uses (single/5/10/25/unlimited/custom) and optional expiry;
     revoke active codes on-page.

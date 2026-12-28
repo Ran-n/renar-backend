@@ -1,14 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:12:34.392579
-+ Revised: 	2026/12/25 19:30:17.379589
++ Revised: 	2026/12/28 09:32:42.702661
 */
 
 //! Publishing and removing releases. A file is named after its BLAKE3 hash under
 //! `<media folder>/app-releases/`. Its SHA-256 is kept too, which is what phones check.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::http::StatusCode;
 use chrono::Utc;
@@ -17,7 +16,9 @@ use renar_platform_database::statistics::Release;
 use renar_platform_database::{Failure, Work};
 use tokio::fs;
 use tokio::io::AsyncRead;
+use tokio::sync::Mutex;
 
+use super::parts::{Part, folder};
 use super::upload::{Digests, broken, copy};
 use super::{ReleaseOut, newest_first};
 
@@ -25,8 +26,10 @@ const MOST_BYTES: u64 = 200 * 1024 * 1024;
 const OTHER_CONTENT: &str = "Version already published with different content; bump the version";
 const AT_ONCE: &str = "Another upload published this version or file at the same time";
 
-/// Numbers the files being written, so two uploads never share one.
-static PARTS: AtomicU64 = AtomicU64::new(0);
+/// Held from the first look at the database until the file is in its place or gone: the same bytes
+/// have the same file, which a deletion would otherwise take from whoever publishes them meanwhile.
+/// Taken before a connection, never the other way round.
+static CHANGING: Mutex<()> = Mutex::const_new(());
 
 /// What an upload says about itself.
 #[derive(Debug, Clone, Copy)]
@@ -50,10 +53,6 @@ pub enum Stored {
     Already(ReleaseOut),
 }
 
-pub fn folder(app: &App) -> PathBuf {
-    app.settings.media_dir.join("app-releases")
-}
-
 pub fn file_of(app: &App, blake3: &str) -> PathBuf {
     folder(app).join(format!("{blake3}.apk"))
 }
@@ -70,11 +69,8 @@ pub async fn store_upload(
     mut source: impl AsyncRead + Unpin,
     meta: UploadMeta<'_>,
 ) -> Result<Stored, ApiError> {
-    let root = folder(app);
-    let made = fs::create_dir_all(&root).await;
-    made.map_err(|error| broken("given a folder", &error))?;
-    let number = PARTS.fetch_add(1, Ordering::Relaxed);
-    let part = root.join(format!(".upload-{}-{number}.part", std::process::id()));
+    let part = Part::Upload.place(app).await;
+    let part = part.map_err(|error| broken("given a folder", &error))?;
     let stored = match copy(&mut source, &part, MOST_BYTES).await {
         Ok(digests) => publish(app, (&part, digests), meta).await,
         Err(refusal) => Err(refusal),
@@ -151,6 +147,7 @@ async fn publish(
     (part, digests): (&Path, Digests),
     meta: UploadMeta<'_>,
 ) -> Result<Stored, ApiError> {
+    let _changing = CHANGING.lock().await;
     let mut work = app.database.begin().await?;
     let existing = match of_version(&mut work, meta).await? {
         None => published_since(&mut work, &digests.blake3, meta).await?,
@@ -172,7 +169,7 @@ async fn committed(mut work: Work, release: &Release) -> Result<Release, Failure
     Ok(stored)
 }
 
-/// Writes the row of a file already in place, which a failure removes.
+/// Writes the row of a file already in place; [`lost`] says what becomes of that after a failure.
 async fn insert(app: &App, work: Work, release: &Release) -> Result<Stored, ApiError> {
     let failure = match committed(work, release).await {
         Ok(stored) => {
@@ -188,32 +185,45 @@ async fn insert(app: &App, work: Work, release: &Release) -> Result<Stored, ApiE
     lost(app, release, failure).await
 }
 
-/// After a failed insert. The file is named by its content, so when another upload of the same
-/// bytes won, it is the winner's too and stays.
+async fn release_of_file(app: &App, blake3: &str) -> Result<Option<Release>, Failure> {
+    app.database.begin().await?.release_of_file(blake3).await
+}
+
+/// After a failed insert. The file is named by its content, so it goes only when the database says
+/// that no release has it: another upload of the same bytes may have won, or this one was stored and
+/// only the answer was lost.
 async fn lost(app: &App, release: &Release, failure: Failure) -> Result<Stored, ApiError> {
     let path = file_of(app, &release.blake3);
-    let winner = if failure.is_conflict() {
-        let mut work = app.database.begin().await?;
-        work.release_of_file(&release.blake3).await?
+    let is_conflict = failure.is_conflict();
+    let refusal = if is_conflict {
+        ApiError::Refused(StatusCode::CONFLICT, AT_ONCE)
     } else {
-        None
+        failure.into()
     };
-    let Some(winner) = winner else {
-        if let Err(error) = fs::remove_file(&path).await {
-            tracing::warn!(
-                "a file without a release stays at {}: {error}",
-                path.display()
-            );
+    match release_of_file(app, &release.blake3).await {
+        Ok(Some(there))
+            if there.platform == release.platform && there.version == release.version =>
+        {
+            let stored = if is_conflict {
+                Stored::Already
+            } else {
+                Stored::New
+            };
+            return Ok(stored(there.into()));
         }
-        if !failure.is_conflict() {
-            return Err(failure.into());
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            if let Err(error) = fs::remove_file(&path).await {
+                let shown = path.display();
+                tracing::warn!("a file without a release stays at {shown}: {error}");
+            }
         }
-        return Err(ApiError::Refused(StatusCode::CONFLICT, AT_ONCE));
-    };
-    if winner.platform == release.platform && winner.version == release.version {
-        return Ok(Stored::Already(winner.into()));
+        Err(unknown) => {
+            let shown = path.display();
+            tracing::error!("{shown} stays: whether a release has it can't be read: {unknown}");
+        }
     }
-    Err(ApiError::Refused(StatusCode::CONFLICT, AT_ONCE))
+    Err(refusal)
 }
 
 /// Every release by platform, newest version first.
@@ -250,6 +260,7 @@ pub async fn all_by_platform(app: &App) -> Result<Vec<(String, Vec<ReleaseOut>)>
 ///
 /// When the database fails.
 pub async fn delete(app: &App, id: i64) -> Result<bool, ApiError> {
+    let _changing = CHANGING.lock().await;
     let mut work = app.database.begin().await?;
     let Some(release) = work.delete_release(id).await? else {
         return Ok(false);

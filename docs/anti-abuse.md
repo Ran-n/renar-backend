@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/28 07:24:32.691683
++ Revised: 	2026/12/28 09:32:42.128093
 -->
 
 # Anti-abuse system
@@ -31,8 +31,8 @@ IPv4 address written as an IPv6 one (`::ffff:203.0.113.7`) is that IPv4 address.
 `rust/crates/model/guard/src/network.rs`. A permanent ban is stored with the address that earned it and holds for its
 network, which the database keeps beside it (`banned_ips.network`): there is one ban of a network, found by an index
 however many there are. Strikes are stored under the network. The update joins what older versions stored for each address
-(`0015_bans_codes_sessions`). The panel lists the 500 newest bans; `admin-unban` lifts any. The login history and the log
-keep the real address, and Exempt IPs are compared whole.
+(`0015_bans_codes_sessions`). The panel lists the 500 newest bans; `admin-unban` lifts any. The log keeps the real
+address (the login history keeps none, only the account and the moment), and Exempt IPs are compared whole.
 
 ## The five layers
 

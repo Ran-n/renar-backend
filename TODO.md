@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/28 08:55:21.752944
++ Revised: 	2026/12/28 09:32:42.067302
 -->
 
 # TODO
@@ -323,7 +323,7 @@ gets the same 404 an unknown path gets.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on GitHub and GitLab, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, pushed to GitHub and GitLab): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** the owner wants to manage the server from the phone with the
 sign-in saved, at any time. The panel's pages already work at phone width,
@@ -407,7 +407,7 @@ there, signed in.
 
 **[Pending manual review]** · Area: Admin app
 
-Built in `../renar-admin` (public repo, not pushed yet): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, first commit and public remotes `Ran-n/renar-admin` on GitHub and GitLab, the real-phone check, and the first release (N → N+1 update).
+Built in `../renar-admin` (public repo, pushed to GitHub and GitLab): 243 tests green, 24/24 on the emulator, `./gradlew build` clean. The owner's steps are in renar-admin's `TODO.md`: the backup of its release keys, the real-phone check, and the first release (N → N+1 update).
 
 **Why:** item 52 builds the app; without releases each change needs a cable.
 After item 52.
@@ -823,6 +823,8 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - [ ] The latest release on both forges (GitHub and GitLab) carries its `.minisig`, and `minisign -Vm` accepts it.
 - [ ] The secret key is kept encrypted, and in the owner's password manager.
 - [ ] The full suite passes with the coverage gate.
+
+> Items 96 to 101 name files of the Python server, which the Rust one replaced. There, badges are in `rust/crates/api/statistics/src/badges/`, lists and entries in `rust/crates/api/library/src/`, reviews in `rust/crates/api/social/src/`, notices and other work of the periodic tasks in `rust/crates/app/upkeep/src/`, the queries of each in `rust/crates/platform/database/src/` (the deletion of an account in `panel/removal.rs`), migrations are SQL files in `rust/crates/platform/database/migrations/`, and tests are in each crate's `tests/it/`.
 
 ## 96. Award the history badges from real dates and the book pairs
 

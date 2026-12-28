@@ -1,21 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:44:02.172835
-+ Revised: 	2026/12/25 20:16:44.173382
++ Revised: 	2026/12/28 09:32:42.537455
 */
 
 //! A file on its way in. It waits on the disk until the rest of the form is known to be right:
 //! the fields may come after it, and it may be larger than the memory there is.
 
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use renar_api_shared::{ApiError, App, Call, Place, Taken};
+use renar_api_statistics::releases::Part;
 use tokio::fs::File;
 use tokio::io::AsyncSeekExt;
-
-/// Numbers the files, so two uploads never share one.
-static COUNT: AtomicU64 = AtomicU64::new(0);
 
 /// See the module. The file goes with it, also when the caller hangs up.
 pub struct Incoming {
@@ -29,11 +26,8 @@ fn broken(error: &std::io::Error) -> ApiError {
 
 impl Incoming {
     pub async fn create(app: &App) -> Result<Self, ApiError> {
-        let folder = app.settings.media_dir.join("app-releases");
-        let made = tokio::fs::create_dir_all(&folder).await;
-        made.map_err(|error| broken(&error))?;
-        let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let path = folder.join(format!(".incoming-{}-{number}.part", std::process::id()));
+        let path = Part::Incoming.place(app).await;
+        let path = path.map_err(|error| broken(&error))?;
         let mut open = File::options();
         let open = open.read(true).write(true).create(true).truncate(true);
         let file = open.open(&path).await.map_err(|error| broken(&error))?;

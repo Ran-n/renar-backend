@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/28 06:04:27.897391
++ Revised: 	2026/12/28 09:32:41.956139
 -->
 
 # Backlog
@@ -23,7 +23,7 @@ Next backlog number: 44
 - [B1. Set up WSL on the dev machine and actually run mutmut](#b1-set-up-wsl-on-the-dev-machine-and-actually-run-mutmut)
 - [B2. Planned: "watched on" (streaming source) import mapping](#b2-planned-watched-on-streaming-source-import-mapping)
 - [B3. Additional external rating sources (IMDb, Rotten Tomatoes, Metacritic) alongside TMDB's `vote_average`](#b3-additional-external-rating-sources-imdb-rotten-tomatoes-metacritic-alongside-tmdbs-vote_average)
-- [B5. Ranking only covers total overall watch time; no badges/achievements exist yet](#b5-ranking-only-covers-total-overall-watch-time-no-badgesachievements-exist-yet)
+- [B5. Ranking only covers total overall watch time](#b5-ranking-only-covers-total-overall-watch-time)
 - [B6. Registration-flow-around-the-toggle: two open product-policy questions remain, neither blocking](#b6-registration-flow-around-the-toggle-two-open-product-policy-questions-remain-neither-blocking)
 - [B7. Real phone number confirmation on registration](#b7-real-phone-number-confirmation-on-registration)
 - [B8. Share — add a deep link once the frontend's share cards are ready for one](#b8-share--add-a-deep-link-once-the-frontends-share-cards-are-ready-for-one)
@@ -122,7 +122,8 @@ Why and Goal when the item is promoted.
 
 ### Notes
 
-Once recording where a watch happened (`TODO.md` item 66) exists, this importer needs matching read-and-map logic:
+Where a watch happened is recorded since 0.26.0 (`provider_id` and `screen` of a watch), so nothing holds this up any more:
+the importer (`rust/crates/api/transfers/src/tv_time/`) needs matching read-and-map logic:
 `watched_on_episode.csv`/`followed_tv_show_source.csv` (source id per
 episode/show watch — both files are confirmed present in a real GDPR
 export carrying `watched_on_source_id`; the field exists, only the enum
@@ -160,7 +161,7 @@ decisions.md`'s rating-scale entry), and whether RT/Metacritic scores
 (no vote count) should even enter that weighted blend or just display
 alongside it.
 
-## B5. Ranking only covers total overall watch time; no badges/achievements exist yet
+## B5. Ranking only covers total overall watch time
 
 **Added:** 2026-11-14 · Area: Features
 **Why / Goal:** free-form text carried over from `TODO.md`, kept whole under Notes; split it into
@@ -176,15 +177,10 @@ everything). The ranking system is pluggable by design (add a
 gap, not an architecture gap. Wanted: more granular time-based rankings
 (time watching shows vs. movies, time per show, per franchise, per
 genre/category), likely computed from the same watch-history data
-`routers/stats.py` already aggregates. Separately, a TV Time-style
-**badge/achievement system — user priority (2026-07-21)** — unlockable badges for specific
-accomplishments (e.g. finishing a franchise, a binge streak, watching
-N hours of a genre) — doesn't exist at all yet: no `Achievement`
-table, no per-user unlock rows, no UI for it. This is a real departure
-from the current badge design, which is explicitly "one derived badge,
-never a stored list" (see `docs/design-decisions.md`). Needs scoping:
-which per-category rankings to add first, and what the badge set /
-unlock conditions look like.
+`routers/stats.py` already aggregates (in the Rust server, `WATCH_TIME` in
+`rust/crates/api/statistics/src/stats/ranking.rs` is the one metric). Badges exist since then
+(`docs/badges-and-wrapped.md`); those still to come are items 96, 97 and 100 of
+`TODO.md`. Needs scoping: which per-category rankings to add first.
 
 ## B6. Registration-flow-around-the-toggle: two open product-policy questions remain, neither blocking
 
@@ -688,8 +684,7 @@ half is renar-frontend's backlog item B22.
 
 - Showing "where to watch" on a title page for services the user does not
   have, rent/buy prices and deep links into the services' apps.
-- Recording where something was watched (`TODO.md` item 66) and its import mapping
-  (backlog item B2).
+- Mapping where something was watched in an import (backlog item B2).
 - Detecting the country from GPS or the device locale.
 
 **Implementation**
