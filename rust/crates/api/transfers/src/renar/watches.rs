@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.203821
-+ Revised: 	2026/12/28 04:21:23.339822
++ Revised: 	2026/12/28 10:02:09.737998
 */
 
 //! The watches of an entry: its episodes, every time any of it was watched, and the grades of
@@ -277,6 +277,8 @@ impl KnownEvents {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Added {
     pub episodes: usize,
+    /// How many episodes the entry has as watched now.
+    pub marked: usize,
     events: usize,
     seasons: usize,
 }
@@ -284,6 +286,11 @@ pub struct Added {
 impl Added {
     pub const fn is_any(self) -> bool {
         self.episodes + self.events + self.seasons > 0
+    }
+
+    /// Whether it was watched at some time that wasn't known.
+    pub const fn has_watches(self) -> bool {
+        self.episodes + self.events > 0
     }
 }
 
@@ -299,7 +306,12 @@ pub async fn restore(
         dropped,
     };
     let known = work.watched_numbers(entry).await?;
+    let marked = known.len();
     let episodes = reader.episodes(&given("episode_watches"), known);
+    if episodes.iter().any(|watch| watch.rating.is_some()) {
+        // A grade writes a total that many share, and the account comes before those.
+        work.lock_account(import.user).await?;
+    }
     work.restore_episodes(entry, &episodes).await?;
     let known = KnownEvents::of(work, entry).await?;
     let left = &mut import.rewatches_left;
@@ -310,6 +322,7 @@ pub async fn restore(
     work.restore_season_ratings(entry, &seasons).await?;
     Ok(Added {
         episodes: episodes.len(),
+        marked: marked + episodes.len(),
         events: events.len(),
         seasons: seasons.len(),
     })

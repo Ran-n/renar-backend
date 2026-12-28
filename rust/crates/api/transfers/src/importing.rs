@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/28 05:19:21.280570
++ Revised: 	2026/12/28 10:24:16.943657
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -10,9 +10,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::http::StatusCode;
+use chrono::{DateTime, Utc};
 use renar_api_shared::{Answer, ApiError, App, Call, Place, Problem, Text, aside, json};
-use renar_platform_database::Work;
 use renar_platform_database::transfers::ImportJob;
+use renar_platform_database::{Failure, Work};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::fs::File;
@@ -72,18 +73,24 @@ pub async fn require_active(work: &mut Work, user: i32) -> Result<(), Refusal> {
     }
 }
 
-/// When an import has to end.
+/// When an import has to end, and when it began.
 #[derive(Debug, Clone, Copy)]
-pub struct Deadline(Instant);
+pub struct Deadline {
+    end: Instant,
+    began: DateTime<Utc>,
+}
 
 impl Deadline {
     /// For one that begins now.
     pub fn from_now() -> Self {
-        Self(Instant::now() + LONGEST_IMPORT)
+        Self {
+            end: Instant::now() + LONGEST_IMPORT,
+            began: Utc::now(),
+        }
     }
 
     fn check(self) -> Result<(), Refusal> {
-        if Instant::now() >= self.0 {
+        if Instant::now() >= self.end {
             return Err(Refusal::TooLong);
         }
         Ok(())
@@ -91,28 +98,43 @@ impl Deadline {
 }
 
 /// Begins one step of an import, for as long as its account may do anything and it isn't over time.
-/// What was committed before stays.
+/// What was committed before stays, so each step leaves what it writes right: no other may follow.
 pub async fn begin((app, user): (&App, i32), deadline: Deadline) -> Result<Work, Refusal> {
     deadline.check()?;
-    begin_anyway(app, user).await
-}
-
-/// The same for what puts right what an import that is over time has written already.
-pub async fn begin_anyway(app: &App, user: i32) -> Result<Work, Refusal> {
     let mut work = app.database.begin().await?;
     require_active(&mut work, user).await?;
     Ok(work)
 }
 
-/// Goes by the watches for when each entry was last watched: the home screen does, and a file's rows
-/// don't say. `ended` is how the import went until here; one that ran out of time gets this too.
-pub async fn restamp((app, user): (&App, i32), ended: Result<(), Refusal>) -> Result<(), Refusal> {
-    if matches!(ended, Ok(()) | Err(Refusal::TooLong)) {
-        let mut work = begin_anyway(app, user).await?;
-        work.restamp_last_watched(user).await?;
-        work.commit().await?;
+async fn restamp_all((app, user): (&App, i32), began: DateTime<Utc>) -> Result<(), Failure> {
+    let mut work = app.database.begin().await?;
+    let mended = work.restamp_last_watched(user).await?;
+    work.raise_watched(user, began).await?;
+    work.commit().await?;
+    if mended > 0 {
+        tracing::info!("{mended} entries of user_id={user} got the date they were last watched");
     }
-    ended
+    Ok(())
+}
+
+/// Goes by the watches for when each entry was last watched. An import dates each entry as it writes
+/// it; this mends those that an older version left without. It also puts what was watched before what is
+/// planned in the lists, which harms nobody when it is missing. `ended` is how the import went until here. It
+/// is done however that was, for a banned account too, which may be let in again.
+pub async fn restamp(
+    whose: (&App, i32),
+    deadline: Deadline,
+    ended: Result<(), Refusal>,
+) -> Result<(), Refusal> {
+    let Err(failure) = restamp_all(whose, deadline.began).await else {
+        return ended;
+    };
+    if ended.is_err() {
+        // Why the import ended is what its owner is told.
+        tracing::error!("the dates of an import can't be put right: {failure}");
+        return ended;
+    }
+    Err(failure.into())
 }
 
 /// The same as [`begin`] for a step that moves what the account has to another title: it gives way to requests, so it is

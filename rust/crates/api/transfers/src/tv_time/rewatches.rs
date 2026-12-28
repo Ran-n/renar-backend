@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.928912
-+ Revised: 	2026/12/25 19:45:13.438138
++ Revised: 	2026/12/28 10:02:09.889491
 */
 
 //! How often episodes were watched again. An export has a number for each, so an entry gets as
@@ -91,6 +91,8 @@ impl Import<'_> {
         work.restore_events(entry, &added.events).await?;
         if !added.episodes.is_empty() {
             progress::settle(&mut work, &held, Kept::of(&held)).await?;
+        } else if !added.events.is_empty() {
+            work.restamp_entry(entry).await?;
         }
         work.commit().await?;
         Ok(Some(added))

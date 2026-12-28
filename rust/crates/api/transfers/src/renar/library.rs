@@ -1,23 +1,23 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.665289
-+ Revised: 	2026/12/28 08:29:10.530952
++ Revised: 	2026/12/28 10:02:09.660349
 */
 
 //! The library. Each row of the file finds the entry it is about, or becomes a new one with the
 //! date it was added. An entry that was there is filled where it is empty and gets the watches it
 //! lacks.
 //!
-//! An import puts two statuses right. A completed series that goes on is being watched: the app
+//! Each row is a transaction, which leaves its entry right whatever becomes of the import after it.
+//! It puts two statuses right. A completed series that goes on is being watched: the app
 //! never keeps it otherwise. And an entry with every episode watched is caught up, unless its
 //! owner dropped or paused it.
 
 mod entry;
-
-use std::collections::BTreeSet;
+mod settling;
 
 use chrono::{DateTime, Utc};
-use renar_model_library::{Status, has_ended};
+use renar_model_library::Status;
 use renar_platform_database::library::Kept;
 use renar_platform_database::{Entry, Work};
 use serde_json::Value;
@@ -27,8 +27,6 @@ use super::pictures::Slots;
 use super::refs::TitleRef;
 use super::watches::{self, Added};
 use super::{Import, editions};
-use crate::importing::begin_anyway;
-use crate::progress;
 use crate::refusal::Refusal;
 use crate::rows::Rows;
 use crate::tally::Tally;
@@ -43,8 +41,6 @@ struct Library<'a, 'b> {
     import: &'a mut Import<'b>,
     index: Index,
     dropped: Tally,
-    /// The entries whose status may have to be put right.
-    touched: BTreeSet<i32>,
 }
 
 /// A row, read into what its entry needs.
@@ -139,15 +135,18 @@ impl Library<'_, '_> {
         let is_filled = !is_new && self.fill(&mut work, (&entry, &item)).await?;
         let target = (entry.id, &item.row);
         let added = watches::restore(self.import, &mut work, (target, &mut self.dropped)).await?;
-        work.commit().await?;
-        let edition = (&entry, &item.row);
-        let has_edition = editions::restore(self.import, edition, &mut self.dropped).await?;
-        let change = Change {
+        let mut change = Change {
             is_new,
-            is_filled: is_filled || has_edition,
+            is_filled,
             added,
         };
-        self.count(entry.id, &change);
+        let is_mended = settling::settle(&mut work, (&entry, &item), &change).await?;
+        work.commit().await?;
+        let edition = (&entry, &item.row);
+        let has_edition = editions::restore(self.import, edition, &mut self.dropped).await;
+        change.is_filled |= is_mended || matches!(has_edition, Ok(true));
+        self.count(&change);
+        has_edition?;
         Ok(Some((entry.id, item)))
     }
 
@@ -166,12 +165,9 @@ impl Library<'_, '_> {
     }
 
     /// Counts what became of an entry: one that was there was updated if anything in it was.
-    fn count(&mut self, entry: i32, change: &Change) {
+    fn count(&mut self, change: &Change) {
         let added = change.added;
         self.import.summary.episodes += added.episodes;
-        if change.is_new || change.is_filled || added.episodes > 0 {
-            self.touched.insert(entry);
-        }
         if change.is_new {
             return;
         }
@@ -191,34 +187,17 @@ impl Library<'_, '_> {
         let mut kept = Kept::of(entry);
         self.fill_kept(&mut kept, item);
         work.save_entry(entry, &kept).await?;
-        let is_graded = match rating(item.row.get("rating")) {
-            Some(rating) => work.fill_rating(entry.id, rating).await?,
+        let grade = rating(item.row.get("rating")).filter(|_| entry.rating.is_none());
+        let is_graded = match grade {
+            Some(grade) => {
+                // The grade writes the title, and the account comes before that.
+                work.lock_account(self.import.user).await?;
+                work.fill_rating(entry.id, grade).await?
+            }
             None => false,
         };
         Ok(is_graded || kept != Kept::of(entry))
     }
-
-    /// Puts the statuses right that this import may have left wrong, each with no known moment.
-    async fn settle(&mut self) -> Result<(), Refusal> {
-        for entry in std::mem::take(&mut self.touched) {
-            let mut work = begin_anyway(self.import.app, self.import.user).await?;
-            if let Some(entry) = work.lock_entry(entry).await? {
-                settle_entry(&mut work, &entry).await?;
-            }
-            work.commit().await?;
-        }
-        Ok(())
-    }
-}
-
-/// Puts an entry's status right.
-async fn settle_entry(work: &mut Work, entry: &Entry) -> Result<(), Refusal> {
-    let mut kept = Kept::of(entry);
-    let is_airing = !has_ended(entry.title.show_status.as_deref());
-    if kept.status == Status::Completed && is_airing {
-        kept.status = Status::Watching;
-    }
-    progress::settle(work, entry, kept).await
 }
 
 /// Tells the index which titles the file names, and begins it again. A long one is read a part at a time,
@@ -250,12 +229,8 @@ pub async fn restore(
         import,
         index,
         dropped: Tally::default(),
-        touched: BTreeSet::new(),
     };
     let read = library.import_all((rows, slots)).await;
     library.dropped.log(library.import.user, "library");
-    if matches!(read, Ok(()) | Err(Refusal::TooLong)) {
-        library.settle().await?;
-    }
     read
 }

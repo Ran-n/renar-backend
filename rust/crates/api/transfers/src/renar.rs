@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.499284
-+ Revised: 	2026/12/28 04:21:22.704703
++ Revised: 	2026/12/28 10:24:16.972140
 */
 
 //! Importing an export of Renar's own, a 7z of JSON files: the other half of the right to take
@@ -104,7 +104,7 @@ async fn import_parts(import: &mut Import<'_>, members: &mut Members) -> Result<
     profile::restore(import, &members.profile).await?;
     let mut slots = Slots::of_profile(&members.profile);
     let library = library::restore(import, (&mut members.library, &mut slots)).await;
-    restamp((import.app, import.user), library).await?;
+    restamp((import.app, import.user), import.deadline, library).await?;
     lists::restore(import, &mut members.lists).await?;
     reviews::restore(import, &mut members.reviews).await?;
     comments::restore(import, &mut members.comments).await?;

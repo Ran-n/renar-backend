@@ -1,17 +1,20 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.933663
-+ Revised: 	2026/12/27 18:48:12.829380
++ Revised: 	2026/12/28 10:02:10.086482
 */
 
 //! Titles that an answer names though nobody has them yet: each needs a number of Renar's.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 
 use chrono::{TimeDelta, Utc};
 use renar_model_titles::Kind;
 use renar_model_titles::fields::{cut, text_cut};
 use serde_json::Value;
+use sqlx::postgres::PgHasArrayType;
+use sqlx::{Decode, Encode, Postgres, Type};
 
 use crate::{Result, Work};
 
@@ -34,7 +37,7 @@ pub struct Seen<K> {
     pub poster_url: Option<String>,
 }
 
-/// The rows of a batch, by key: two answers at once then lock them in one order.
+/// The rows of a batch, by key: two answers at once then make new titles in one order.
 struct Batch<K> {
     keys: Vec<K>,
     titles: Vec<String>,
@@ -71,42 +74,123 @@ fn batch<K: Ord + Clone>(seen: &[Seen<K>]) -> Batch<K> {
     batch
 }
 
-/// The statement for one of the two columns that hold a catalogue's key. It writes only the titles
-/// that are new, were last seen before `$7`, or lack a year or a poster this answer has. The others
-/// are read, so nobody waits for them, and take no number: the numbers would run out if every
-/// showing of a title used one up.
-macro_rules! see {
-    ($column:literal, $type:literal) => {
+/// Which titles are written: those last seen before `$6`, and those that lack a year or a poster this
+/// answer has. The others are only read, so nobody waits for them.
+macro_rules! is_fresh {
+    () => {
+        "coalesce(last_seen_at >= $6, false) AND (titles.year IS NOT NULL OR given.year IS NULL)
+            AND (poster_url IS NOT NULL OR poster IS NULL)"
+    };
+}
+
+/// The titles of an answer, by one of the two columns that hold a catalogue's key.
+macro_rules! given {
+    ($type:literal) => {
         concat!(
-            "WITH given AS (SELECT * FROM unnest($2::",
+            "unnest($2::",
             $type,
-            "[], $3::text[], $4::int[], $5::text[]) AS given (key, title, year, poster)),
-            known AS (SELECT key, id FROM given JOIN titles ON media_type = $1::mediatype AND ",
-            $column,
-            " = key
-                WHERE last_seen_at >= $7 AND (titles.year IS NOT NULL OR given.year IS NULL)
-                    AND (poster_url IS NOT NULL OR poster IS NULL)),
-            written AS (INSERT INTO titles (id, media_type, ",
-            $column,
-            ", title, year, poster_url, last_seen_at, created_at, updated_at)
-            SELECT nextval('titles_id_seq'), $1::mediatype, key, title, year, poster, $6, $6, $6
-            FROM given WHERE key NOT IN (SELECT key FROM known)
-            ON CONFLICT (media_type, ",
-            $column,
-            ") WHERE ",
-            $column,
-            " IS NOT NULL DO UPDATE SET last_seen_at = excluded.last_seen_at,
-                year = coalesce(titles.year, excluded.year),
-                poster_url = coalesce(titles.poster_url, excluded.poster_url)
-            RETURNING ",
-            $column,
-            ", id)
-            SELECT key, id FROM known UNION ALL SELECT * FROM written"
+            "[], $3::text[], $4::int[], $5::text[]) AS given (key, title, year, poster)"
         )
     };
 }
 
+/// The statements for one of those columns.
+struct Statements {
+    /// Reads which titles there are, and whether each is as it should be.
+    look: &'static str,
+    /// Writes those that aren't, which are held already, and those that are new. The others take no
+    /// number: the numbers would run out if every showing of a title used one up.
+    write: &'static str,
+}
+
+macro_rules! statements {
+    ($column:literal, $type:literal) => {
+        Statements {
+            look: concat!(
+                "SELECT key, id, ",
+                is_fresh!(),
+                " FROM ",
+                given!($type),
+                " JOIN titles ON media_type = $1::mediatype AND ",
+                $column,
+                " = key"
+            ),
+            write: concat!(
+                "WITH given AS (SELECT * FROM ",
+                given!($type),
+                "),
+                known AS (SELECT key, id FROM given JOIN titles ON media_type = $1::mediatype AND ",
+                $column,
+                " = key WHERE ",
+                is_fresh!(),
+                "),
+                written AS (INSERT INTO titles (id, media_type, ",
+                $column,
+                ", title, year, poster_url, last_seen_at, created_at, updated_at)
+                SELECT nextval('titles_id_seq'), $1::mediatype, key, title, year, poster, $7, $7, $7
+                FROM given WHERE key NOT IN (SELECT key FROM known)
+                ON CONFLICT (media_type, ",
+                $column,
+                ") WHERE ",
+                $column,
+                " IS NOT NULL DO UPDATE SET last_seen_at = excluded.last_seen_at,
+                    year = coalesce(titles.year, excluded.year),
+                    poster_url = coalesce(titles.poster_url, excluded.poster_url)
+                RETURNING ",
+                $column,
+                ", id)
+                SELECT key, id FROM known UNION ALL SELECT * FROM written"
+            ),
+        }
+    };
+}
+
+const SCREENS: Statements = statements!("tmdb_id", "int");
+const BOOKS: Statements = statements!("openlibrary_work_id", "text");
+
 impl Work {
+    /// Gives every title of an answer its number. The order of the catalogue's keys isn't that of the
+    /// numbers here, by which everybody holds titles, so those that will be written are held first, in a
+    /// statement of its own.
+    async fn see<K>(
+        &mut self,
+        (kind, statements): (Kind, &Statements),
+        seen: &[Seen<K>],
+    ) -> Result<HashMap<K, i32>>
+    where
+        K: Ord + Hash + Clone + Send + Unpin + Type<Postgres> + PgHasArrayType,
+        K: for<'r> Decode<'r, Postgres>,
+        Vec<K>: for<'q> Encode<'q, Postgres>,
+    {
+        let (rows, now) = (batch(seen), Utc::now());
+        let look = sqlx::query_as(statements.look)
+            .bind(kind.stored())
+            .bind(&rows.keys)
+            .bind(&rows.titles)
+            .bind(&rows.years)
+            .bind(&rows.posters)
+            .bind(now - SEEN_AGAIN);
+        let there: Vec<(K, i32, bool)> = look.fetch_all(&mut *self.0).await?;
+        let due = there.iter().filter(|(_, _, is_fresh)| !is_fresh);
+        let due: Vec<i32> = due.map(|(_, id, _)| *id).collect();
+        if due.is_empty() && there.len() == rows.keys.len() {
+            return Ok(there.into_iter().map(|(key, id, _)| (key, id)).collect());
+        }
+        if !due.is_empty() {
+            self.lock_titles(&due).await?;
+        }
+        let write = sqlx::query_as(statements.write)
+            .bind(kind.stored())
+            .bind(&rows.keys)
+            .bind(&rows.titles)
+            .bind(&rows.years)
+            .bind(&rows.posters)
+            .bind(now - SEEN_AGAIN)
+            .bind(now);
+        let ids: Vec<(K, i32)> = write.fetch_all(&mut *self.0).await?;
+        Ok(ids.into_iter().collect())
+    }
+
     /// Gives every film or series of an answer its number, by its number at the film catalogue. One
     /// without a name gets none. The cleanup keeps a title that was seen lately.
     ///
@@ -118,17 +202,7 @@ impl Work {
         kind: Kind,
         seen: &[Seen<i32>],
     ) -> Result<HashMap<i32, i32>> {
-        let (rows, now) = (batch(seen), Utc::now());
-        let see = sqlx::query_as(see!("tmdb_id", "int"))
-            .bind(kind.stored())
-            .bind(rows.keys)
-            .bind(rows.titles)
-            .bind(rows.years)
-            .bind(rows.posters)
-            .bind(now)
-            .bind(now - SEEN_AGAIN);
-        let ids: Vec<(i32, i32)> = see.fetch_all(&mut *self.0).await?;
-        Ok(ids.into_iter().collect())
+        self.see((kind, &SCREENS), seen).await
     }
 
     /// The same for books, by their ids at the book catalogue.
@@ -137,17 +211,7 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn see_books(&mut self, seen: &[Seen<String>]) -> Result<HashMap<String, i32>> {
-        let (rows, now) = (batch(seen), Utc::now());
-        let see = sqlx::query_as(see!("openlibrary_work_id", "text"))
-            .bind(Kind::Book.stored())
-            .bind(rows.keys)
-            .bind(rows.titles)
-            .bind(rows.years)
-            .bind(rows.posters)
-            .bind(now)
-            .bind(now - SEEN_AGAIN);
-        let ids: Vec<(String, i32)> = see.fetch_all(&mut *self.0).await?;
-        Ok(ids.into_iter().collect())
+        self.see((Kind::Book, &BOOKS), seen).await
     }
 
     /// Marks one title as seen, for something that will point at it only in a later transaction.

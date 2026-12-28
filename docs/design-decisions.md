@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 09:32:42.236083
++ Revised: 	2026/12/28 11:06:14.242207
 -->
 
 # Design decisions
@@ -3683,7 +3683,7 @@ of rows, and a stored value the API would refuse makes every later
 
 A file may have 100,000 titles and 20,000 comments (`api/transfers/src/limits.rs`). One with more fails before anything
 of it is written, and the status of the import says why. An import ends after 6 hours, says so, and keeps what it had
-imported by then, with each entry's date of last watch put right as at the end of a whole one. Comments are written 200
+imported by then, each entry [as right as at the end of a whole one](#each-step-of-an-import-leaves-what-it-writes-right-decided-2026-12-28). Comments are written 200
 at a time, so none holds its transaction for long and a failure keeps the earlier ones.
 
 After three questions in a row that a catalogue doesn't answer, an import asks it nothing more (`silence.rs`): each
@@ -3697,6 +3697,26 @@ place among the running imports for days. The numbers are far above what anyone 
 
 A watch or a change of status dated in the future, by more than the five minutes the API allows, counts as one without a
 date. It would keep its title on top of Home until that day.
+
+### Each step of an import leaves what it writes right (decided 2026-12-28)
+
+The row of an entry, its watches, the count of its episodes, where its owner is, its status and the date of its last watch
+are written in one transaction (`renar/library/settling.rs`, `progress.rs`). So are the status of a film of TV Time's and
+its watch. Only the order of the lists waits for the end: what was watched is put before what is planned then.
+
+**Why:** the count and the status used to be put right after the last row. A restart, a row the database refused or a ban
+left series at 0 episodes watched, and the next import of the same file found nothing new in them and passed them by.
+
+A file that is imported again mends such entries: those whose count is below the number of episodes marked, and finished
+series that go on. Three things stay as they are:
+
+- A count above the number of episodes marked: its owner typed it in. (An import doesn't take such a count from a file.)
+- The status, when it isn't the one in the file: its owner chose it since. Only the count and the place are mended then.
+- A finished series that waits for its seasons to be marked.
+
+When the file brings a new episode, the count becomes the number of those marked, as it does when its owner marks one
+more. The dates of last watch of all the account's entries are looked at again however an import ends, also for a banned
+account.
 
 ### An uploaded 7z is read in a process of its own
 
