@@ -1,18 +1,19 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:17.789531
-+ Revised: 	2026/12/25 20:57:15.787644
++ Revised: 	2026/12/28 04:43:51.928638
 */
 
 //! The fields of a request, read one by one by [`Rule`]s, with every problem told at once. The
 //! words are pydantic's, because the Python server's answers have them.
 
-use std::sync::Arc;
-
 use serde_json::{Map, Value};
 
 use crate::failure::Input;
 use crate::{ApiError, Problem, Rule};
+
+/// The most problems a refusal tells. One small member can have several, and a body 100,000 of them.
+const MOST_PROBLEMS: usize = 100;
 
 /// What a missing field's problem quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,7 +47,7 @@ impl<T> Given<T> {
 
 /// The fields of one part of a request.
 pub struct Fields {
-    members: Arc<Map<String, Value>>,
+    members: Map<String, Value>,
     /// `body`, `query`, `path`; none for something nested.
     part: Option<&'static str>,
     quoted: Quoted,
@@ -57,7 +58,7 @@ pub struct Fields {
     present: Vec<&'static str>,
 }
 
-fn not_an_object(input: Value) -> Problem {
+fn not_an_object(input: &Value) -> Problem {
     let msg = "Input should be a valid dictionary or object to extract fields from";
     Problem::new("model_attributes_type", msg, input)
 }
@@ -69,7 +70,7 @@ fn missing(input: impl Into<Input>) -> Problem {
 impl Fields {
     fn new(part: Option<&'static str>, members: Map<String, Value>, quoted: Quoted) -> Self {
         Self {
-            members: Arc::new(members),
+            members,
             part,
             quoted,
             is_refused: false,
@@ -120,7 +121,7 @@ impl Fields {
     pub(crate) fn of_body(body: Option<Value>) -> Self {
         let (members, problem) = match body {
             Some(Value::Object(members)) => (members, None),
-            Some(other) => (Map::new(), Some(not_an_object(other))),
+            Some(other) => (Map::new(), Some(not_an_object(&other))),
             None => (Map::new(), Some(missing(Value::Null))),
         };
         let mut fields = Self::new(Some("body"), members, Quoted::Whole);
@@ -155,7 +156,7 @@ impl Fields {
     }
 
     fn read<R: Rule>(&mut self, name: &'static str, rule: &R) -> Option<R::Out> {
-        let read = rule.read(self.members.get(name)?);
+        let read = rule.take(self.members.get_mut(name)?);
         self.present.push(name);
         Some(read.unwrap_or_else(|problems| {
             self.note(name, problems);
@@ -171,7 +172,7 @@ impl Fields {
         }
         if !self.is_refused {
             let problem = match self.quoted {
-                Quoted::Whole => missing(Arc::clone(&self.members)),
+                Quoted::Whole => missing(&self.members),
                 Quoted::Nothing => missing(Value::Null),
             };
             self.note(name, vec![problem]);
@@ -203,24 +204,23 @@ impl Fields {
 
     /// Notes a problem of the fields together.
     pub fn refuse(&mut self, reason: &str) {
-        let whole = Arc::clone(&self.members);
-        self.problems.push(Problem::refused(reason, whole));
+        let problem = Problem::refused(reason, &self.members);
+        self.problems.push(problem);
     }
 
     /// Refuses every member that no rule read, for a body that takes no others. Call it once
     /// all of its own are read: a field that was null counts as read.
     pub fn refuse_others(&mut self) {
-        let others: Vec<(String, Value)> = self
+        let others = self
             .members
             .iter()
-            .filter(|(name, _)| !self.present.contains(&name.as_str()))
-            .map(|(name, value)| (name.clone(), value.clone()))
-            .collect();
-        for (name, value) in others {
+            .filter(|(name, _)| !self.present.contains(&name.as_str()));
+        let problem = |(name, value): (&String, &Value)| {
             let msg = "Extra inputs are not permitted";
-            let problem = Problem::new("extra_forbidden", msg, value);
-            self.problems.push(problem.under(name));
-        }
+            Problem::new("extra_forbidden", msg, value).under(name.as_str())
+        };
+        let others: Vec<Problem> = others.map(problem).collect();
+        self.problems.extend(others);
     }
 
     /// Whether every field read so far can be used. A rule about several together is only asked
@@ -250,9 +250,10 @@ impl Fields {
     ///
     /// # Errors
     ///
-    /// Every problem found on the way.
+    /// Every problem found on the way, or the first hundred.
     pub fn finish_all<const PARTS: usize>(parts: [Self; PARTS]) -> Result<(), ApiError> {
-        let problems: Vec<Problem> = parts.into_iter().flat_map(Self::placed).collect();
+        let problems = parts.into_iter().flat_map(Self::placed);
+        let problems: Vec<Problem> = problems.take(MOST_PROBLEMS).collect();
         if problems.is_empty() {
             Ok(())
         } else {
@@ -268,11 +269,17 @@ impl<T: Default> Rule for Nested<T> {
     type Out = T;
 
     fn read(&self, given: &Value) -> Result<T, Vec<Problem>> {
+        self.take(&mut given.clone())
+    }
+
+    /// Lends the function the members themselves: a copy could be as long as the body.
+    fn take(&self, given: &mut Value) -> Result<T, Vec<Problem>> {
         let Value::Object(members) = given else {
-            return Err(vec![not_an_object(given.clone())]);
+            return Err(vec![not_an_object(given)]);
         };
-        let mut fields = Fields::new(None, members.clone(), Quoted::Whole);
+        let mut fields = Fields::new(None, std::mem::take(members), Quoted::Whole);
         let value = (self.0)(&mut fields);
+        *members = std::mem::take(&mut fields.members);
         if fields.is_sound() {
             Ok(value)
         } else {
@@ -285,8 +292,8 @@ impl<T: Default> Rule for Nested<T> {
 mod tests {
     use serde_json::json;
 
-    use super::Fields;
-    use crate::{ApiError, Flag};
+    use super::{Fields, MOST_PROBLEMS, Nested};
+    use crate::{ApiError, Flag, List, Whole};
 
     #[test]
     fn a_member_no_rule_read_is_refused() {
@@ -304,5 +311,63 @@ mod tests {
             json!([{"type": "extra_forbidden", "loc": ["body", "other"],
                     "msg": "Extra inputs are not permitted", "input": 1}])
         );
+    }
+
+    /// The JSON of the refusal of a body with this `place`, which must have `x` and `y`.
+    fn refusal(place: &serde_json::Value) -> serde_json::Value {
+        let point = Nested(|fields: &mut Fields| {
+            fields.required("x", &Whole::any());
+            fields.required("y", &Whole::any());
+        });
+        let mut fields = Fields::of_body(Some(json!({ "place": place, "places": [place] })));
+        fields.required("place", &point);
+        fields.required("places", &List::of(point));
+        fields.required("other", &Flag);
+        let Err(ApiError::Invalid(problems)) = fields.finish() else {
+            panic!("it was taken");
+        };
+        serde_json::to_value(problems).expect("problems serialise")
+    }
+
+    #[test]
+    fn a_long_object_isnt_quoted_whole_by_each_of_its_problems() {
+        let missing = |place: &[&str], input: serde_json::Value| {
+            let loc: Vec<_> = place
+                .iter()
+                .map(|part| {
+                    part.parse::<usize>()
+                        .map_or_else(|_| json!(part), |place| json!(place))
+                })
+                .collect();
+            json!({"type": "missing", "loc": loc, "msg": "Field required", "input": input})
+        };
+        let whole = json!({ "z": 1 });
+        let expected = json!([
+            missing(&["body", "place", "x"], whole.clone()),
+            missing(&["body", "place", "y"], whole.clone()),
+            missing(&["body", "places", "0", "x"], whole.clone()),
+            missing(&["body", "places", "0", "y"], whole.clone()),
+            // What was read of the others is still there to be quoted.
+            missing(
+                &["body", "other"],
+                json!({ "place": whole, "places": [whole] })
+            ),
+        ]);
+        assert_eq!(refusal(&whole), expected);
+        let told = refusal(&json!({ "z": "a".repeat(5_000_000) }));
+        assert_eq!(told.as_array().map(Vec::len), Some(5));
+        let length = told.to_string().len();
+        assert!(length < 10_000, "{length} bytes");
+    }
+
+    #[test]
+    fn a_refusal_tells_so_many_problems_and_no_more() {
+        let body = (0..2 * MOST_PROBLEMS).map(|name| (name.to_string(), json!(0)));
+        let mut fields = Fields::of_body(Some(body.collect()));
+        fields.refuse_others();
+        let Err(ApiError::Invalid(problems)) = fields.finish() else {
+            panic!("the others were taken");
+        };
+        assert_eq!(problems.len(), MOST_PROBLEMS);
     }
 }

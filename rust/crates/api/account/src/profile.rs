@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/27 23:59:15.726374
++ Revised: 	2026/12/28 04:43:50.857163
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -39,13 +39,24 @@ enum Change {
 impl Change {
     /// Reads an upload; an empty one takes the picture down. This takes long, so it is done
     /// before the transaction begins.
-    async fn of(app: &App, upload: Option<Upload>) -> Result<Self, ApiError> {
+    async fn of((app, user_id): (&App, i32), upload: Option<Upload>) -> Result<Self, ApiError> {
         Ok(match upload {
             None => Self::None,
             Some(upload) if upload.base64.is_empty() => Self::TakeDown,
-            Some(upload) => Self::HangUp(app.read_upload(upload).await?),
+            Some(upload) => Self::HangUp(app.read_upload(user_id, upload).await?),
         })
     }
+}
+
+/// Refuses what the account may not have, and one name too many: the answer will tell whether that is
+/// free. The app sends the present name with every change, which tells nothing.
+fn let_wish(call: &Call, (account, wishes): (&Account, &Wishes)) -> Result<(), ApiError> {
+    wishes.require_premium(account, &call.app.site().perks)?;
+    let name = wishes.username.as_deref();
+    if name.is_some_and(|name| username_key(name) != account.username_key) {
+        call.app.count_name_look(&call.asked)?;
+    }
+    Ok(())
 }
 
 /// Changes what the body names and leaves the rest.
@@ -55,9 +66,9 @@ pub async fn update(mut call: Call) -> Answer {
     let (work, account) = app.signed_in(&call.asked).await?;
     drop(work);
     let mut wishes = Wishes::read(sent.fields())?;
-    wishes.require_premium(&account, &app.site().perks)?;
-    let avatar = Change::of(app, wishes.avatar.take()).await?;
-    let background = Change::of(app, wishes.background.take()).await?;
+    let_wish(&call, (&account, &wishes))?;
+    let avatar = Change::of((app, account.id), wishes.avatar.take()).await?;
+    let background = Change::of((app, account.id), wishes.background.take()).await?;
     let code = code_to_move(app, (&account, &wishes)).await?;
     let mut work = app.database.begin().await?;
     let account = present(&mut work, (&account, &wishes)).await?;

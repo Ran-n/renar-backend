@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.882252
-+ Revised: 	2026/12/28 00:57:15.786724
++ Revised: 	2026/12/28 04:43:52.049033
 */
 
 //! What every route shares: how a request is read, how it is refused, and what happens to it
@@ -37,6 +37,7 @@ mod paced;
 mod paging;
 mod panel;
 mod pictures;
+mod places;
 mod routes;
 mod rules;
 mod server;
@@ -50,7 +51,7 @@ mod web_page;
 pub use answer::{Answer, bare, empty, json, not_kept, page, plain, retry_after, see_other};
 pub use app::{App, Options};
 pub use asked::{Asked, Call};
-pub use body_limit::{FILES, MaySend, PICTURES};
+pub use body_limit::{FILES, MaySend};
 pub use chores::{keep_counts, keep_site_settings, keep_tidy, load_site_settings, write_counts};
 pub use events::{Events, Listening};
 pub use failure::{ApiError, BUSY, Problem};

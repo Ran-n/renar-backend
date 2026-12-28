@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.917431
-+ Revised: 	2026/12/27 23:59:15.767272
++ Revised: 	2026/12/28 04:43:50.985734
 */
 
 //! Making an account.
@@ -137,6 +137,11 @@ pub async fn register(mut call: Call) -> Answer {
     // Making it takes long: nobody else who signs up with the invite waits for it. So all of that is
     // looked at again.
     let hash = hashed(app, form.password.clone()).await?;
+    let mailed = if site.email_confirmation_enabled {
+        Some(Code::new(app).await?)
+    } else {
+        None
+    };
     let mut work = app.database.begin().await?;
     let invite = invite(&mut work, (&site, code)).await?;
     who.require_free(app, &mut work).await?;
@@ -144,14 +149,13 @@ pub async fn register(mut call: Call) -> Answer {
     if let Some(invite) = &invite {
         work.use_invite(invite.id, Utc::now()).await?;
     }
-    work.commit().await?;
+    // An address that can't be mailed another code today gets no account that waits for one.
+    match mailed {
+        Some(code) => mail_code(app, work, (id, who.email), (Purpose::Register, code)).await?,
+        None => work.commit().await?,
+    }
     let invite = invite.map(|invite| invite.id);
     tracing::info!("account {id} was made, with invite {invite:?}");
-    if site.email_confirmation_enabled {
-        let code = Code::new(app).await?;
-        let work = app.database.begin().await?;
-        mail_code(app, work, (id, who.email), (Purpose::Register, code)).await?;
-    }
     json(StatusCode::CREATED, &account_as_stored(app, id).await?)
 }
 

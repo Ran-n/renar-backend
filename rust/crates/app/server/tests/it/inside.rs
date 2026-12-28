@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.096630
-+ Revised: 	2026/12/27 21:29:38.869596
++ Revised: 	2026/12/28 04:43:53.104602
 */
 
 //! The server asked without a port, so a test can let go of a request, or of an answer, at any
@@ -28,13 +28,13 @@ use crate::upkeep::bench::Bench;
 
 const MB: usize = 1024 * 1024;
 
-struct Inside {
-    bench: Bench,
+pub struct Inside {
+    pub bench: Bench,
     server: Server,
 }
 
 impl Inside {
-    async fn new(outside: Outside, first: &str) -> Self {
+    pub async fn new(outside: Outside, first: &str) -> Self {
         let bench = Bench::new(outside, first).await;
         let read = load_site_settings(&bench.app).await;
         read.expect("the settings");
@@ -42,14 +42,14 @@ impl Inside {
         Self { bench, server }
     }
 
-    async fn ask(&self, from: &str, request: Request) -> Response {
+    pub async fn ask(&self, from: &str, request: Request) -> Response {
         let from: IpAddr = from.parse().expect("an address");
         self.server
             .answer(SocketAddr::new(from, 4711), request)
             .await
     }
 
-    async fn get(&self, from: &str, path: &str) -> Response {
+    pub async fn get(&self, from: &str, path: &str) -> Response {
         self.ask(from, get(path)).await
     }
 
@@ -59,13 +59,29 @@ impl Inside {
         assert!(asked.is_err(), "it was answered at once");
         self.bench.app.settled().await;
     }
+
+    /// Uses up the room to decode pictures until what it gives is dropped.
+    pub async fn occupied(&self) -> std::sync::mpsc::Sender<()> {
+        let (free, freed) = std::sync::mpsc::channel::<()>();
+        let (begin, started) = tokio::sync::oneshot::channel();
+        let app = self.bench.app.clone();
+        tokio::spawn(async move {
+            let wait = move || {
+                begin.send(()).expect("the test waits");
+                freed.recv().expect_err("the test drops it");
+            };
+            app.decode(wait).await.expect("it ends");
+        });
+        started.await.expect("it begins");
+        free
+    }
 }
 
 fn get(path: &str) -> Request {
     Request::get(path).body(Body::empty()).expect("a request")
 }
 
-async fn whole(answer: Response) -> Vec<u8> {
+pub async fn whole(answer: Response) -> Vec<u8> {
     let read = answer.into_body().collect().await;
     read.expect("a whole answer").to_bytes().to_vec()
 }
@@ -143,26 +159,10 @@ async fn a_picture_there_is_no_room_for_is_given_and_not_kept() {
     }
 }
 
-/// Uses up the room to decode pictures until what it gives is dropped.
-async fn occupied(inside: &Inside) -> std::sync::mpsc::Sender<()> {
-    let (free, freed) = std::sync::mpsc::channel::<()>();
-    let (begin, started) = tokio::sync::oneshot::channel();
-    let app = inside.bench.app.clone();
-    tokio::spawn(async move {
-        let wait = move || {
-            begin.send(()).expect("the test waits");
-            freed.recv().expect_err("the test drops it");
-        };
-        app.decode(wait).await.expect("it ends");
-    });
-    started.await.expect("it begins");
-    free
-}
-
 #[tokio::test]
 async fn one_picture_is_decoded_at_a_time_and_waiting_holds_no_connection() {
     let inside = Inside::new(nobody(), "").await;
-    let held = occupied(&inside).await;
+    let held = inside.occupied().await;
     let database = &inside.bench.app.database;
     let mut connections = Vec::new();
     // All but one.
@@ -183,6 +183,29 @@ async fn one_picture_is_decoded_at_a_time_and_waiting_holds_no_connection() {
     assert_eq!(answer.status(), 422);
     let told = br#"{"detail":"Could not read that image file"}"#;
     assert_eq!(whole(answer).await, told);
+    inside.bench.end().await;
+}
+
+/// Asking for a name tells whether it is taken, like the sign-up's check: both draw on one budget.
+#[tokio::test]
+async fn names_tried_on_ones_own_account_are_counted_like_the_checks() {
+    let strict = "UPDATE site_settings SET username_check_per_minute = 2";
+    let inside = Inside::new(nobody(), strict).await;
+    let rename = async |name: &str| {
+        let token = access_token(1, KEY, (Utc::now(), 5));
+        let request = Request::patch("/auth/profile")
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(format!(r#"{{"username": "{name}"}}"#)));
+        let answer = inside.ask("203.0.113.9", request.expect("a request"));
+        answer.await.status().as_u16()
+    };
+    let check = "/auth/username-available?username=nobody";
+    assert_eq!(inside.get("203.0.113.9", check).await.status(), 200);
+    assert_eq!(rename("bea").await, 409);
+    assert_eq!(rename("cai").await, 429);
+    assert_eq!(inside.get("203.0.113.9", check).await.status(), 429);
+    assert_eq!(rename("Ana").await, 200, "one's own name tells nothing");
     inside.bench.end().await;
 }
 

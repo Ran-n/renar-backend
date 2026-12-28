@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.188444
-+ Revised: 	2026/12/27 23:59:15.447749
++ Revised: 	2026/12/28 04:43:50.415211
 */
 
 //! Codes sent by e-mail, which prove that an address is the account owner's.
@@ -17,6 +17,7 @@ mod routes;
 use chrono::{TimeDelta, Utc};
 use rand::RngExt;
 use renar_api_shared::{ApiError, App};
+use renar_model_auth::email_hash;
 use renar_outside_mail::MailStatus;
 use renar_platform_database::{NewCode, Work};
 
@@ -108,7 +109,8 @@ impl Code {
 ///
 /// # Errors
 ///
-/// When the database fails.
+/// When the account or the address had as many codes as it may in a day, or the database fails.
+/// Nothing of the transaction is kept then.
 pub async fn mail_code(
     app: &App,
     mut work: Work,
@@ -116,14 +118,18 @@ pub async fn mail_code(
     (purpose, code): (Purpose, Code),
 ) -> Result<(), ApiError> {
     let good_for = TimeDelta::minutes(app.site().confirmation_code_ttl_minutes.into());
+    let address_hash = email_hash(&to);
+    budget::check_day(app, &mut work, (user_id, &address_hash)).await?;
     work.void_codes(user_id, &[purpose.name()]).await?;
     let new = NewCode {
         user_id,
         code_hash: &code.hash,
         purpose: purpose.name(),
         expires_at: Utc::now() + good_for,
+        address_hash: &address_hash,
     };
     work.add_code(&new).await?;
+    budget::note_many(app, &mut work).await?;
     work.commit().await?;
     let letter = letters::letter(&app.site(), (to, &code.digits), purpose);
     let sender = app.clone();

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.076504
-+ Revised: 	2026/12/25 15:41:05.786863
++ Revised: 	2026/12/28 04:43:54.263212
 */
 
 //! Turning an authenticator on and off.
@@ -9,6 +9,7 @@
 //! The row of an account is only ever cleared, never deleted, so its `version` only goes up: every
 //! panel session signed under an older one ends.
 
+use chrono::{DateTime, Utc};
 use sqlx::FromRow;
 
 use crate::{Result, Work};
@@ -69,6 +70,24 @@ impl Work {
             pending_secret_enc = NULL, version = version + 1, last_step = $2 WHERE user_id = $1";
         let finish = sqlx::query(finish).bind(user_id).bind(step);
         finish.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Ends every session of the app from before `now`, but for the one whose token has this hash.
+    /// Read the moment once the account is held, so that a sign-in that was first is older.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn end_sessions(
+        &mut self,
+        user_id: i32,
+        (now, kept): (DateTime<Utc>, Option<&[u8]>),
+    ) -> Result<()> {
+        let end = "UPDATE user_authenticators SET sessions_since = $2, kept_session = $3
+            WHERE user_id = $1";
+        let end = sqlx::query(end).bind(user_id).bind(now).bind(kept);
+        end.execute(&mut *self.0).await?;
         Ok(())
     }
 

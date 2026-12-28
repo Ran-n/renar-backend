@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.661386
-+ Revised: 	2026/12/25 21:08:14.070333
++ Revised: 	2026/12/28 04:43:50.785207
 */
 
 //! `POST /auth/change_password`.
@@ -37,7 +37,10 @@ pub async fn change(mut call: Call) -> Answer {
     }
     let hash = hashed(app, new).await?;
     let mut work = app.database.begin().await?;
-    if unchanged(&mut work, (&account).into()).await?.is_none() {
+    // An authenticator that was turned on meanwhile would have asked for a code.
+    let present = unchanged(&mut work, (&account).into()).await?;
+    let version = present.map(|present| present.authenticator_version);
+    if version != Some(account.authenticator_version) {
         return Err(ApiError::Refused(StatusCode::UNAUTHORIZED, NOT_THE_PRESENT));
     }
     let changed_at = work.change_password(account.id, &hash).await?;

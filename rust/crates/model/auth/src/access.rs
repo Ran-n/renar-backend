@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.180315
-+ Revised: 	2026/12/25 14:35:52.180315
++ Revised: 	2026/12/28 04:43:53.529662
 */
 
 //! The app's access token: who is signed in, and since when.
@@ -32,7 +32,8 @@ pub struct Access {
 }
 
 impl Access {
-    /// Whether the token was made before `moment`, or doesn't say when: a password change ends such a token.
+    /// Whether the token was made before `moment`, or doesn't say when: a password change ends such a
+    /// token, and so does turning an authenticator on.
     #[must_use]
     pub fn is_older_than(&self, moment: DateTime<Utc>) -> bool {
         self.issued_at
@@ -61,6 +62,12 @@ pub fn access_token(user_id: i32, key: &str, (now, minutes): (DateTime<Utc>, i64
         iat_ts: seconds(now),
     };
     sign(&claims, key)
+}
+
+/// What the server keeps of a session's token, to know it again without being able to use it.
+#[must_use]
+pub fn session_hash(token: &str) -> [u8; 32] {
+    blake3::hash(token.as_bytes()).into()
 }
 
 /// Reads an access token. One made for the panel or for a sign-in's second step is refused: it names an audience.

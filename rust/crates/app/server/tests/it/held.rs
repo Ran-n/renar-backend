@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.065117
-+ Revised: 	2026/12/26 03:16:37.715528
++ Revised: 	2026/12/28 04:43:53.020323
 */
 
 //! An account that changes while a request about it is under way. The test holds its row, waits
@@ -76,7 +76,7 @@ async fn session(server: &Running, id: i32) -> String {
     token
 }
 
-async fn login_as(server: &Running, name: &str) -> Answer {
+pub async fn login_as(server: &Running, name: &str) -> Answer {
     let form = format!("username={name}&password=correct+horse+1");
     let length = form.len();
     let request = format!(

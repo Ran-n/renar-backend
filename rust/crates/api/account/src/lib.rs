@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/25 21:52:51.882918
++ Revised: 	2026/12/28 04:43:50.634902
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -31,11 +31,11 @@ pub use codes::{Checked, Kinds, reserve_guess, try_code};
 pub use confirming::forget_codes;
 pub use credentials::{Seen, hashed, new_password, password_opens, slow_down};
 pub use enrolment::{
-    Enrolled, begin_enrolment, finish_enrolment, pending_secret, replace_recovery_codes,
+    Enrolled, Enrolling, begin_enrolment, finish_enrolment, pending_secret, replace_recovery_codes,
 };
 
 use axum::http::Method;
-use renar_api_shared::{App, PICTURES, Route};
+use renar_api_shared::Route;
 
 pub use me::account_as_stored;
 pub use profile::restored_preferences;
@@ -87,8 +87,7 @@ fn confirmation_routes() -> Vec<Route> {
 fn account_routes() -> Vec<Route> {
     vec![
         Route::new(Method::GET, "/auth/me", me::me),
-        Route::new(Method::PATCH, "/auth/profile", profile::update)
-            .long_bodies(PICTURES, App::has_token),
+        Route::new(Method::PATCH, "/auth/profile", profile::update).with_pictures(),
         Route::new(Method::POST, "/auth/change_password", password::change),
         Route::new(Method::DELETE, "/auth/me", deletion::ask),
         Route::new(Method::POST, "/auth/me/cancel-deletion", deletion::cancel),

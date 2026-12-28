@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:53.334446
-+ Revised: 	2026/12/27 21:29:39.832657
++ Revised: 	2026/12/28 04:43:53.838349
 */
 
 //! Who is let in: the bans in force and the hits of every address, each under its
@@ -24,10 +24,12 @@ const THROTTLE_WAIT_S: i64 = 60;
 
 /// Health checks and the browser's own errands never use up anyone's budget.
 const UNCOUNTED: [&str; 3] = ["/health", "/robots.txt", "/favicon.ico"];
-/// Every request here is a guess at a password or a code, and costs a slow hash.
-const AUTH: [&str; 12] = [
+/// Every request here is a guess at a password or a code, or has a code mailed, and costs a slow
+/// hash.
+const AUTH: [&str; 15] = [
     "/auth/login",
     "/auth/login/code",
+    "/auth/authenticator/begin",
     "/auth/authenticator/confirm",
     "/auth/authenticator/recovery-codes",
     "/auth/authenticator/disable",
@@ -35,7 +37,9 @@ const AUTH: [&str; 12] = [
     "/auth/confirm-email",
     "/auth/confirm-email-session",
     "/auth/resend-confirmation",
+    "/auth/resend-confirmation-session",
     "/auth/change-unconfirmed-email",
+    "/auth/change-unconfirmed-email-session",
     "/auth/change_password",
     "/auth/account-deletion",
 ];
@@ -205,6 +209,12 @@ impl Door {
             USERNAME_CHECK => state.count_username_check(ip(), limits, now),
             _ => Pass::In,
         }
+    }
+
+    /// Counts another way to learn whether a username is free, in the budget of the sign-up's check.
+    pub fn count_name_look(&self, ip: &str, limits: &Limits, now: DateTime<Utc>) -> Pass {
+        let ip = network_of(ip);
+        self.state().count_username_check(ip, limits, now)
     }
 
     /// Counts a request for a path no route has; how many there were, once that earns a ban.

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 00:56:40.074372
++ Revised: 	2026/12/28 04:43:50.341651
 -->
 
 # The Rust server
@@ -199,6 +199,12 @@ uv run python rust/scripts/vectors.py              # tokens, hashes, names, code
 uv run python rust/scripts/unicode_tables.py       # how letters fold
 ```
 
+A few files were changed by hand afterwards, since the Rust server differs there on purpose, and recording them anew undoes
+that. For the headers of refusals to another origin and of preflights: `rust/contract/origins.json`, and in
+`tests/contract/recorded/main` `admin/sign-in/15`, `server/basics/09`, `12` and `13`. For long inputs, quoted in part:
+`rust/contract/code_step.json`, and there `comments/reviews/09`, `comments/comments/10`, `library/save-and-list/14`,
+`library/custom-pictures/03` and `social/reporting-a-profile/05`.
+
 `tests/contract/check.py` asks about a thousand requests more, of every area,
 against any server ([its README](../tests/contract/README.md)). It needs routes
 that empty the database, which only the contract server has:
@@ -257,6 +263,16 @@ On purpose, and only where no client can depend on it:
   client asks twice.
 - A refusal answers at once, and the rest of a body still on its way is read and
   thrown away, up to 20 MB and 30 seconds.
+- A body of pictures over 1 MB is read only once the database knows its sender's session (401), and only 2 of an account and
+  5 in all at once (503 with `Retry-After`). It has 3 minutes to come in (408).
+- A validation error quotes an input of up to 1 KB. Of a longer one it quotes the start of its JSON as a text that ends in
+  `…`, and it lists 100 problems at most.
+- The panel's answers have no CORS headers and its preflights aren't approved, whatever `CORS_ORIGINS` lists.
+- Bans and limits come before the refusal of a foreign `Origin`, and that refusal and the answers to preflights have the
+  security headers. A preflight itself isn't counted, since a browser sends one before each request that is.
+- Turning an authenticator on ends every other session. A sign-in or a password change under way at that moment is refused
+  (401), since it showed no code.
+- An address in `EXEMPT_IPS` that is none stops the start, with a message that names the setting.
 - An answer of TMDB over 8 MB, or with a field of another type than it documents, counts as TMDB being unavailable
   (502). The Python server reads any size, and some wrong types.
 - A date an outside service writes in the compact or the week form (`20190102`, `2019-W01-3`) counts as missing.
@@ -318,7 +334,7 @@ On purpose, and only where no client can depend on it:
 - For a path or a method no route has, the length of the body doesn't matter: the answer is 404 or 405.
 - When the password changes while an authenticator is being set up, none is: the answer is the 401 of a wrong password,
   or of an expired sign-in, and the panel begins again. The Python server turns it on first.
-- One picture is decoded at a time; more wait. One with 16 bits a colour is refused as too large (422) from 25 million
+- One picture is decoded at a time; more wait, up to 3 of an account and 10 in all (503 past that). One with 16 bits a colour is refused as too large (422) from 25 million
   pixels on, or 33 without transparency: it takes as much memory as one of 50 million otherwise.
 - With 20 catalogue pictures that aren't kept on their way at once, the next gets the 502 of a catalogue that is away.
 - [Connections](#running-it) have limits: how many, and how long one may stay quiet.
@@ -441,11 +457,11 @@ A piece two areas need goes in a shared crate. These are there:
 | Something a change of a title means for everyone who has it | Never in the transaction that changes the title: note it, and have `keep_shared_out` do it in steps, as `Work::settle_entries` and the triggers of `0004_shared_out_changes.sql` do |
 | Work that holds very many rows | `Database::begin_giving_way` within `patiently`, which tries again: see [the order of locks](#the-order-of-locks) |
 | Work for after the answer | `App::later` |
-| Decoding a picture | `App::read_upload`, or `App::decode` around `normal_jpeg`; hold no transaction meanwhile |
+| Decoding a picture | `App::read_upload` for what an account sent, or `App::decode_for` around `normal_jpeg`; `App::decode` waits without limit, for work of the server's own; hold no transaction meanwhile |
 | Changing what someone just proved a password for | `Work::lock_account` first, and compare `password_hash`; `Work::change_password` gives the moment sessions must be newer than |
 | A file as an answer | `file_answer`, or `file_body` for a part of it |
 | Work that must not stop when the caller hangs up | `App::to_the_end` |
-| A body over 1 MB | `Route::long_bodies(most, may)`: `may` says who, before the body is read. `App::has_token` for a signed-in person, `App::may_upload_to_panel` for the panel's session or API token; `PICTURES` is 20 MB, `FILES` 210 MB |
+| A body over 1 MB | With pictures, read into memory: `Route::with_pictures()`, 20 MB, which checks the session and takes a place. A file, written to the disk as it comes: `Route::long_bodies(most, may)`, where `may` says who, before the body is read (`App::has_token`, `App::may_upload_to_panel`), and the route asks the database before it reads; `FILES` is 210 MB |
 | A picture someone sends, or one the catalogue offers | `App::keep_picture`, `drop_pictures`; `renar_api_titles::download_artwork` |
 
 Never hold a transaction while an outside service is asked: read, let go, ask, begin another.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.133759
-+ Revised: 	2026/12/27 21:29:40.516015
++ Revised: 	2026/12/28 04:43:54.182612
 */
 
 //! Accounts, as signing in and the current account need them.
@@ -95,6 +95,10 @@ pub struct Account {
     pub authenticator_enabled: bool,
     /// Goes up whenever its authenticator changes.
     pub authenticator_version: i32,
+    /// Sessions made before this moment are over, but for the kept one.
+    pub sessions_since: Option<DateTime<Utc>>,
+    /// The hash of the token of the session that its authenticator was turned on with.
+    pub kept_session: Option<Vec<u8>>,
     /// Whether it has a role in the panel.
     pub has_role: bool,
     /// Whether it may write reviews.
@@ -116,6 +120,7 @@ macro_rules! account_where {
             "SELECT users.*, avatar.hash AS avatar_hash, background.hash AS background_hash,
                 authenticator.secret_enc IS NOT NULL AS authenticator_enabled,
                 coalesce(authenticator.version, 0) AS authenticator_version,
+                authenticator.sessions_since, authenticator.kept_session,
                 EXISTS (SELECT FROM admin_accounts WHERE user_id = users.id) AS has_role,
                 EXISTS (SELECT FROM review_whitelist WHERE user_id = users.id) AS can_review
             FROM users

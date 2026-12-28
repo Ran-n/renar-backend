@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.396416
-+ Revised: 	2026/12/25 15:41:03.909189
++ Revised: 	2026/12/28 04:43:52.331524
 */
 
 //! One of a few names.
@@ -63,6 +63,6 @@ impl<T: Copy + Default> Rule for Choice<T> {
         }
         let expected = self.expected();
         let msg = format!("Input should be {expected}");
-        wrong(Problem::new(self.kind, msg, given.clone()).with("expected", expected))
+        wrong(Problem::new(self.kind, msg, given).with("expected", expected))
     }
 }

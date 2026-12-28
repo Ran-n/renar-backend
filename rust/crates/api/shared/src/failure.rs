@@ -1,18 +1,18 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:50.329620
-+ Revised: 	2026/12/25 20:36:52.570907
++ Revised: 	2026/12/28 04:43:51.849586
 */
 
 //! Why a request isn't answered as asked.
 
-use std::sync::Arc;
+use std::io::{self, Write};
 
 use axum::http::StatusCode;
 use axum::http::header::WWW_AUTHENTICATE;
 use axum::response::Response;
 use renar_platform_database::{Failure, Kind};
-use serde::{Serialize, Serializer};
+use serde::Serialize;
 use serde_json::{Map, Value, json as value};
 
 use crate::Asked;
@@ -24,29 +24,63 @@ const STALE: &str = "Temporary server error, please retry";
 const UNSTORABLE: &str =
     "A value in the request is out of range or otherwise unstorable for its field";
 
-fn whole<S: Serializer>(members: &Map<String, Value>, serializer: S) -> Result<S::Ok, S::Error> {
-    members.serialize(serializer)
+/// The most of a value that a problem quotes, in bytes. A body may be 20 MB long, and each of its
+/// problems quotes something.
+const LONGEST_QUOTE: usize = 1024;
+
+/// What a problem quotes of the request: the value itself while it is short, and otherwise a text of
+/// how it begins. Made here alone, so that no rule can quote more.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(transparent)]
+pub struct Input(Value);
+
+/// The start of what is written into it. It fails when there is more.
+struct Start(Vec<u8>);
+
+impl Write for Start {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let taken = bytes.len().min(LONGEST_QUOTE - self.0.len());
+        self.0.extend_from_slice(&bytes[..taken]);
+        Ok(taken)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
-/// What a problem quotes of the request.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum Input {
-    /// A value.
-    One(Value),
-    /// A whole object, shared by every problem that quotes it: it may be as long as the body.
-    Whole(#[serde(serialize_with = "whole")] Arc<Map<String, Value>>),
+/// How the JSON of a value begins, when it is too long to be quoted whole. No more of it is written
+/// than that.
+fn start_of(value: &impl Serialize) -> Option<Value> {
+    let mut start = Start(Vec::new());
+    serde_json::to_writer(&mut start, value).err()?;
+    let whole = start.0.utf8_chunks().next();
+    let whole = whole.map_or("", |chunk| chunk.valid());
+    Some(Value::String(format!("{whole}…")))
+}
+
+impl From<&Value> for Input {
+    fn from(value: &Value) -> Self {
+        if let Value::String(text) = value {
+            if text.len() <= LONGEST_QUOTE {
+                return Self(value.clone());
+            }
+            let end = text.floor_char_boundary(LONGEST_QUOTE);
+            return Self(Value::String(format!("{}…", &text[..end])));
+        }
+        Self(start_of(value).unwrap_or_else(|| value.clone()))
+    }
 }
 
 impl From<Value> for Input {
     fn from(value: Value) -> Self {
-        Self::One(value)
+        Self::from(&value)
     }
 }
 
-impl From<Arc<Map<String, Value>>> for Input {
-    fn from(members: Arc<Map<String, Value>>) -> Self {
-        Self::Whole(members)
+impl From<&Map<String, Value>> for Input {
+    fn from(members: &Map<String, Value>) -> Self {
+        Self(start_of(members).unwrap_or_else(|| Value::Object(members.clone())))
     }
 }
 
@@ -121,6 +155,8 @@ pub enum ApiError {
     SignedOut(&'static str),
     /// Too many tries: the reason, and the seconds to wait.
     Throttled(&'static str, i64),
+    /// There is no room for this one at the moment: the seconds to wait.
+    Busy(i64),
     /// The request can't be used.
     Invalid(Vec<Problem>),
     /// The database failed.
@@ -158,6 +194,10 @@ impl ApiError {
             }
             Self::Throttled(reason, seconds) => Ok(retry_after(
                 detail(StatusCode::TOO_MANY_REQUESTS, reason),
+                seconds,
+            )),
+            Self::Busy(seconds) => Ok(retry_after(
+                detail(StatusCode::SERVICE_UNAVAILABLE, BUSY),
                 seconds,
             )),
             Self::Invalid(detail) => {
@@ -200,6 +240,43 @@ fn database_answer(failure: &Failure, asked: &Asked, route: &str) -> Result<Resp
         Kind::Other => {
             tracing::error!("{method} {route} failed in the database: {failure}");
             Err(Crashed)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn quoted(value: &Value) -> Value {
+        Input::from(value).0
+    }
+
+    #[test]
+    fn a_short_value_is_quoted_as_it_is_and_a_long_one_by_its_start() {
+        for short in [
+            value!(null),
+            value!({"a": [1, "é"]}),
+            value!("x".repeat(LONGEST_QUOTE)),
+        ] {
+            assert_eq!(quoted(&short), short);
+        }
+        for long in [
+            value!("é".repeat(LONGEST_QUOTE)),
+            value!({ "a": "é".repeat(10 * LONGEST_QUOTE) }),
+            value!(vec![7; 10 * LONGEST_QUOTE]),
+        ] {
+            let told = quoted(&long);
+            let told = told.as_str().expect("a text");
+            assert!(
+                told.ends_with('…') && told.len() > LONGEST_QUOTE - 10,
+                "{told}"
+            );
+            assert!(told.len() < LONGEST_QUOTE + 10, "{} bytes", told.len());
+            let whole = long
+                .as_str()
+                .map_or_else(|| long.to_string(), str::to_owned);
+            assert!(whole.starts_with(told.trim_end_matches('…')), "{told}");
         }
     }
 }

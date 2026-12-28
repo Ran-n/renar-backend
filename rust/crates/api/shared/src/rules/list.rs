@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.517708
-+ Revised: 	2026/12/25 15:41:04.043580
++ Revised: 	2026/12/28 04:43:52.467906
 */
 
 //! Lists.
@@ -36,22 +36,27 @@ impl<R: Rule> Rule for List<R> {
     type Out = Vec<R::Out>;
 
     fn read(&self, given: &Value) -> Result<Self::Out, Vec<Problem>> {
-        let Value::Array(parts) = given else {
+        self.take(&mut given.clone())
+    }
+
+    fn take(&self, given: &mut Value) -> Result<Self::Out, Vec<Problem>> {
+        let Value::Array(parts) = &*given else {
             let msg = "Input should be a valid list";
-            return wrong(Problem::new("list_type", msg, given.clone()));
+            return wrong(Problem::new("list_type", msg, &*given));
         };
-        let (least, most) = self.counts;
+        let (count, (least, most)) = (parts.len(), self.counts);
         // Too many is said before what is wrong with each, too few after.
-        check_count(("List", parts.len()), (0, most), given)?;
-        let (mut read, mut problems) = (Vec::with_capacity(parts.len()), Vec::new());
-        for (place, part) in parts.iter().enumerate() {
-            match self.each.read(part) {
+        check_count(("List", count), (0, most), given)?;
+        let (mut read, mut problems) = (Vec::with_capacity(count), Vec::new());
+        let parts = given.as_array_mut().into_iter().flatten();
+        for (place, part) in parts.enumerate() {
+            match self.each.take(part) {
                 Ok(value) => read.push(value),
                 Err(found) => problems.extend(found.into_iter().map(|one| one.under(place))),
             }
         }
         if problems.is_empty() {
-            check_count(("List", parts.len()), (least, usize::MAX), given)?;
+            check_count(("List", count), (least, usize::MAX), given)?;
             Ok(read)
         } else {
             Err(problems)

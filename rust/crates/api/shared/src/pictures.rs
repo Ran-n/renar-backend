@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.253965
-+ Revised: 	2026/12/25 20:36:55.829693
++ Revised: 	2026/12/28 04:43:52.109775
 */
 
 //! Keeping the pictures people send, and letting go of those nothing shows any more.
@@ -14,6 +14,7 @@ use renar_platform_pictures::{Crop, Fit, PictureError, hash_of, normal_jpeg};
 use axum::http::StatusCode;
 use data_encoding::BASE64;
 
+use crate::body_limit::COME_BACK_S;
 use crate::{ApiError, App};
 
 /// An uploaded picture, as a body carries it.
@@ -89,12 +90,35 @@ impl App {
         aside(work).await
     }
 
-    /// The JPEG to keep of an uploaded picture. Hold no connection of the database meanwhile.
+    /// The same for a request of an account. Each that waits keeps its picture in memory, so only a
+    /// few do, and fewer of one account.
     ///
     /// # Errors
     ///
-    /// When it isn't a picture that can be used.
-    pub async fn read_upload(&self, upload: Upload) -> Result<Vec<u8>, ApiError> {
+    /// When too many wait.
+    pub async fn decode_for<T: Send + 'static>(
+        &self,
+        user_id: i32,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ApiError> {
+        let place = self.undecoded.take(user_id).ok_or_else(|| {
+            tracing::warn!("a picture of account {user_id} is refused: too many wait");
+            ApiError::Busy(COME_BACK_S)
+        })?;
+        let work = move || {
+            let done = work();
+            drop(place);
+            done
+        };
+        self.decode(work).await
+    }
+
+    /// The JPEG to keep of a picture an account sent. Hold no connection of the database meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't a picture that can be used, or too many wait.
+    pub async fn read_upload(&self, user_id: i32, upload: Upload) -> Result<Vec<u8>, ApiError> {
         let read = move || {
             let raw = decoded(&upload.base64).ok_or_else(unreadable)?;
             normal_jpeg(&raw, upload.fit, upload.crop).map_err(|problem| match problem {
@@ -104,7 +128,7 @@ impl App {
                 PictureError::Unreadable => unreadable(),
             })
         };
-        self.decode(read).await?
+        self.decode_for(user_id, read).await?
     }
 
     /// Keeps a picture and gives its row, to be hung up in the same transaction. `source` is

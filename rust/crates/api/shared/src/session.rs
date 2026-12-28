@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.279215
-+ Revised: 	2026/12/25 20:57:16.679058
++ Revised: 	2026/12/28 04:43:52.876899
 */
 
 //! Who is signed in: the bearer token of a request.
@@ -9,7 +9,7 @@
 use axum::http::StatusCode;
 use axum::http::header::AUTHORIZATION;
 use chrono::{TimeDelta, Utc};
-use renar_model_auth::{Access, read_access};
+use renar_model_auth::{Access, read_access, session_hash};
 use renar_platform_database::{Account, Work};
 
 use crate::{ApiError, App, Asked};
@@ -31,6 +31,14 @@ fn bearer(asked: &Asked) -> Option<String> {
         .then(|| token.trim().to_owned())
 }
 
+/// Whether a session has ended: every one from before the password was changed, and every one from
+/// before an authenticator was turned on but the one that did it, whose app got no new token.
+fn is_over(account: &Account, (token, access): (&str, Access)) -> bool {
+    let is_older = |moment: Option<_>| moment.is_some_and(|moment| access.is_older_than(moment));
+    let is_kept = || account.kept_session.as_deref() == Some(session_hash(token).as_slice());
+    is_older(account.password_changed_at) || (is_older(account.sessions_since) && !is_kept())
+}
+
 impl App {
     /// The bearer token of a request.
     ///
@@ -48,7 +56,7 @@ impl App {
     }
 
     /// Whether a request has a token that is good by itself, without asking the database about its
-    /// account: who may send a long body ([`crate::Route::long_bodies`]).
+    /// account: who may send a file ([`crate::Route::long_bodies`]).
     #[must_use]
     pub fn has_token(&self, asked: &Asked) -> bool {
         self.token_user(asked).is_some()
@@ -91,10 +99,7 @@ impl App {
             .account(access.user_id)
             .await?
             .ok_or(ApiError::SignedOut(NO_LONGER))?;
-        if account
-            .password_changed_at
-            .is_some_and(|changed| access.is_older_than(changed))
-        {
+        if is_over(&account, (&token, access)) {
             return Err(ApiError::SignedOut(NO_LONGER));
         }
         Ok((work, account))

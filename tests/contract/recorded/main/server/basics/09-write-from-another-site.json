@@ -14,7 +14,12 @@
     "headers": {
       "access-control-allow-credentials": "true",
       "access-control-expose-headers": "X-Page-Size, X-Catalog-Partial",
-      "content-type": "application/json"
+      "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      "content-type": "application/json",
+      "referrer-policy": "no-referrer",
+      "strict-transport-security": "max-age=31536000; includeSubDomains",
+      "x-content-type-options": "nosniff",
+      "x-frame-options": "DENY"
     },
     "json": {
       "detail": "Origin not allowed"

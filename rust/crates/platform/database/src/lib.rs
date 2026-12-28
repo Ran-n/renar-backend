@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/26 18:21:32.120722
++ Revised: 	2026/12/28 04:43:54.481011
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -41,7 +41,7 @@ pub use address::ConnectError;
 pub use authenticator_setup::Setup;
 pub use authenticators::Authenticator;
 pub use bans::Strike;
-pub use confirmation::{MailedCode, NewCode};
+pub use confirmation::{MailLimits, MailedCode, NewCode};
 pub use connect::{Database, Work};
 pub use failure::{Failure, Kind};
 pub use invites::{Invite, NewInvite};

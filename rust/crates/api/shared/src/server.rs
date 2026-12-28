@@ -1,16 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:51.202183
-+ Revised: 	2026/12/25 20:57:16.588267
++ Revised: 	2026/12/28 04:43:52.812045
 */
 
 //! A request's way through the server, from the outside in:
 //!
 //! 1. a crash becomes a bare 500 (and so does a panic);
-//! 2. other origins: preflights are answered, and every answer says who may read it;
-//! 3. a change asked for by another site's page is refused;
-//! 4. the security headers;
-//! 5. the guard: bans, bait and limits;
+//! 2. other origins: preflights are answered, and every answer but the panel's says who may read
+//!    it. A preflight isn't counted: a browser sends one before each request that is;
+//! 3. the security headers;
+//! 4. the guard: bans, bait and limits;
+//! 5. a change asked for by another site's page is refused;
 //! 6. Cloudflare Access, before the panel;
 //! 7. the count of calls;
 //! 8. the route is found;
@@ -27,9 +28,10 @@ use axum::http::StatusCode;
 use axum::http::header::{ALLOW, HeaderValue, LOCATION};
 use axum::response::Response;
 use futures_util::FutureExt;
+use http_body::Body as _;
 
 use crate::answer::{detail, not_found, plain};
-use crate::body_limit::body_limit;
+use crate::body_limit::allowed;
 use crate::failure::Crashed;
 use crate::headers::protect;
 use crate::origin::foreign_origin;
@@ -68,13 +70,11 @@ impl Server {
     }
 
     async fn shared(&self, asked: &Arc<Asked>, body: Body) -> Result<Response, Crashed> {
-        if let Some(answer) = cors::preflight(&self.app, asked) {
+        if let Some(mut answer) = cors::preflight(&self.app, asked) {
+            protect(&self.app, &asked.path, &mut answer);
             return Ok(answer);
         }
-        let mut response = match foreign_origin(&self.app, asked) {
-            Some(refusal) => refusal,
-            None => self.protected(asked, body).await?,
-        };
+        let mut response = self.protected(asked, body).await?;
         cors::share(&self.app, asked, &mut response);
         Ok(response)
     }
@@ -112,14 +112,17 @@ impl Server {
     }
 
     async fn dispatched(&self, asked: &Arc<Asked>, body: Body) -> Result<Response, Crashed> {
+        if let Some(refusal) = foreign_origin(&self.app, asked) {
+            return Ok(refusal);
+        }
         if let Some(refusal) = self.app.stopped_at_gate(asked).await? {
             return Ok(refusal);
         }
         match self.routes.find(asked) {
             Found::Route(route) => {
-                let limit = match body_limit(&self.app, asked, route) {
-                    Ok(limit) => limit,
-                    Err(refusal) => return refusal.answer(asked, route.template),
+                let allowed = match allowed(&self.app, (asked, body.size_hint()), route).await {
+                    Ok(allowed) => allowed,
+                    Err(refusal) => return self.refused(asked, route, refusal),
                 };
                 let asked = Arc::clone(asked);
                 self.run(
@@ -129,7 +132,8 @@ impl Server {
                         asked,
                         template: route.template,
                         body: Mutex::new(body),
-                        limit,
+                        limit: allowed.limit,
+                        place: allowed.place,
                     },
                 )
                 .await
@@ -147,15 +151,19 @@ impl Server {
         let asked = Arc::clone(&call.asked);
         let ran = AssertUnwindSafe((route.run)(call)).catch_unwind().await;
         let answer = ran.unwrap_or_else(|_| Err(ApiError::Crash("it panicked".to_owned())));
-        if let Err(ApiError::Database(failure)) = &answer {
-            self.app.database.heal(failure);
-        }
         let response = match answer {
             Ok(response) => response,
-            Err(error) => error.answer(&asked, route.template)?,
+            Err(error) => self.refused(&asked, route, error)?,
         };
         self.app.count_call(&asked, route.template);
         Ok(response)
+    }
+
+    fn refused(&self, asked: &Asked, route: &Route, error: ApiError) -> Result<Response, Crashed> {
+        if let ApiError::Database(failure) = &error {
+            self.app.database.heal(failure);
+        }
+        error.answer(asked, route.template)
     }
 }
 

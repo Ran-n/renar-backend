@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:36.365045
-+ Revised: 	2026/12/25 20:06:18.406991
++ Revised: 	2026/12/28 04:43:51.266767
 */
 
 //! `/admin/legal-notices`: how many accounts are still to be told that the legal texts changed,
@@ -20,6 +20,7 @@ use crate::html::{Frame, show};
 use crate::route::{Visit, form, page};
 use crate::session::Admin;
 use crate::stop::{Shown, Stop};
+use crate::usage::about;
 use message::{LANGUAGES, Message};
 use run::{LastRun, run_now, start};
 
@@ -40,7 +41,7 @@ struct LegalPage<'a> {
     note: &'static str,
     last_run: String,
     dated: NaiveDate,
-    to_tell: i64,
+    to_tell: String,
     due: i64,
     days: u64,
     previews: Vec<Preview>,
@@ -61,7 +62,7 @@ pub fn routes() -> [Route; 2] {
 
 async fn page_with(visit: &Visit, (status, note): (StatusCode, &'static str)) -> Shown {
     let counted = visit.app.database.begin().await?.count_untold(DATED).await;
-    let (to_tell, due) = counted?;
+    let untold = counted?;
     let applies_on = Utc::now().date_naive() + NOTICE;
     let preview = |language| Preview {
         language,
@@ -76,8 +77,8 @@ async fn page_with(visit: &Visit, (status, note): (StatusCode, &'static str)) ->
         note,
         last_run: visit.app.memory::<LastRun>().told(),
         dated: DATED,
-        to_tell,
-        due,
+        to_tell: about(&untold.accounts, &untold.is_estimate),
+        due: untold.mails,
         days: 30,
         previews: LANGUAGES.into_iter().map(preview).collect(),
     };

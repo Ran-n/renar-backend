@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/27 23:59:14.668016
++ Revised: 	2026/12/28 04:43:49.769750
 -->
 
 # Anti-abuse system
@@ -29,8 +29,10 @@ them, so a home or a phone could otherwise start every count anew with each requ
 (requests, sign-in attempts, probes, wrong secrets of `/svc`, pictures, pages, connections), for strikes and for bans; an
 IPv4 address written as an IPv6 one (`::ffff:203.0.113.7`) is that IPv4 address. One function decides it, `network` in
 `rust/crates/model/guard/src/network.rs`. A permanent ban is stored with the address that earned it and holds for its
-network, also one stored before 0.35.0, and lifting it lifts every ban of the network. Strikes are stored under the
-network. The login history and the log keep the real address, and Exempt IPs are compared whole.
+network, which the database keeps beside it (`banned_ips.network`): there is one ban of a network, found by an index
+however many there are. Strikes are stored under the network. The update joins what older versions stored for each address
+(`0016_bans_codes_sessions`). The panel lists the 500 newest bans; `admin-unban` lifts any. The login history and the log
+keep the real address, and Exempt IPs are compared whole.
 
 ## The five layers
 
@@ -89,7 +91,9 @@ window:
 Every endpoint that takes a password or a code (`_AUTH_PATHS`: login,
 register, both confirm-email endpoints, resend-confirmation,
 change-unconfirmed-email, change_password, the web account-deletion form, the
-login's code step and the authenticator's confirm, recovery-codes and disable)
+login's code step and the authenticator's confirm, recovery-codes and disable; in
+the Rust server also the authenticator's begin and the `-session` routes that mail
+a code again or change an unconfirmed address)
 gets an additional, tighter per-IP budget (`AUTH_RATE_LIMIT_PER_MINUTE`,
 default 30/min) since each request there is a credential guess or account
 creation. Registration also has an hourly cap
@@ -106,6 +110,18 @@ not a password step, so it never strikes or bans. The answer for a taken
 name and for one still in its cooldown is the same, so the check doesn't
 reveal which names were just released. The Rust server also keeps the name
 somebody gave up by renaming, for as long, and only they can have it back.
+There a rename (`PATCH /auth/profile` with another name) also draws on this
+budget, since its answer tells the same.
+
+**Mailed codes** have limits of their own in the Rust server, whichever route asks for one: 3 in five minutes and 10 a day
+for an account, and 5 a day to one address, whichever accounts ask. Past any of them the answer is the same `429` with
+`Retry-After`; a sign-up refused so makes no account. The day's codes are counted in the database, so a restart forgets
+none ([why](design-decisions.md#mailed-codes-are-counted-in-their-own-table-decided-2026-12-28)). Over 200 codes in a day of
+the whole site leave one warning in the log.
+
+**Long bodies.** The Rust server reads a body over 1 MB only where pictures or files are sent. One with pictures needs a
+session that the database still knows, and one of the places there are: 2 for an account, 5 in all. Without a free place the
+answer is `503` with `Retry-After` at once, and one that isn't in after 3 minutes is ended (`408`).
 
 Temporary bans escalate: the duration is `BAN_MINUTES * 2^(offense count - 1)`,
 capped at 24 hours, and the offense count resets if the IP has behaved for
@@ -246,7 +262,9 @@ holds a copy of active bans in memory.
   is a bearer token rather than a cookie, so classic CSRF doesn't apply
   directly — this is defense-in-depth for a browser client that sends the
   token anyway. Non-browser clients (the app, curl, server-to-server calls)
-  don't send `Origin` at all and are unaffected.
+  don't send `Origin` at all and are unaffected. In the Rust server bans and
+  limits come first, so these requests are counted like any other, and the
+  refusal has the security headers.
 
 ## Cloudflare Access in front of the admin path
 

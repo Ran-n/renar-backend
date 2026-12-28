@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:49:05.886353
-+ Revised: 	2026/12/25 20:57:15.052446
++ Revised: 	2026/12/28 04:43:50.548802
 */
 
 //! Turning an account's authenticator on, for whoever asks: the app's routes and the panel's pages.
@@ -13,6 +13,7 @@ use chrono::Utc;
 use renar_api_shared::{ApiError, App};
 use renar_model_auth::{
     Sealed, matching_step, new_recovery_codes, new_secret, open_sealed, recovery_code_hash, seal,
+    session_hash,
 };
 use renar_model_guard::Guess;
 use renar_platform_database::{Setup, Work};
@@ -50,7 +51,19 @@ pub async fn begin_enrolment(app: &App, id: i32) -> Result<String, ApiError> {
     Ok(secret)
 }
 
-/// Turns the new secret on with a code from it. `guess` is the one the caller counted: it is
+/// Whoever ends a set-up: the account as they knew it, the code they typed, and the token of the app
+/// they are signed in to, if it is one.
+pub struct Enrolling<'a> {
+    /// The account.
+    pub seen: Seen<'a>,
+    /// The code.
+    pub code: &'a str,
+    /// The token.
+    pub token: Option<&'a str>,
+}
+
+/// Turns the new secret on with a code from it, and ends every session of the app from before but
+/// the one that asks: whoever has one of those never showed a code. `guess` is the one the caller counted: it is
 /// given back when there was nothing to check, stays when the code is wrong, and a right one
 /// clears them all.
 ///
@@ -59,7 +72,7 @@ pub async fn begin_enrolment(app: &App, id: i32) -> Result<String, ApiError> {
 /// When the sealing key or the database fails.
 pub async fn finish_enrolment(
     app: &App,
-    (seen, code): (Seen<'_>, &str),
+    Enrolling { seen, code, token }: Enrolling<'_>,
     guess: Option<Guess>,
 ) -> Result<Enrolled, ApiError> {
     let id = seen.id;
@@ -84,6 +97,9 @@ pub async fn finish_enrolment(
         return Ok(Enrolled::Wrong);
     };
     work.finish_setup(id, step).await?;
+    let kept = token.map(session_hash);
+    let kept = kept.as_ref().map(<[u8; 32]>::as_slice);
+    work.end_sessions(id, (Utc::now(), kept)).await?;
     let codes = replace_recovery_codes(&mut work, id).await?;
     work.commit().await?;
     if let Some(guess) = guess {

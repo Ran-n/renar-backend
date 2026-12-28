@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.527883
-+ Revised: 	2026/12/25 20:36:51.325699
++ Revised: 	2026/12/28 04:43:51.131213
 */
 
 //! Premium: someone's own poster and backdrop for a title of their library, and pictures for
@@ -53,7 +53,7 @@ fn read_source(fields: &mut Fields) -> Source {
 
 /// The JPEG to keep, and the address it was fetched from.
 async fn picture(
-    app: &App,
+    (app, user_id): (&App, i32),
     (source, size, fit): (Source, &str, Fit),
 ) -> Result<(Vec<u8>, Option<String>), ApiError> {
     let id = match source {
@@ -63,12 +63,13 @@ async fn picture(
                 crop: None,
                 fit,
             };
-            return Ok((app.read_upload(upload).await?, None));
+            return Ok((app.read_upload(user_id, upload).await?, None));
         }
         Source::Artwork(id) => id,
     };
     let (bytes, address) = download_artwork(app, (&id, size)).await?;
-    let read = app.decode(move || normal_jpeg(&bytes, fit, None)).await?;
+    let read = move || normal_jpeg(&bytes, fit, None);
+    let read = app.decode_for(user_id, read).await?;
     let jpeg = read.map_err(|problem| {
         unprocessable(match problem {
             PictureError::TooLarge => "That image is too large",
@@ -119,7 +120,7 @@ async fn set(mut call: Call, slot: Slot) -> Answer {
     let entry = owned(&mut work, &account, id).await?;
     drop(work);
     let (size, fit) = kept_as(slot);
-    let (bytes, address) = picture(&call.app, (source, size, fit)).await?;
+    let (bytes, address) = picture((&call.app, account.id), (source, size, fit)).await?;
     let (mut work, entry) = hold(&call.app, &account, entry.id).await?;
     let kept = (bytes, address.as_deref());
     let row = call.app.keep_picture(&mut work, kept).await?;
@@ -190,7 +191,7 @@ pub async fn set_still(mut call: Call) -> Answer {
         return Err(unprocessable("Only a TV show has episodes"));
     }
     drop(work);
-    let (bytes, address) = picture(&call.app, (source, "original", BACKDROP)).await?;
+    let (bytes, address) = picture((&call.app, account.id), (source, "original", BACKDROP)).await?;
     let (mut work, entry) = hold(&call.app, &account, entry.id).await?;
     let kept = (bytes, address.as_deref());
     let row = call.app.keep_picture(&mut work, kept).await?;

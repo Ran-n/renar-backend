@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.875670
-+ Revised: 	2026/12/25 18:34:04.930843
++ Revised: 	2026/12/28 04:43:53.322124
 */
 
 //! Reports on comments, reviews and profiles, and the addresses that are kept out.
@@ -117,5 +117,12 @@ async fn an_address_is_let_in_again() {
     );
     let again = browser.post("/admin/bans/31/delete", "").await;
     assert_eq!(again.status, 404, "{}", text(&again));
+    let many = "INSERT INTO banned_ips (ip, reason, created_at)
+        SELECT '2001:db8:' || to_hex(n) || '::1', 'x', now() - n * interval '1 minute'
+        FROM generate_series(1, 501) n";
+    server.schema.run(many).await;
+    let shown = text(&browser.get("/admin/bans").await);
+    assert!(shown.contains("Only the newest 500 are listed"));
+    assert!(shown.contains("2001:db8:1f4::1") && !shown.contains("2001:db8:1f5::1"));
     server.stop().await.remove().await;
 }

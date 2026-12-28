@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.984282
-+ Revised: 	2026/12/27 19:56:24.040884
++ Revised: 	2026/12/28 04:43:54.877518
 */
 
 use renar_platform_database::{Database, Failure, Kind};
@@ -54,19 +54,15 @@ async fn a_value_that_does_not_fit_is_the_callers_mistake_and_is_not_quoted() {
     let nul = database.ban_ip("\0", "x").await.expect_err("a NUL");
     assert_eq!(nul.kind(), Kind::Unstorable);
     schema
-        .run("CREATE UNIQUE INDEX one_reason ON banned_ips (reason)")
+        .run("ALTER TABLE banned_ips ADD CONSTRAINT a_rule CHECK (left(reason, 4) <> 'priv')")
         .await;
-    database
-        .ban_ip("203.0.113.1", "private")
-        .await
-        .expect("a ban");
-    let twice: Failure = database
+    let broken: Failure = database
         .ban_ip("203.0.113.2", "private")
         .await
-        .expect_err("twice");
-    assert_eq!(twice.kind(), Kind::Other);
-    assert!(twice.to_string().starts_with("sqlstate 23505"));
-    assert!(!format!("{twice:?}{twice}").contains("private"));
+        .expect_err("it breaks the rule");
+    assert_eq!(broken.kind(), Kind::Other);
+    assert!(broken.to_string().starts_with("sqlstate 23514"));
+    assert!(!format!("{broken:?}{broken}").contains("private"));
     done((schema, database)).await;
 }
 

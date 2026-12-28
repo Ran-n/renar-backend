@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:50.662805
-+ Revised: 	2026/12/28 00:59:08.562207
++ Revised: 	2026/12/28 04:43:54.941600
 */
 
 //! What the panel counts: small tables whole, large ones from a part.
@@ -61,6 +61,31 @@ async fn a_large_table_is_counted_from_a_part_and_says_so() {
     );
     // What is small beside them is counted whole.
     assert_eq!((site.users, list.users, list.items), (5, 5, 0));
+    drop(work);
+    done((schema, database)).await;
+}
+
+/// What the panel counts of the accounts doesn't grow with them: the sign-ups of the last days are
+/// found by an index, and who is still to be told of new texts is estimated.
+#[tokio::test]
+async fn very_many_accounts_are_counted_from_a_few() {
+    let (schema, database) = made().await;
+    let many = "INSERT INTO users (id, username, username_key, email, password_hash, created_at)
+            SELECT n, 'u' || n, 'u' || n, 'u' || n || '@example.com', 'x',
+                CASE WHEN n > 100000 THEN now() ELSE '2020-01-01' END
+            FROM generate_series(1, 100100) n;
+        ANALYZE users;";
+    schema.run(many).await;
+    let plan = "EXPLAIN SELECT (created_at AT TIME ZONE 'UTC')::date AS day, count(*)
+        FROM users WHERE created_at >= now() - interval '30 days' GROUP BY day";
+    let plan = schema.lines(plan).await.join("\n");
+    assert!(plan.contains("ix_users_created_at"), "{plan}");
+    let mut work = database.begin().await.expect("a transaction");
+    let dated = chrono::NaiveDate::from_ymd_opt(2026, 1, 1).expect("a day");
+    let untold = work.count_untold(dated).await.expect("a count");
+    assert!(untold.is_estimate && untold.mails == 0);
+    let about = 75_000..125_000;
+    assert!(about.contains(&untold.accounts), "{untold:?}");
     drop(work);
     done((schema, database)).await;
 }

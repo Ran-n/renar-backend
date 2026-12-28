@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:52.465467
-+ Revised: 	2026/12/27 21:29:39.643290
++ Revised: 	2026/12/28 04:43:53.735557
 */
 
 //! What makes two usernames the same name and two e-mail addresses the same address, which names are
@@ -151,6 +151,12 @@ fn email_fold(text: &str) -> String {
 #[must_use]
 pub fn email_key(email: &str) -> String {
     settled(email.to_owned(), email_fold)
+}
+
+/// What the server keeps of where it mailed a code, to count those to one address.
+#[must_use]
+pub fn email_hash(email: &str) -> [u8; 32] {
+    blake3::hash(email_key(email).as_bytes()).into()
 }
 
 /// The stored form of an e-mail address.

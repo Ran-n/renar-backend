@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:17:10.264596
-+ Revised: 	2026/12/27 23:59:17.122408
++ Revised: 	2026/12/28 04:43:51.327450
 */
 
 //! `GET /admin/bans`: the addresses banned for good, and lifting a ban.
@@ -16,11 +16,15 @@ use crate::session::Admin;
 use crate::stop::Shown;
 use crate::target::{not_there, number};
 
+/// The database lists so many, the newest, and leaves out the rest.
+const LISTED: usize = 500;
+
 #[derive(Template)]
 #[template(path = "moderation/bans.html")]
 struct BansPage<'a> {
     frame: Frame<'a>,
     bans: Vec<BannedAddress>,
+    are_all: bool,
 }
 
 pub fn routes() -> [Route; 2] {
@@ -32,13 +36,15 @@ pub fn routes() -> [Route; 2] {
 
 async fn read(visit: Visit, _admin: Admin) -> Shown {
     let mut work = visit.app.database.begin().await?;
+    let bans = work.banned_addresses().await?;
     show_ok(&BansPage {
         frame: Frame {
             root: visit.root(),
             title: "Banned IPs",
             icon: include_str!("../../templates/icons/shield_off.svg"),
         },
-        bans: work.banned_addresses().await?,
+        are_all: bans.len() < LISTED,
+        bans,
     })
 }
 

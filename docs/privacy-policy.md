@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 00:56:36.897653
++ Revised: 	2026/12/28 04:43:50.248000
 -->
 
 # Privacy Policy — Renar
@@ -36,7 +36,8 @@ size and kind.
 it, the new address awaiting confirmation), and password, stored only as
 a salted bcrypt hash: we never store or can recover your plaintext
 password. The one-time codes we email you are also stored only as hashes
-and expire after 15 minutes. We also keep your account's creation date,
+and expire after 15 minutes. With each code we keep a hash of the address
+it went to, so that nobody can have too many sent to it. We also keep your account's creation date,
 when you ticked the sign-up box accepting the Terms of Service and this
 policy and confirming you're 14 or older, and, if you create invite
 codes, which codes you created. Optionally: a
@@ -56,7 +57,9 @@ with a moderator or admin role), we keep its secret encrypted
 (AES-256-GCM, with a key kept outside the database), the time step of the
 last code you used (so the same code can't be used twice), and your ten
 recovery codes only as hashes, each marked once it's used. Turning the
-authenticator off, or deleting your account, removes them.
+authenticator off, or deleting your account, removes them. Turning it on
+signs out your other devices: for that we keep the moment and a hash of
+the login token of the device you used, until you delete your account.
 
 **Library data.** The titles you track, their watch status and when each status changed, your ratings
 (including per-season and per-episode ratings), notes, an optional link
@@ -233,7 +236,7 @@ own privacy policies govern those requests.
 - **Login times and daily request counts:** deleted after 400 days, or with
   your account if that is earlier. The count of requests to each part of the
   service is kept while your account exists.
-- **One-time codes** we email you: deleted within two days after they expire.
+- **One-time codes** we email you, and the hash of the address: deleted within two days after they expire.
 - **Data exports** you request: deleted automatically after 7 days (1 day
   for premium accounts).
 - **Reports:** until the reporter withdraws them, the reported content is
@@ -294,7 +297,8 @@ and we'll delete it.
 
 Passwords are stored as salted hashes, never in plaintext. Authentication
 uses signed login tokens (JWT) that expire after one week and stop working
-as soon as you change your password. Uploaded images and account data are
+as soon as you change your password, or turn on an authenticator on
+another device. Uploaded images and account data are
 stored on servers operated by Hetzner Online GmbH in Germany (EU). We use
 HTTPS to encrypt data in transit.
 
