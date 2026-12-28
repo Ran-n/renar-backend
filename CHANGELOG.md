@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/28 08:53:58.614278
++ Revised: 	2026/12/28 10:02:09.427712
 -->
 
 # Changelog
@@ -105,6 +105,11 @@ All of this is about the Rust server, unless it says otherwise.
 - Stopped an import of TV Time's from counting specials and episodes still to air among those to watch, which kept finished series unfinished
 - Made a watch dated in the future in an imported file pass for one without a date, so that its title doesn't stay on top of Home until that day
 - Stopped an import as soon as its account is banned
+- Made an import that is broken off leave each series with its episodes counted, its status and the date it was last watched. A restart, an error or a ban left them at 0 episodes, and importing the file again didn't help: now it mends those too
+- Made a film that was graded before an import of TV Time's says it was watched get its watch together with its status, so that an error between the two no longer leaves it at the day of the grade
+- Made an import of TV Time's that fails halfway tell how many series it had imported and which names nobody knew
+- Stopped an import and a relink, a grade or a suspension of the same account at the same moment from blocking each other, which ended one of them with an error
+- Stopped a list of the catalogue from failing, or making a suspension fail, when both write to the same titles at once
 - Let an account import again after an import whose sender hung up at its start
 - Made the account's other apps hear when an import ends, also halfway, and of the profile it changes
 - Mended the watch time of accounts that mark an episode at the moment its length changes, which stayed wrong

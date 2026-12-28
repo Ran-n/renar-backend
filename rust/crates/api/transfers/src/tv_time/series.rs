@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.962116
-+ Revised: 	2026/12/28 04:21:23.688672
++ Revised: 	2026/12/28 10:02:09.928040
 */
 
 //! The series of an export.
@@ -88,6 +88,7 @@ fn row(series: &Series, (found, marks): (Found, &Marks)) -> Row {
             Found::Films(..) | Found::Named(..) | Found::Nothing => None,
         },
         takes: Takes::Marks,
+        watched: None,
     }
 }
 

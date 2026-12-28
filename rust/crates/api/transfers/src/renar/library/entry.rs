@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.700882
-+ Revised: 	2026/12/28 08:29:10.643393
++ Revised: 	2026/12/28 10:02:09.699691
 */
 
 //! The entry of a row: the one that is there, or a new one.
@@ -45,10 +45,12 @@ impl Library<'_, '_> {
             return Ok(None);
         };
         let mut work = self.import.begin().await?;
+        // A new entry writes its account, which comes before its title.
+        work.lock_account(self.import.user).await?;
         let title = prepared.title(&mut work).await?;
         // A work that was joined to another leads to a book its reader may have already.
         if let Some(entry) = self.index.of_title(title.id) {
-            return self.there((work, entry)).await;
+            return self.there_after_all((work, entry)).await;
         }
         self.make(work, (item, &title)).await
     }
@@ -66,6 +68,16 @@ impl Library<'_, '_> {
             entry,
             is_new: false,
         }))
+    }
+
+    /// The same once the account and the title are held. An entry comes before those, so they are let go.
+    async fn there_after_all(
+        &mut self,
+        (work, entry): (Work, i32),
+    ) -> Result<Option<Opened>, Refusal> {
+        work.commit().await?;
+        let work = self.import.begin().await?;
+        self.there((work, entry)).await
     }
 
     fn new_entry(&mut self, (item, title): (&Item, &Title)) -> NewEntry {
@@ -146,7 +158,7 @@ impl Library<'_, '_> {
             return Ok(None);
         };
         self.index.add(entry, title);
-        self.there((work, entry)).await
+        self.there_after_all((work, entry)).await
     }
 
     /// What an entry that was there lacks and its row has.

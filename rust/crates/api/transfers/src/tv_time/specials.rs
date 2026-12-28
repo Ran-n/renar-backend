@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.999467
-+ Revised: 	2026/12/27 23:59:19.709662
++ Revised: 	2026/12/28 10:02:09.966240
 */
 
 //! Specials. TV Time has them as titles of their own, so no catalogue finds them by name; many
@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::vec::IntoIter;
 
 use renar_api_shared::aside;
 use renar_model_library::Status;
@@ -87,10 +88,15 @@ impl Import<'_> {
             title: series.name.clone(),
             ..TitleSpec::default()
         };
-        let title = work.find_or_create_title(&spec).await?;
-        if let Some(entry) = work.entry_of(self.user, title.id).await? {
+        // Only read: an entry that is there is held before its title.
+        if let Some(title) = work.find_title(spec.kind, spec.identity()).await?
+            && let Some(entry) = work.entry_of(self.user, title.id).await?
+        {
             return Ok(entry);
         }
+        // A new one writes its account, which comes before its title.
+        work.lock_account(self.user).await?;
+        let title = work.find_or_create_title(&spec).await?;
         let new = NewEntry {
             user_id: self.user,
             title_id: title.id,
@@ -134,12 +140,17 @@ impl Import<'_> {
     }
 }
 
-/// Finds the specials among what no catalogue knows. The rest stays told as unknown.
-pub async fn import(import: &mut Import<'_>, export: &Export) -> Result<(), Refusal> {
+/// Attaches those of these names that are specials. The others are added to `unknown`, and those it
+/// didn't get to stay.
+async fn attach_all(
+    import: &mut Import<'_>,
+    export: &Export,
+    (names, unknown): (&mut IntoIter<String>, &mut Vec<String>),
+) -> Result<(), Refusal> {
     let numbered = export.episodes.iter().filter(|seen| seen.episode.is_some());
     let watched: HashSet<i32> = numbered.filter_map(|seen| seen.series).collect();
-    let (mut unknown, mut seasons) = (Vec::new(), Seasons::new());
-    for name in std::mem::take(&mut import.summary.unmatched) {
+    let mut seasons = Seasons::new();
+    for name in names {
         let placed = if import.may_be_special(&name, (export, &watched)) {
             import.place(&name, &mut seasons).await
         } else {
@@ -154,6 +165,16 @@ pub async fn import(import: &mut Import<'_>, export: &Export) -> Result<(), Refu
             Err(refusal) => import.fail("attaching a special", refusal)?,
         }
     }
-    import.summary.unmatched = unknown;
     Ok(())
+}
+
+/// Finds the specials among what no catalogue knows. The rest stays told as unknown, also when it can't go
+/// on.
+pub async fn import(import: &mut Import<'_>, export: &Export) -> Result<(), Refusal> {
+    let mut names = std::mem::take(&mut import.summary.unmatched).into_iter();
+    let mut unknown = Vec::new();
+    let ended = attach_all(import, export, (&mut names, &mut unknown)).await;
+    unknown.extend(names);
+    import.summary.unmatched = unknown;
+    ended
 }

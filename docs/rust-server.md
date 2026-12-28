@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 08:55:21.806933
++ Revised: 	2026/12/28 10:02:09.509088
 -->
 
 # The Rust server
@@ -357,6 +357,10 @@ On purpose, and only where no client can depend on it:
 - A TV Time table that is there twice is refused only if it is one the importer reads.
 - A TV Time archive has the same minute to be read as a 7z, and what was imported of its episodes and rewatches is kept
   entry by entry, so an import that fails halfway keeps all it did until then.
+- Each row of a library is one transaction, with the episodes counted, the status and the date of the last watch, so an
+  import that is broken off leaves every entry right
+  ([why](design-decisions.md#each-step-of-an-import-leaves-what-it-writes-right-decided-2026-12-28)). The Python server puts
+  the dates right at the end.
 - A series' number in a TV Time table is a number: `0100` is the series `100`.
 - `NaN`, half of a surrogate pair or nesting without end in an export's JSON makes the file damaged or its row
   unusable, wherever it is. The Python server takes some of it.
@@ -512,6 +516,11 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
   totals of its route.
 - **Whoever holds a title takes no entry and no account of others.** A refresh writes down what they are owed or that they have to
   be looked at, and `keep_shared_out` does it. Adding a title to one's own library is no exception to worry about: the entry is new, so nobody holds it.
+- **An answer that names many titles** (`Work::see_screens`, `see_books`) looks first which are to be written, and holds
+  those by number before it writes them. The order of the catalogue's keys is another one.
+- **An import** takes the entry it finds, then the account, then the title. For a new entry it holds the account before the
+  title, and lets both go when the account turns out to have the title already. TV Time's gives way besides, and the titles
+  of the comments of an export are held together, by number.
 - **Companies, networks and people** are written by their catalogue's number, and only those that are new or changed.
 - **What moves an entry between titles** holds both first, by number (`Work::lock_titles`), after the entry and the account.
 - **Whoever deletes a comment** first holds its whole branch, by number: every reply beneath it, the placeholders above it,

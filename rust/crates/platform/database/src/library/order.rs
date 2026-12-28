@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.233175
-+ Revised: 	2026/12/27 21:29:40.771158
++ Revised: 	2026/12/28 10:24:16.914571
 */
 
 //! The home page's "watch next": which entries it shows and in what order. First what was watched
@@ -14,7 +14,7 @@
 //! something is written. Gaps behind the position don't count: whoever follows a series from a
 //! late season has no earlier episode "next".
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 
 use super::listing::{Listed, bind_listed, listed_entries};
 use crate::{Result, Work};
@@ -31,6 +31,25 @@ macro_rules! unwatched {
             AND NOT EXISTS (SELECT FROM episode_watches AS w
                 WHERE w.media_item_id = media_items.id AND w.season = e.season
                     AND w.episode = e.episode_number)"
+    };
+}
+
+/// Gives the entries that fit their newest watch as the date they were last watched, where it is newer.
+/// `$2` is now.
+macro_rules! restamp {
+    ($which:literal) => {
+        concat!(
+            "UPDATE media_items SET last_watched_at = watched.latest, updated_at = $2
+            FROM (SELECT id, greatest(
+                    (SELECT max(watched_at) FROM episode_watches WHERE media_item_id = mine.id),
+                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = mine.id
+                        AND mine.status <> 'want_to_watch')) AS latest
+                FROM media_items AS mine WHERE ",
+            $which,
+            ") AS watched
+            WHERE media_items.id = watched.id
+                AND watched.latest > coalesce(media_items.last_watched_at, 'epoch'::timestamptz)"
+        )
     };
 }
 
@@ -79,15 +98,34 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn restamp_last_watched(&mut self, user: i32) -> Result<u64> {
-        let stamp = "UPDATE media_items SET last_watched_at = watched.latest, updated_at = $2
-            FROM (SELECT id, greatest(
-                    (SELECT max(watched_at) FROM episode_watches WHERE media_item_id = mine.id),
-                    (SELECT max(watched_at) FROM watch_events WHERE media_item_id = mine.id
-                        AND mine.status <> 'want_to_watch')) AS latest
-                FROM media_items AS mine WHERE user_id = $1) AS watched
-            WHERE media_items.id = watched.id
-                AND watched.latest > coalesce(media_items.last_watched_at, 'epoch'::timestamptz)";
-        let stamp = sqlx::query(stamp).bind(user).bind(Utc::now());
-        Ok(stamp.execute(&mut *self.0).await?.rows_affected())
+        let stamp = sqlx::query(restamp!("user_id = $1")).bind(user);
+        let stamp = stamp.bind(Utc::now()).execute(&mut *self.0).await?;
+        Ok(stamp.rows_affected())
+    }
+
+    /// Has the entries that changed since a moment and were ever watched count as changed now, together. The
+    /// lists go by that, so what an import brought as watched comes before what it brought as planned.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn raise_watched(&mut self, user: i32, since: DateTime<Utc>) -> Result<()> {
+        let raise = "UPDATE media_items SET updated_at = $3
+            WHERE user_id = $1 AND updated_at >= $2 AND last_watched_at IS NOT NULL";
+        let raise = sqlx::query(raise).bind(user).bind(since).bind(Utc::now());
+        raise.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Dates one entry, which the caller holds, by its newest watch, as [`Work::restamp_last_watched`] does
+    /// all. Whether it changed.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn restamp_entry(&mut self, entry: i32) -> Result<bool> {
+        let stamp = sqlx::query(restamp!("id = $1")).bind(entry);
+        let stamp = stamp.bind(Utc::now()).execute(&mut *self.0).await?;
+        Ok(stamp.rows_affected() > 0)
     }
 }

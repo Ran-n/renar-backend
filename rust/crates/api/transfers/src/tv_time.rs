@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/28 05:19:21.310850
++ Revised: 	2026/12/28 10:24:17.000276
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -164,7 +164,7 @@ async fn import_file(import: &mut Import<'_>, upload: &Upload) -> Result<(), Ref
     let export = read(import.app, upload).await?;
     export.check_counts()?;
     let ended = import_parts(import, export).await;
-    restamp((import.app, import.user), ended).await
+    restamp((import.app, import.user), import.deadline, ended).await
 }
 
 /// Imports a file, whatever comes of it.

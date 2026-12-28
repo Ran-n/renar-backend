@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/28 08:29:15.100592
++ Revised: 	2026/12/28 10:02:10.127969
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
@@ -25,6 +25,7 @@ mod popular;
 mod recounts;
 mod removal;
 mod schema;
+mod seen;
 mod shared_out;
 mod site;
 mod social;

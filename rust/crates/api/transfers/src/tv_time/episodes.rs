@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.585634
-+ Revised: 	2026/12/25 19:45:13.146255
++ Revised: 	2026/12/28 10:02:09.813232
 */
 
 //! The episodes someone watched.
@@ -70,14 +70,12 @@ impl Import<'_> {
     }
 }
 
-/// Imports the episodes, and counts what became of the series.
-pub async fn import(
+/// Adds the episodes of every entry, and notes which got any.
+async fn add_all(
     import: &mut Import<'_>,
-    (episodes, outcomes): (&[Seen], &[Outcome]),
+    (episodes, touched): (&[Seen], &mut HashSet<i32>),
 ) -> Result<(), Refusal> {
-    let total = episodes.len();
-    import.reporter.stage("Importing episode history", total);
-    let (mut touched, mut done) = (HashSet::new(), 0);
+    let mut done = 0;
     for (entry, episodes) in by_entry(import, episodes) {
         let added = import.add_episodes(entry, &episodes).await?;
         import.summary.episodes += added;
@@ -87,8 +85,20 @@ pub async fn import(
         done += episodes.len();
         import.reporter.done(done);
     }
+    Ok(())
+}
+
+/// Imports the episodes, and counts what became of the series, also when it can't go on.
+pub async fn import(
+    import: &mut Import<'_>,
+    (episodes, outcomes): (&[Seen], &[Outcome]),
+) -> Result<(), Refusal> {
+    let total = episodes.len();
+    import.reporter.stage("Importing episode history", total);
+    let mut touched = HashSet::new();
+    let ended = add_all(import, (episodes, &mut touched)).await;
     for outcome in outcomes {
         import.count(*outcome, &touched);
     }
-    Ok(())
+    ended
 }

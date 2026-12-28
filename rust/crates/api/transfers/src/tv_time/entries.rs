@@ -1,14 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.552475
-+ Revised: 	2026/12/28 04:41:25.257990
++ Revised: 	2026/12/28 10:02:09.776527
 */
 
 //! The entry of a series or film of an export: the one that is there, or a new one.
 
 use renar_api_shared::patiently;
 use renar_model_library::Status;
-use renar_platform_database::library::Kept;
+use renar_platform_database::library::{Kept, Moment, Scope};
 use renar_platform_database::transfers::Restored;
 use renar_platform_database::{
     Adopts, Entry, Fill, Identity, NewEntry, NewEpisode, Title, TitleSpec, Work,
@@ -43,6 +43,8 @@ pub struct Row {
     /// Its episodes, for a series only `TheTVDB` knows. None for any other.
     pub episodes: Option<Vec<NewEpisode>>,
     pub takes: Takes,
+    /// When a film was watched, if it was.
+    pub watched: Option<Moment>,
 }
 
 /// What became of one.
@@ -183,7 +185,26 @@ impl Row {
         work.save_entry(entry, &kept).await?;
         // An import doesn't know when a status came to be.
         work.date_latest_status(entry.id, None).await?;
-        Ok(is_graded || kept != Kept::of(entry))
+        let is_changed = is_graded || kept != Kept::of(entry);
+        self.date(work, (entry.id, is_changed)).await?;
+        Ok(is_changed)
+    }
+
+    /// Gives a film that was watched its first watch, unless it has one. A planned film that was only
+    /// graded has none: what holds its grade becomes the watch, with the export's date. That shows only as
+    /// long as its status changes, so both are done in one transaction.
+    async fn date(&self, work: &mut Work, (entry, is_changed): (i32, bool)) -> Result<(), Refusal> {
+        let Some(moment) = &self.watched else {
+            return Ok(());
+        };
+        if work.latest_event((entry, Scope::Whole)).await?.is_none() {
+            work.add_first_watch(entry, moment).await?;
+        } else if is_changed {
+            work.watch_what_was_graded(entry, moment).await?;
+        } else {
+            return Ok(());
+        }
+        Ok(work.refresh_last_watched(entry).await?)
     }
 }
 
@@ -238,6 +259,8 @@ impl Import<'_> {
     /// One try, in a transaction that gives way: it may move what the account has to another title.
     async fn make_once(&self, row: &Row) -> Result<Made, Refusal> {
         let mut work = self.begin_giving_way().await?;
+        // A new entry writes its account, which comes before its title.
+        work.lock_account(self.user).await?;
         let whose = (self.user, Adopts::OwnOf(self.user));
         let (title, gone) = work.title_for(whose, &row.spec).await?;
         let new = row.new_entry(self.user, title.id);
@@ -251,6 +274,7 @@ impl Import<'_> {
         };
         work.date_latest_status(entry, None).await?;
         row.store_series(&mut work, &title).await?;
+        row.date(&mut work, (entry, false)).await?;
         work.commit().await?;
         Ok(Made::New(entry, gone))
     }

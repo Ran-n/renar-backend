@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:59.564716
-+ Revised: 	2026/12/28 04:21:22.832740
++ Revised: 	2026/12/28 10:02:09.622551
 */
 
 //! The comments, those that start a thread first and then the answers beneath them. An answer to
@@ -11,6 +11,8 @@
 //! They are written some hundreds at a time, so that nobody waits long for what they are about. An
 //! import that fails keeps those before, and the next one of the same file adds the rest. The titles
 //! are made ready before that: no catalogue is waited for with a transaction open.
+
+use std::collections::HashSet;
 
 use chrono::{DateTime, Utc};
 use renar_model_titles::Kind;
@@ -201,8 +203,13 @@ impl Comments<'_, '_> {
         Ok(())
     }
 
-    async fn write_root(&mut self, work: &mut Work, root: Root) -> Result<(), Refusal> {
-        if work.hold_titles(&[root.title]).await?.is_empty() {
+    /// Writes one that starts a thread. `there` are the titles that are held.
+    async fn write_root(
+        &mut self,
+        work: &mut Work,
+        (root, there): (Root, &HashSet<i32>),
+    ) -> Result<(), Refusal> {
+        if !there.contains(&root.title) {
             self.skip_one(
                 root.id,
                 "comments whose title was deleted during the import",
@@ -258,14 +265,29 @@ impl Comments<'_, '_> {
         Ok(own)
     }
 
-    async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
-        let mut work = self.import.begin().await?;
-        let mut count = 0;
-        for root in roots {
-            self.write_root(&mut work, root).await?;
-            count += 1;
-            work = self.keep_many(work, count).await?;
+    /// Writes those that start a thread. Their titles are held together, by number: the clean-up of
+    /// titles takes them so, and the file has them in any order.
+    async fn write_roots(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
+        let mut roots = roots.into_iter();
+        loop {
+            let some: Vec<Root> = roots.by_ref().take(COMMENTS_AT_ONCE).collect();
+            if some.is_empty() {
+                return Ok(());
+            }
+            let titles: Vec<i32> = some.iter().map(|root| root.title).collect();
+            let mut work = self.import.begin().await?;
+            let there = work.hold_titles(&titles).await?.into_iter().collect();
+            for root in some {
+                self.write_root(&mut work, (root, &there)).await?;
+            }
+            self.keep(work).await?;
         }
+    }
+
+    async fn write_all(&mut self, roots: Vec<Root>) -> Result<(), Refusal> {
+        let mut count = roots.len();
+        self.write_roots(roots).await?;
+        let mut work = self.import.begin().await?;
         let mut ready = self.threads.ready();
         while let Some(parent) = ready.pop_front() {
             let (fate, replies) = self.threads.answers(&parent);
