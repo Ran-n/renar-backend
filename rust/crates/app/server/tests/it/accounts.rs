@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.955239
-+ Revised: 	2026/12/27 23:59:20.008606
++ Revised: 	2026/12/29 09:20:36.509805
 */
 
 //! What signing up leaves in the database, where no answer shows it.
@@ -45,6 +45,11 @@ impl Letters {
         let letter = letters.last().expect("a letter");
         let code = letter.text.split("code is: ").nth(1).expect("a code");
         (letter.to.clone(), code.chars().take(6).collect())
+    }
+
+    /// All of them, oldest first.
+    pub fn all(&self) -> Vec<Letter> {
+        self.0.lock().expect("the letters").clone()
     }
 }
 

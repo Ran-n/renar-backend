@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/22 01:35:03.615756
-+ Revised: 	2026/12/28 11:10:58.447665
++ Revised: 	2026/12/29 10:16:51.160196
 -->
 
 # Política de privacidad · Renar
@@ -11,7 +11,7 @@ página es `renar-frontend/landing/es/privacy/index.html` y debe actualizarse en
 el mismo cambio. Revisado los días 21 y 22 de noviembre de 2026 en una revisión
 con perfil de abogado, que el titular aceptó como revisión jurídica.
 
-_Última actualización: 28 de diciembre de 2026_
+_Última actualización: 29 de diciembre de 2026_
 
 Ambas versiones lingüísticas de este documento tienen el mismo valor; si difieren, se aplica la más favorable para ti.
 
@@ -161,7 +161,7 @@ encargo del tratamiento (artículo 28 del RGPD):
 
 - **Hetzner Online GmbH** (Alemania): aloja el servidor y la base de datos donde se almacenan los datos de tu cuenta y de tu biblioteca.
 - **Cloudflare, Inc.** (EE. UU.): todo el tráfico hacia Renar pasa por la red de Cloudflare (DNS, TLS, protección frente a DDoS), por lo que Cloudflare ve tu dirección IP y los metadatos de las peticiones. El registro usa **Cloudflare Turnstile**, una comprobación contra bots que trata tu dirección IP y señales del navegador o del dispositivo para distinguir a las personas de los bots.
-- **Brevo (Sendinblue SAS)** (Francia): envía nuestros correos electrónicos: códigos de confirmación, decisiones de moderación y cambios en los Términos o en esta política. Recibe tu dirección de correo electrónico y el mensaje, que puede citar un texto que eliminamos.
+- **Brevo (Sendinblue SAS)** (Francia): envía nuestros correos electrónicos: códigos de confirmación, avisos de que se ha cambiado el correo de tu cuenta, decisiones de moderación y cambios en los Términos o en esta política. Recibe tu dirección de correo electrónico y el mensaje, que puede citar un texto que eliminamos.
 
 **Google** distribuye la aplicación de Android a través de Google Play y trata datos sobre tu
 descarga y tu dispositivo con arreglo a su propia política de privacidad, como responsable del

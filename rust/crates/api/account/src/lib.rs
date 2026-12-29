@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.192964
-+ Revised: 	2026/12/28 04:43:50.634902
++ Revised: 	2026/12/29 09:20:36.628633
 */
 
 //! Making an account, signing in, and the account that is signed in.
@@ -21,6 +21,7 @@ mod enrolment;
 mod human;
 mod login;
 mod me;
+mod owner;
 mod pages;
 mod password;
 mod profile;

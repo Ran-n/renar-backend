@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/28 13:19:15.831640
++ Revised: 	2026/12/29 09:26:30.118887
 -->
 
 # Data Safety Audit
@@ -13,7 +13,7 @@ in Google Play's Data Safety form and Apple's Privacy Nutrition Label when the a
 `TODO.md`. What users read is the [privacy policy](privacy-policy.md): whoever changes one of the two checks the other.
 
 **Scope:** the database of the Rust server (`rust/crates/platform/database/migrations/`: `baseline.sql` and the changes up to
-`0018_books_put_off`), its files, its logs and its backups. The tables have the names they have in the database. At the end
+`0019_one_code_to_move`), its files, its logs and its backups. The tables have the names they have in the database. At the end
 are [the tables that hold nothing about a person](#tables-without-personal-data), so that every table is in this document.
 "The account" as a retention means until the account is deleted (see [Account deletion](#account-deletion)).
 
@@ -26,7 +26,7 @@ Table `users`, unless another is named.
 | `id` | Number that everything else points at | The account |
 | `username`, `username_key` | Public name, sign-in; the key is the form in which two names count as the same | The account, then see `released_usernames` |
 | `email`, `email_key` | Sign-in, and the mails under [Third parties](#third-parties-data-is-shared-with); the key is the form in which two addresses count as the same | The account |
-| `pending_email` | The new address while a change waits for its codes | Until confirmed, cancelled or the account |
+| `pending_email` | The new address while a change waits for its code | Until confirmed, cancelled or the account |
 | `email_confirmed`, `email_confirmation_bypassed` | Whether the address was proven, or didn't have to be | The account |
 | `password_hash` | Authentication (bcrypt, never the password) | The account |
 | `password_changed_at` | When the password last changed: sessions from before it have ended | Until the next change or the account |
@@ -167,8 +167,8 @@ deletes every row above, and the server its pictures and its export. What stays:
 - **Hetzner** (Germany, processor): hosts the server, so everything above but the copy on the operator's computer is there.
 - **Cloudflare** (USA, processor): the traffic passes through it, so it sees the address and the content of each request. Its
   **Turnstile** checks sign-ups: the browser or app loads it from Cloudflare, and the server sends it the token and the address.
-- **Brevo** (France, processor): sends the mail, and gets the address, the subject and the text. There are three kinds: codes to
-  confirm an address or change it; decisions of moderators, to whom they fall on (with the reason, the note and up to 300
+- **Brevo** (France, processor): sends the mail, and gets the address, the subject and the text. There are four kinds: codes to
+  confirm an address or change it; a word to the address an account had, once it has another; decisions of moderators, to whom they fall on (with the reason, the note and up to 300
   characters of the text concerned) and to whoever reported it; and changes of the Terms or the policy. There is no mail to
   reset a password.
 - **TMDB, TheTVDB, Open Library, Wikidata**: asked for titles by the server, with the text somebody searches for, an ISBN or the

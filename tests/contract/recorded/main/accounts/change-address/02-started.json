@@ -4,6 +4,7 @@
     "as": "amberfox",
     "call": "PATCH /auth/profile",
     "json": {
+      "current_password": "{{pw}}",
       "email": "fox@example.org"
     }
   },

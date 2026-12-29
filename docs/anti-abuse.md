@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.135465
-+ Revised: 	2026/12/28 09:32:42.128093
++ Revised: 	2026/12/29 10:16:51.053823
 -->
 
 # Anti-abuse system
@@ -88,7 +88,7 @@ window:
 - Over `FLOOD_BAN_PER_MINUTE` (default 2000): an unambiguous flood — nothing
   legitimate sends 2000 req/min from one IP — earns a temporary ban.
 
-Every endpoint that takes a password or a code (`_AUTH_PATHS`: login,
+Every endpoint that is only about a password or a code (`_AUTH_PATHS`: login,
 register, both confirm-email endpoints, resend-confirmation,
 change-unconfirmed-email, change_password, the web account-deletion form, the
 login's code step and the authenticator's confirm, recovery-codes and disable; in

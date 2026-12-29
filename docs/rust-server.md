@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/28 16:13:09.902075
++ Revised: 	2026/12/29 09:26:30.155997
 -->
 
 # The Rust server
@@ -281,6 +281,10 @@ On purpose, and only where no client can depend on it:
 - The panel's answers have no CORS headers and its preflights aren't approved, whatever `CORS_ORIGINS` lists.
 - Bans and limits come before the refusal of a foreign `Origin`, and that refusal and the answers to preflights have the
   security headers. A preflight itself isn't counted, since a browser sends one before each request that is.
+- Another e-mail address needs `current_password`, and `code` with an authenticator: in `PATCH /auth/profile` and in
+  `/auth/change-unconfirmed-email-session`. A missing or wrong one is a 400. Then one code goes to the new address, none to
+  the present one, which gets a letter once it was replaced. The Python server asks the present address first and ignores
+  both fields.
 - Turning an authenticator on ends every other session. A sign-in or a password change under way at that moment is refused
   (401), since it showed no code.
 - An address in `EXEMPT_IPS` that is none stops the start, with a message that names the setting.
@@ -728,12 +732,4 @@ same database, which is taken over at alembic's newest revision. **From 0.35.0 o
 on that database:** the update makes this server's first own changes, alembic doesn't know them, and the Python server
 doesn't start. Only a dump from before the update brings it back. Prod speaks HTTPS
 itself on every interface, so there `renar.env` says `SERVER_HOST=0.0.0.0` and `certs/` is in `/var/lib/renar`.
-
-**The certificate on prod is still renewed in the Python server's folder.** Its `certbot-renar.service` runs the certbot of
-that project there, and after a renewal copies the certificate to `/var/lib/renar/certs` and restarts `renar-server`. The
-one in `scripts/deploy/` is for a server without that folder: it needs `certbot` with its DNS plugin from the system's
-packages, and certbot's folder in `/var/lib/renar/certs/certbot-config`, owned by `renar`. `certbot-renar.timer`, beside it, starts it
-every night. To change over, move that folder
-and the file with the DNS token, mend the paths in `renewal/api.renar.app.conf`, try `certbot renew --dry-run` as `renar` with
-the unit's folders, and only then install the unit and delete the old project.
 

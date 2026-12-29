@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 13:56:22.015612
-+ Revised: 	2026/12/25 22:04:15.292267
++ Revised: 	2026/12/29 09:26:30.193267
 -->
 
 # Coverage of the contract
@@ -9,7 +9,7 @@
 Written by `routes.py` from the server's OpenAPI description and the case files. Do not edit by hand;
 the reasons come from `uncovered.json`.
 
-**152 of 152 described routes have at least one case** (1066 cases in all). 0 have none; 86 more calls go to routes the description leaves out.
+**152 of 152 described routes have at least one case** (1065 cases in all). 0 have none; 86 more calls go to routes the description leaves out.
 
 ## Routes with cases
 
@@ -22,7 +22,7 @@ the reasons come from `uncovered.json`.
 | `POST /auth/register` | 21: accounts/sign-up/register, accounts/sign-up/register-same-name, accounts/sign-up/register-same-email, accounts/sign-up/register-terms-not-accepted, accounts/sign-up/register-short-password, accounts/sign-up/register-password-over-72-bytes, accounts/sign-up/register-bad-email, accounts/sign-up/register-name-with-at, accounts/sign-up/register-name-too-short, accounts/sign-up/register-empty-body, accounts/sign-up/register-not-json, accounts/closed-and-invite-only/register-closed, accounts/closed-and-invite-only/register-no-invite, accounts/closed-and-invite-only/register-unknown-invite, accounts/closed-and-invite-only/register-with-invite, accounts/closed-and-invite-only/register-invite-used-up, accounts/closed-and-invite-only/register-invite-expired, accounts/no-confirmation/register, guarded:limits/sign-ups/first, guarded:limits/sign-ups/second, guarded:limits/sign-ups/third |
 | `POST /auth/login` | 24: accounts/sign-up/sign-in-unconfirmed-in-grace, accounts/sign-up/sign-in-by-email, accounts/sign-up/sign-in-wrong-password, accounts/sign-up/sign-in-unknown-name, accounts/sign-up/sign-in-no-password, accounts/sign-up/sign-in-json-instead-of-form, accounts/grace-over/sign-in-refused, accounts/grace-over/sign-in, accounts/password/old-password-refused, accounts/password/new-password-signs-in, accounts/delete-account/sign-in-cancels, accounts/authenticator/password-step, accounts/authenticator/sign-in-without-code-again, accounts/role-needs-authenticator/password-step, accounts/banned/sign-in-refused, accounts/banned/wrong-password-says-nothing, server/basics/write-from-another-site, server/basics/write-from-the-web-app, server/basics/write-from-the-server-itself, guarded:limits/wrong-passwords/third-wrong-password, guarded:limits/wrong-passwords/fourth-is-refused-unchecked, guarded:limits/wrong-passwords/right-password-waits-too, guarded:limits/sign-in-requests/third, guarded:limits/sign-in-requests/fourth |
 | `POST /auth/confirm-email` | 5: accounts/sign-up/confirm-wrong-password, accounts/sign-up/confirm-code-too-short, accounts/sign-up/confirm, accounts/sign-up/confirm-code-used, accounts/grace-over/confirm-with-password |
-| `POST /auth/confirm-email-session` | 5: accounts/confirm-signed-in/no-session, accounts/confirm-signed-in/code-too-long, accounts/confirm-signed-in/confirm, accounts/change-address/old-address-approves, accounts/change-address/new-address-confirms |
+| `POST /auth/confirm-email-session` | 4: accounts/confirm-signed-in/no-session, accounts/confirm-signed-in/code-too-long, accounts/confirm-signed-in/confirm, accounts/change-address/new-address-confirms |
 | `POST /auth/change-unconfirmed-email` | 5: accounts/fix-address-before-confirming/wrong-password, accounts/fix-address-before-confirming/bad-address, accounts/fix-address-before-confirming/address-taken, accounts/fix-address-before-confirming/changed, accounts/fix-address-before-confirming/confirmed-account-refused |
 | `POST /auth/change-unconfirmed-email-session` | 3: accounts/confirm-signed-in/change-address-when-confirmed, accounts/fix-address-before-confirming/changed-signed-in, accounts/fix-address-before-confirming/changed-signed-in-no-session |
 | `POST /auth/resend-confirmation` | 3: accounts/sign-up/resend-when-confirmed, accounts/fix-address-before-confirming/resend-with-password, accounts/fix-address-before-confirming/resend-wrong-password |

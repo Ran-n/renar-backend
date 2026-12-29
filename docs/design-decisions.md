@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/28 16:13:10.361757
++ Revised: 	2026/12/29 10:16:51.089873
 -->
 
 # Design decisions
@@ -1482,9 +1482,9 @@ can't drift out of sync with itself.
 ### A pending e-mail change never clears `email_confirmed`
 
 `PATCH /auth/profile` with a new address on a confirmed account stores it in
-`pending_email` and mails a code to the current address
-(`change_authorize`), then to the new one (`change_confirm`); `email` itself
-moves only after the second. The stored `email_confirmed` stays `True`
+`pending_email` and mails a code there (`change_confirm`); `email` itself
+moves only once that is confirmed ([who may ask for it](#another-address-takes-the-password-and-one-code-decided-2026-12-29)).
+The stored `email_confirmed` stays `True`
 throughout. Sending the current address alone cancels a pending change and
 voids its codes (with other fields it doesn't: released apps' "Save changes"
 sends the untouched address too); so does the new address being taken by someone else before
@@ -5460,7 +5460,8 @@ request without a code gets 401 `code_required` and counts nothing: the app
 can't know beforehand that the account has an authenticator, so its first,
 code-less try must not spend a guess. A wrong code gets 401 "Wrong
 authenticator code" and is counted against the account's code budget. The
-signed-in `-session` route needs no code: its token was only issued after one.
+signed-in `-session` route needed neither until 2026-12-29; now it asks for
+[both](#another-address-takes-the-password-and-one-code-decided-2026-12-29).
 
 ### An upstream answer of the wrong shape: skip the field when storing, 502 when serving (2026-12-15 sweep)
 
@@ -5962,3 +5963,24 @@ A watch changes two rows of its owner: the minutes in `users` and the line in `b
 one order and another in the other waited for each other until PostgreSQL ended one of them. The rule is: accounts first, in
 order of `id`, then anything else of theirs. The triggers of `0006_badge_dues` lock them themselves
 (`FOR NO KEY UPDATE`), because a statement that inserts a watch doesn't know of either row.
+
+### Another address takes the password and one code (decided 2026-12-29)
+
+Whoever changes the account's address proves to be its owner with the password, and with a code of the authenticator when
+there is one, every time and also when signed in (`api/account/src/owner.rs`). Then one code goes to the new address. When it
+is confirmed, the address before gets a letter that says so, without naming the new one; not if that address was let through
+without a code, since it may be a stranger's. One that an operator typed counts as confirmed, so it does get the letter. An
+account that never confirmed its address gets the new one at once, from the profile too, so an address waits
+(`pending_email`) only beside a confirmed one, and a refused sign-in always knows where its code goes. An operator who changes an address in the panel or with `user-edit` signs in for
+that, and mails nothing.
+
+**Why:** the first code used to go to the present address, and only then one to the new. Whoever could no longer read the
+old address, or had mistyped it, could never leave it, which is when somebody most wants to. And a session alone began the
+change. The password covers both: it is asked where a session may be a stolen token's or an unlocked phone's, and it
+doesn't depend on a mailbox. The letter at the end is what is left of the old check: an owner who didn't ask hears of it.
+
+A missing or wrong proof is a 400, never a 401, which the app takes for the end of the session. The proof is checked before
+whether the address is free, so a stolen token can't ask who has an account either. The account is held when the move is
+written, and an authenticator turned on or off since the proof asks for another.
+
+`0019_one_code_to_move` calls off the changes that waited: they were begun without the password.

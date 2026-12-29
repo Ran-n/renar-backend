@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:25:34.909508
-+ Revised: 	2026/12/28 15:01:07.242898
++ Revised: 	2026/12/29 09:29:41.700349
 */
 
 //! What an admin changes in an account, and closing one.
@@ -55,7 +55,7 @@ async fn another_address_ends_the_codes_of_the_one_before() {
         INSERT INTO email_confirmation_codes
             (user_id, code_hash, purpose, created_at, expires_at)
         SELECT 1, 'x', purpose, now(), now() + interval '1 hour'
-        FROM unnest(ARRAY['register', 'change_authorize', 'change_confirm']) purpose";
+        FROM unnest(ARRAY['register', 'change_confirm']) purpose";
     let server = server(coded).await;
     let browser = Browser::admin(&server).await;
     let left = "SELECT concat_ws(' ', email, pending_email, (SELECT count(*)
@@ -64,7 +64,7 @@ async fn another_address_ends_the_codes_of_the_one_before() {
     let page = "/admin/users/1";
     let edit = "/admin/users/1/edit";
     went_to(&browser.post(edit, "username=renamed").await, page);
-    let before = "seed_plain@example.com wanted@example.org 3";
+    let before = "seed_plain@example.com wanted@example.org 2";
     assert_eq!(server.schema.lines(left).await, [before]);
     went_to(&browser.post(edit, "email=other@example.org").await, page);
     assert_eq!(server.schema.lines(left).await, ["other@example.org 0"]);

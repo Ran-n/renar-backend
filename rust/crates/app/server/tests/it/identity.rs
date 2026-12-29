@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.276362
-+ Revised: 	2026/12/27 21:49:22.297416
++ Revised: 	2026/12/29 09:20:36.569656
 */
 
 //! Which names and addresses are one person's, however they are typed, and what asking for somebody
@@ -109,7 +109,9 @@ async fn only_so_many_addresses_can_be_tried() {
     ] {
         let mut statuses = Vec::new();
         for name in ["seed_full", "seed_long", "seed_code", "seed_role"] {
-            let form = json!({ "email": format!("{name}@example.com") }).to_string();
+            let form =
+                json!({ "email": format!("{name}@example.com"), "current_password": PASSWORD })
+                    .to_string();
             statuses.push(server.ask(call, token, &form).await.status);
         }
         assert_eq!(statuses, [409, 409, 409, 429], "{call}");
@@ -123,7 +125,8 @@ async fn ones_own_address_in_other_letters_is_free() {
     let server = Running::beside(nobody(), "").await;
     let token = access_token(5, KEY, (Utc::now(), 5));
     let call = "POST /auth/change-unconfirmed-email-session";
-    let form = json!({ "email": "seed_fr\u{435}sh@example.com" }).to_string();
+    let form = json!({ "email": "seed_fr\u{435}sh@example.com", "current_password": PASSWORD })
+        .to_string();
     let changed = server.ask(call, &token, &form).await;
     assert_eq!(changed.status, 200, "{:?}", told(&changed));
     let stored = "SELECT email || ' ' || email_key FROM users WHERE id = 5";

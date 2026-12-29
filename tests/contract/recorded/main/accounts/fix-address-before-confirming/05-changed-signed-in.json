@@ -4,6 +4,7 @@
     "as": "saltwren",
     "call": "POST /auth/change-unconfirmed-email-session",
     "json": {
+      "current_password": "{{pw}}",
       "email": "wren2@example.org"
     }
   },

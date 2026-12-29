@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/30 00:46:51.243507
-Revised: 2026/12/23 13:11:12.393916
+Revised: 2026/12/29 09:20:37.006410
 
 Auth, account and profile schemas: sign-up, email confirmation, tokens, profile and premium styling.
 """
@@ -138,6 +138,9 @@ class ChangeUnconfirmedEmailSessionRequest(BaseModel):
     guarantees."""
 
     email: EmailStr
+    # The owner's proof, which the Rust server asks for; this one ignores it.
+    current_password: str | None = None
+    code: str | None = Field(default=None, max_length=AUTHENTICATOR_CODE_MAX)
 
 
 class ChangeUnconfirmedEmailResult(BaseModel):
@@ -353,6 +356,9 @@ class ProfileUpdate(BaseModel):
     home_progress_style: str | None = None
     episode_label_style: str | None = None
     has_seen_welcome: bool | None = None
+    # The owner's proof, which the Rust server asks for with another address; this one ignores it.
+    current_password: str | None = None
+    code: str | None = Field(default=None, max_length=AUTHENTICATOR_CODE_MAX)
 
     @field_validator("theme")
     @classmethod

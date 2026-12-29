@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.144979
-+ Revised: 	2026/12/28 06:30:08.082490
++ Revised: 	2026/12/29 09:20:36.942445
 */
 
 //! The codes mailed to prove that an address is someone's.
@@ -189,17 +189,5 @@ impl Work {
         let count = "UPDATE email_confirmation_codes SET attempts = attempts + 1 WHERE id = $1";
         sqlx::query(count).bind(id).execute(&mut *self.0).await?;
         Ok(())
-    }
-
-    /// The purpose of the account's newest unused code.
-    ///
-    /// # Errors
-    ///
-    /// When the database fails.
-    pub async fn newest_code_purpose(&mut self, user_id: i32) -> Result<Option<String>> {
-        let newest = "SELECT purpose FROM email_confirmation_codes
-            WHERE user_id = $1 AND consumed_at IS NULL ORDER BY created_at DESC LIMIT 1";
-        let newest = sqlx::query_scalar(newest).bind(user_id);
-        Ok(newest.fetch_optional(&mut *self.0).await?)
     }
 }

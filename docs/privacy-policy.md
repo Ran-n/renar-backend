@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/16 09:19:09.907159
-+ Revised: 	2026/12/28 11:10:57.734830
++ Revised: 	2026/12/29 10:16:51.125342
 -->
 
 # Privacy Policy · Renar
@@ -11,7 +11,7 @@ page is `renar-frontend/landing/privacy/index.html` and must be updated in
 the same change. Reviewed on 21–22 November 2026 in a lawyer-role review,
 which the owner accepted as the legal review.
 
-_Last updated: 28 December 2026_
+_Last updated: 29 December 2026_
 
 This document is also available in Spanish. Both versions have the same value; if they differ, the one more favourable to you applies.
 
@@ -200,8 +200,9 @@ agreements (article 28 GDPR):
   Turnstile**, a bot check that processes your IP address and browser or
   device signals to tell humans from bots.
 - **Brevo (Sendinblue SAS)** (France): sends our email: confirmation codes,
-  moderation decisions and changes to our Terms or this policy. It receives
-  your email address and the message, which may quote a text we removed.
+  notices that your account's email address was changed, moderation
+  decisions and changes to our Terms or this policy. It receives your email
+  address and the message, which may quote a text we removed.
 
 **Google** distributes the Android app through Google Play and processes
 data about your download and device under its own privacy policy, as an

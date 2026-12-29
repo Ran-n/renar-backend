@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 20:01:07.065117
-+ Revised: 	2026/12/28 13:19:17.461862
++ Revised: 	2026/12/29 10:16:50.865179
 */
 
 //! An account that changes while a request about it is under way. The test holds its row, waits
@@ -166,7 +166,8 @@ async fn a_session_begun_while_the_password_change_waits_ends_with_it() {
 async fn an_address_confirmed_meanwhile_isnt_replaced() {
     let server = Running::new("", &[]).await;
     let database = beside(&server.schema);
-    let form = json!({"username": "seed_fresh", "password": PASSWORD, "email": "new@example.org"});
+    let form = json!({"username": "seed_fresh", "password": PASSWORD, "current_password": PASSWORD,
+        "email": "new@example.org"});
     let (form, token) = (form.to_string(), session(&server, FRESH).await);
     let calls = [
         ("POST /auth/change-unconfirmed-email", ""),
@@ -195,23 +196,17 @@ async fn finish_the_move(server: &Running, letters: &Letters) {
     let token = session(server, PLAIN).await;
     let resend = "POST /auth/resend-confirmation-session";
     assert_eq!(server.ask(resend, &token, "").await.status, 204);
-    for (to, status) in [
-        ("seed_plain@example.com", "change_pending_new_email"),
-        ("second@example.org", "confirmed"),
-    ] {
-        let (address, code) = letters.last();
-        assert_eq!(address, to);
-        let code = json!({ "code": code }).to_string();
-        let answer = server
-            .ask("POST /auth/confirm-email-session", &token, &code)
-            .await;
-        let told: Value = serde_json::from_slice(&answer.body).expect("JSON");
-        assert_eq!(told, json!({ "status": status }));
-    }
+    let (address, code) = letters.last();
+    assert_eq!(address, "second@example.org");
+    let code = json!({ "code": code }).to_string();
+    let answer = server
+        .ask("POST /auth/confirm-email-session", &token, &code)
+        .await;
+    let told: Value = serde_json::from_slice(&answer.body).expect("JSON");
+    assert_eq!(told, json!({ "status": "confirmed" }));
 }
 
-/// The present address agrees to one move while the owner asks for another: neither the first new
-/// address nor its code may end the second.
+/// The first new address confirms itself while the owner asks for a second: its code may not end that move.
 #[tokio::test]
 async fn a_code_moves_the_account_to_no_other_address() {
     let letters = Letters::default();
@@ -222,7 +217,7 @@ async fn a_code_moves_the_account_to_no_other_address() {
     let server = Running::beside(outside, "").await;
     let database = beside(&server.schema);
     let token = session(&server, PLAIN).await;
-    let first = json!({ "email": "first@example.org" }).to_string();
+    let first = json!({ "email": "first@example.org", "current_password": PASSWORD }).to_string();
     assert_eq!(
         server
             .ask("PATCH /auth/profile", &token, &first)
@@ -231,24 +226,50 @@ async fn a_code_moves_the_account_to_no_other_address() {
         200
     );
     let (to, code) = letters.last();
-    assert_eq!(to, "seed_plain@example.com");
+    assert_eq!(to, "first@example.org");
     let mut change = database.begin().await.expect("a connection");
     let pending = change.set_pending_email(PLAIN, Some("second@example.org"));
     pending.await.expect("another address");
-    let both = ["change_authorize", "change_confirm"];
-    change.void_codes(PLAIN, &both).await.expect("no codes");
+    let codes = change.void_codes(PLAIN, &["change_confirm"]).await;
+    codes.expect("no codes");
     let code = json!({ "code": code }).to_string();
     let confirm = server.ask("POST /auth/confirm-email-session", &token, &code);
     let answer = during(&server, change, confirm).await;
     assert_eq!(detail(&answer), (400, json!("No confirmation is pending")));
-    assert_eq!(
-        letters.last().0,
-        "seed_plain@example.com",
-        "a letter went out"
-    );
+    assert_eq!(letters.all().len(), 1, "a letter went out");
     finish_the_move(&server, &letters).await;
     let address = "SELECT email FROM users WHERE id = 1";
     assert_eq!(server.schema.lines(address).await, ["second@example.org"]);
+    database.close().await;
+    server.stop().await.remove().await;
+}
+
+/// The proof was good for the account as it was: an authenticator turned on since has to agree too, and
+/// the address that was the present one is another by now.
+#[tokio::test]
+async fn a_proof_is_good_only_for_the_account_it_was_checked_on() {
+    let server = Running::new("", &[]).await;
+    let database = beside(&server.schema);
+    let token = session(&server, PLAIN).await;
+    let call = "PATCH /auth/profile";
+    let mut change = database.begin().await.expect("a connection");
+    change.lock_account(PLAIN).await.expect("it is held");
+    let begun = change.begin_setup(PLAIN, b"made up").await;
+    begun.expect("a secret");
+    change.finish_setup(PLAIN, 1).await.expect("it is on");
+    let form = json!({ "email": "new@example.org", "current_password": PASSWORD }).to_string();
+    let answer = during(&server, change, server.ask(call, &token, &form)).await;
+    assert_eq!(detail(&answer), (400, json!("code_required")));
+    let mut change = database.begin().await.expect("a connection");
+    let other = ("other@example.org", "other@example.org");
+    let replaced = change.replace_email(PLAIN, other).await;
+    replaced.expect("another address");
+    let form = json!({ "email": "seed_plain@example.com" }).to_string();
+    let answer = during(&server, change, server.ask(call, &token, &form)).await;
+    let told = "Changing the email needs your password: update the app";
+    assert_eq!(detail(&answer), (400, json!(told)));
+    let pending = "SELECT count(pending_email)::text FROM users WHERE id = 1";
+    assert_eq!(server.schema.lines(pending).await, ["0"]);
     database.close().await;
     server.stop().await.remove().await;
 }

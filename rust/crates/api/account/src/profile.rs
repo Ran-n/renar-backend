@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.721440
-+ Revised: 	2026/12/28 06:30:04.584356
++ Revised: 	2026/12/29 10:16:50.831950
 */
 
 //! `PATCH /auth/profile`: the owner changes how the account is called, reached and shown.
@@ -16,12 +16,13 @@ use renar_api_shared::{Answer, ApiError, App, Call, Upload, json};
 use renar_model_auth::{NameProblem, normalize_email, username_key};
 use renar_platform_database::{Account, Failure, NAME_INDEXES, OwnPicture, Work};
 
-use crate::address::require_free;
+use crate::address::{mend, require_free};
 use crate::confirming::{
     Code, Purpose, Recipient, cancel_change, check_day, claim_send_slot, mail_code,
 };
 use crate::credentials::{WRONG, hold};
 use crate::me::account_as_stored;
+use crate::owner::{PASSWORD_NEEDED, Proof, Proven};
 use crate::sign_up::name_is_held;
 pub use restoring::restored_preferences;
 use wishes::Wishes;
@@ -69,15 +70,17 @@ pub async fn update(mut call: Call) -> Answer {
     drop(work);
     let mut wishes = Wishes::read(sent.fields())?;
     let_wish(&call, (&account, &wishes))?;
+    let ip = app.client_ip(&call.asked);
+    let proof = std::mem::take(&mut wishes.proof);
+    let moving = Moving::begin(app, (&account, &wishes), (proof, &ip)).await?;
     let avatar = Change::of((app, account.id), wishes.avatar.take()).await?;
     let background = Change::of((app, account.id), wishes.background.take()).await?;
-    let code = code_to_move(app, (&account, &wishes)).await?;
     let id = account.id;
     let wanted = Wanted {
         wishes,
         avatar,
         background,
-        code,
+        moving,
     };
     // To its end: a picture is a file, which no transaction takes back.
     app.to_the_end(change(app.clone(), account, wanted)).await?;
@@ -89,8 +92,32 @@ struct Wanted {
     wishes: Wishes,
     avatar: Change,
     background: Change,
-    /// The code that a move to another address needs.
+    /// What a move to another address needs.
+    moving: Option<Moving>,
+}
+
+/// What a move to another address needs, all of which takes long: the owner's proof, and the code for
+/// that address, unless the account had too many.
+struct Moving {
+    proven: Proven,
     code: Option<Code>,
+}
+
+impl Moving {
+    /// Asks for the proof, if another address is wanted.
+    async fn begin(
+        app: &App,
+        (account, wishes): (&Account, &Wishes),
+        (proof, ip): (Proof, &str),
+    ) -> Result<Option<Self>, ApiError> {
+        if new_address(account, wishes).is_none() {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            proven: proof.check(app, (account, ip)).await?,
+            code: Code::for_account(app, account.id).await?,
+        }))
+    }
 }
 
 /// Writes all of it down, or nothing. The pictures come after everything that can be refused: whatever
@@ -103,16 +130,10 @@ async fn change(app: App, seen: Account, wanted: Wanted) -> Result<(), ApiError>
         wishes,
         avatar,
         background,
-        code,
+        moving,
     } = wanted;
     rename(app, &mut work, (&account, wishes.username.as_deref())).await?;
-    let letter = if move_address(app, &mut work, (&account, &wishes)).await? {
-        let to = Recipient::present(&account);
-        check_day(app, &mut work, (&to, Purpose::ChangeAuthorize)).await?;
-        Some((to, Code::or_new(code, app).await?))
-    } else {
-        None
-    };
+    let letter = move_address(app, &mut work, (&account, &wishes, moving)).await?;
     work.save_preferences(account.id, &wishes.preferences)
         .await?;
     let taken_down = [
@@ -126,7 +147,7 @@ async fn change(app: App, seen: Account, wanted: Wanted) -> Result<(), ApiError>
         .await?,
     ];
     match letter {
-        Some((to, code)) => mail_code(app, work, to, (Purpose::ChangeAuthorize, code)).await?,
+        Some((to, purpose, code)) => mail_code(app, work, to, (purpose, code)).await?,
         None => work.commit().await?,
     }
     app.drop_pictures(taken_down.into_iter().flatten()).await;
@@ -185,37 +206,37 @@ fn new_address(account: &Account, wishes: &Wishes) -> Option<String> {
     email.filter(|email| *email != account.email)
 }
 
-/// The code that a move to another address will need, if one is wanted.
-async fn code_to_move(
-    app: &App,
-    (account, wishes): (&Account, &Wishes),
-) -> Result<Option<Code>, ApiError> {
-    match new_address(account, wishes) {
-        Some(_) => Code::for_account(app, account.id).await,
-        None => Ok(None),
-    }
-}
-
 /// Begins a move to another address, or calls one off when the present address is all that was
-/// sent: the app's "Save changes" sends every field, the untouched address too. Whether a code
-/// must be mailed: the address itself stays until the present one agrees and the new one proves
-/// itself.
+/// sent: the app's "Save changes" sends every field, the untouched address too. Gives the code to be
+/// mailed, where and what for. A confirmed address stays until the new one proves itself. One that
+/// nobody confirmed is replaced at once: it may be the mistake, and there is nothing to go back to.
 async fn move_address(
     app: &App,
     work: &mut Work,
-    (account, wishes): (&Account, &Wishes),
-) -> Result<bool, ApiError> {
+    (account, wishes, moving): (&Account, &Wishes, Option<Moving>),
+) -> Result<Option<(Recipient, Purpose, Code)>, ApiError> {
     let Some(email) = new_address(account, wishes) else {
         if wishes.is_only_email {
             cancel_change(work, account.id).await?;
         }
-        return Ok(false);
+        return Ok(None);
     };
+    // The account may have got another address since its owner sent what was the present one.
+    let Moving { proven, code } = moving.ok_or(PASSWORD_NEEDED)?;
+    proven.still_holds(account)?;
     claim_send_slot(app, account.id)?;
     require_free(work, account, &email).await?;
     cancel_change(work, account.id).await?;
-    work.set_pending_email(account.id, Some(&email)).await?;
-    Ok(true)
+    let purpose = if account.email_confirmed {
+        work.set_pending_email(account.id, Some(&email)).await?;
+        Purpose::Change
+    } else {
+        mend(work, account.id, &email).await?;
+        Purpose::Register
+    };
+    let to = Recipient::unproven(account.id, email);
+    check_day(app, work, (&to, purpose)).await?;
+    Ok(Some((to, purpose, Code::or_new(code, app).await?)))
 }
 
 /// Hangs up a picture, or takes one down. Gives the picture it replaced.

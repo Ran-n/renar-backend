@@ -64,7 +64,7 @@
         {"id": "bad-address", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": "nowhere"}, "expect": 422},
         {"id": "address-taken", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": "amberfox@example.org"}, "expect": 409},
         {"id": "changed", "call": "POST /auth/change-unconfirmed-email", "json": {"username": "saltwren", "password": "{{pw}}", "email": " Wren@Example.org"}, "expect": 200},
-        {"id": "changed-signed-in", "call": "POST /auth/change-unconfirmed-email-session", "as": "saltwren", "json": {"email": "wren2@example.org"}, "expect": 200},
+        {"id": "changed-signed-in", "call": "POST /auth/change-unconfirmed-email-session", "as": "saltwren", "json": {"email": "wren2@example.org", "current_password": "{{pw}}"}, "expect": 200},
         {"id": "changed-signed-in-no-session", "call": "POST /auth/change-unconfirmed-email-session", "json": {"email": "wren3@example.org"}, "expect": 401},
         {"id": "resend-with-password", "call": "POST /auth/resend-confirmation", "json": {"username": "saltwren", "password": "{{pw}}"}, "expect": 204},
         {"id": "resend-wrong-password", "call": "POST /auth/resend-confirmation", "json": {"username": "saltwren", "password": "wrong"}, "expect": 401},
@@ -114,15 +114,13 @@
     },
     {
       "name": "change-address",
-      "about": "A confirmed account moves to another address in two steps: the old address approves, the new one confirms.",
+      "about": "A confirmed account moves to another address with its password and the code mailed there.",
       "users": ["amberfox", "saltwren"],
       "steps": [
-        {"id": "address-taken", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "saltwren@example.org"}, "expect": 409},
-        {"id": "started", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org"}, "expect": 200},
+        {"id": "address-taken", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "saltwren@example.org", "current_password": "{{pw}}"}, "expect": 409},
+        {"id": "started", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org", "current_password": "{{pw}}"}, "expect": 200},
         {"id": "cancelled", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "amberfox@example.org"}, "expect": 200},
-        {"id": "started-again", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org"}, "expect": 200},
-        {"call": "GET /_contract/mail_code", "expect": 200, "save": {"old_code": "code"}},
-        {"id": "old-address-approves", "call": "POST /auth/confirm-email-session", "as": "amberfox", "json": {"code": "{{old_code}}"}, "expect": 200},
+        {"id": "started-again", "call": "PATCH /auth/profile", "as": "amberfox", "json": {"email": "fox@example.org", "current_password": "{{pw}}"}, "expect": 200},
         {"call": "GET /_contract/mail_code", "expect": 200, "save": {"new_code": "code"}},
         {"id": "new-address-confirms", "call": "POST /auth/confirm-email-session", "as": "amberfox", "json": {"code": "{{new_code}}"}, "expect": 200},
         {"id": "me-after", "call": "GET /auth/me", "as": "amberfox", "expect": 200}

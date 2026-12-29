@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 02:57:57.335436
-+ Revised: 	2026/12/28 07:24:32.839957
++ Revised: 	2026/12/29 09:20:36.599294
 */
 
 //! How many codes are mailed in a day: of an account, to an address, and of the whole site.
@@ -28,6 +28,7 @@ const OPEN: &str = "INSERT INTO site_settings (id, invite_only, turnstile_enable
 const TOLD: &str = "Too many resend requests. Please wait before trying again.";
 const ACCOUNTS: &str = "SELECT count(*)::text FROM users WHERE id > 100";
 const RESEND: &str = "POST /auth/resend-confirmation-session";
+const PASSWORD: &str = "correct horse 1";
 /// The account of the seed without a confirmed address.
 const FRESH: i32 = 5;
 
@@ -54,7 +55,7 @@ async fn sign_up(server: &Running, email: &str) -> Answer {
     let form = json!({
         "username": "Saltwren",
         "email": email,
-        "password": "correct horse 1",
+        "password": PASSWORD,
         "accepts_terms": true,
     });
     server
@@ -161,34 +162,36 @@ async fn one_account_gets_three_codes_to_an_address_it_hasnt_proven() {
     let server = server(&letters, &sent).await;
     let token = access_token(FRESH, KEY, (Utc::now(), 5));
     wait_s(&server.ask(RESEND, &token, "").await);
-    // It is held to them also when it says that it wants to leave the address.
-    let leave = json!({ "email": "new@example.org" }).to_string();
-    wait_s(&server.ask("PATCH /auth/profile", &token, &leave).await);
-    // An address that was proven gets as many as any.
-    let token = access_token(1, KEY, (Utc::now(), 5));
-    let answer = server.ask("PATCH /auth/profile", &token, &leave).await;
-    assert_eq!(answer.status, 200);
-    assert_eq!(letters.last().0, plain);
+    // An address it moves to instead has its own three.
+    for (user, status) in [(FRESH, 200), (1, 200)] {
+        let token = access_token(user, KEY, (Utc::now(), 5));
+        let to = json!({ "email": format!("new{user}@example.org"), "current_password": PASSWORD })
+            .to_string();
+        let answer = server.ask("PATCH /auth/profile", &token, &to);
+        assert_eq!(answer.await.status, status, "{user}");
+        assert_eq!(letters.last().0, format!("new{user}@example.org"));
+    }
     server.stop().await.remove().await;
 }
 
-/// The present address agrees to a move to one that somebody got meanwhile.
+/// Somebody else gets the address while its code is on the way.
 #[tokio::test]
-async fn no_code_goes_to_an_address_that_was_taken_before_the_move_was_agreed_to() {
+async fn a_move_to_an_address_that_was_taken_meanwhile_is_called_off() {
     let letters = Letters::default();
     let server = server(&letters, "").await;
     let token = access_token(3, KEY, (Utc::now(), 5));
-    let to = json!({ "email": TARGET }).to_string();
+    let to = json!({ "email": TARGET, "current_password": PASSWORD }).to_string();
     let begun = server.ask("PATCH /auth/profile", &token, &to).await;
     assert_eq!(begun.status, 200);
-    let (from, code) = letters.last();
+    let (address, code) = letters.last();
+    assert_eq!(address, TARGET);
     let take = "UPDATE users SET email = 'target@example.org', email_key = 'target@example.org'
         WHERE id = 2";
     server.schema.run(take).await;
     let code = json!({ "code": code }).to_string();
     let confirm = "POST /auth/confirm-email-session";
     assert_eq!(server.ask(confirm, &token, &code).await.status, 409);
-    assert_eq!(letters.last().0, from, "a letter went out");
+    assert_eq!(letters.all().len(), 1, "a letter went out");
     assert_eq!(server.schema.lines(PENDING).await, [""]);
     server.stop().await.remove().await;
 }

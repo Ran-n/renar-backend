@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:51:20.378809
-+ Revised: 	2026/12/28 04:41:29.271816
++ Revised: 	2026/12/29 09:29:41.669862
 */
 
 //! The changes made since the baseline, on a database that people used before.
@@ -182,5 +182,23 @@ async fn every_entry_says_when_it_was_last_watched() {
         schema.lines(dates).await,
         ["31 2020", "32 2026", "33 -", "34 -"]
     );
+    done((schema, database)).await;
+}
+
+/// They were begun without the password.
+#[tokio::test]
+async fn a_move_to_another_address_that_was_waiting_is_called_off() {
+    let (schema, database) = made_at_baseline().await;
+    schema.run(USED).await;
+    let waiting = "UPDATE users SET pending_email = 'new@example.com' WHERE id = 1;
+        INSERT INTO email_confirmation_codes (user_id, code_hash, purpose, attempts, created_at, expires_at)
+        SELECT 1, 'x', purpose, 0, now(), now() + interval '15 minutes'
+        FROM unnest(ARRAY['register', 'change_authorize', 'change_confirm']) AS purpose;";
+    schema.run(waiting).await;
+    database.migrate(History::OURS).await.expect("all of them");
+    let pending = "SELECT count(pending_email)::text FROM users";
+    assert_eq!(schema.lines(pending).await, ["0"]);
+    let good = "SELECT purpose FROM email_confirmation_codes WHERE consumed_at IS NULL";
+    assert_eq!(schema.lines(good).await, ["register"]);
     done((schema, database)).await;
 }

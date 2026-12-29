@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.793157
-+ Revised: 	2026/12/25 15:41:03.350115
++ Revised: 	2026/12/29 09:20:36.779530
 */
 
 //! What the body of a profile change may ask for.
@@ -11,6 +11,8 @@ use chrono::Utc;
 use renar_api_shared::{ApiError, Email, Fields, Flag, Nested, Number, Text, Upload};
 use renar_platform_database::{Account, Perks, Preferences};
 use renar_platform_pictures::{AVATAR, BACKGROUND, Crop, Fit};
+
+use crate::owner::Proof;
 
 /// The most characters of an uploaded picture.
 const LONGEST_UPLOAD: usize = 8_000_000;
@@ -43,6 +45,8 @@ const EPISODE_LABELS: [&str; 4] = ["cross", "standard", "literal", "verbose"];
 pub struct Wishes {
     pub username: Option<String>,
     pub email: Option<String>,
+    /// The owner's proof, for another address.
+    pub proof: Proof,
     /// Whether the body has the address and nothing else.
     pub is_only_email: bool,
     pub avatar: Option<Upload>,
@@ -135,6 +139,7 @@ impl Wishes {
             episode_label_style: fields.optional("episode_label_style", &episode_label()),
             has_seen_welcome: fields.optional("has_seen_welcome", &Flag),
         };
+        let proof = Proof::read(&mut fields);
         let is_only_email = fields.present() == ["email"];
         let is_shown_elsewhere =
             is_shown_elsewhere(&preferences) || avatar.is_some() || background.is_some();
@@ -142,6 +147,7 @@ impl Wishes {
         Ok(Self {
             username,
             email,
+            proof,
             is_only_email,
             avatar: upload((avatar, avatar_crop), AVATAR),
             background: upload((background, background_crop), BACKGROUND),

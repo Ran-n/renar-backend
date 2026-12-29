@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.603631
-+ Revised: 	2026/12/27 05:44:20.090254
++ Revised: 	2026/12/29 09:20:36.688976
 */
 
 //! The few web pages of this area, and the page an e-mail is. Their texts are files beside this
@@ -10,6 +10,7 @@
 use renar_api_shared::{escaped, filled};
 
 const LETTER: &str = include_str!("pages/letter.html");
+const LETTER_CODE: &str = include_str!("pages/letter_code.html");
 const WIDGET: &str = include_str!("pages/widget.html");
 const WIDGET_TAB: &str = include_str!("pages/widget_tab.html");
 const DELETION: &str = include_str!("pages/deletion.html");
@@ -21,12 +22,25 @@ const LETTER_LOGO: &str =
     "https://raw.githubusercontent.com/Ran-n/media/main/companies/renar_2.png";
 
 /// The page of a confirmation e-mail. Every value is the server's own.
-pub fn letter(intro: &str, code: &str, minutes: i32) -> String {
+pub fn code_letter(intro: &str, code: &str, minutes: i32) -> String {
+    let ending = format!(
+        "This code expires in {minutes} minutes. If you didn't request this, you can safely ignore this email."
+    );
+    letter(intro, &filled(LETTER_CODE, &[("code", code)]), &ending)
+}
+
+/// The page of an e-mail that only tells something.
+pub fn notice_letter(intro: &str, ending: &str) -> String {
+    letter(&escaped(intro), "", &escaped(ending))
+}
+
+/// The page of any e-mail: how it begins, the row in its middle, and its small print. All is HTML.
+fn letter(intro: &str, middle: &str, ending: &str) -> String {
     let values = [
         ("logo_url", LETTER_LOGO),
         ("intro", intro),
-        ("code", code),
-        ("ttl", &minutes.to_string()),
+        ("middle", middle),
+        ("ending", ending),
     ];
     filled(LETTER, &values)
 }
@@ -98,7 +112,8 @@ mod tests {
     #[test]
     fn every_blank_of_a_page_is_filled_in() {
         let pages = [
-            letter("Hello", "123456", 15),
+            code_letter("Hello", "123456", 15),
+            notice_letter("Hello", "Goodbye"),
             widget(Place::App, ("key", "session"), "light"),
             widget(Place::Tab, ("key", "session"), "auto"),
             deletion_form(None),

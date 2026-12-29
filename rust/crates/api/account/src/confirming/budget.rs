@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.251088
-+ Revised: 	2026/12/28 07:24:32.812061
++ Revised: 	2026/12/29 09:20:36.811848
 */
 
 //! How many codes an account may have mailed, and an address may get.
@@ -26,7 +26,7 @@ use renar_platform_database::{MailLimits, Mailing, Work};
 use super::{Purpose, Recipient};
 
 const DAY: TimeDelta = TimeDelta::days(1);
-/// The most codes of one account in a day. Confirming an address takes one and changing it two.
+/// The most codes of one account in a day. Confirming an address takes one, and so does changing it.
 const MOST_A_DAY: usize = 10;
 /// So many of an account within so long.
 const LIMITS: [(usize, TimeDelta); 2] = [(3, TimeDelta::minutes(5)), (MOST_A_DAY, DAY)];
@@ -158,7 +158,7 @@ pub async fn check_day(
         of_account: i64::try_from(MOST_A_DAY).unwrap_or(i64::MAX),
         to_address: MOST_TO_ADDRESS,
         to_address_of_account: or_all(!to.is_proven, MOST_UNPROVEN),
-        to_address_for_purpose: or_all(purpose == Purpose::ChangeConfirm, MOST_OF_MOVES),
+        to_address_for_purpose: or_all(purpose == Purpose::Change, MOST_OF_MOVES),
     };
     if let Some(first) = work.mail_spent_since(mailing, limits).await? {
         let id = to.user_id;

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/28 13:19:15.697968
++ Revised: 	2026/12/29 10:16:51.016388
 -->
 
 # TODO
@@ -38,7 +38,6 @@ Next item number: 103
 - [53. Release and update the Android admin app](#53-release-and-update-the-android-admin-app)
 - [54. Let the certificate renewal restart the server](#54-let-the-certificate-renewal-restart-the-server)
 - [56. Replace the Cloudflare Global API key with a limited token](#56-replace-the-cloudflare-global-api-key-with-a-limited-token)
-- [57. Tell users about the new legal texts](#57-tell-users-about-the-new-legal-texts)
 - [67. Rotate the Brevo API key](#67-rotate-the-brevo-api-key)
 - [68. Wipe the prod database for the 1.0 release](#68-wipe-the-prod-database-for-the-10-release)
 - [69. Sign each release and check the signature before the one-click update](#69-sign-each-release-and-check-the-signature-before-the-one-click-update)
@@ -450,49 +449,18 @@ app installs new versions itself after checking them.
 
 **[Pending manual review]** · Area: Deploy
 
-The repo side is done: `scripts/deploy/certbot-renar.service`, its timer `certbot-renar.timer` and
-`tests/test_deploy_units.py`. What is left is on prod, and waits for the owner's yes.
+Done on prod on 2026-12-29: Debian's own certbot renews the certificate in `/var/lib/renar/certs`, the dry run and a run of the
+unit succeeded, the timer starts it every night, and `/opt/renar-backend` is gone. One check is left.
 
-**Why:** prod speaks HTTPS itself, so after a renewal `renar-server` has to be restarted to serve the new certificate. Prod's
-own unit still runs the certbot of the Python server's project in `/opt/renar-backend`, then copies the certificate to
-`/var/lib/renar/certs` and restarts `renar-server`. So that whole project has to stay on the server for one program.
-The next renewal is due about 8 January 2027; the certificate ends on 7 February 2027.
-**Goal:** the certificate is renewed with the system's own certbot in the folder the server reads, `renar-server` restarts only
-on a night it got a new one, and `/opt/renar-backend` is gone.
-
-### Behaviour
-- Nothing renewed: no restart, the unit succeeds.
-- Renewed: `renar-server` restarts once and serves the new certificate.
-- The renewal fails: the unit fails and the server keeps running.
-
-### Out of scope
-- Who issues the certificate and the DNS method.
+**Goal:** see `renar-server` restart by itself after a renewal. The certificate ends on 7 February 2027 and is renewed about
+8 January.
 
 ### Implementation
-1. If it is after 8 January 2027, first look whether prod's own unit renewed: `systemctl status certbot-renar.service`, and
-   the date of the certificate that `https://api.renar.app` shows.
-2. Install `certbot` and its Cloudflare DNS plugin from the system's packages.
-3. Move certbot's folder to `/var/lib/renar/certs/certbot-config` and the file with the DNS token beside it, both owned by
-   `renar`, the token's with mode 600. Mend their paths in `renewal/api.renar.app.conf`.
-4. As `renar`, with the folders of the unit: `certbot renew --dry-run`. Go on only when it succeeds.
-5. Install the unit and the timer as `docs/user-guide.md` says ("The certificate of Renar's own server"), and
-   `sudo systemctl reset-failed certbot-renar.service`. A timer of the same name that prod has already is replaced.
-6. `sudo systemctl restart renar-server`, and look that `https://api.renar.app/health` answers with the certificate.
-7. Delete `/opt/renar-backend` once nothing in it is used: `sudo grep -r renar-backend /etc/systemd/system` finds nothing.
-
-### Tests
-- `tests/test_deploy_units.py` (there): the unit keeps `User=renar`, its restart step starts with `+` and only
-  runs when the marker exists, and the timer starts it every night.
-- On prod: `systemctl start certbot-renar.service` ends in success and the start time of `renar-server` doesn't change;
-  with the marker `/var/lib/renar/certs/renewed` created by hand it restarts once and the marker is gone.
-
-### Docs
-- `docs/rust-server.md`, "What is left": the paragraph about the certificate goes.
+1. After 8 January 2027: `systemctl status certbot-renar.service renar-server`, and the date of the certificate that
+   `https://api.renar.app` shows. The server must have started again on the night of the renewal.
 
 ### Done when
-- [ ] Both prod checks above, with `systemctl status` output.
-- [ ] `systemctl list-timers certbot-renar.timer` shows the next night.
-- [ ] `/opt/renar-backend` is gone.
+- [ ] `https://api.renar.app` shows a certificate that ends in April 2027.
 
 ## 56. Replace the Cloudflare Global API key with a limited token
 
@@ -534,72 +502,6 @@ where a small token would do. More on it: see the owner's private notes.
 - [ ] The old key gets a 4xx from `GET /user`.
 - [ ] A legal-site deploy works with the Pages token.
 - [ ] `gitleaks` finds nothing in either repo.
-
-## 57. Tell users about the new legal texts
-
-**[Pending manual review]** · Area: Legal / Mail
-
-Code, tests and docs are done: `legal_notices.py`, `legal_notice_texts.py` (en, gl, pt, es, eo), migration
-`d467456a3a72`, and the admin page `<ADMIN_PATH>/legal-notices` with counts, every language's preview and Send. The
-frontend opens the Terms when the notice is tapped. Left: (1) the owner reads the text on that page (dev panel) and
-approves it or asks for changes; (2) deploy to prod (asks first); (3) the owner ticks the box and presses Send on prod;
-(4) check the "Done when" query on prod.
-
-**Why:** new Terms and a new privacy policy went live on 2026-11-23 (<https://renar.app/terms/> and `/privacy/`). Both
-say users are told about material changes; the privacy policy says in the app or by e-mail, before they take effect.
-Nobody was told: people who signed up before that day were never asked or informed.
-Both texts changed again and went live on 2026-12-23 with 0.32.0 (badges, the tester mark, what an import reads, replies
-that stay when an account is deleted), also without a notice. `DOCUMENT_DATE` in `legal_notices.py` still says
-2026-11-23, so as it is, accounts made between the two dates would not be told, and the notice doesn't name those
-changes. Settle both before the owner approves the text.
-The privacy policy changed again on 2026-12-28, for 0.35.0: the hash of the address each mailed code went to, what turning
-an authenticator on signs out and keeps, 400 days for sign-in times and daily request counts, two days for mailed codes, a
-name kept for its owner after a change, and update checks by the Windows app only. Both documents changed that day in
-what they say they are about: the Renar apps on phones, on Windows and on the web, and films, series, anime and books.
-Until then they spoke of the phone and web apps, and of films, series and anime. Both are dated 28 December 2026. The
-notice has to cover all of this, for the Terms and for the policy, and the published pages
-(`renar-frontend/landing/privacy/` and `landing/terms/`, and `es/privacy/` and `es/terms/`) have to say the same before
-0.35.0 runs on prod.
-**Goal:** everyone who had an account before that day has been told in the app and by e-mail, with the links.
-
-### Behaviour
-- One in-app notification per account created before the texts' date, in the account's language: what changed in a
-  sentence, links to both texts, and from when the new texts apply to them. That day is 30 days after the notice,
-  unless the Terms' "Changes to these Terms" section names another period, which then wins.
-- The same by e-mail to confirmed addresses.
-- Each account is told once, also if the task runs again or stops half-way.
-- Accounts asked to be deleted get the e-mail too; banned ones don't get the in-app notice.
-- It is started by hand, never by a deploy.
-
-### Out of scope
-- Asking people to accept again.
-- A general announcements screen.
-
-### Implementation
-1. Read "Changes to these Terms" (`docs/terms-of-service.md`, about line 223) and "Changes to this policy"
-   (`docs/privacy-policy.md`, about line 268), and write the notice to fit them. Show the text to the owner before
-   anything is sent.
-2. A migration: `legal_notices` (user, document date, sent at; unique on user and document date), BCNF.
-3. A service function that picks accounts without a row and sends in batches through the existing notification and
-   e-mail code (`social/`, the Brevo sender), recording each one as it is sent. A failed e-mail is logged and tried
-   again on the next run.
-4. An admin action with the count and a preview, then the send, as the other tasks are (`task_runs.py`).
-5. The notice in every language the backend has.
-6. `ruff format` and `ruff check` by hand, `metadata -m` on each edited file. Deploying it and pressing send need the
-   owner's yes each time.
-
-### Tests
-- Accounts before and after the date; run twice; stopped in the middle; a failing e-mail; unconfirmed, banned and
-  to-be-deleted accounts; every language has the text; the admin action needs an admin; the migration up and down.
-
-### Docs
-- `docs/design-decisions.md`; `docs/privacy-policy.md` if the log of notices isn't covered by its retention list.
-  Changelog (Added): "Users are told in the app and by e-mail when the legal texts change".
-
-### Done when
-- [ ] The owner approved the text.
-- [ ] On prod, accounts created before the date without a row: zero, after the owner's send.
-- [ ] The whole suite passes.
 
 ## 67. Rotate the Brevo API key
 

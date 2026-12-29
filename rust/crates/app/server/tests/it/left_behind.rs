@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 06:30:08.911507
-+ Revised: 	2026/12/28 13:19:17.588911
++ Revised: 	2026/12/29 10:16:50.897371
 */
 
 //! Files that nothing in the database leads to any more: that a caller who hangs up leaves none, that
@@ -164,7 +164,7 @@ async fn of_two_pictures_at_once_one_stays() {
 /// The day's codes are counted before the picture is on the disk.
 #[tokio::test]
 async fn a_change_refused_for_its_code_stores_no_picture() {
-    let hash = data_encoding::HEXLOWER.encode(&email_hash("ana@example.com"));
+    let hash = data_encoding::HEXLOWER.encode(&email_hash("new@example.org"));
     let mailed = format!(
         "INSERT INTO email_confirmation_codes
             (user_id, code_hash, purpose, created_at, expires_at, consumed_at, address_hash)
@@ -172,7 +172,11 @@ async fn a_change_refused_for_its_code_stores_no_picture() {
         FROM generate_series(1, 8)"
     );
     let inside = Inside::new(nobody(), &mailed).await;
-    let change = json!({ "avatar_b64": picture(10), "email": "new@example.org" });
+    let hash = inside.bench.app.hasher.hash("made up").expect("a hash");
+    let known = format!("UPDATE users SET password_hash = '{hash}' WHERE id = 1");
+    inside.bench.schema.run(&known).await;
+    let change = json!({ "avatar_b64": picture(10), "email": "new@example.org",
+        "current_password": "made up" });
     let answer = inside.ask(FROM, request(("PATCH", PROFILE), &change)).await;
     assert_eq!(answer.status(), 429);
     assert_eq!(pictures_of(&inside.bench.app), 0);

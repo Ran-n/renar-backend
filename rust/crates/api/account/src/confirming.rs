@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.188444
-+ Revised: 	2026/12/28 06:30:04.312268
++ Revised: 	2026/12/29 09:20:36.747425
 */
 
 //! Codes sent by e-mail, which prove that an address is the account owner's.
@@ -18,7 +18,7 @@ use chrono::{TimeDelta, Utc};
 use rand::RngExt;
 use renar_api_shared::{ApiError, App};
 use renar_model_auth::email_hash;
-use renar_outside_mail::MailStatus;
+use renar_outside_mail::{Letter, MailStatus};
 use renar_platform_database::{Account, NewCode, Work};
 
 pub use budget::{check_day, claim_send_slot};
@@ -32,29 +32,22 @@ use crate::credentials::hashed;
 pub enum Purpose {
     /// The address of a new account.
     Register,
-    /// That the owner of the present address wants another.
-    ChangeAuthorize,
-    /// That the new address is the owner's too.
-    ChangeConfirm,
+    /// The address that an account moves to. Whoever asked for the move proved to be the owner.
+    Change,
 }
 
 impl Purpose {
-    /// The two steps of changing a confirmed address.
-    pub const CHANGE: [&'static str; 2] =
-        [Self::ChangeAuthorize.name(), Self::ChangeConfirm.name()];
-
     /// Its name in the database.
     pub const fn name(self) -> &'static str {
         match self {
             Self::Register => "register",
-            Self::ChangeAuthorize => "change_authorize",
-            Self::ChangeConfirm => "change_confirm",
+            Self::Change => "change_confirm",
         }
     }
 
     /// The purpose with this name.
     pub fn named(name: &str) -> Option<Self> {
-        [Self::Register, Self::ChangeAuthorize, Self::ChangeConfirm]
+        [Self::Register, Self::Change]
             .into_iter()
             .find(|purpose| purpose.name() == name)
     }
@@ -159,16 +152,34 @@ pub async fn mail_code(
     work.add_code(&new).await?;
     budget::note_many(app, &mut work).await?;
     work.commit().await?;
-    let letter = letters::letter(&app.site(), (to.address, &code.digits), purpose);
+    let letter = letters::code(&app.site(), (to.address, &code.digits), purpose);
+    post(app, letter, format!("{} code", purpose.name()), user_id);
+    Ok(())
+}
+
+/// Sends a letter to an account once the request is answered. `what` names it in the log.
+fn post(app: &App, letter: Letter, what: String, user_id: i32) {
     let sender = app.clone();
     app.later(async move {
         if sender.mailer.send(letter).await == MailStatus::NotConfigured {
-            let purpose = purpose.name();
             tracing::warn!(
-                "the {purpose} code of account {user_id} isn't sent: e-mail sending is not \
-                 configured (BREVO_API_KEY is empty)"
+                "the {what} of account {user_id} isn't sent: e-mail sending is not configured \
+                 (BREVO_API_KEY is empty)"
             );
         }
     });
-    Ok(())
+}
+
+/// Tells the address an account had that it has another now, if that one was its owner's.
+fn tell_former(app: &App, former: Recipient, username: &str) {
+    if !former.is_proven {
+        return;
+    }
+    let letter = letters::moved(&app.site(), former.address, username);
+    post(
+        app,
+        letter,
+        "notice of a new address".to_owned(),
+        former.user_id,
+    );
 }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.314536
-+ Revised: 	2026/12/28 06:30:04.433254
++ Revised: 	2026/12/29 09:20:36.876865
 */
 
 //! What a right code does.
@@ -12,7 +12,7 @@ use renar_api_shared::{ApiError, App, aside};
 use renar_model_auth::{email_key, password_fits};
 use renar_platform_database::{Account, EMAIL_INDEXES, Work};
 
-use super::{Code, Purpose, Recipient, mail_code};
+use super::{Purpose, Recipient, tell_former};
 use crate::address::require_free;
 use crate::credentials::hold;
 
@@ -51,7 +51,7 @@ async fn claim(
     Ok(Ok(mailed.purpose))
 }
 
-/// Takes a code and does what it was mailed for. Gives how far the confirmation is.
+/// Takes a code and does what it was mailed for. Gives what the caller is told.
 ///
 /// The account is held from before the code is looked for until all is done, as by everyone who
 /// changes its addresses or mails a code. A change of address voids the codes of the one before,
@@ -66,11 +66,6 @@ pub async fn confirm_code(
     code: String,
 ) -> Result<&'static str, ApiError> {
     let id = account.id;
-    // Whoever is moving to another address may be about to get a code there.
-    let next = match account.pending_email {
-        Some(_) => Some(Code::new(app).await?),
-        None => None,
-    };
     let mut work = app.database.begin().await?;
     let account = hold(&mut work, account).await?;
     let purpose = match claim(&mut work, id, code).await? {
@@ -86,18 +81,11 @@ pub async fn confirm_code(
             work.confirm_email(id).await?;
             finish(work, id).await
         }
-        Some(Purpose::ChangeAuthorize) => {
-            // The present address agreed. The new one must still prove itself.
-            let to = account.pending_email.clone().ok_or(NOTHING_PENDING)?;
-            let work = require_still_free(work, (&account, &to)).await?;
-            let next = Code::or_new(next, app).await?;
-            let to = Recipient::unproven(id, to);
-            mail_code(app, work, to, (Purpose::ChangeConfirm, next)).await?;
-            Ok("change_pending_new_email")
-        }
-        Some(Purpose::ChangeConfirm) => {
-            let to = account.pending_email.ok_or(NOTHING_PENDING)?;
-            move_address(app, work, (id, &to)).await
+        Some(Purpose::Change) => {
+            let to = account.pending_email.as_deref().ok_or(NOTHING_PENDING)?;
+            let done = move_address(app, work, (id, to)).await?;
+            tell_former(app, Recipient::present(&account), &account.username);
+            Ok(done)
         }
         None => {
             tracing::error!("a code of account {id} has the unknown purpose {purpose:?}");
@@ -167,7 +155,7 @@ pub async fn require_still_free(
 /// When the database fails.
 pub async fn cancel_change(work: &mut Work, id: i32) -> Result<(), ApiError> {
     work.set_pending_email(id, None).await?;
-    Ok(work.void_codes(id, &Purpose::CHANGE).await?)
+    Ok(work.void_codes(id, &[Purpose::Change.name()]).await?)
 }
 
 /// Forgets every code mailed to an account, and the address it was moving to, once its address was

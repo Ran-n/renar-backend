@@ -1,13 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.059965
-+ Revised: 	2026/12/28 06:30:04.247834
++ Revised: 	2026/12/29 10:16:50.796626
 */
 
 //! Mending the address of an account that never confirmed one.
 //!
-//! It is replaced at once, without asking the present one, unlike the change of a confirmed
-//! address: the one on file may be the mistake.
+//! It is replaced at once, unlike a confirmed address, which stays until the new one is confirmed: the
+//! one on file may be the mistake.
 
 use axum::http::StatusCode;
 use renar_api_shared::{Answer, ApiError, App, Call, Email, Text, json};
@@ -18,6 +18,7 @@ use serde::Serialize;
 use crate::codes::{Attempt, Kinds, LONGEST_CODE, check_code};
 use crate::confirming::{Code, Purpose, Recipient, claim_send_slot, mail_code, typed};
 use crate::credentials::{authenticate, hold};
+use crate::owner::{Proof, Proven};
 
 const TAKEN: ApiError = ApiError::Refused(StatusCode::CONFLICT, "Email already taken");
 const CONFIRMED: ApiError = ApiError::Refused(
@@ -46,6 +47,16 @@ pub async fn require_free(work: &mut Work, account: &Account, email: &str) -> Re
     }
 }
 
+/// Gives an account that never confirmed an address another one at once. Its owner has proved who they are.
+///
+/// # Errors
+///
+/// When somebody else got it since [`require_free`], or the database fails.
+pub async fn mend(work: &mut Work, id: i32, email: &str) -> Result<(), ApiError> {
+    let replaced = work.replace_email(id, (email, &email_key(email))).await;
+    replaced.map_err(taken_or_failed)
+}
+
 /// An address another request took since the check.
 fn taken_or_failed(failure: Failure) -> ApiError {
     if failure.is_duplicate_of(EMAIL_INDEXES) {
@@ -62,19 +73,18 @@ fn refuse_confirmed(account: &Account) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn replace(app: &App, account: &Account, email: &str) -> Answer {
+async fn replace(app: &App, (account, proven): (&Account, Proven), email: &str) -> Answer {
     refuse_confirmed(account)?;
     let code = Code::for_account(app, account.id).await?;
     let mut work = app.database.begin().await?;
     // The address may have been confirmed while the password was checked.
     let account = hold(&mut work, account).await?;
     refuse_confirmed(&account)?;
+    proven.still_holds(&account)?;
     let email = normalize_email(email);
-    let key = email_key(&email);
     claim_send_slot(app, account.id)?;
     require_free(&mut work, &account, &email).await?;
-    let replaced = work.replace_email(account.id, (&email, &key)).await;
-    replaced.map_err(taken_or_failed)?;
+    mend(&mut work, account.id, &email).await?;
     let code = Code::or_new(code, app).await?;
     let to = Recipient::unproven(account.id, email.clone());
     mail_code(app, work, to, (Purpose::Register, code)).await?;
@@ -102,15 +112,19 @@ pub async fn change(mut call: Call) -> Answer {
         };
         check_code(&call.app, account.id, attempt).await?;
     }
-    replace(&call.app, &account, &email).await
+    replace(&call.app, (&account, Proven::now(&account)), &email).await
 }
 
-/// `POST /auth/change-unconfirmed-email-session`.
+/// `POST /auth/change-unconfirmed-email-session`: with the password all the same, and the code.
 pub async fn change_session(mut call: Call) -> Answer {
     let sent = call.json().await?;
     let (_, account) = call.app.signed_in(&call.asked).await?;
     let mut fields = sent.fields();
     let email = fields.required("email", &Email);
+    let proof = Proof::read(&mut fields);
     fields.finish()?;
-    replace(&call.app, &account, &email).await
+    refuse_confirmed(&account)?;
+    let ip = call.app.client_ip(&call.asked);
+    let proven = proof.check(&call.app, (&account, &ip)).await?;
+    replace(&call.app, (&account, proven), &email).await
 }

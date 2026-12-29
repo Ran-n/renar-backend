@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.433846
-+ Revised: 	2026/12/28 06:30:04.506682
++ Revised: 	2026/12/29 09:20:36.907967
 */
 
 //! The routes that take a code or mail a new one.
@@ -86,14 +86,9 @@ async fn mail_again(app: &App, account: &Account) -> Answer {
     let (purpose, to) = match &account.pending_email {
         None => (Purpose::Register, Recipient::present(&account)),
         Some(pending) => {
-            let newest = work.newest_code_purpose(account.id).await?;
-            if newest.as_deref() == Some(Purpose::ChangeConfirm.name()) {
-                work = require_still_free(work, (&account, pending)).await?;
-                let to = Recipient::unproven(account.id, pending.clone());
-                (Purpose::ChangeConfirm, to)
-            } else {
-                (Purpose::ChangeAuthorize, Recipient::present(&account))
-            }
+            work = require_still_free(work, (&account, pending)).await?;
+            let to = Recipient::unproven(account.id, pending.clone());
+            (Purpose::Change, to)
         }
     };
     let code = Code::or_new(code, app).await?;

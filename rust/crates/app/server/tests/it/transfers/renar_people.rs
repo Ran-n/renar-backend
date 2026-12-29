@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.433029
-+ Revised: 	2026/12/25 19:45:13.856374
++ Revised: 	2026/12/29 10:29:52.069371
 */
 
 //! What an import of Renar's own makes of lists, reviews, comments, people and the profile.
@@ -228,8 +228,8 @@ async fn a_profile_gives_its_settings_and_no_rank() {
     schema.remove().await;
 }
 
-/// The deletion of an account that has entries, while more of them come.
-const GONE: &str = "BEGIN; LOCK TABLE media_items, import_jobs;
+/// The deletion of an account that has entries, while more of them come. It holds the account first, as the real one does.
+const GONE: &str = "BEGIN; SELECT FROM users WHERE id = 8 FOR UPDATE;
     DELETE FROM status_changes WHERE media_item_id IN
         (SELECT id FROM media_items WHERE user_id = 8);
     DELETE FROM media_items WHERE user_id = 8; DELETE FROM import_jobs WHERE user_id = 8;
