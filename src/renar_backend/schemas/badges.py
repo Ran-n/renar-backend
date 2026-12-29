@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:51:52.813193
-Revised: 2026/12/23 15:00:45.835472
+Revised: 2026/12/29 15:33:59.420462
 
 Badge schemas: the catalog, a shelf, the progress and the showcase.
 """
@@ -21,13 +21,15 @@ SEEN_MAX = 500
 
 
 class BadgeKindOut(BaseModel):
-    """One badge of GET /badges/catalog. ``thresholds`` has the count each tier
-    needs, bronze first; the daily streak's are its first milestones in days,
-    and it goes on every 365."""
+    """One badge of GET /badges/catalog. ``thresholds`` has the count each level
+    needs, lowest first; the daily streak's are its milestones in days, and it
+    goes on every full year. ``days`` is the window of each level in days, empty
+    where it doesn't matter; only the Rust server has it."""
 
     code: str
     subject: Subject
     thresholds: list[int]
+    days: list[int] = []
 
 
 class BadgeTitleOut(BaseModel):
@@ -36,7 +38,12 @@ class BadgeTitleOut(BaseModel):
 
 
 class BadgeOut(BaseModel):
-    """One earned tier. ``count`` is what it took: episodes, shows or days."""
+    """One earned tier. ``count`` is what it took: episodes, shows or days.
+
+    The Rust server alone has the rest: ``rank``, the level of a streak, whose
+    ``tier`` is its days; ``days``, the window of a binge's level; ``top_tier``,
+    the highest level the show has episodes enough for; and ``is_complete``,
+    whether it is that one and its owner has everything the show allows."""
 
     id: int
     code: str
@@ -44,6 +51,10 @@ class BadgeOut(BaseModel):
     count: int
     earned_at: datetime
     title: BadgeTitleOut | None = None
+    rank: int | None = None
+    days: int | None = None
+    top_tier: int | None = None
+    is_complete: bool = False
 
 
 class MyBadgeOut(BadgeOut):
@@ -82,12 +93,14 @@ class BadgesSeenOut(BaseModel):
 
 class BadgeProgressOut(BaseModel):
     """How far the caller is: ``count`` now, and the ``next_threshold`` to
-    reach (null at the top tier). For a badge about a title, the title they are
+    reach (null at the top tier), within ``next_days`` where that matters (only
+    the Rust server says so). For a badge about a title, the title they are
     furthest with; for the daily streak, the current run."""
 
     code: str
     count: int
     next_threshold: int | None
+    next_days: int | None = None
     title: BadgeTitleOut | None = None
 
 

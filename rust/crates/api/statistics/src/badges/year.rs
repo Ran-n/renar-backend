@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:52:27.710177
-+ Revised: 	2026/12/27 18:04:51.718420
++ Revised: 	2026/12/29 15:33:53.804344
 */
 
 //! The badge of a whole year: given once the year is over to whoever tapped a watch in every one of
@@ -10,19 +10,19 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Datelike, NaiveDate, TimeDelta, Utc};
-use renar_platform_database::statistics::Tapped;
+use renar_platform_database::statistics::Viewing;
 
 use super::award::Award;
-use super::catalog::YEAR;
-use super::live::{Tally, local_day};
+use super::catalog::{Basis, Source, YEAR};
+use super::live::{Step, Tally, local_day, taps};
 
 /// The hours after midnight UTC until the year is over everywhere.
 const LAST_ZONE_HOURS: i64 = 12;
 
 /// When the first watch of each month was tapped, by year. The watches come oldest first.
-fn months(watches: &[Tapped]) -> HashMap<i32, Vec<DateTime<Utc>>> {
+fn months(watches: &[Viewing]) -> HashMap<i32, Vec<DateTime<Utc>>> {
     let mut firsts: HashMap<(i32, u32), DateTime<Utc>> = HashMap::new();
-    for watch in watches {
+    for watch in taps(watches) {
         let day = local_day(watch);
         firsts.entry((day.year(), day.month())).or_insert(watch.at);
     }
@@ -48,17 +48,28 @@ pub fn end_of(year: i32) -> Option<DateTime<Utc>> {
     Some(next.and_hms_opt(0, 0, 0)?.and_utc() + TimeDelta::hours(LAST_ZONE_HOURS))
 }
 
+/// The months with a tap.
+pub const MONTHS: Basis = Basis {
+    days: None,
+    source: Source::Taps,
+};
+
 /// How far someone is with the badge of the year it is now.
-pub fn so_far(watches: &[Tapped], now: DateTime<Utc>) -> Tally {
+pub fn so_far(watches: &[Viewing], now: DateTime<Utc>) -> Tally {
+    let firsts = months(watches).remove(&now.year()).unwrap_or_default();
+    let steps = firsts.into_iter().map(|at| Step {
+        at,
+        is_tapped: true,
+    });
     Tally {
         badge: &YEAR,
         title_id: None,
-        reached: months(watches).remove(&now.year()).unwrap_or_default(),
+        counts: vec![(MONTHS, steps.collect())],
     }
 }
 
 /// The badge of each year that is over and had enough months, oldest first.
-pub fn earned(watches: &[Tapped], now: DateTime<Utc>) -> Vec<Award> {
+pub fn earned(watches: &[Viewing], now: DateTime<Utc>) -> Vec<Award> {
     let is_enough = |count: usize| {
         YEAR.thresholds
             .iter()
@@ -73,6 +84,7 @@ pub fn earned(watches: &[Tapped], now: DateTime<Utc>) -> Vec<Award> {
                 title_id: None,
                 tier: year,
                 earned_at: end_of(year).filter(|end| *end <= now)?,
+                is_tapped: true,
             })
         })
         .collect();
@@ -83,22 +95,23 @@ pub fn earned(watches: &[Tapped], now: DateTime<Utc>) -> Vec<Award> {
 #[cfg(test)]
 mod tests {
     use chrono::{DateTime, TimeDelta, Utc};
-    use renar_platform_database::statistics::Tapped;
+    use renar_platform_database::statistics::Viewing;
 
-    use super::{earned, next_end, so_far};
+    use super::{MONTHS, earned, next_end, so_far};
 
     fn moment(text: &str) -> DateTime<Utc> {
         text.parse().expect("a moment")
     }
 
     /// A film tapped on the 15th of each of the first `months` months of 2026.
-    fn year(months: u32) -> Vec<Tapped> {
-        let tapped = |month| Tapped {
+    fn year(months: u32) -> Vec<Viewing> {
+        let tapped = |month| Viewing {
             title_id: 1,
             season: None,
             episode: None,
             at: moment(&format!("2026-{month:02}-15T20:00:00Z")),
             offset: None,
+            is_tapped: true,
             air_date: None,
         };
         (1..=months).map(tapped).collect()
@@ -134,16 +147,23 @@ mod tests {
     #[test]
     fn a_month_is_the_watchers_own_and_counts_once() {
         let mut watches = year(9);
-        let last = Tapped {
+        let last = Viewing {
             at: moment("2026-09-30T23:30:00Z"),
             ..watches[8]
         };
         watches.push(last);
         let now = moment("2026-12-27T12:00:00Z");
-        assert_eq!(so_far(&watches, now).reached.len(), 9);
+        assert_eq!(so_far(&watches, now).steps(MONTHS).len(), 9);
         watches[9].offset = Some(60);
-        assert_eq!(so_far(&watches, now).reached.len(), 10, "October in Madrid");
+        assert_eq!(
+            so_far(&watches, now).steps(MONTHS).len(),
+            10,
+            "October in Madrid"
+        );
         let next = moment("2027-01-02T12:00:00Z");
-        assert!(so_far(&watches, next).reached.is_empty(), "a new year");
+        assert!(
+            so_far(&watches, next).steps(MONTHS).is_empty(),
+            "a new year"
+        );
     }
 }

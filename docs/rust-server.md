@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/29 09:26:30.155997
++ Revised: 	2026/12/29 15:33:23.392892
 -->
 
 # The Rust server
@@ -533,7 +533,7 @@ everything takes them in this order, and several of a kind by number (`ORDER BY 
 1. the entry (`media_items`, `Work::lock_entry`)
 2. the account (`users`)
 3. the title (`titles`)
-4. counts that many share: `title_trackers`, `episode_rating_aggregates`, `follow_counts`, `badge_dues`, and last `endpoint_totals`
+4. counts that many share: `title_trackers`, `episode_rating_aggregates`, `title_episode_counts`, `follow_counts`, `badge_dues`, and last `endpoint_totals`
 
 - **Triggers count too.** Writing a watch or an entry's status writes the account, a grade writes the title, a call writes the
   totals of its route.
@@ -580,6 +580,9 @@ The Python server doesn't start on a database with any of these changes: alembic
 copying them and as much disk, once (all the changes took 14 s with two million rows of each of the first two). `0017_fresh_statistics` has PostgreSQL look at the tables that those before it filled (`ANALYZE`): one
 that fills a table adds it to that list, or to one of its own.
 
+`0020_badge_ladder` changes the badges held to the new levels, and has everybody's history read once more afterwards, while the server
+runs: up to a thousand accounts a minute, or all at once with `renar badge-backfill`. Until then a shelf lacks the lower levels.
+
 An index on a table of millions of rows takes seconds to build, and the server is stopped meanwhile (18 s for the first
 six changes with a million accounts and 1.5 million entries, and up to a minute and a half more on a busy computer for
 `0008_account_keys`, which writes the accounts anew; one second for all of them on a database of the size of today's). Where that is too
@@ -610,7 +613,8 @@ What other areas call, and what they should know:
   `delete_export` for its file, once the account is gone. `run.rs` calls `sweep` before the first request: it deletes
   the folders that imports and exports of a killed server left in `<media>/transfers/`. `renar_api_statistics::releases::sweep`,
   beside it, deletes the parts of uploads (`.incoming-…part`, `.upload-…part`) in `<media>/app-releases/`.
-- **Badges and statistics:** an import gives no badge, as in the Python server, and the statistics are counted when
+- **Badges and statistics:** an import of another service counts for the badges of what is seen on air, worked out once it ended and
+  without telling (`importing::restamp`); a Renar export gives none, and the statistics are counted when
   they are asked for, so nothing is called after one.
 - **A file speaks for its owner only.** Titles and authors are everybody's, so an import gives a title a catalogue's
   number only when nobody else has an entry, a comment, a review or a list item on it and no other title has the number.

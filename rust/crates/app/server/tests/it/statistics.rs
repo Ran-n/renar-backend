@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:34.823697
-+ Revised: 	2026/12/27 15:16:23.204276
++ Revised: 	2026/12/29 15:33:55.788668
 */
 
 //! What the recorded contract does not show of this area.
 
 mod badges;
 mod days;
+mod ladder;
 mod premium;
 mod releases;
 mod shelf;

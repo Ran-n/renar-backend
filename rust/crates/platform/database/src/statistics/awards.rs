@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.126383
-+ Revised: 	2026/12/28 00:58:15.643454
++ Revised: 	2026/12/29 15:33:58.083552
 */
 
 //! What the badges are worked out from, and the awards themselves.
@@ -11,19 +11,22 @@ use sqlx::FromRow;
 
 use crate::{Result, Work};
 
-/// A watch someone tapped, with when its episode was shown.
+/// A watch that counts for badges, with when its episode was shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
-pub struct Tapped {
+pub struct Viewing {
     /// The title watched.
     pub title_id: i32,
     /// The season; none for a film or a book.
     pub season: Option<i32>,
     /// The episode; none for a film or a book.
     pub episode: Option<i32>,
-    /// When it was tapped.
+    /// When it was watched.
     pub at: DateTime<Utc>,
     /// The minutes the watcher's clock was ahead of UTC, if known.
     pub offset: Option<i16>,
+    /// Whether it was tapped here at that moment. If not it was brought from elsewhere, or is from
+    /// before Renar kept where a date comes from.
+    pub is_tapped: bool,
     /// The day the episode was first shown, if known.
     pub air_date: Option<NaiveDate>,
 }
@@ -54,19 +57,34 @@ pub struct NewBadge<'a> {
     pub seen_at: Option<DateTime<Utc>>,
 }
 
-/// The watches an account tapped, oldest first, with more conditions.
-macro_rules! tapped {
-    ($more:literal) => {
+/// The watches of an account that count for badges, oldest first, with one condition on those it
+/// tapped and one on the others. The others can only count as seen on air, which is judged by who
+/// asks: here they are only narrowed down to about those, as an import has whole libraries. A mark
+/// (`episode_watches`) is the first watch, so no later one could count instead.
+macro_rules! viewings {
+    ($tapped:literal, $brought:literal) => {
         concat!(
-            "SELECT media_items.title_id, watch_events.season, watch_events.episode,
-                watched_at AS at, utc_offset_minutes AS offset, episodes.air_date
-            FROM watch_events JOIN media_items ON media_items.id = media_item_id
-                LEFT JOIN episodes ON episodes.title_id = media_items.title_id
-                    AND episodes.season = watch_events.season
-                    AND episode_number = watch_events.episode
-            WHERE user_id = $1 AND date_origin = 'marked' AND ",
-            $more,
-            " ORDER BY watched_at, watch_events.id"
+            "SELECT seen.title_id, seen.season, seen.episode, seen.at, seen.\"offset\",
+                seen.is_tapped, episodes.air_date
+            FROM (
+                SELECT media_items.title_id, season, episode, watched_at AS at,
+                    utc_offset_minutes AS \"offset\", true AS is_tapped, watch_events.id
+                FROM watch_events JOIN media_items ON media_items.id = media_item_id
+                WHERE user_id = $1 AND date_origin = 'marked' AND ",
+            $tapped,
+            " UNION ALL
+                SELECT media_items.title_id, episode_watches.season, episode, watched_at,
+                    utc_offset_minutes, false, episode_watches.id
+                FROM episode_watches JOIN media_items ON media_items.id = media_item_id
+                    JOIN episodes ON episodes.title_id = media_items.title_id
+                        AND episodes.season = episode_watches.season AND episode_number = episode
+                WHERE user_id = $1 AND _is_brought(date_origin, from_export)
+                    AND air_date BETWEEN (watched_at AT TIME ZONE 'UTC')::date - 3
+                        AND (watched_at AT TIME ZONE 'UTC')::date + 2 AND ",
+            $brought,
+            ") AS seen LEFT JOIN episodes ON episodes.title_id = seen.title_id
+                AND episodes.season = seen.season AND episode_number = seen.episode
+            ORDER BY seen.at, seen.is_tapped, seen.id"
         )
     };
 }
@@ -81,10 +99,72 @@ const SAVE_STREAK: &str = "INSERT INTO user_streaks (user_id, last_day, run_days
     ON CONFLICT (user_id) DO UPDATE SET last_day = excluded.last_day,
         run_days = excluded.run_days, longest = greatest(user_streaks.longest, excluded.longest)";
 
+/// A level an account has.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+pub struct HeldBadge {
+    /// Which badge.
+    #[sqlx(rename = "badge_code")]
+    pub code: String,
+    /// The title it is about.
+    pub title_id: Option<i32>,
+    /// Its tier.
+    pub tier: i32,
+    /// When it was reached.
+    pub earned_at: DateTime<Utc>,
+    /// Whether it was ever complete.
+    pub was_complete: bool,
+}
+
 const ADD: &str = "INSERT INTO user_badges
         (user_id, badge_code, title_id, tier, earned_at, seen_at)
-    VALUES ($1, $2, $3, $4, $5, $6)
-    ON CONFLICT ON CONSTRAINT uq_user_badge_tier DO NOTHING RETURNING id";
+    SELECT $1, code, title, level, at, seen
+    FROM unnest($2::text[], $3::int[], $4::int[], $5::timestamptz[], $6::timestamptz[])
+        WITH ORDINALITY AS given (code, title, level, at, seen, place)
+    ORDER BY place
+    ON CONFLICT ON CONSTRAINT uq_user_badge_tier DO NOTHING RETURNING badge_code, title_id, tier";
+const DATE_BACK: &str = "UPDATE user_badges SET earned_at = at
+    FROM unnest($2::text[], $3::int[], $4::int[], $5::timestamptz[]) AS given (code, title, level, at)
+    WHERE user_id = $1 AND badge_code = code AND title_id IS NOT DISTINCT FROM title
+        AND tier = level AND earned_at > at";
+
+/// Some badges by column.
+#[derive(Default)]
+struct Columns<'a> {
+    codes: Vec<&'a str>,
+    titles: Vec<Option<i32>>,
+    tiers: Vec<i32>,
+    earned_at: Vec<DateTime<Utc>>,
+    seen_at: Vec<Option<DateTime<Utc>>>,
+}
+
+impl<'a> Columns<'a> {
+    fn of(badges: &[NewBadge<'a>]) -> Self {
+        let mut columns = Self::default();
+        for badge in badges {
+            columns.codes.push(badge.code);
+            columns.titles.push(badge.title_id);
+            columns.tiers.push(badge.tier);
+            columns.earned_at.push(badge.earned_at);
+            columns.seen_at.push(badge.seen_at);
+        }
+        columns
+    }
+}
+
+/// Of a badge with several places the first one counts.
+const RAISE_SHOWCASE: &str = "WITH placed AS (
+        SELECT shown.id, shown.showcase_position AS place, best.id AS best
+        FROM user_badges AS shown CROSS JOIN LATERAL (
+            SELECT id FROM user_badges WHERE user_id = $1 AND badge_code = shown.badge_code
+                AND title_id IS NOT DISTINCT FROM shown.title_id ORDER BY tier DESC LIMIT 1) AS best
+        WHERE shown.user_id = $1 AND shown.showcase_position IS NOT NULL
+            AND shown.badge_code = ANY($2) AND best.id <> shown.id
+    ), freed AS (
+        UPDATE user_badges SET showcase_position = NULL FROM placed WHERE user_badges.id = placed.id
+        RETURNING placed.best, placed.place
+    )
+    UPDATE user_badges SET showcase_position = least(showcase_position, moved.place)
+    FROM (SELECT best, min(place) AS place FROM freed GROUP BY best) AS moved WHERE id = moved.best";
 
 impl Work {
     /// The language of an account whose row is now held until the transaction ends, so two that
@@ -99,20 +179,19 @@ impl Work {
         Ok(hold.fetch_optional(&mut *self.0).await?)
     }
 
-    /// The watches an account tapped from `from` to `until`, oldest first.
+    /// The watches of an account that count, oldest first: what it tapped from `from` to `until`, and
+    /// what was brought from elsewhere, of any date until then.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn tapped_watches(
+    pub async fn viewings(
         &mut self,
         user: i32,
         (from, until): (DateTime<Utc>, DateTime<Utc>),
-    ) -> Result<Vec<Tapped>> {
-        let list = sqlx::query_as(tapped!("watched_at BETWEEN $2 AND $3"))
-            .bind(user)
-            .bind(from)
-            .bind(until);
+    ) -> Result<Vec<Viewing>> {
+        let list = viewings!("watched_at BETWEEN $2 AND $3", "watched_at <= $3");
+        let list = sqlx::query_as(list).bind(user).bind(from).bind(until);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
@@ -121,12 +200,15 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn tapped_of(
+    pub async fn viewings_of(
         &mut self,
         (user, titles): (i32, &[i32]),
         (from, until): (DateTime<Utc>, DateTime<Utc>),
-    ) -> Result<Vec<Tapped>> {
-        let list = tapped!("watched_at BETWEEN $2 AND $3 AND media_items.title_id = ANY($4)");
+    ) -> Result<Vec<Viewing>> {
+        let list = viewings!(
+            "watched_at BETWEEN $2 AND $3 AND media_items.title_id = ANY($4)",
+            "watched_at <= $3 AND media_items.title_id = ANY($4)"
+        );
         let list = sqlx::query_as(list).bind(user).bind(from).bind(until);
         Ok(list.bind(titles).fetch_all(&mut *self.0).await?)
     }
@@ -136,24 +218,29 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn tapped_since(&mut self, user: i32, event: i64) -> Result<Vec<Tapped>> {
-        let list = sqlx::query_as(tapped!("watch_events.id >= $2"));
+    pub async fn tapped_since(&mut self, user: i32, event: i64) -> Result<Vec<Viewing>> {
+        let list = sqlx::query_as(viewings!("watch_events.id >= $2", "false"));
         Ok(list.bind(user).bind(event).fetch_all(&mut *self.0).await?)
     }
 
-    /// The first watch of an account that is dated after a moment.
+    /// The first watch of an account that is dated after a moment, of those that count then.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn first_tapped_after(
+    pub async fn first_viewing_after(
         &mut self,
         user: i32,
         moment: DateTime<Utc>,
     ) -> Result<Option<DateTime<Utc>>> {
-        let find = "SELECT min(watched_at) FROM watch_events
-            JOIN media_items ON media_items.id = media_item_id
-            WHERE user_id = $1 AND date_origin = 'marked' AND watched_at > $2";
+        let find = "SELECT least(
+            (SELECT min(watched_at) FROM watch_events
+                JOIN media_items ON media_items.id = media_item_id
+                WHERE user_id = $1 AND date_origin = 'marked' AND watched_at > $2),
+            (SELECT min(watched_at) FROM episode_watches
+                JOIN media_items ON media_items.id = media_item_id
+                WHERE user_id = $1 AND _is_brought(date_origin, from_export)
+                    AND watched_at > $2))";
         let find = sqlx::query_scalar(find).bind(user).bind(moment);
         Ok(find.fetch_one(&mut *self.0).await?)
     }
@@ -201,28 +288,65 @@ impl Work {
         Ok(())
     }
 
-    /// The tiers an account has, as code, title and tier.
+    /// The levels an account has.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn held_badges(&mut self, user: i32) -> Result<Vec<(String, Option<i32>, i32)>> {
-        let list = "SELECT badge_code, title_id, tier FROM user_badges WHERE user_id = $1";
+    pub async fn held_badges(&mut self, user: i32) -> Result<Vec<HeldBadge>> {
+        let list = "SELECT badge_code, title_id, tier, earned_at,
+                completed_at IS NOT NULL AS was_complete
+            FROM user_badges WHERE user_id = $1";
         let list = sqlx::query_as(list).bind(user);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
-    /// Gives a tier. False, with nothing written, when the account has it already.
+    /// Gives levels that an account has an earlier day: more of its history is known now.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn add_badge(&mut self, user: i32, badge: &NewBadge<'_>) -> Result<bool> {
-        let add = sqlx::query_scalar(ADD).bind(user).bind(badge.code);
-        let add = add.bind(badge.title_id).bind(badge.tier);
-        let add = add.bind(badge.earned_at).bind(badge.seen_at);
-        let id: Option<i32> = add.fetch_optional(&mut *self.0).await?;
-        Ok(id.is_some())
+    pub async fn date_badges_back(&mut self, user: i32, badges: &[NewBadge<'_>]) -> Result<()> {
+        if badges.is_empty() {
+            return Ok(());
+        }
+        let columns = Columns::of(badges);
+        let date = sqlx::query(DATE_BACK).bind(user).bind(columns.codes);
+        let date = date.bind(columns.titles).bind(columns.tiers);
+        date.bind(columns.earned_at).execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Moves the place of each showcased badge of these to its best level. Hold the account's row
+    /// ([`Work::hold_badge_owner`]) first.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn raise_showcase(&mut self, user: i32, codes: &[&str]) -> Result<()> {
+        let raise = sqlx::query(RAISE_SHOWCASE).bind(user).bind(codes);
+        raise.execute(&mut *self.0).await?;
+        Ok(())
+    }
+
+    /// Gives tiers, in this order. Answers the code, title and tier of those the account didn't have.
+    ///
+    /// # Errors
+    ///
+    /// When the database fails.
+    pub async fn add_badges(
+        &mut self,
+        user: i32,
+        badges: &[NewBadge<'_>],
+    ) -> Result<Vec<(String, Option<i32>, i32)>> {
+        if badges.is_empty() {
+            return Ok(Vec::new());
+        }
+        let columns = Columns::of(badges);
+        let add = sqlx::query_as(ADD).bind(user).bind(columns.codes);
+        let add = add.bind(columns.titles).bind(columns.tiers);
+        let add = add.bind(columns.earned_at).bind(columns.seen_at);
+        Ok(add.fetch_all(&mut *self.0).await?)
     }
 
     /// The name of a title.

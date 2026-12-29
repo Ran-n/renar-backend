@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.048426
-+ Revised: 	2026/12/28 11:39:54.314646
++ Revised: 	2026/12/29 15:33:58.748715
 */
 
 //! The database's statements against a real server, each test in a schema of its own.
 
 mod bans;
 mod dues;
+mod episode_counts;
 mod failures;
 mod flagged;
 mod follows;

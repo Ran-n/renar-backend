@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:56:43.277797
-+ Revised: 	2026/12/28 11:39:54.170754
++ Revised: 	2026/12/29 15:33:26.662408
 */
 
 //! Looking only at what is new gives what the whole history gives.
@@ -10,7 +10,7 @@
 //! away, a catalogue that changes its mind, years that end. One is always looked at for its news and
 //! the other from its whole history. After each look both must have the same badges and streak.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_platform_database::{Database, History};
@@ -19,7 +19,8 @@ use renar_test_database::{Session, TestSchema};
 
 use super::{Look, look};
 use crate::badges::award::{Reading, Telling, evaluate_at};
-use crate::badges::catalog::CATALOG;
+use crate::badges::catalog::{CATALOG, FINALE};
+use crate::badges::complete::{About, Standing, standings};
 
 const BY_NEWS: i32 = 1;
 const BY_ALL: i32 = 2;
@@ -32,8 +33,9 @@ const LIMITS: DatabaseLimits = DatabaseLimits {
 const LIVES: u64 = 8;
 const STEPS: usize = 120;
 
-/// Shows 1 and 2 are in both libraries, with the film 3; show 4 takes the entry of one of them at
-/// times. The day it is in the story is in `story`, and the triggers go by it.
+/// Shows 1 and 2 are in both libraries, with the film 3 and the long show 5, which aired years ago and
+/// has specials, and the short one 6, seen whole in one sitting; show 4 takes the entry of one of them at times. Each has seen the only episode of so many
+/// small shows on air that one finale more is a level. The day it is in the story is in `story`, and the triggers go by it.
 const WORLD: &str = "CREATE TABLE story (today date NOT NULL);
     INSERT INTO story VALUES ('{day}');
     DO $$ BEGIN EXECUTE replace(pg_get_functiondef('_note_episode_days'::regproc),
@@ -52,17 +54,48 @@ const WORLD: &str = "CREATE TABLE story (today date NOT NULL);
     INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
         updated_at)
     SELECT u * 10 + t, u, t, 'watching', 0, false, now(), now()
-    FROM generate_series(1, 2) AS u, generate_series(1, 3) AS t;";
+    FROM generate_series(1, 2) AS u, generate_series(1, 3) AS t;
+    INSERT INTO titles (id, media_type, title, poster_url, show_status, created_at, updated_at)
+    SELECT n, 'tv_show'::mediatype, 'T' || n, 'p.jpg', 'Ended', now(), now()
+    FROM generate_series(5, 6) AS n UNION ALL
+    SELECT 100 + n, 'tv_show'::mediatype, 'T' || 100 + n, 'p.jpg', 'Ended', now(), now()
+    FROM generate_series(1, {small}) AS n;
+    INSERT INTO episodes (title_id, season, episode_number, air_date, updated_at)
+    SELECT 5, n % 2, n, date '2010-01-01' + n, now() FROM generate_series(1, 5) AS n UNION ALL
+    SELECT 5, 1, n, date '2010-01-01' + n, now() FROM generate_series(6, 70) AS n UNION ALL
+    SELECT 5, 1, n, date '2010-01-01' + n, now() FROM generate_series(2, 4, 2) AS n UNION ALL
+    SELECT 6, 1, n, date '2010-01-01' + n, now() FROM generate_series(1, 4) AS n UNION ALL
+    SELECT 100 + n, 1, 1, date '{day}' - 1, now() FROM generate_series(1, {small}) AS n;
+    INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite, created_at,
+        updated_at)
+    SELECT u * 1000 + t.id, u, t.id, 'watching', 0, false, now(), now()
+    FROM generate_series(1, 2) AS u, titles AS t WHERE t.id >= 5;
+    INSERT INTO watch_events (media_item_id, season, episode, watched_at, date_origin)
+    SELECT id, 1, 1, '{day}', 'marked' FROM media_items WHERE title_id > 100;";
+
+/// What was earned in a life, and the rare things that happened in it.
+const EARNED: &str = "SELECT DISTINCT badge_code FROM user_badges
+    UNION SELECT 'a binge of days' FROM user_badges WHERE badge_code = 'binge' AND tier >= 7
+    UNION SELECT 'complete ' || badge_code FROM user_badges WHERE completed_at IS NOT NULL
+    UNION SELECT 'told complete' FROM notifications WHERE body LIKE '%complete'";
+const RARE: [&str; 4] = [
+    "a binge of days",
+    "complete on_air",
+    "complete binge",
+    "told complete",
+];
 
 /// What one of the two has and the other hasn't: badges, with when each was reached, whether it was
 /// told and its picture; and the streak.
 const DIFFERENT: &str = "WITH has AS (
         SELECT user_id, concat_ws('|', badge_code, coalesce(title_id::text, '-'), tier, earned_at,
-            seen_at IS NULL, (SELECT string_agg(p.title_id::text, ',' ORDER BY place)
+            seen_at IS NULL, completed_at IS NOT NULL, (SELECT string_agg(p.title_id::text, ',' ORDER BY place)
                 FROM user_badge_titles p WHERE badge_id = b.id)) AS what
         FROM user_badges b
         UNION ALL SELECT user_id, concat_ws('|', 'streak', last_day, run_days, longest)
-        FROM user_streaks)
+        FROM user_streaks
+        UNION ALL SELECT user_id, concat_ws('|', 'told', title, body, count(*))
+        FROM notifications GROUP BY user_id, title, body)
     SELECT string_agg(user_id::text, ',') || ' has ' || what FROM has
     GROUP BY what HAVING count(*) <> 2 ORDER BY 1";
 
@@ -72,6 +105,9 @@ const LIVED_APART: &str = "WITH lived AS (
             coalesce(episode::text, '-'), watched_at, coalesce(utc_offset_minutes::text, '-'),
             date_origin, coalesce(w.rating::text, '-')) AS what
         FROM watch_events w JOIN media_items m ON m.id = media_item_id
+        UNION ALL SELECT user_id, concat_ws('|', 'mark', title_id, season, episode, watched_at,
+            coalesce(date_origin::text, '-'), from_export)
+        FROM episode_watches JOIN media_items m ON m.id = media_item_id
         UNION ALL SELECT user_id, 'entry ' || title_id FROM media_items)
     SELECT string_agg(user_id::text, ',') || ' lived ' || what FROM lived GROUP BY what
     HAVING count(*) FILTER (WHERE user_id = 1) <> count(*) FILTER (WHERE user_id = 2) ORDER BY 1";
@@ -132,7 +168,10 @@ impl Life {
             ("2020-12-10T18:00:00Z", 24 * 40)
         };
         let now: DateTime<Utc> = start.parse().expect("a moment");
-        let world = WORLD.replace("{day}", &now.date_naive().to_string());
+        let small = FINALE.thresholds[0] - 1;
+        let world = WORLD
+            .replace("{day}", &now.date_naive().to_string())
+            .replace("{small}", &small.to_string());
         schema.run(&world).await;
         let session = schema.stay("").await;
         Self {
@@ -178,8 +217,14 @@ impl Life {
 
     /// Several of a show, a while apart.
     fn sitting(&mut self) -> String {
-        let show = self.chance.between(1, 2);
-        let (first, many) = (self.chance.between(1, 6), self.chance.between(3, 12));
+        let (show, first, many) = match self.chance.below(4) {
+            0 => (5, self.chance.between(1, 30), self.chance.between(12, 45)),
+            1 => (6, 1, 3),
+            _ => {
+                let show = self.chance.between(1, 2);
+                (show, self.chance.between(1, 6), self.chance.between(3, 12))
+            }
+        };
         let minutes = self.chance.between(5, 200);
         let now = self.now;
         self.now += TimeDelta::minutes(minutes * many);
@@ -190,6 +235,39 @@ impl Life {
             FROM media_items m, generate_series(0, {many}) AS n
             WHERE user_id = {{u}} AND title_id = {show};"
         )
+    }
+
+    /// An import of another service, or of a file of ours, of what aired until now: some on the day.
+    fn import(&mut self) -> String {
+        let show = self.chance.one(&["1", "2", "4"]);
+        let origin = self
+            .chance
+            .one(&["'imported'", "'imported'", "NULL", "'assumed'"]);
+        let (first, many) = (self.chance.between(1, 9), self.chance.between(1, 8));
+        let file = self.chance.one(&["NULL", "NULL", "true"]);
+        let late = self.chance.between(0, 60);
+        let today = self.now.date_naive();
+        format!(
+            "INSERT INTO episode_watches (media_item_id, season, episode, watched_at, date_origin,
+                from_export)
+            SELECT m.id, season, episode_number, air_date + interval '{late} hours', {origin}, {file}
+            FROM media_items m JOIN episodes USING (title_id)
+            WHERE user_id = {{u}} AND title_id = {show} AND air_date < date '{today}' - 3
+                AND episode_number BETWEEN {first} AND {first} + {many} ON CONFLICT DO NOTHING;"
+        )
+    }
+
+    /// A change of something that was imported.
+    fn regret_import(&mut self) -> String {
+        let (season, episode) = (self.chance.between(1, 2), self.chance.between(1, 12));
+        let these = format!(
+            "season = {season} AND episode = {episode}
+                AND media_item_id IN (SELECT id FROM media_items WHERE user_id = {{u}})"
+        );
+        if self.chance.below(2) == 0 {
+            return format!("DELETE FROM episode_watches WHERE {these};");
+        }
+        format!("UPDATE episode_watches SET date_origin = 'edited' WHERE {these};")
     }
 
     /// A change of one watch of the past.
@@ -219,6 +297,7 @@ impl Life {
         if self.chance.below(2) == 0 {
             return format!(
                 "DELETE FROM watch_events WHERE media_item_id = {entry};
+                DELETE FROM episode_watches WHERE media_item_id = {entry};
                 DELETE FROM media_items WHERE id = {entry};
                 INSERT INTO media_items (id, user_id, title_id, status, episodes_watched, is_favorite,
                     created_at, updated_at)
@@ -263,7 +342,7 @@ impl Life {
         let far = self.chance.between(1, 24 * 40);
         let near = self.chance.between(1, 72);
         let now = self.now;
-        match self.chance.below(24) {
+        match self.chance.below(27) {
             0..12 => self.watch(("marked", now)),
             12..15 => self.sitting(),
             15 => self.watch(("marked", now - TimeDelta::hours(far))),
@@ -271,6 +350,8 @@ impl Life {
             17 => self.watch(("imported", now - TimeDelta::hours(far))),
             18 | 19 => self.regret(),
             20 => self.entry(),
+            24 | 25 => self.import(),
+            26 => self.regret_import(),
             21 => format!(
                 "INSERT INTO user_badges (user_id, badge_code, tier, earned_at)
                 VALUES ({{u}}, 'year', extract(year FROM timestamptz '{now}'), '{now}')
@@ -289,7 +370,8 @@ impl Life {
         let run = format!(
             "UPDATE story SET today = '{}';
             UPDATE badge_evaluations SET evaluated_at = '{}'; {first} {second}
-            UPDATE title_fact_changes SET changed_at = '{now}' WHERE changed_at > now() - interval '1 day';",
+            UPDATE title_fact_changes SET changed_at = '{now}' WHERE changed_at > now() - interval '1 day';
+            UPDATE badge_dues SET since = '{now}' WHERE since > now() - interval '1 day';",
             now.date_naive(),
             self.looked_at
         );
@@ -312,6 +394,7 @@ impl Life {
         let due = work.badge_due(BY_NEWS).await.expect("a look");
         let last = work.last_evaluation(BY_NEWS).await.expect("a look");
         if let Some(last) = last {
+            let due = due.map(|waiting| waiting.due);
             let seen = look(&mut work, (BY_NEWS, due, last), self.now).await;
             match seen.expect("a look") {
                 Look::Nothing => {}
@@ -320,6 +403,16 @@ impl Life {
             }
         }
         work.commit().await.expect("the end of the look");
+    }
+
+    /// How the badges about shows look on somebody's shelf.
+    async fn standings(&self, user: i32) -> HashMap<About, Standing> {
+        let codes = CATALOG.map(|badge| badge.code);
+        let mut work = self.database.begin().await.expect("a transaction");
+        let stored = work.shelf(user, &codes).await.expect("the shelf");
+        let standings = standings(&mut work, (user, &stored), self.now).await;
+        work.commit().await.expect("the end of the look");
+        standings.expect("a look")
     }
 
     async fn compare(&mut self, step: usize) {
@@ -332,6 +425,8 @@ impl Life {
             given.expect("worked out");
         }
         self.looked_at = self.now;
+        let [one, other] = [self.standings(BY_NEWS).await, self.standings(BY_ALL).await];
+        assert_eq!(one, other, "step {step}, {}", self.now);
         let different = self.session.lines(DIFFERENT).await;
         assert!(
             different.is_empty(),
@@ -353,8 +448,7 @@ async fn lived(seed: u64) -> (Looks, Vec<String>) {
         life.rest();
     }
     life.compare(STEPS).await;
-    let earned = "SELECT DISTINCT badge_code FROM user_badges";
-    let earned = life.session.lines(earned).await;
+    let earned = life.session.lines(EARNED).await;
     life.database.close().await;
     life.schema.remove().await;
     (life.looks, earned)
@@ -376,6 +470,7 @@ async fn the_news_earn_what_the_whole_history_earns() {
         enough > 100 && too_little > 100,
         "{enough} and {too_little}"
     );
-    let all: BTreeSet<_> = CATALOG.iter().map(|badge| badge.code.to_owned()).collect();
-    assert_eq!(earned, all);
+    let all = CATALOG.iter().map(|badge| badge.code).chain(RARE);
+    let missing: Vec<_> = all.filter(|one| !earned.contains(*one)).collect();
+    assert!(missing.is_empty(), "nobody had {missing:?}");
 }

@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/12/23 14:54:24.294289
-Revised: 2026/12/23 18:34:39.884711
+Revised: 2026/12/29 15:33:59.562208
 
 Badges over the API: a saved watch earns them at once and only once, imported
 and bulk watches never do, and who may read, mark, order and measure them.
@@ -221,7 +221,7 @@ def test_the_cards_are_silver_and_up_and_each_shows_once(client, alice, bob):
 
 def test_the_catalog_needs_no_account(client):
     catalog = {b["code"]: b for b in client.get("/badges/catalog").json()}
-    assert catalog["binge"] == {"code": "binge", "subject": "title", "thresholds": [5, 10, 20]}
+    assert catalog["binge"] == {"code": "binge", "subject": "title", "thresholds": [5, 10, 20], "days": []}
     assert catalog["daily_streak"]["thresholds"] == [7, 30, 100]
 
 
@@ -276,7 +276,8 @@ def test_progress_aims_at_the_next_tier(client, alice):
     rows_by_code = {p["code"]: p for p in client.get("/badges/progress", headers=headers).json()}
     binge = rows_by_code["binge"]
     assert (binge["count"], binge["next_threshold"], binge["title"]["title"]) == (20, None, "Big")
-    assert rows_by_code["finale"] == {"code": "finale", "count": 0, "next_threshold": 1, "title": None}
+    finale = {"code": "finale", "count": 0, "next_threshold": 1, "next_days": None, "title": None}
+    assert rows_by_code["finale"] == finale
     assert rows_by_code["on_air"]["title"] is None
     streak = rows_by_code["daily_streak"]
     assert (streak["count"], streak["next_threshold"]) == (0, 7)

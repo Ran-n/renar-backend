@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:38:34.902523
-+ Revised: 	2026/12/28 10:02:10.005520
++ Revised: 	2026/12/29 15:33:56.549664
 */
 
 //! What the recorded contract doesn't show of this area: what an import makes of a file's rows,
@@ -20,6 +20,7 @@ use zip::write::SimpleFileOptions;
 use crate::around::nobody;
 use crate::running::{Answer, KEY, Running};
 
+mod badges;
 mod books;
 mod bounds;
 mod broken_off;

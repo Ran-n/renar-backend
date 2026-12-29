@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.203821
-+ Revised: 	2026/12/28 10:02:09.737998
++ Revised: 	2026/12/29 15:33:55.448350
 */
 
 //! The watches of an entry: its episodes, every time any of it was watched, and the grades of
@@ -81,8 +81,8 @@ pub fn rating_of(row: &Row, dropped: &mut Tally) -> Option<i32> {
     grade
 }
 
-/// Where a date comes from. One that says it was marked in the app comes in as imported: live
-/// badges are earned with what this server saw, and a file can be edited.
+/// Where a date comes from. One that says it was marked in the app comes in as imported: badges are
+/// earned with what this server saw, and a file can be edited, so nothing from one of these earns any.
 fn origin(row: &Row, dropped: &mut Tally) -> Option<Origin> {
     let given = row.get("date_origin").filter(|given| !given.is_null())?;
     match given.as_str().and_then(Origin::named) {
@@ -146,6 +146,7 @@ impl Reader<'_> {
             is_first: row.get("is_first_watch") == Some(&Value::Bool(true)),
             utc_offset: utc_offset(row.get("utc_offset_minutes")),
             origin: origin(row, self.dropped),
+            from_export: true,
         }
     }
 

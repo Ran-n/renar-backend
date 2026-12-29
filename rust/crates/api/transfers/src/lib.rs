@@ -1,15 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.340653
-+ Revised: 	2026/12/28 06:30:07.435819
++ Revised: 	2026/12/29 15:33:55.126553
 */
 
 //! Importing and exporting someone's data.
 //!
 //! An import takes a stranger's file: it is written to the disk as it comes in, looked into on a
 //! thread that has a minute for it, and imported after the answer. An export is made by one worker
-//! after the other and waits on the disk for its owner. Neither gives a badge: only what someone
-//! marks in the app counts for those.
+//! after the other and waits on the disk for its owner. What comes from another service counts for the
+//! badges that need no tap here; a file of Renar's own gives none.
 
 mod archives;
 mod exporting;

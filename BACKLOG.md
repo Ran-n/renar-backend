@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/14 16:40:50.586421
-+ Revised: 	2026/12/28 09:32:41.956139
++ Revised: 	2026/12/29 15:33:20.685138
 -->
 
 # Backlog
@@ -14,9 +14,9 @@ parked from `TODO.md` on 2026-11-14 keep their original text under Notes.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **37** |
+| **19** | **38** |
 
-Next backlog number: 44
+Next backlog number: 45
 
 ## Index
 
@@ -57,6 +57,7 @@ Next backlog number: 44
 - [B41. Let the server run as several copies](#b41-let-the-server-run-as-several-copies)
 - [B42. Finish making each request cost what its answer costs](#b42-finish-making-each-request-cost-what-its-answer-costs)
 - [B43. Delete old notifications that were read](#b43-delete-old-notifications-that-were-read)
+- [B44. Take the Python server and the Flet app out of the repositories](#b44-take-the-python-server-and-the-flet-app-out-of-the-repositories)
 
 ## Using the backlog
 
@@ -1159,3 +1160,13 @@ owner decisions open:
 ### Notes
 - Open: how long. Three months is the suggestion.
 - The insert is in `platform/database/src/upkeep/scans.rs`.
+
+## B44. Take the Python server and the Flet app out of the repositories
+
+**Added:** 2026-12-29 · Area: both repositories
+**Why:** the Rust server and app replaced them, and the Python server is gone from prod since 2026-12-29. Their code is still here, and its tests take most of the time of the checks before a push: 53 of 78 minutes on 2026-12-29.
+**Goal:** `src/` and its tests go from renar-backend, and Flet from renar-frontend. Decided for after the upload to Google Play.
+
+### Notes
+- What still uses it: the contract recordings, the app's `scripts/wire.py`, which reads the Python schemas, signing a release, and `backup-pull`. The last two stay in Python; the first two need another source.
+- `docs/rust-server.md` goes with it: its paragraph about the certificate under "What is left" is out of date.

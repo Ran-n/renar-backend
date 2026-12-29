@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.356656
-+ Revised: 	2026/12/27 21:29:39.200358
++ Revised: 	2026/12/29 15:33:56.961633
 */
 
 //! The commands for the server's own machine.
@@ -268,7 +268,7 @@ async fn badges_already_earned_are_added_without_telling() {
     assert_eq!(run(&bench, "badge-backfill --user 77").await, refused(why));
     let none = Ok("No new badges.".to_owned());
     assert_eq!(run(&bench, "badge-backfill --user 2").await, none);
-    let added = "binge: 2\ndaily_streak: 1\nfinale: 1\non_air: 1\npremiere_night: 1";
+    let added = "binge: 5\ndaily_streak: 2\nfinale: 1\non_air: 5";
     assert_eq!(run(&bench, "badge-backfill").await, Ok(added.to_owned()));
     let unseen = "SELECT id::text FROM user_badges WHERE seen_at IS NULL";
     bench.has(unseen, &[]).await;

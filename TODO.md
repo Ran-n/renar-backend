@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/29 10:16:51.016388
++ Revised: 	2026/12/29 15:33:21.090420
 -->
 
 # TODO
@@ -23,7 +23,7 @@ text; rewrite one into the template below before implementing it.
 
 | To do | Backlog |
 |:-----:|:-------:|
-| **19** | **37** |
+| **19** | **38** |
 
 Next item number: 103
 
@@ -596,6 +596,8 @@ beforehand.
   | `0012_follow_counts` | `follow_counts` | Nothing: `CASCADE` reaches it |
   | `0013_what_was_done` | `told_episodes`, `unguessed_books` | Nothing: `CASCADE` reaches them |
   | `0013_what_was_done` | `borrowed_episodes` | Keep it: it is about titles only, and `CASCADE` doesn't reach it. It marks the lists of episodes lent by another catalogue; without the mark they would pass for TMDB's |
+  | `0020_badge_ladder` | `badge_completions` | Nothing: `CASCADE` reaches it |
+  | `0020_badge_ladder` | `title_episode_counts` | Keep it, with `episodes`: it is about titles only |
   | `0013_what_was_done` | `endpoint_totals` | Name it, together with `endpoint_stats`, whose sums it holds |
 
   `0007`, `0008`, `0010`, `0011`, `0014`, `0015`, `0016` and `0017` make no table.
@@ -735,18 +737,19 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 [Blocking for 1.0]
 
-**Why:** these badges need finished titles, dates from the whole history, or the screen a film was seen on, not the live timing of item 95. The owner's decisions (2026-12-23, in `docs/badges-and-wrapped.md`): imports don't count for the live badges, but badges that need no live timing use every real date; "The Book Was Better" replaces "Read it first" and has its twins. Faithful is listed in the brief under the history badges, but the doc's table says "live only", and the decided rule says live badges count `marked` watches only. Faithful therefore counts `marked` watches only (an explicit departure from the brief, reported to the owner).
+**Why:** these badges need finished titles, dates from the whole history, or the screen a film was seen on, not the live timing of item 95. The owner's decisions (2026-12-23, in `docs/badges-and-wrapped.md`): badges that need no live timing use every real date (since 2026-12-29 imports count for On air, Premiere night and Finale too); "The Book Was Better" replaces "Read it first" and has its twins. Faithful is listed in the brief under the history badges, but the doc's table says "live only", and the decided rule says live badges count `marked` watches only. Faithful therefore counts `marked` watches only (an explicit departure from the brief, reported to the owner).
 **Goal:** finishing a long show, a faithful watch of a whole show, a book read before its adaptation, films on the big screen, a film seen at the cinema in its first week, and titles in many languages each earn their badges from the history the user already has.
 
 ### Behaviour
 - "Real date" means any watch whose `date_origin` is NULL, `marked`, `bulk`, `edited` or `imported`. `assumed` (an import with no date) is never a real date. NULL is kept as real because it means "recorded before this was kept", not "unknown date".
-- **Long haul** (per show, tiers 100, 250, 500 episodes, tier 1 to 3): the entry is `completed` and it has at least that many `episode_watches` rows, any origin. `earned_at` is the watched time of the row that reached the threshold, ignoring `assumed` rows.
+- Tiers are those of the ladder (2026-12-29): 1 Unranked, 2 Wood, 3 Iron, 4 Bronze, 5 Silver, 6 Gold, 7 Platinum, 8 Emerald, 9 Ruby, 10 Diamond, 11 Eclipse (secret). A badge that starts at Bronze has no lower tier. Imported history counts for Long haul and World tour up to Diamond; Eclipse needs its whole count from `marked` watches.
+- **Long haul** (per show, episodes: Bronze 55, Silver 89, Gold 144, Platinum 233, Emerald 377, Ruby 610, Diamond 987, Eclipse 1597): the entry is `completed` and it has at least that many `episode_watches` rows, any origin. `earned_at` is the watched time of the row that reached the threshold, ignoring `assumed` rows.
 - **Faithful** (per show, untiered): the show's `show_status` is in `ENDED_STATUSES`, and every episode with `season >= 1` and an `air_date` has a `marked` watch whose local date is that air date or the day after. Local date and `marked` rules are those of item 95; an episode with no `air_date` makes the badge impossible. `earned_at` is the latest of those watches.
-- **The Book Was Better** (no subject, tiers 1, 5, 10 pairs): a pair is a book entry the user has `completed` with a real finish date, and an adaptation entry of the same user whose title is linked by `title_adaptations` with `match = direct` (the film or show is based on this very book). The book's finish date is earlier than the adaptation's first real watch, and both entries have a rating, and the book's rating is higher. Pairs are counted; `earned_at` is the watch time of the pair that reached the tier.
+- **The Book Was Better** (no subject, pairs: 1, 2, 3, 5, 8, 13, 21, 34 from Unranked to Emerald, its top): a pair is a book entry the user has `completed` with a real finish date, and an adaptation entry of the same user whose title is linked by `title_adaptations` with `match = direct` (the film or show is based on this very book). The book's finish date is earlier than the adaptation's first real watch, and both entries have a rating, and the book's rating is higher. Pairs are counted; `earned_at` is the watch time of the pair that reached the tier.
 - **Actually, the Movie Was Better** (same rules, adaptation rating higher). **Why Not Both?** (same rules, equal ratings). Missing rating on either side: the pair counts for none of the three.
-- **Big screen** (no subject, tiers 10, 25, 50): distinct films with a watch of any real date whose `screen` is `cinema`. Only watches that have a `screen` count, so it is effectively 0.30.0 on (settled after review, 2026-12-23).
-- **Opening week** (no subject, tiers 1, 5, 10): distinct films with a `marked` cinema watch whose local date is within 7 days after the film's `release_date` (inclusive of the release day). Only watches with a `screen` count (0.30.0 on, same reason).
-- **World tour** (no subject, tiers 5, 10, 20): the number of distinct `original_language` values among the titles the user has `completed` (any real date, a title with no language doesn't count).
+- **Big screen** (no subject, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144, 233 from Unranked to Eclipse): distinct films with a watch of any real date whose `screen` is `cinema`. Only watches that have a `screen` count, so it is effectively 0.30.0 on (settled after review, 2026-12-23).
+- **Opening week** (no subject, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144 from Unranked to Eclipse): distinct films with a `marked` cinema watch whose local date is within 7 days after the film's `release_date` (inclusive of the release day). Only watches with a `screen` count (0.30.0 on, same reason).
+- **World tour** (no subject, 2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31 from Unranked to Eclipse): the number of distinct `original_language` values among the titles the user has `completed` (any real date, a title with no language doesn't count).
 - Each tier is a row, awarded once; the evaluators are idempotent and run from item 95's `after_watch`, the backfill and the nightly job.
 - Books have their finish dates in `whole_item_finishes` (`src/renar_backend/catalog/book_stats.py`); films use their `WatchEvent` rows the same way.
 
@@ -764,12 +767,12 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Tests
 - `tests/test_badges_history.py` (integration):
-  - Long haul: 100 episodes of a completed show give tier 1 at the 100th watch's time; an `assumed` watch doesn't count toward the 100; a show that isn't completed doesn't earn it.
+  - Long haul: 55 episodes of a completed show give Bronze (tier 4) at the 55th watch's time; an `assumed` watch doesn't count toward the 55; a show that isn't completed doesn't earn it.
   - Faithful: every episode watched on its air day earns it; one episode watched a week late doesn't; a show still airing doesn't.
   - The Book Was Better: book finished in January with 80, adaptation watched in March with 60 gives the pair; the Movie twin with the grades swapped; equal grades give Why Not Both; a missing grade earns none; a book finished after the adaptation earns none; an adaptation not linked by `title_adaptations` with `direct` earns none.
-  - Big screen: 10 films with a cinema watch give tier 1; a film watched with `screen` NULL doesn't count, since only recorded screens count.
+  - Big screen: 2 films with a cinema watch give tier 1; a film watched with `screen` NULL doesn't count, since only recorded screens count.
   - Opening week: a cinema marked watch on release day counts; 7 days later counts; 8 days later doesn't; an imported cinema watch doesn't.
-  - World tour: 5 finished titles in 5 languages give tier 1; a title with no language doesn't count.
+  - World tour: 2 finished titles in 2 languages give tier 1; a title with no language doesn't count.
 - `tests/test_badges_property.py` (property): the pair rules equal a brute-force comparison over random finish/watch dates and grades.
 - `tests/test_badges_contract.py`: unchanged endpoints; the history badges appear in `GET /badges/catalog`.
 - `tests/test_badge_backfill.py`: the history badges come out of a backfill on the same data as the save hook.
@@ -781,7 +784,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Done when
 - [ ] Each of the eight codes (Long haul, Faithful, Big screen, Opening week, World tour, and the three book pairs) has a boundary test.
-- [ ] Imports earn only the non-live badges, shown by a test.
+- [ ] Imports earn neither Faithful nor Opening week, nor Eclipse of the others, shown by a test.
 - [ ] The full suite passes with the 100% branch coverage gate.
 
 ## 97. Award Visionary to early trackers of shows that grow
@@ -799,7 +802,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - The nightly job (`badge_nightly`, below) handles each show once it has at least `visionary_big_trackers` tracker entries:
   - The show's entries are ranked by `(created_at, id)`.
   - The early cut-off is `max(1, floor(total * visionary_early_percent / 100))`, where `total` is the number of entries at the moment the show first reaches the threshold. That cut-off is stored once in `visionary_rounds` and never recomputed, so later adds don't push early people out.
-  - An entry in the first `cut-off` ranks, with a stored TMDB count below `visionary_max_tmdb_votes` (or NULL, see below), earns Visionary (no subject; subject = the title; one row, tier 1).
+  - An entry in the first `cut-off` ranks, with a stored TMDB count below `visionary_max_tmdb_votes` (or NULL, see below), earns Visionary (subject = the title; one row, tier 1, one level without a rank).
 - Entries from before item 94: their `tmdb_votes_at_add` is NULL. They can earn Visionary only if they were added before the show's first air date (`min(episodes.air_date)`; with no air date, not at all). A show not yet aired had no TMDB audience to guard against, so the guard is treated as met. This is the only route for old entries.
 - An entry's `created_at` can come from an imported file (item 89 restores added dates), so it is the owner's word and can be made up: rank only entries whose date Renar set itself, or cap an imported date at the import, before awarding anything for being early.
 - Visionary is never revoked: a show that later drops below the threshold keeps its earners.
@@ -968,15 +971,15 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 **Goal:** the badges appear on the shelf once their bar is met; each tier is its own row (item 95).
 
 ### Behaviour
-- **Review liked** (subject: the title of the review, since a user has one review per title (`uq_review_user_title`, `models.py` line 1857); tiers 25, 100, 250): distinct users other than the author with a `review_likes` row `value = 1` on that review. Dislikes don't count.
-- **List saved** (subject: the list; tiers 25, 100, 250): distinct users who saved the list (`list_saves`, item 98), other than the owner.
-- **List watched** (subject: the list; tiers 25, 100, 250): distinct savers who, after saving, have a real-dated watch (any `date_origin` except `assumed`) of at least half of the list's titles. Half is `ceil(number of list items / 2)`; a list of one title needs that title. The badge counts people, so it is farmable only by people who really watch the list's titles.
-- **Tastemaker** (no subject; tiers 25, 100, 250): distinct users other than the owner who added a title (a `media_items` row) with `added_from_review_id` pointing to one of the owner's reviews, or `added_from_list_id` pointing to one of the owner's lists (item 99).
-- **Followers** (no subject; tiers 100, 500, 1000): distinct users in `follows` whose `followed_id` is the owner (`models.py` line 1759). Blocked users don't count while the block stands.
+- **Review liked** (subject: the title of the review, since a user has one review per title (`uq_review_user_title`, `models.py` line 1857); people: Bronze 25, Silver 50, Gold 100, Platinum 250, Emerald 500, Ruby 1000, Diamond 2500, Eclipse 10000): distinct users other than the author with a `review_likes` row `value = 1` on that review. Dislikes don't count.
+- **List saved** (subject: the list; the same levels): distinct users who saved the list (`list_saves`, item 98), other than the owner.
+- **List watched** (subject: the list; the same levels): distinct savers who, after saving, have a real-dated watch (any `date_origin` except `assumed`) of at least half of the list's titles. Half is `ceil(number of list items / 2)`; a list of one title needs that title. The badge counts people, so it is farmable only by people who really watch the list's titles.
+- **Tastemaker** (no subject; the same levels): distinct users other than the owner who added a title (a `media_items` row) with `added_from_review_id` pointing to one of the owner's reviews, or `added_from_list_id` pointing to one of the owner's lists (item 99).
+- **Followers** (no subject; Bronze 100, Silver 250, Gold 500, Platinum 1000, Emerald 2500, Ruby 5000, Diamond 10000, Eclipse 100000): distinct users in `follows` whose `followed_id` is the owner (`models.py` line 1759). Blocked users don't count while the block stands.
 - Blocked users (either direction, `blocked_pair_ids` in `social/blocks.py`) never count toward any social badge, and a banned user's likes, saves and follows don't count.
 - Counts are evaluated by the nightly job (item 97) and on each new like, save or follow (the `after_watch` hook doesn't cover them; the like, save and follow routes call `badges.hooks.after_social(db, owner_id)` after their commit). A failure there logs at ERROR under `renar_backend.badges` and the action still succeeds; the nightly job catches it up.
 - Badges are never revoked: a like removed later keeps the earned tier.
-- Notifications and the card follow item 95's rules (bronze notification only, silver/gold card and notification).
+- Notifications and the card follow the ladder's rules (a card from Silver up, the levels below by notification only).
 
 ### Out of scope
 - Any badge for reactions to comments, comment likes or review dislikes.
@@ -991,12 +994,12 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 
 ### Tests
 - `tests/test_badges_social.py` (integration):
-  - Review liked: 25 distinct likes give tier 1; 24 don't; two likes from one user count once; a dislike doesn't count; the author's own like doesn't count.
-  - List saved: 25 savers give tier 1; the owner's own save doesn't count.
-  - List watched: 25 savers who watched at least half of the list after saving give tier 1; a saver who watched before saving doesn't count; a saver who watched only assumed dates doesn't count.
-  - Tastemaker: 25 users who added titles from the owner's review or list give tier 1; the owner's own add doesn't count; a deleted source (item 99) no longer counts.
-  - Followers: 100 distinct followers give tier 1; a blocked follower doesn't count; a banned follower doesn't count.
-  - Badges are not revoked: an unfollow after tier 1 keeps the row.
+  - Review liked: 25 distinct likes give Bronze (tier 4); 24 don't; two likes from one user count once; a dislike doesn't count; the author's own like doesn't count.
+  - List saved: 25 savers give Bronze; the owner's own save doesn't count.
+  - List watched: 25 savers who watched at least half of the list after saving give Bronze; a saver who watched before saving doesn't count; a saver who watched only assumed dates doesn't count.
+  - Tastemaker: 25 users who added titles from the owner's review or list give Bronze; the owner's own add doesn't count; a deleted source (item 99) no longer counts.
+  - Followers: 100 distinct followers give Bronze; a blocked follower doesn't count; a banned follower doesn't count.
+  - Badges are not revoked: an unfollow after Bronze keeps the row.
 - `tests/test_badges_social_property.py` (property): the list-watched half rule equals a brute-force count over random list sizes.
 - `tests/test_badges_social_races.py`: concurrent likes reaching the threshold leave one row per tier.
 - `tests/test_badges_contract.py`: the five new codes appear in `GET /badges/catalog`.
@@ -1006,7 +1009,7 @@ unsigned or wrongly signed release shows "Blocked: the release isn't signed with
 - Changelog: "Social badges: reviews liked, lists saved and watched, Tastemaker and followers".
 
 ### Done when
-- [ ] Each bar has a boundary test (24 and 25, 99 and 100, 499 and 500, 999 and 1000 for followers).
+- [ ] Each bar has a boundary test (one below each level and the level itself).
 - [ ] Blocked and banned users never count.
 - [ ] The full suite passes with the 100% branch coverage gate.
 

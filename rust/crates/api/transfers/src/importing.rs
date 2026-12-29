@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.798047
-+ Revised: 	2026/12/28 10:24:16.943657
++ Revised: 	2026/12/29 15:33:54.282225
 */
 
 //! The routes of imports: a file comes in, is looked into, and is imported after the answer.
@@ -120,13 +120,16 @@ async fn restamp_all((app, user): (&App, i32), began: DateTime<Utc>) -> Result<(
 /// Goes by the watches for when each entry was last watched. An import dates each entry as it writes
 /// it; this mends those that an older version left without. It also puts what was watched before what is
 /// planned in the lists, which harms nobody when it is missing. `ended` is how the import went until here. It
-/// is done however that was, for a banned account too, which may be let in again.
+/// is done however that was, for a banned account too, which may be let in again. What came in may have earned badges,
+/// so those are worked out as well.
 pub async fn restamp(
     whose: (&App, i32),
     deadline: Deadline,
     ended: Result<(), Refusal>,
 ) -> Result<(), Refusal> {
-    let Err(failure) = restamp_all(whose, deadline.began).await else {
+    let stamped = restamp_all(whose, deadline.began).await;
+    whose.0.watched(whose.1);
+    let Err(failure) = stamped else {
         return ended;
     };
     if ended.is_err() {

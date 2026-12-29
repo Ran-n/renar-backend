@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.256358
-+ Revised: 	2026/12/28 08:29:09.497368
++ Revised: 	2026/12/29 15:33:24.324582
 */
 
 //! Badges: the catalogue, the caller's shelf and cards, another's shelf, and the two premium
@@ -9,12 +9,17 @@
 
 mod award;
 mod catalog;
+mod complete;
 mod days;
 mod live;
 mod news;
 mod shelf;
+mod telling;
 mod texts;
 mod year;
+
+#[cfg(test)]
+mod ladder_tests;
 
 pub use award::{Award, Telling, after_watch, evaluate, keep_overdue};
 pub use catalog::Badge;
@@ -42,6 +47,7 @@ struct Kind {
     code: &'static str,
     subject: &'static str,
     thresholds: &'static [i32],
+    days: &'static [i32],
 }
 
 #[derive(Serialize)]
@@ -77,12 +83,16 @@ fn today(asked: &Asked) -> NaiveDate {
     day_there(asked.utc_offset())
 }
 
-/// Every badge that can be earned. Public.
+/// Every badge that can be earned, with the levels everybody may know of. Public.
 pub(crate) async fn badge_catalog(_call: Call) -> Answer {
-    let kinds = catalog::CATALOG.iter().map(|badge| Kind {
-        code: badge.code,
-        subject: badge.subject,
-        thresholds: badge.shown_thresholds(),
+    let kinds = catalog::CATALOG.iter().map(|badge| {
+        let (thresholds, days) = badge.shown();
+        Kind {
+            code: badge.code,
+            subject: badge.subject,
+            thresholds,
+            days,
+        }
     });
     json(StatusCode::OK, &kinds.collect::<Vec<_>>())
 }
@@ -97,7 +107,7 @@ fn order(call: &Call, owner: &Account) -> Order {
 }
 
 async fn own_shelf(call: &Call, work: &mut Work, account: &Account) -> Answer {
-    let badges = shelf::shelf(work, (account.id, order(call, account))).await?;
+    let badges = shelf::shelf(work, (account.id, order(call, account)), account.id).await?;
     let streak = shelf::streak_of(work, account.id, today(&call.asked)).await?;
     json(StatusCode::OK, &Shelf { badges, streak })
 }
@@ -111,7 +121,8 @@ pub(crate) async fn mine(call: Call) -> Answer {
 /// The badges whose card the app still has to show, in the order earned.
 pub(crate) async fn unseen(call: Call) -> Answer {
     let (mut work, account) = call.app.signed_in(&call.asked).await?;
-    let mut waiting = shelf::shelf(&mut work, (account.id, order(&call, &account))).await?;
+    let mut waiting =
+        shelf::shelf(&mut work, (account.id, order(&call, &account)), account.id).await?;
     waiting.retain(Mine::is_waiting);
     waiting.sort_by_key(|mine| (mine.badge.at, mine.badge.id));
     json(StatusCode::OK, &waiting)
@@ -206,7 +217,7 @@ pub(crate) async fn of_user(call: Call) -> Answer {
     path.finish()?;
     let user = i32::try_from(user).unwrap_or_default();
     let owner = visible(&mut work, (user, reader.id)).await?;
-    let badges = shelf::shelf(&mut work, (owner.id, order(&call, &owner))).await?;
+    let badges = shelf::shelf(&mut work, (owner.id, order(&call, &owner)), reader.id).await?;
     let badges: Vec<Earned> = badges.into_iter().map(|mine| mine.badge).collect();
     let there = work.newest_clock(owner.id).await?;
     let there = day_there(there.map(i32::from));

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/28 15:01:06.085899
++ Revised: 	2026/12/29 15:33:24.228729
 -->
 
 # User guide
@@ -600,7 +600,7 @@ unban needs a restart (`sudo systemctl restart renar-server`).
 | `invite-delete` | Remove a code for good | `sudo renar invite-delete <code>` |
 | `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `sudo renar site-setting ban_minutes 30` |
 | `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `sudo renar site-task episode_check off` |
-| `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. Run it once after the release that adds badges | `sudo renar badge-backfill` or `sudo renar badge-backfill --user 42` |
+| `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. After an update that changes the badges the server works everybody's out again by itself, up to a thousand accounts a minute; this does it at once | `sudo renar badge-backfill` or `sudo renar badge-backfill --user 42` |
 | `site-premium` | List the premium perks, or switch one on or off for everyone | `sudo renar site-premium ranking off` |
 | `legal-notices-send` | Tell every account not told yet that the legal texts changed | `sudo renar legal-notices-send --owner-approved` |
 | `app-release-list` / `app-release-delete` | List the uploaded APKs with their ids; remove one and its file | `sudo renar app-release-delete 3` |

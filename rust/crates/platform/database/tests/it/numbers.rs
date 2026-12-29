@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 01:00:04.235561
-+ Revised: 	2026/12/28 01:00:04.235561
++ Revised: 	2026/12/29 15:33:58.977511
 */
 
 //! Numbers beyond four bytes.
@@ -20,8 +20,8 @@ const FAR: &str = "INSERT INTO users (id, username, username_key, email, passwor
     DELETE FROM badge_dues;
     SELECT setval('episode_watches_id_seq', 2147483646), setval('watch_events_id_seq', 2147483647),
         setval('status_changes_id_seq', 2147483646);
-    INSERT INTO episode_watches (media_item_id, season, episode, watched_at)
-        SELECT 1, 1, n, now() FROM generate_series(1, 3) n;
+    INSERT INTO episode_watches (media_item_id, season, episode, watched_at, date_origin)
+        SELECT 1, 1, n, now(), 'marked' FROM generate_series(1, 3) n;
     INSERT INTO watch_events (media_item_id, season, episode, watched_at, date_origin)
         SELECT 1, 1, n, now(), 'marked' FROM generate_series(1, 3) n;
     INSERT INTO status_changes (media_item_id, status, changed_at)
@@ -40,7 +40,8 @@ async fn watches_go_on_after_the_last_number_of_four_bytes() {
     }
     let first = 2_147_483_648;
     let mut work = database.begin().await.expect("a transaction");
-    assert_eq!(work.badge_due(1).await, Ok(Some(Due::Since(first))));
+    let due = work.badge_due(1).await.expect("a look");
+    assert_eq!(due.map(|waiting| waiting.due), Some(Due::Since(first)));
     let event = work.watch_event(1, first).await.expect("a look");
     assert_eq!(event.expect("an event").id, first);
     work.set_event_rating(first, Some(80))

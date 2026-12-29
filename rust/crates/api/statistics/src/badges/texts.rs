@@ -1,19 +1,26 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.895405
-+ Revised: 	2026/12/25 17:24:59.034207
++ Revised: 	2026/12/29 15:33:26.763745
 */
 
 //! The notification of an earned badge, in every language of the app. English is the fallback.
 
 use super::catalog::Badge;
 
+/// The levels that are feminine in Galician, Portuguese and Spanish: Wood, Silver and Emerald.
+/// Platinum is only in Portuguese.
+const FEMININE: [i32; 3] = [2, 5, 8];
+const PLATINUM: i32 = 7;
+
 /// What one language says. The names are those of the catalogue, in its order.
 struct Language {
     code: &'static str,
     earned: &'static str,
     days: &'static str,
-    tiers: [&'static str; 3],
+    levels: [&'static str; 11],
+    /// For a level whose owner has all that a show allows: of a masculine one, and of a feminine one.
+    complete: [&'static str; 2],
     names: [&'static str; 6],
 }
 
@@ -21,7 +28,11 @@ const ENGLISH: Language = Language {
     code: "en",
     earned: "Badge earned",
     days: "days in a row",
-    tiers: ["Bronze", "Silver", "Gold"],
+    levels: [
+        "Unranked", "Wood", "Iron", "Bronze", "Silver", "Gold", "Platinum", "Emerald", "Ruby",
+        "Diamond", "Eclipse",
+    ],
+    complete: ["complete", "complete"],
     names: [
         "On air",
         "Binge",
@@ -37,7 +48,20 @@ const OTHERS: [Language; 4] = [
         code: "gl",
         earned: "Conseguiches unha insignia",
         days: "días seguidos",
-        tiers: ["Bronce", "Prata", "Ouro"],
+        levels: [
+            "Sen rango",
+            "Madeira",
+            "Ferro",
+            "Bronce",
+            "Prata",
+            "Ouro",
+            "Platino",
+            "Esmeralda",
+            "Rubí",
+            "Diamante",
+            "Eclipse",
+        ],
+        complete: ["completo", "completa"],
         names: [
             "En antena",
             "Maratón",
@@ -51,7 +75,20 @@ const OTHERS: [Language; 4] = [
         code: "pt",
         earned: "Ganhou uma insígnia",
         days: "dias seguidos",
-        tiers: ["Bronze", "Prata", "Ouro"],
+        levels: [
+            "Sem nível",
+            "Madeira",
+            "Ferro",
+            "Bronze",
+            "Prata",
+            "Ouro",
+            "Platina",
+            "Esmeralda",
+            "Rubi",
+            "Diamante",
+            "Eclipse",
+        ],
+        complete: ["completo", "completa"],
         names: [
             "No ar",
             "Maratona",
@@ -65,7 +102,20 @@ const OTHERS: [Language; 4] = [
         code: "es",
         earned: "Has conseguido una insignia",
         days: "días seguidos",
-        tiers: ["Bronce", "Plata", "Oro"],
+        levels: [
+            "Sin rango",
+            "Madera",
+            "Hierro",
+            "Bronce",
+            "Plata",
+            "Oro",
+            "Platino",
+            "Esmeralda",
+            "Rubí",
+            "Diamante",
+            "Eclipse",
+        ],
+        complete: ["completo", "completa"],
         names: [
             "En antena",
             "Maratón",
@@ -79,7 +129,11 @@ const OTHERS: [Language; 4] = [
         code: "eo",
         earned: "Vi gajnis insignon",
         days: "sinsekvaj tagoj",
-        tiers: ["Bronzo", "Arĝento", "Oro"],
+        levels: [
+            "Senranga", "Ligno", "Fero", "Bronzo", "Arĝento", "Oro", "Plateno", "Smeraldo",
+            "Rubeno", "Diamanto", "Eklipso",
+        ],
+        complete: ["kompleta", "kompleta"],
         names: [
             "En elsendo",
             "Maratono",
@@ -91,13 +145,42 @@ const OTHERS: [Language; 4] = [
     },
 ];
 
-/// The title and the body of the notification of a tier. `about` names the title it was earned
+/// How much of a level its owner has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extent {
+    /// The level.
+    Reached,
+    /// All that the show allows.
+    Complete,
+}
+
+impl Language {
+    /// The name of a level, and that its owner has all of it when they do.
+    fn level(&self, rank: i32, extent: Extent) -> String {
+        let place = usize::try_from(rank - 1).ok();
+        let name = place.and_then(|place| self.levels.get(place));
+        let name = name.copied().unwrap_or_default();
+        if extent == Extent::Reached {
+            return name.to_owned();
+        }
+        let is_feminine = FEMININE.contains(&rank) || (rank == PLATINUM && self.code == "pt");
+        let word = self.complete[usize::from(is_feminine)];
+        format!("{name} {word}")
+    }
+}
+
+/// What was reached: a tier of a badge, and whether its owner has all that the show allows.
+#[derive(Debug, Clone, Copy)]
+pub struct Reached<'a> {
+    pub badge: &'a Badge,
+    pub tier: i32,
+    pub extent: Extent,
+}
+
+/// The title and the body of the notification of a level. `about` names the title it was earned
 /// with, when the badge is about one.
-pub fn message(
-    language: &str,
-    (badge, tier): (&Badge, i32),
-    about: Option<&str>,
-) -> (String, String) {
+pub fn message(language: &str, reached: Reached<'_>, about: Option<&str>) -> (String, String) {
+    let Reached { badge, tier, .. } = reached;
     let code = language
         .split('-')
         .next()
@@ -110,14 +193,13 @@ pub fn message(
         .position(|known| known == badge);
     let name = place.and_then(|place| words.names.get(place));
     let title = format!("{}: {}", words.earned, name.copied().unwrap_or(badge.code));
-    let level = if badge.is_streak() {
-        format!("{tier} {}", words.days)
-    } else if badge.is_year() {
-        tier.to_string()
-    } else {
-        let tier = usize::try_from(tier - 1).ok();
-        let tier = tier.and_then(|tier| words.tiers.get(tier));
-        tier.copied().unwrap_or_default().to_owned()
+    let level = badge
+        .rank(tier)
+        .map(|rank| words.level(rank, reached.extent));
+    let level = match level {
+        Some(level) if badge.is_streak() => format!("{level} · {tier} {}", words.days),
+        Some(level) => level,
+        None => tier.to_string(),
     };
     let body = match about.filter(|about| !about.is_empty()) {
         Some(about) => format!("{about} · {level}"),
@@ -128,27 +210,66 @@ pub fn message(
 
 #[cfg(test)]
 mod tests {
-    use super::{ENGLISH, OTHERS, message};
-    use crate::badges::catalog::{BINGE, DAILY_STREAK, YEAR};
+    use super::{ENGLISH, Extent, OTHERS, Reached, message};
+    use crate::badges::catalog::{BINGE, Badge, DAILY_STREAK, ON_AIR, YEAR};
 
-    #[test]
-    fn a_language_nobody_wrote_is_english() {
-        let said = message("gl-ES", (&BINGE, 2), Some("Larkhollow"));
-        let galician = ("Conseguiches unha insignia: Maratón", "Larkhollow · Prata");
-        assert_eq!((said.0.as_str(), said.1.as_str()), galician);
-        let said = message("fr", (&DAILY_STREAK, 30), None);
-        let english = ("Badge earned: Daily streak", "30 days in a row");
-        assert_eq!((said.0.as_str(), said.1.as_str()), english);
-        let said = message("gl", (&YEAR, 2026), None);
-        let galician = ("Conseguiches unha insignia: Todo o ano", "2026");
-        assert_eq!((said.0.as_str(), said.1.as_str()), galician);
+    fn said(language: &str, (badge, tier): (&Badge, i32), extent: Extent) -> (String, String) {
+        let reached = Reached {
+            badge,
+            tier,
+            extent,
+        };
+        let about = badge.is_of_title().then_some("Larkhollow");
+        message(language, reached, about)
     }
 
     #[test]
-    fn every_badge_and_tier_has_a_name_in_every_language() {
+    fn a_language_nobody_wrote_is_english() {
+        for (language, reached, title, body) in [
+            (
+                "gl-ES",
+                (&BINGE, 5),
+                "Conseguiches unha insignia: Maratón",
+                "Larkhollow · Prata",
+            ),
+            (
+                "fr",
+                (&DAILY_STREAK, 30),
+                "Badge earned: Daily streak",
+                "Bronze · 30 days in a row",
+            ),
+            (
+                "gl",
+                (&YEAR, 2026),
+                "Conseguiches unha insignia: Todo o ano",
+                "2026",
+            ),
+        ] {
+            let said = said(language, reached, Extent::Reached);
+            assert_eq!((said.0.as_str(), said.1.as_str()), (title, body));
+        }
+    }
+
+    #[test]
+    fn a_complete_level_says_so_as_its_name_asks() {
+        for (language, tier, body) in [
+            ("en", 4, "Bronze complete"),
+            ("gl", 6, "Ouro completo"),
+            ("gl", 5, "Prata completa"),
+            ("es", 7, "Platino completo"),
+            ("pt", 7, "Platina completa"),
+            ("eo", 6, "Oro kompleta"),
+        ] {
+            let said = said(language, (&ON_AIR, tier), Extent::Complete);
+            assert_eq!(said.1, format!("Larkhollow · {body}"));
+        }
+    }
+
+    #[test]
+    fn every_badge_and_level_has_a_name_in_every_language() {
         for words in OTHERS.iter().chain([&ENGLISH]) {
-            let said = [words.earned, words.days].into_iter();
-            let mut said = said.chain(words.names).chain(words.tiers);
+            let said = [words.earned, words.days].into_iter().chain(words.names);
+            let mut said = said.chain(words.levels).chain(words.complete);
             assert!(said.all(|word| !word.is_empty()), "{}", words.code);
         }
     }

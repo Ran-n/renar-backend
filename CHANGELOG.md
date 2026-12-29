@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/29 10:32:05.559423
++ Revised: 	2026/12/29 15:33:20.878562
 -->
 
 # Changelog
@@ -11,6 +11,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+### Added
+- Added ten levels for On air, Binge, Premiere night, Finale and the daily streak, instead of bronze, silver and gold: Unranked, Wood, Iron, Bronze, Silver, Gold, Platinum, Emerald, Ruby and Diamond, each with new counts (`docs/badges-and-wrapped.md`)
+- Added `top_tier` and `is_complete` to every earned badge: the highest level a show has episodes enough for, and whether its owner has all of its episodes aired so far. A notification says once that a level is complete
+- Added `days` to `GET /badges/catalog` and to earned badges, and `next_days` to `GET /badges/progress`: from Gold up, a Binge is counted over 3 to 21 days
+- Added `rank` to the badges of the daily streak, whose first milestones are now 3, 7, 14, 30, 60, 100, 200, 365, 730 and 1095 days
+
+### Changed
+- Counted watches imported from other services, and those from before Renar kept where a date comes from, for On air, Premiere night and Finale. They still count for no Binge, streak or year, and a Renar export imported back still gives no badge. When a show's episodes are fetched after the import, its watches are looked at again within minutes
+- Turned the badges held into the highest level that their old count reaches (`0020_badge_ladder`). The first badge of Premiere night and of Finale takes two shows now, so the one for a single show is gone. The server reads everybody's history once more after the update, and tells nobody of what it finds
+- Told only the highest of the levels that a badge reaches at once, and showed the full-screen card from Silver up
+- Moved the place of a showcased badge to its better level when one is earned
+- Ended `next_threshold` of `GET /badges/progress` at the highest level that the show has episodes enough for
 
 ## [0.36.0] - 2026-12-29
 

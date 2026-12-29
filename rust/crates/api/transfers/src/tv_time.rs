@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.403962
-+ Revised: 	2026/12/28 13:19:16.875880
++ Revised: 	2026/12/29 15:33:55.621316
 */
 
 //! Importing an export of TV Time's, a ZIP of tables: the series and films someone followed,
@@ -92,6 +92,7 @@ fn watch(episode: (i32, i32), at: Option<DateTime<Utc>>) -> RestoredWatch {
         origin: Some(origin),
         screen: None,
         provider_id: None,
+        from_export: false,
     }
 }
 

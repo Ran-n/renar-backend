@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:59.910084
-+ Revised: 	2026/12/27 18:04:51.588124
++ Revised: 	2026/12/29 15:33:26.544665
 */
 
 //! What a new watch earns, without reading the whole history.
@@ -9,12 +9,12 @@
 //! It gives exactly what the whole history would, or says that it can't. A watch counts for the
 //! badges about its own title, which that title's watches alone decide, and for the streak, which the
 //! stored one is enough for. It rarely is a premiere or a finale; then, and whenever anything but a
-//! newer watch changed, the whole history is read.
+//! newer watch changed, an import among it, the whole history is read.
 
 use std::collections::HashSet;
 
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
-use renar_platform_database::statistics::{Due, Evaluation, Streak, Tapped};
+use renar_platform_database::statistics::{Due, Evaluation, Streak, Viewing};
 use renar_platform_database::{Failure, Work};
 
 use super::award::{Award, ENDED, Found, reached, window};
@@ -49,7 +49,7 @@ fn go_on(streak: Streak, day: NaiveDate) -> Option<(Streak, bool)> {
 }
 
 /// The streak after these watches, oldest first, with the milestones they reached.
-fn streak_after(mut streak: Streak, watches: &[Tapped]) -> Option<(Streak, Vec<Award>)> {
+fn streak_after(mut streak: Streak, watches: &[Viewing]) -> Option<(Streak, Vec<Award>)> {
     let mut awards = Vec::new();
     for watch in watches {
         let (next, is_new_day) = go_on(streak, live::local_day(watch))?;
@@ -61,6 +61,7 @@ fn streak_after(mut streak: Streak, watches: &[Tapped]) -> Option<(Streak, Vec<A
                 title_id: None,
                 tier: streak.run_days,
                 earned_at: watch.at,
+                is_tapped: true,
             });
         }
     }
@@ -68,7 +69,7 @@ fn streak_after(mut streak: Streak, watches: &[Tapped]) -> Option<(Streak, Vec<A
 }
 
 /// Whether all of them were tapped in the year it is now, and none is dated ahead.
-fn are_of_now(watches: &[Tapped], now: DateTime<Utc>) -> bool {
+fn are_of_now(watches: &[Viewing], now: DateTime<Utc>) -> bool {
     let (first, last) = window(now);
     watches.iter().all(|watch| {
         let is_dated = (first..=last).contains(&watch.at);
@@ -77,7 +78,7 @@ fn are_of_now(watches: &[Tapped], now: DateTime<Utc>) -> bool {
 }
 
 /// Whether one of them is a premiere or a finale that counts.
-async fn is_for_many_shows(work: &mut Work, watches: &[Tapped]) -> Result<bool, Failure> {
+async fn is_for_many_shows(work: &mut Work, watches: &[Viewing]) -> Result<bool, Failure> {
     let candidates = live::seen_on_air(watches);
     if candidates.is_empty() {
         return Ok(false);
@@ -89,7 +90,7 @@ async fn is_for_many_shows(work: &mut Work, watches: &[Tapped]) -> Result<bool, 
 /// What these new watches earn.
 async fn earned(
     work: &mut Work,
-    (user, watches): (i32, &[Tapped]),
+    (user, watches): (i32, &[Viewing]),
     now: DateTime<Utc>,
 ) -> Result<Option<Found>, Failure> {
     let stored = work
@@ -104,12 +105,14 @@ async fn earned(
     };
     let titles: HashSet<i32> = watches.iter().map(|watch| watch.title_id).collect();
     let titles: Vec<i32> = titles.into_iter().collect();
-    let theirs = work.tapped_of((user, &titles), window(now)).await?;
+    let theirs = work.viewings_of((user, &titles), window(now)).await?;
     let tallies = live::of_titles(&theirs);
     let awards = tallies.iter().flat_map(reached).chain(milestones);
     Ok(Some(Found {
         awards: awards.collect(),
         streak: Some(streak),
+        viewings: theirs,
+        titles: Some(titles),
     }))
 }
 

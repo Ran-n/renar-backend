@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/29 09:26:30.118887
++ Revised: 	2026/12/29 15:33:23.019870
 -->
 
 # Data Safety Audit
@@ -13,7 +13,7 @@ in Google Play's Data Safety form and Apple's Privacy Nutrition Label when the a
 `TODO.md`. What users read is the [privacy policy](privacy-policy.md): whoever changes one of the two checks the other.
 
 **Scope:** the database of the Rust server (`rust/crates/platform/database/migrations/`: `baseline.sql` and the changes up to
-`0019_one_code_to_move`), its files, its logs and its backups. The tables have the names they have in the database. At the end
+`0020_badge_ladder`), its files, its logs and its backups. The tables have the names they have in the database. At the end
 are [the tables that hold nothing about a person](#tables-without-personal-data), so that every table is in this document.
 "The account" as a retention means until the account is deleted (see [Account deletion](#account-deletion)).
 
@@ -80,9 +80,10 @@ What hangs from an entry (`media_items`) goes with it: when its owner removes th
 | `told_episodes` (`season`, `episode`, `told_at`) | Which new episodes its owner was told of, so that a deleted notice isn't made again | 30 days or the entry |
 | `unguessed_books` | Books whose edition is still to be looked for, and when that last failed | Until looked for or the entry |
 | `lists` (`name`, `created_at`, `updated_at`), `list_items` | Lists, which only their owner sees | Until deleted or the account |
-| `user_badges` (`badge_code`, `title_id`, `tier`, `earned_at`, `seen_at`, `showcase_position`), `user_badge_titles` | Badges, the titles they are about and which are shown first; others see them on the profile | The account |
+| `user_badges` (`badge_code`, `title_id`, `tier`, `earned_at`, `seen_at`, `completed_at`, `showcase_position`), `user_badge_titles` | Badges, the titles they are about, when one was first complete and which are shown first; others see them on the profile | The account |
 | `user_streaks` (`last_day`, `run_days`, `longest`) | The daily streak; others see it on the profile | The account |
-| `badge_dues`, `badge_evaluations` | Whose badges are to be worked out, and when they last were | The first until done; the account |
+| `badge_dues`, `badge_evaluations`, `badge_completions` | Whose badges are to be worked out, when they last were, and until which day someone has all of a show that a badge asks for | The first until done; the account |
+| `episode_watches.from_export` | Whether a watch came from a file of Renar's own export, which earns no badge | The entry |
 | `owed_watch_minutes`, `accounts_to_recount` | Accounts whose watch time is to be corrected after a title changed: their number and minutes | Until handed out, usually seconds |
 
 **What others see:** any signed-in user who isn't blocked, either way, sees the profile and the whole library (`GET /users/{user_id}/media`,
@@ -180,7 +181,7 @@ deletes every row above, and the server its pictures and its export. What stays:
 ## Tables without personal data
 
 - **Catalogues:** `titles`, `title_adaptations`, `title_authors`, `title_companies`, `title_countries`, `title_genres`, `title_networks`,
-  `title_people`, `title_redirects`, `title_fact_changes`, `episodes`, `editions`, `authors`, `companies`, `genres`, `networks`,
+  `title_people`, `title_redirects`, `title_fact_changes`, `title_episode_counts`, `episodes`, `editions`, `authors`, `companies`, `genres`, `networks`,
   `people` (those who made or act in a title), `streaming_providers`, `external_images`, `tmdb_cache`, `borrowed_episodes`.
 - **Counts of many people together:** `title_trackers`, `episode_rating_aggregates`, `endpoint_totals`, `app_counters`.
 - **The server's own:** `alembic_version`, `app_releases`, `periodic_task_runs`, `site_settings` (its exempt addresses are the

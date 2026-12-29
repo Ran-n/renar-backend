@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/29 10:16:51.089873
++ Revised: 	2026/12/29 15:33:23.273173
 -->
 
 # Design decisions
@@ -4384,20 +4384,58 @@ then deletes the row, sets `premium_until` to `PREMIUM_FOREVER` and stamps `user
 - **The addresses are entered with `uv run tester-add` on the server**, never through a file or migration: they are
   personal data and the repository is not the place for them. Logs name accounts by id only.
 
-### Badges: tapped watches only, one row per tier, never revoked
+### Badges: real watches only, one row per tier, never revoked
 
-The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables in `badge_models.py`.
+The design is in `docs/badges-and-wrapped.md`, with the levels and the rules behind their numbers; the code in
+`rust/crates/api/statistics/src/badges/`.
 
-- **Only watches tapped in Renar count for the live badges** (`DateOrigin.marked`). A typed, bulk or imported date can
-  be anything, so it earns none of them.
-- **One computation per badge.** Each rule gives the moment every further step was reached (`Tally.reached`): its length
-  is the progress, and entry n is the date of the tier that needs n. The tiers and the progress can't disagree.
+- **What counts depends on the badge** (since 2026-12-29; before, only tapped watches counted for any). A tap (`marked`) counts for
+  all. What was brought from another service (`imported`), and what has no origin because it is from before origins were stored, counts
+  for what is seen on air: On air, Premiere night and Finale. It is people's real history, with real times. It doesn't for Binge, the
+  streak and the year, because an import often has whole shows entered at once, and not for the last level. A typed, bulk or guessed
+  date earns nothing.
+- **A file of Renar's own export earns nothing**, since anybody can edit it. Its watches look like any other import's, so
+  `episode_watches.from_export` says which they are. Those restored before 0020 are told by their first event, which only
+  Renar's import writes. One that was restored without an origin, or without its event, can't be told from history of the time before
+  origins were stored, so it counts.
+- **Brought history is looked at again when a catalogue changes its show** (`title_fact_changes.looked_at`). An import of shows that
+  are new to the server ends before their episodes are fetched, and whoever only imports taps nothing afterwards, so their shelf would
+  stay empty. The server looks every minute, in two transactions, so that nobody holds both a title's line and an account.
+- **Brought history is read from `episode_watches`**, the first watch of each episode: another service's import writes no event for
+  it. An event without an origin may be a mere grade.
+- **One computation per badge.** Each rule gives the moment every further step was reached (`Tally`): its length is the progress, and
+  entry n is the date of the level that needs n. The levels and the progress can't disagree. A level names the count it goes by
+  (within so many days, taps only), and all levels with one count share it.
+- **A level goes by its own condition alone.** 21 episodes in 3 days are Gold without 13 in one, which is Silver. Giving Silver too
+  would put a day on the shelf on which nothing of the kind happened. The next level is the one after the highest reached.
+- **The top of a show is worked out from a count** that triggers keep (`title_episode_counts`), so that a shelf of hundreds of shows
+  costs one look by key. A level already held is never above the top: specials count as watched but not for the length of a show, and
+  a catalogue may drop episodes.
+- **A show long enough for the secret level is complete at Diamond too.** Whoever doesn't know of Eclipse is told that Diamond is the
+  top, so with every episode it has to be complete, or the missing word would tell that there is more.
+- **Nothing is complete while seasons are missing**: with two or more fewer stored than the catalogue counts. One may be missing, as a
+  season is counted from the day it is announced.
+- **"Complete" is stored as the day it ends** (`badge_completions.complete_until`): the first day with an episode that is missing.
+  When one airs the day comes by itself, and nothing has to be written for everybody who has the show; a stored yes or no would have
+  meant that. `title_episode_counts.changes` counts the changes of a show's episodes. What was worked out at another number is worked
+  out again for whoever asks, from the watches of those shows alone, and only where the owner holds the top level.
+- **A level is told as complete once** (`user_badges.completed_at`), with the level itself when one watch does both.
+- **Only the highest of several levels is told**, and the others are on the shelf as seen: a few taps in a row would otherwise send
+  five notifications. A lower level reached after a higher one isn't told either.
+- **What an import or new rules bring isn't news.** The line that says whose badges are due says so (`badge_dues.is_quiet`), with its
+  time: what was tapped since then is told as always. Such a line stays until somebody looks at the account, however late.
+- **A level's day can move back, never forward**: with older history imported, the count was reached earlier. That also dates the levels
+  whose count changed with the eleven levels.
+- **A showcased badge keeps its place on its best level**: when a better one is earned, it takes the place.
+- **Nobody hears of the last level before they have it.** The catalogue has ten, progress ends at the tenth, and a show's top is told as
+  the tenth, also on other people's shelves. A badge of that level itself shows to everybody. The code and this file are public all the
+  same: it is kept from the app and the API's answers, not from who reads the source.
 - **A save doesn't wait for the badges, and only what is new is looked at** (since 2026-12-27; before, every save read the
   whole history before it answered). There are still no counters that can drift: `badges/news.rs` looks at the new watches
   with the same rules, reads the other watches of their titles for On air and Binge, and goes on from the stored streak.
   When that isn't enough to know what the whole history gives, the whole history is read: a premiere or a finale, a day
   before the last one of the streak, a watch taken away or dated otherwise, a title whose show ended or whose episodes got
-  another day, a year that is over, an account never evaluated. A test lives random lives both ways and compares every badge.
+  another day or went, an import, a year that is over, an account never evaluated. A test lives random lives both ways and compares every badge.
 - **The database writes down whose badges are due** (`badge_dues`), by triggers, in the transaction of the watch. The server
   is only woken: one evaluation at a time per person, four at once, at most 10,000 waiting. So a full queue or a server that
   stops loses nothing: the next watch or, within two minutes, `keep_overdue` makes up for it. The live event
@@ -4418,7 +4456,7 @@ The design is in `docs/badges-and-wrapped.md`; the code in `badges/`, the tables
   by the request's clock, which is the owner's.
 - **The showcase is a column of the badge row**, not a table: a table would repeat the badge's `user_id` to keep the
   places unique per user, which breaks BCNF.
-- **A `marked` watch in an imported export becomes `imported`:** a file can be edited. Taps dated before 2020 or in the
+- **A `marked` watch in an imported export becomes `imported`**, and earns nothing. Taps dated before 2020 or in the
   future, which imports before 0.32.0 could leave, don't count either.
 - **What the backfill gives arrives already seen and without a notification**, and so does everything older than a day
   the first time an account's badges are worked out (a watch saved before the backfill reached it). Otherwise the first start after the

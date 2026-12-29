@@ -17,36 +17,42 @@
       {
         "code": "on_air",
         "count": 0,
-        "next_threshold": 5,
+        "next_days": null,
+        "next_threshold": 1,
         "title": null
       },
       {
         "code": "binge",
         "count": 0,
-        "next_threshold": 5,
+        "next_days": 1,
+        "next_threshold": 2,
         "title": null
       },
       {
         "code": "premiere_night",
         "count": 0,
-        "next_threshold": 1,
+        "next_days": null,
+        "next_threshold": 2,
         "title": null
       },
       {
         "code": "finale",
         "count": 0,
-        "next_threshold": 1,
+        "next_days": null,
+        "next_threshold": 2,
         "title": null
       },
       {
         "code": "daily_streak",
         "count": 1,
-        "next_threshold": 7,
+        "next_days": null,
+        "next_threshold": 3,
         "title": null
       },
       {
         "code": "year",
         "count": 1,
+        "next_days": null,
         "next_threshold": 12,
         "title": null
       }

@@ -1,33 +1,32 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.447545
-+ Revised: 	2026/12/27 18:47:13.321808
++ Revised: 	2026/12/29 15:33:24.455527
 */
 
 //! Working the badges out: after a watch is saved, from what is new (`news.rs`), and for everything
 //! someone did before.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
 use renar_api_shared::App;
-use renar_platform_database::statistics::{Evaluation, NewBadge, Streak, Tapped};
-use renar_platform_database::{Database, Failure, Notice, Work};
+use renar_platform_database::statistics::{Evaluation, HeldBadge, NewBadge, Streak, Viewing};
+use renar_platform_database::{Database, Failure, Work};
 
-use super::catalog::{Badge, YEAR};
+use super::catalog::{Badge, YEAR, by_code, ranked};
+use super::complete::{self, Completed};
 use super::live::{self, Tally};
 use super::news::{self, Look};
-use super::{texts, year};
+use super::telling::{self, Findings, Owner};
+use super::year;
 use crate::streak::last_run;
 
-const KIND: &str = "badge_earned";
+pub(super) const KIND: &str = "badge_earned";
 /// The statuses of a show that will not go on.
 pub(super) const ENDED: [&str; 2] = ["Ended", "Canceled"];
-/// An account's first evaluation tells only the tiers reached this recently: the rest were earned
-/// before badges existed.
-const NEWS_DAYS: i64 = 1;
 /// Renar is younger than this: an earlier or a future tap came from an export imported before
 /// 0.32.0, which could carry any date.
 const FIRST_TAP_UNIX: i64 = 1_577_836_800;
@@ -36,9 +35,12 @@ const CLOCK_SLACK_DAYS: i64 = 1;
 const OVERDUE: TimeDelta = TimeDelta::minutes(1);
 const OVERDUE_AT_ONCE: i64 = 1000;
 const LOOK_EVERY: Duration = Duration::from_mins(1);
+const CHANGED_AT_ONCE: i64 = 500;
 
-/// A tier an account has: the badge's code, its title and the tier.
-type Held = (String, Option<i32>, i32);
+/// A level: the badge's code, its title and the tier.
+type Key = (&'static str, Option<i32>, i32);
+/// The levels an account has.
+type Held = HashMap<Key, HeldBadge>;
 
 /// Whether the owner hears of what is awarded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,27 +62,41 @@ pub struct Award {
     pub tier: i32,
     /// When it was reached.
     pub earned_at: DateTime<Utc>,
+    /// Whether the watch that reached it was tapped in Renar.
+    pub is_tapped: bool,
 }
 
-/// Whom the awards of one evaluation are told.
-struct Owner {
-    id: i32,
-    language: String,
-    /// Tiers reached before this are not news.
-    news_from: Option<DateTime<Utc>>,
+impl Award {
+    /// As it is stored, not seen yet.
+    pub(super) const fn stored(&self) -> NewBadge<'static> {
+        NewBadge {
+            code: self.badge.code,
+            title_id: self.title_id,
+            tier: self.tier,
+            earned_at: self.earned_at,
+            seen_at: None,
+        }
+    }
+
+    const fn key(&self) -> Key {
+        (self.badge.code, self.title_id, self.tier)
+    }
 }
 
-/// The tiers a tally is enough for, lowest first.
+/// The levels a tally is enough for, lowest first. A streak ends with the one its days reach.
 pub(super) fn reached(tally: &Tally) -> impl Iterator<Item = Award> {
-    let moments = &tally.reached;
-    let steps = tally.badge.steps();
-    let enough = steps.take_while(|(_, needed)| *needed <= moments.len());
-    enough.filter_map(|(tier, needed)| {
+    let longest = tally.counts.iter().map(|(_, steps)| steps.len()).max();
+    let longest = i32::try_from(longest.unwrap_or_default()).unwrap_or(i32::MAX);
+    let levels = tally.badge.levels();
+    let within = levels.take_while(move |level| level.needed <= longest);
+    within.filter_map(|level| {
+        let step = tally.reached(&level)?;
         Some(Award {
             badge: tally.badge,
             title_id: tally.title_id,
-            tier,
-            earned_at: *moments.get(needed.checked_sub(1)?)?,
+            tier: level.tier,
+            earned_at: step.at,
+            is_tapped: step.is_tapped,
         })
     })
 }
@@ -90,8 +106,8 @@ pub(super) async fn read_tallies(
     work: &mut Work,
     user: i32,
     now: DateTime<Utc>,
-) -> Result<(Vec<Tapped>, Vec<Tally>), Failure> {
-    let watches = work.tapped_watches(user, window(now)).await?;
+) -> Result<(Vec<Viewing>, Vec<Tally>), Failure> {
+    let watches = work.viewings(user, window(now)).await?;
     let candidates = live::seen_on_air(&watches);
     let finales = work.last_episodes(&candidates, &ENDED).await?;
     let mut tallies = live::tallies(&watches, &finales);
@@ -99,65 +115,14 @@ pub(super) async fn read_tallies(
     Ok((watches, tallies))
 }
 
-async fn tell(work: &mut Work, owner: &Owner, award: &Award) -> Result<(), Failure> {
-    let about = match award.title_id {
-        Some(title) => work.title_name(title).await?,
-        None => None,
-    };
-    let (title, body) =
-        texts::message(&owner.language, (award.badge, award.tier), about.as_deref());
-    let notice = Notice {
-        kind: KIND,
-        title: &title,
-        body: &body,
-        ..Notice::default()
-    };
-    work.notify(owner.id, &notice).await
-}
-
-/// Gives a tier, once. The insert itself decides, so a race can't tell someone twice.
-async fn give(work: &mut Work, owner: &Owner, award: &Award) -> Result<bool, Failure> {
-    let is_news = owner.news_from.is_none_or(|from| award.earned_at >= from);
-    let badge = NewBadge {
-        code: award.badge.code,
-        title_id: award.title_id,
-        tier: award.tier,
-        earned_at: award.earned_at,
-        seen_at: (!is_news).then(Utc::now),
-    };
-    let is_given = work.add_badge(owner.id, &badge).await?;
-    if is_given {
-        let (code, tier, user) = (award.badge.code, award.tier, owner.id);
-        tracing::info!("badge awarded: user={user} badge={code} tier={tier}");
-        if is_news {
-            tell(work, owner, award).await?;
-        }
-    }
-    Ok(is_given)
-}
-
-/// The account, its row held, and from when on a tier is news to it.
-async fn owner(work: &mut Work, id: i32, telling: Telling) -> Result<Option<Owner>, Failure> {
-    let Some(language) = work.hold_badge_owner(id).await? else {
-        return Ok(None);
-    };
-    // Every evaluation with a watch stores the streak.
-    let is_known = work.streak(id).await?.is_some();
-    let news_from = match telling {
-        Telling::Nothing => Some(DateTime::<Utc>::MAX_UTC),
-        Telling::News => (!is_known).then(|| Utc::now() - TimeDelta::days(NEWS_DAYS)),
-    };
-    Ok(Some(Owner {
-        id,
-        language,
-        news_from,
-    }))
-}
-
 /// What an evaluation found: the awards to give, unless they are held, and the streak.
 pub(super) struct Found {
     pub(super) awards: Vec<Award>,
     pub(super) streak: Option<Streak>,
+    /// Every watch of the shows it looked at.
+    pub(super) viewings: Vec<Viewing>,
+    /// Those shows; none when it was all of them.
+    pub(super) titles: Option<Vec<i32>>,
 }
 
 /// The first and the last moment of a tap that counts.
@@ -169,7 +134,7 @@ pub(super) fn window(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
 /// What the whole history earns.
 async fn whole_history(work: &mut Work, user: i32, now: DateTime<Utc>) -> Result<Found, Failure> {
     let (watches, tallies) = read_tallies(work, user, now).await?;
-    let run = last_run(watches.iter().map(live::local_day));
+    let run = last_run(live::taps(&watches).map(live::local_day));
     let streak = run.map(|run| Streak {
         last_day: run.last_day,
         run_days: run.days,
@@ -177,7 +142,12 @@ async fn whole_history(work: &mut Work, user: i32, now: DateTime<Utc>) -> Result
     });
     let years = year::earned(&watches, now);
     let awards = tallies.iter().flat_map(reached).chain(years).collect();
-    Ok(Found { awards, streak })
+    Ok(Found {
+        awards,
+        streak,
+        viewings: watches,
+        titles: None,
+    })
 }
 
 /// From when on the same watches earn something else: a year ends, or one that is dated in the
@@ -187,7 +157,7 @@ async fn whole_again_from(
     user: i32,
     now: DateTime<Utc>,
 ) -> Result<DateTime<Utc>, Failure> {
-    let ahead = work.first_tapped_after(user, window(now).1).await?;
+    let ahead = work.first_viewing_after(user, window(now).1).await?;
     let counts_from = ahead.map(|at| at - TimeDelta::days(CLOCK_SLACK_DAYS));
     let first = [counts_from, year::next_end(now)].into_iter().flatten();
     Ok(first.min().unwrap_or(now))
@@ -198,12 +168,12 @@ async fn whole_again_from(
 async fn picture_ended_years(
     work: &mut Work,
     (user, last): (i32, Option<Evaluation>),
-    (held, now): (&HashSet<Held>, DateTime<Utc>),
+    (held, now): (&Held, DateTime<Utc>),
 ) -> Result<(), Failure> {
-    for (code, _, year) in held {
+    for (code, _, year) in held.keys() {
         let is_new = year::end_of(*year)
             .is_some_and(|end| end <= now && last.is_none_or(|last| last.evaluated_at < end));
-        if code == YEAR.code && is_new {
+        if *code == YEAR.code && is_new {
             work.picture_year(user, *year).await?;
         }
     }
@@ -219,6 +189,79 @@ pub(super) enum Reading {
     News,
 }
 
+/// Those of a badge that there is; another version of the server may have given others.
+async fn held(work: &mut Work, user: i32) -> Result<Held, Failure> {
+    let rows = work.held_badges(user).await?.into_iter();
+    let known = rows.filter_map(|row| {
+        let badge = by_code(&row.code)?;
+        Some(((badge.code, row.title_id, row.tier), row))
+    });
+    Ok(known.collect())
+}
+
+/// The levels that are complete and never were before.
+async fn newly_complete(
+    work: &mut Work,
+    (user, held): (i32, &Held),
+    (found, now): (&Found, DateTime<Utc>),
+) -> Result<Vec<Completed>, Failure> {
+    let new = found.awards.iter().map(Award::key);
+    let mut best = complete::best(held.keys().copied().chain(new));
+    if let Some(titles) = &found.titles {
+        best.retain(|(_, title), _| titles.contains(title));
+    }
+    let (looked_at, today) = ((user, found.titles.as_deref()), now.date_naive());
+    let mut complete = complete::settle(work, looked_at, (&best, &found.viewings), today).await?;
+    complete.retain(|one| {
+        let level = held.get(&(one.badge.code, Some(one.title_id), one.tier));
+        level.is_none_or(|level| !level.was_complete)
+    });
+    Ok(complete)
+}
+
+/// Gives and tells what an evaluation found, and keeps the days and the places of the levels right.
+async fn give(
+    work: &mut Work,
+    (owner, held): (&Owner, &Held),
+    (found, now): (&Found, DateTime<Utc>),
+) -> Result<Vec<Award>, Failure> {
+    let complete = newly_complete(work, (owner.id, held), (found, now)).await?;
+    let (mut new, mut earlier) = (Vec::new(), Vec::new());
+    for award in &found.awards {
+        match held.get(&award.key()) {
+            None => new.push(*award),
+            // With more of the history, it was reached before.
+            Some(level) if award.earned_at < level.earned_at && !award.badge.is_year() => {
+                earlier.push(award.stored());
+            }
+            Some(_) => {}
+        }
+    }
+    work.date_badges_back(owner.id, &earlier).await?;
+    let mut best = HashMap::new();
+    for (code, title, tier) in held.keys().copied().chain(new.iter().map(Award::key)) {
+        let highest = best.entry((code, title)).or_insert(tier);
+        *highest = tier.max(*highest);
+    }
+    let findings = Findings {
+        new: &new,
+        best: &best,
+        complete: &complete,
+    };
+    let given = telling::give_all(work, owner, findings).await?;
+    if !given.is_empty() {
+        work.raise_showcase(owner.id, &ranked()).await?;
+    }
+    let noted = complete.iter();
+    let noted: Vec<_> = noted
+        .map(|one| (one.badge.code, one.title_id, one.tier))
+        .collect();
+    if !noted.is_empty() {
+        work.note_complete(owner.id, (&noted, now)).await?;
+    }
+    Ok(given)
+}
+
 /// Awards what an account reached and doesn't have, and commits. It holds the account's row, so of
 /// two at once the second sees what the first did.
 pub(super) async fn evaluate_at(
@@ -227,16 +270,20 @@ pub(super) async fn evaluate_at(
     now: DateTime<Utc>,
 ) -> Result<Vec<Award>, Failure> {
     let mut work = database.begin().await?;
-    let Some(owner) = owner(&mut work, user, telling).await? else {
+    let Some(mut owner) = Owner::hold(&mut work, user, telling).await? else {
         return Ok(Vec::new());
     };
-    let due = work.badge_due(user).await?;
+    let waiting = work.badge_due(user).await?;
+    owner.hears_of(waiting);
     let last = work.last_evaluation(user).await?;
     let news = match (reading, last) {
-        (Reading::News, Some(last)) => news::look(&mut work, (user, due, last), now).await?,
+        (Reading::News, Some(last)) => {
+            let due = waiting.map(|waiting| waiting.due);
+            news::look(&mut work, (user, due, last), now).await?
+        }
         _ => Look::TooLittle,
     };
-    let held: HashSet<Held> = work.held_badges(user).await?.into_iter().collect();
+    let held = held(&mut work, user).await?;
     let (found, whole_from) = match news {
         Look::Nothing => return Ok(Vec::new()),
         Look::Enough(found, last) => (found, last.whole_from),
@@ -248,16 +295,10 @@ pub(super) async fn evaluate_at(
     };
     work.save_streak(user, found.streak).await?;
     work.save_evaluation(user, whole_from).await?;
-    if due.is_some() {
+    if waiting.is_some() {
         work.settle_badge_due(user).await?;
     }
-    let mut given = Vec::new();
-    for award in found.awards {
-        let key = (award.badge.code.to_owned(), award.title_id, award.tier);
-        if !held.contains(&key) && give(&mut work, &owner, &award).await? {
-            given.push(award);
-        }
-    }
+    let given = give(&mut work, (&owner, &held), (&found, now)).await?;
     work.commit().await?;
     Ok(given)
 }
@@ -295,10 +336,29 @@ pub fn after_watch(app: App, user: i32) -> Pin<Box<dyn Future<Output = ()> + Sen
     })
 }
 
+/// Has the badges worked out of whoever brought watches of a title that a catalogue changed since: its
+/// episodes often come after the import, and nobody may tap anything afterwards.
+async fn look_at_changed_titles(app: &App) -> Result<(), Failure> {
+    let most = usize::try_from(CHANGED_AT_ONCE).unwrap_or(usize::MAX);
+    loop {
+        let (titles, owners) = app.database.look_at_changed_titles(CHANGED_AT_ONCE).await?;
+        for user in owners {
+            app.watched(user);
+        }
+        if titles < most {
+            return Ok(());
+        }
+    }
+}
+
 /// Has the badges of whoever waited too long worked out, for ever: a server that stopped left them,
-/// or this one had too many at once.
+/// or this one had too many at once. Also of whoever has more to be found since a title changed.
 pub async fn keep_overdue(app: App) {
     loop {
+        if let Err(failure) = look_at_changed_titles(&app).await {
+            app.database.heal(&failure);
+            tracing::error!("whose titles changed can't be read: {failure}");
+        }
         let before = Utc::now() - OVERDUE;
         match app.database.overdue_badges(before, OVERDUE_AT_ONCE).await {
             Ok(overdue) => overdue.into_iter().for_each(|user| app.watched(user)),

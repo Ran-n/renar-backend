@@ -1,11 +1,10 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:45.821517
-+ Revised: 	2026/12/28 08:29:11.365563
++ Revised: 	2026/12/29 15:33:56.082150
 */
 
-//! Badges: what the recorded contract can't show, since it has no watches that earn one. The
-//! awards are those the Python server gives for the same rows.
+//! Badges: what the recorded contract can't show, since it has no watches that earn one.
 
 use std::time::Duration;
 
@@ -25,22 +24,38 @@ const AWARDS: &str = "SELECT concat_ws('|', badge_code, coalesce(title_id::text,
         to_char(earned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI'), seen_at IS NULL)
     FROM user_badges ORDER BY id";
 const NOTICES: &str = "SELECT concat_ws('|', kind, title, body) FROM notifications ORDER BY id";
-const GIVEN: [&str; 6] = [
-    "on_air|20|1|2021-01-05 23:30|t",
-    "binge|21|1|2021-01-04 04:00|t",
-    "binge|21|2|2021-01-04 09:00|t",
-    "premiere_night|-|1|2021-01-01 23:30|t",
-    "finale|-|1|2021-01-03 20:00|t",
+/// Each level, and whether it is news: of those of one badge only the best is.
+const GIVEN: [&str; 13] = [
+    "on_air|20|1|2021-01-01 23:30|f",
+    "on_air|20|2|2021-01-02 23:30|f",
+    "on_air|20|3|2021-01-03 23:30|f",
+    "on_air|20|4|2021-01-05 23:30|t",
+    "on_air|22|1|2021-01-03 20:00|t",
+    "binge|20|1|2021-01-02 23:30|t",
+    "binge|21|1|2021-01-04 01:00|f",
+    "binge|21|2|2021-01-04 02:00|f",
+    "binge|21|3|2021-01-04 04:00|f",
+    "binge|21|4|2021-01-04 07:00|t",
+    "finale|-|1|2021-01-06 23:30|t",
+    "daily_streak|-|3|2021-01-03 23:30|f",
     "daily_streak|-|7|2021-01-08 12:00|t",
 ];
 const TOLD: [&str; 6] = [
-    "badge_earned|Badge earned: On air|Larkhollow · Bronze",
+    "badge_earned|Badge earned: On air|Larkhollow · Bronze complete",
+    "badge_earned|Badge earned: On air|Only Specials · Unranked",
+    "badge_earned|Badge earned: Binge|Larkhollow · Unranked",
     "badge_earned|Badge earned: Binge|Saltmarsh · Bronze",
-    "badge_earned|Badge earned: Binge|Saltmarsh · Silver",
-    "badge_earned|Badge earned: Premiere night|Bronze",
-    "badge_earned|Badge earned: Finale|Bronze",
-    "badge_earned|Badge earned: Daily streak|7 days in a row",
+    "badge_earned|Badge earned: Finale|Unranked",
+    "badge_earned|Badge earned: Daily streak|Wood · 7 days in a row",
 ];
+/// The shelf by the numbers of the badges, newest first.
+const NEWEST: [i64; 13] = [13, 11, 4, 10, 9, 8, 7, 12, 3, 5, 6, 2, 1];
+
+/// The same with some first.
+fn led_by(first: [i64; 2]) -> Vec<i64> {
+    let rest = NEWEST.into_iter().filter(|id| !first.contains(id));
+    first.into_iter().chain(rest).collect()
+}
 
 /// Saves a watch through the library, which is what has badges worked out once it is answered.
 async fn watch(server: &Running, title: &str) {
@@ -109,24 +124,40 @@ async fn the_shelf_its_cards_and_how_far_the_next_tiers_are() {
     let server = server(&format!("{TAPPED}{KNOWN}{PREMIUM}")).await;
     watch(&server, "One").await;
     let mine = asked(&server, ("GET /badges/mine", 1)).await;
-    assert_eq!(ids(&mine["badges"]), [6, 1, 3, 2, 5, 4], "newest first");
+    assert_eq!(ids(&mine["badges"]), NEWEST, "newest first");
     assert_eq!(mine["streak"], json!({"current": 1, "longest": 8}));
-    let first = json!({"id": 6, "code": "daily_streak", "tier": 7, "count": 7,
+    let first = json!({"id": 13, "code": "daily_streak", "tier": 7, "count": 7, "rank": 2,
+        "days": null, "top_tier": null, "is_complete": false,
         "earned_at": "2021-01-08T12:00:00Z", "title": null, "seen": false});
     assert_eq!(mine["badges"][0], first);
-    // Only the tiers with a card, in the order earned.
+    let fields = |place: usize| {
+        let badge = &mine["badges"][place];
+        ["tier", "days", "top_tier", "is_complete", "rank"].map(|name| badge[name].clone())
+    };
+    // Larkhollow with all its six episodes, one level below that, and Saltmarsh, whose episodes have no day.
+    assert_eq!(json!(fields(2)), json!([4, null, 4, true, null]));
+    assert_eq!(json!(fields(8)), json!([3, null, 4, false, null]));
+    assert_eq!(json!(fields(3)), json!([4, 1, 4, false, null]));
+    // Only the levels with a card, from Silver up, in the order earned.
     let unseen = asked(&server, ("GET /badges/unseen", 1)).await;
-    assert_eq!(ids(&unseen), [3, 6]);
+    assert_eq!(ids(&unseen), Vec::<i64>::new());
+    let higher = "INSERT INTO user_badges (id, user_id, badge_code, tier, earned_at)
+        VALUES (90, 1, 'finale', 6, now()), (91, 1, 'daily_streak', 60, '2020-01-01Z'),
+            (92, 1, 'daily_streak', 30, '2020-01-01Z');";
+    server.schema.run(higher).await;
+    let unseen = asked(&server, ("GET /badges/unseen", 1)).await;
+    assert_eq!(ids(&unseen), [91, 90]);
     let progress = asked(&server, ("GET /badges/progress", 1)).await;
     let saltmarsh = json!({"id": 21, "title": "Saltmarsh"});
+    // Neither show has episodes enough for another level.
     let expected = json!([
-        {"code": "on_air", "count": 6, "next_threshold": 10,
+        {"code": "on_air", "count": 6, "next_threshold": null, "next_days": null,
          "title": {"id": 20, "title": "Larkhollow"}},
-        {"code": "binge", "count": 11, "next_threshold": 20, "title": saltmarsh},
-        {"code": "premiere_night", "count": 1, "next_threshold": 5, "title": null},
-        {"code": "finale", "count": 2, "next_threshold": 5, "title": null},
-        {"code": "daily_streak", "count": 1, "next_threshold": 30, "title": null},
-        {"code": "year", "count": 1, "next_threshold": 12, "title": null}
+        {"code": "binge", "count": 11, "next_threshold": null, "next_days": null, "title": saltmarsh},
+        {"code": "premiere_night", "count": 1, "next_threshold": 2, "next_days": null, "title": null},
+        {"code": "finale", "count": 2, "next_threshold": 3, "next_days": null, "title": null},
+        {"code": "daily_streak", "count": 1, "next_threshold": 14, "next_days": null, "title": null},
+        {"code": "year", "count": 1, "next_threshold": 12, "next_days": null, "title": null}
     ]);
     assert_eq!(progress, expected);
     server.stop().await.remove().await;
@@ -175,12 +206,9 @@ async fn the_showcase_is_seen_by_others_and_a_new_choice_replaces_it() {
         r#"{"badge_ids": [2, 4]}"#,
     )
     .await;
-    assert_eq!(
-        (status, ids(&shelf["badges"])),
-        (200, vec![2, 4, 6, 1, 3, 5])
-    );
+    assert_eq!((status, ids(&shelf["badges"])), (200, led_by([2, 4])));
     let seen_by_others = asked(&server, ("GET /users/1/badges", 2)).await;
-    assert_eq!(ids(&seen_by_others["badges"]), [2, 4, 6, 1, 3, 5]);
+    assert_eq!(ids(&seen_by_others["badges"]), led_by([2, 4]));
     assert!(seen_by_others["badges"][0].get("seen").is_none());
     // Saved again with other places, over the old ones.
     let (status, shelf) = answered(
@@ -189,10 +217,7 @@ async fn the_showcase_is_seen_by_others_and_a_new_choice_replaces_it() {
         r#"{"badge_ids": [4, 2]}"#,
     )
     .await;
-    assert_eq!(
-        (status, ids(&shelf["badges"])),
-        (200, vec![4, 2, 6, 1, 3, 5])
-    );
+    assert_eq!((status, ids(&shelf["badges"])), (200, led_by([4, 2])));
     server.stop().await.remove().await;
 }
 

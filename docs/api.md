@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/29 09:26:30.029915
++ Revised: 	2026/12/29 15:33:21.911740
 -->
 
 # API reference
@@ -228,17 +228,25 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
 - `GET /notifications` (+ `/unread_count`, `POST /{id}/read`, `POST /read_all`,
   `DELETE /{id}`, `DELETE /notifications` for all of them) — new-episode notifications for tracked shows,
   newest first, [paged](#paging)
-- `GET /badges/catalog` (public) — every badge with its subject and tier thresholds; `GET /badges/mine` — the caller's
+- `GET /badges/catalog` (public): every badge with its subject and `thresholds`, the count each level needs, lowest first. `days` is
+  within how many days each has to be reached, for `binge`, and empty for the rest. `GET /badges/mine`: the caller's
   shelf and daily streak; `GET /users/{id}/badges` — the same for a profile the caller may see, where
   the streak goes on or not by the clock of its owner's newest watch, else by UTC. The badge of a year (`year`,
   its tier is the year, for a watch tapped in each of its 12 months) also has `most_watched`, the ids of up to 6 titles its picture is made of
+- A badge's `tier` goes by the levels, from 1: Unranked, Wood, Iron, Bronze, Silver, Gold, Platinum, Emerald, Ruby, Diamond. The daily
+  streak's is its days, and its level is `rank` (null for the others). `days` is within how many days a level of `binge` was reached (null
+  for the others). For a badge about a show, `top_tier` is the highest level its regular episodes are enough for (null for the others), and
+  `is_complete` says that this is the badge of that level and that its owner has every episode aired so far: seen within a day of
+  airing (`on_air`), or all in one window of that level (`binge`). The lower levels of the same show never say it
 - `GET /badges/streak/days?from=&to=&utc_offset=` — the days behind the caller's daily streak, both ends included and at
   most 42 days (422 otherwise): `days` has those with something on them, in order, each with `watched` (the lines
   `GET /diary` has on it) and `counts` (whether it counts for the streak); `earlier` says if anything was watched before `from`.
   `utc_offset` is the clock of watches without one, for `watched` only: the streak counts those in UTC. Only the Rust
   server has it
 - `GET /badges/unseen`, `POST /badges/seen` — the badges whose full-screen card is still to show, and marking them shown
-- `GET /badges/progress`, `PUT /badges/showcase` — premium: how close every next tier is, and up to 6 badges to show first
+- `GET /badges/progress`, `PUT /badges/showcase`: premium. How close every next level is, and up to 6 badges to show first. `next_threshold` is
+  null when the show has no episodes for another level, or there is none; `next_days` is within how many days, for `binge`. When a better
+  level of a showcased badge is earned, it takes the place
 - `GET /events` — server-sent events for the caller's other sessions; the
   token is checked again every 5 minutes, at most 10 streams per account
 - `GET /upcoming` (+ `/history`) — countdown feed: next episodes and film premieres

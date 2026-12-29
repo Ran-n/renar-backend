@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.995503
-+ Revised: 	2026/12/25 19:45:14.256818
++ Revised: 	2026/12/29 15:33:58.377729
 */
 
 //! Watches as a file has them: each with its own date, grade and place.
@@ -31,6 +31,8 @@ pub struct RestoredWatch {
     pub screen: Option<String>,
     /// The service it came from, which is stored.
     pub provider_id: Option<i32>,
+    /// Whether the file is an export of Renar's, whose watches earn no badge.
+    pub from_export: bool,
 }
 
 /// What tells an event apart from the others of its entry.
@@ -58,6 +60,7 @@ struct Columns<'a> {
     origins: Vec<Option<&'static str>>,
     screens: Vec<Option<&'a str>>,
     providers: Vec<Option<i32>>,
+    from_export: Vec<Option<bool>>,
 }
 
 impl<'a> Columns<'a> {
@@ -74,6 +77,7 @@ impl<'a> Columns<'a> {
             columns.origins.push(watch.origin.map(Origin::name));
             columns.screens.push(watch.screen.as_deref());
             columns.providers.push(watch.provider_id);
+            columns.from_export.push(watch.from_export.then_some(true));
         }
         columns
     }
@@ -104,18 +108,19 @@ impl Work {
         }
         let columns = Columns::of(watches);
         let add = "INSERT INTO episode_watches (media_item_id, season, episode, watched_at, rating,
-                utc_offset_minutes, date_origin, screen, provider_id)
+                utc_offset_minutes, date_origin, screen, provider_id, from_export)
             SELECT $1, season, episode, at, rating, utc_offset, origin::dateorigin,
-                screen::watchscreen, provider
+                screen::watchscreen, provider, from_export
             FROM unnest($2::int[], $3::int[], $4::timestamptz[], $5::int[], $6::int[], $7::text[],
-                $8::text[], $9::int[]) WITH ORDINALITY AS given
-                (season, episode, at, rating, utc_offset, origin, screen, provider, place)
+                $8::text[], $9::int[], $10::bool[]) WITH ORDINALITY AS given (season, episode, at,
+                rating, utc_offset, origin, screen, provider, from_export, place)
             ORDER BY place";
         let add = sqlx::query(add).bind(entry).bind(columns.seasons);
         let add = add.bind(columns.episodes).bind(columns.moments);
         let add = add.bind(columns.ratings).bind(columns.offsets);
         let add = add.bind(columns.origins).bind(columns.screens);
-        add.bind(columns.providers).execute(&mut *self.0).await?;
+        let add = add.bind(columns.providers).bind(columns.from_export);
+        add.execute(&mut *self.0).await?;
         Ok(())
     }
 
