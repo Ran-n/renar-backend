@@ -1,12 +1,12 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/11/30 21:53:46.489587
-#+ Revised: 	2026/12/29 10:32:05.588441
+#+ Revised: 	2026/12/29 15:40:39.054769
 # ------------------------------------------------------------------------------
 
 [project]
 name = "renar-backend"
-version = "0.36.0"
+version = "0.37.0"
 description = "FastAPI backend for Renar — your personal media tracker."
 readme = "README.md"
 authors = [{ name = "Ran#" }]

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/29 15:33:20.878562
++ Revised: 	2026/12/29 15:40:39.022759
 -->
 
 # Changelog
@@ -11,6 +11,8 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.37.0] - 2026-12-29
 
 ### Added
 - Added ten levels for On air, Binge, Premiere night, Finale and the daily streak, instead of bronze, silver and gold: Unranked, Wood, Iron, Bronze, Silver, Gold, Platinum, Emerald, Ruby and Diamond, each with new counts (`docs/badges-and-wrapped.md`)
