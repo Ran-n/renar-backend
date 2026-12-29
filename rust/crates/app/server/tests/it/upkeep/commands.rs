@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:42:36.356656
-+ Revised: 	2026/12/29 15:33:56.961633
++ Revised: 	2026/12/29 17:07:25.475418
 */
 
 //! The commands for the server's own machine.
 
 mod accounts;
 mod invites;
+mod leaks;
 mod measures;
 mod reports;
 mod roles;
@@ -29,6 +30,9 @@ const NOBODY_THERE: Console = Console {
     ask_secret: |_| Err(io::ErrorKind::UnexpectedEof.into()),
     read_line: || Err(io::ErrorKind::UnexpectedEof.into()),
 };
+
+/// What only this server has.
+const NEW_HERE: [&str; 3] = ["leak-list", "leak-open", "leak-refuse"];
 
 /// Someone who types this.
 macro_rules! typing {
@@ -97,7 +101,8 @@ fn every_command_of_the_python_server_is_here() {
     let scripts = scripts.skip(1).take_while(|line| !line.is_empty());
     let names = scripts.map(|line| line.split(" = ").next().unwrap_or_default());
     let mut expected: Vec<&str> = names.filter(|name| !ELSEWHERE.contains(name)).collect();
-    let mut here: Vec<&str> = Command::all().map(|command| command.name).collect();
+    let here = Command::all().map(|command| command.name);
+    let mut here: Vec<&str> = here.filter(|name| !NEW_HERE.contains(name)).collect();
     expected.sort_unstable();
     here.sort_unstable();
     assert_eq!(here, expected);
@@ -107,7 +112,7 @@ fn every_command_of_the_python_server_is_here() {
 async fn a_task_is_shown_switched_and_given_an_interval() {
     let bench = Bench::new(nobody(), "").await;
     let all = run(&bench, "site-task").await.expect("the tasks");
-    assert_eq!(all.lines().count(), 12);
+    assert_eq!(all.lines().count(), 13);
     assert_eq!(
         all.lines().next(),
         Some("episode_check = on, every 360 min")

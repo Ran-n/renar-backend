@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 00:59:17.545380
-+ Revised: 	2026/12/28 05:07:03.074795
++ Revised: 	2026/12/29 19:45:26.370245
 */
 
 //! Work on what very many people have: in steps that give way to requests.
@@ -97,6 +97,18 @@ async fn settle_titles(app: &App) -> Result<(), Failure> {
     Ok(())
 }
 
+/// The same for the entries of whoever chose to see leaks, or not to any more.
+async fn settle_accounts(app: &App) -> Result<(), Failure> {
+    let mut after = 0;
+    while let Some(user) = app.database.next_undecided(after).await? {
+        after = user;
+        let settled = patiently(|| app.database.settle_account(user)).await;
+        let what = format!("the entries of account id={user} can't be looked at");
+        told(app, &what, settled);
+    }
+    Ok(())
+}
+
 async fn hand_out(app: &App) -> Result<(), Failure> {
     while patiently(|| app.database.hand_out_minutes()).await? > 0 {}
     Ok(())
@@ -119,6 +131,8 @@ async fn recount_racers(app: &App) -> Result<(), Failure> {
 pub async fn share_out(app: &App) {
     let settled = settle_titles(app).await;
     told(app, "nobody's status can be looked at", settled);
+    let settled = settle_accounts(app).await;
+    told(app, "nobody's choice about leaks can be looked at", settled);
     let handed_out = hand_out(app).await;
     told(app, "what people are owed can't be handed out", handed_out);
     let recounted = recount_racers(app).await;

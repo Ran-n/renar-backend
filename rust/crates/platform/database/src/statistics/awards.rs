@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:18.126383
-+ Revised: 	2026/12/29 15:33:58.083552
++ Revised: 	2026/12/29 17:07:27.554614
 */
 
 //! What the badges are worked out from, and the awards themselves.
@@ -29,6 +29,10 @@ pub struct Viewing {
     pub is_tapped: bool,
     /// The day the episode was first shown, if known.
     pub air_date: Option<NaiveDate>,
+    /// When the episode was opened as leaked, if it ever was.
+    pub leaked_at: Option<DateTime<Utc>>,
+    /// Whether that leak was closed since: it was none, and counts for nothing.
+    pub is_false_leak: bool,
 }
 
 /// A daily streak as stored.
@@ -65,7 +69,8 @@ macro_rules! viewings {
     ($tapped:literal, $brought:literal) => {
         concat!(
             "SELECT seen.title_id, seen.season, seen.episode, seen.at, seen.\"offset\",
-                seen.is_tapped, episodes.air_date
+                seen.is_tapped, episodes.air_date, leak.opened_at AS leaked_at,
+                leak.refused_at IS NOT NULL AS is_false_leak
             FROM (
                 SELECT media_items.title_id, season, episode, watched_at AS at,
                     utc_offset_minutes AS \"offset\", true AS is_tapped, watch_events.id
@@ -83,7 +88,10 @@ macro_rules! viewings {
                         AND (watched_at AT TIME ZONE 'UTC')::date + 2 AND ",
             $brought,
             ") AS seen LEFT JOIN episodes ON episodes.title_id = seen.title_id
-                AND episodes.season = seen.season AND episode_number = seen.episode
+                AND episodes.season = seen.season AND episodes.episode_number = seen.episode
+            LEFT JOIN episode_leaks AS leak ON leak.title_id = seen.title_id
+                AND leak.season = seen.season AND leak.episode_number = seen.episode
+                AND leak.opened_at IS NOT NULL
             ORDER BY seen.at, seen.is_tapped, seen.id"
         )
     };

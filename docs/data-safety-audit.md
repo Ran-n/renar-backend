@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/08/27 09:52:03.159327
-+ Revised: 	2026/12/29 15:33:23.019870
++ Revised: 	2026/12/29 23:41:39.741251
 -->
 
 # Data Safety Audit
@@ -33,7 +33,7 @@ Table `users`, unless another is named.
 | `terms_accepted_at` | When the sign-up box was ticked: the Terms, the privacy policy and being 14 or older. Empty for an account the operator made | The account |
 | `created_at`, `last_active_at` | Age of the account, usage counts in the panel | The account |
 | `avatar_id`, `background_id` | Pictures of the profile, uploaded (see [Files](#files)) | Until replaced, removed or the account |
-| `language`, `show_original_titles`, `theme`, `home_hero_enabled`, `home_on_launch`, `home_progress_style`, `home_season_color`, `home_series_color`, `episode_label_style`, `ring_color`, `name_color`, `countdown_colors`, `status_colors`, `has_seen_welcome` | Preferences, the same on all of the person's devices | The account |
+| `language`, `show_original_titles`, `theme`, `home_hero_enabled`, `home_on_launch`, `home_progress_style`, `home_season_color`, `home_series_color`, `episode_label_style`, `ring_color`, `name_color`, `countdown_colors`, `status_colors`, `has_seen_welcome`, `shows_leaks` | Preferences, the same on all of the person's devices | The account |
 | `premium_until`, `verified`, `verification_requested` | Premium, the verified mark and a request for it | The account |
 | `tester_since` | When a tester of the closed test got lifetime premium and the public mark | The account |
 | `banned`, `ban_reason` | Suspension; the reason names the admin who did it | Until lifted or the account |
@@ -77,6 +77,7 @@ What hangs from an entry (`media_items`) goes with it: when its owner removes th
 | `season_ratings` (`season`, `rating`, `created_at`, `updated_at`) | Grades of whole seasons | Until taken back or the entry |
 | `status_changes` (`status`, `changed_at`) | Each status and since when | The entry |
 | `late_seasons` (`watched_at`, `utc_offset_minutes`, `next_try`) | A finished series whose episodes are still to be marked | A day at most, or the entry |
+| `early_statuses` (`status`, `watched`, `changed_at`, `updated_at`, `last_mark`) | The status and the date of change that others go on seeing of a series with a watch from before the air date | The next change of its watches after the air date, or the entry |
 | `told_episodes` (`season`, `episode`, `told_at`) | Which new episodes its owner was told of, so that a deleted notice isn't made again | 30 days or the entry |
 | `unguessed_books` | Books whose edition is still to be looked for, and when that last failed | Until looked for or the entry |
 | `lists` (`name`, `created_at`, `updated_at`), `list_items` | Lists, which only their owner sees | Until deleted or the account |
@@ -174,15 +175,18 @@ deletes every row above, and the server its pictures and its export. What stays:
   reset a password.
 - **TMDB, TheTVDB, Open Library, Wikidata**: asked for titles by the server, with the text somebody searches for, an ISBN or the
   catalogue's own numbers, never with anything of the account.
+- **OpenSubtitles and xREL**: asked by the server, through a proxy, for the series whose followers turned `shows_leaks` on, by name,
+  number at IMDb, season and episode, never with anything of the account. Nothing of who published what is kept.
 - **GitHub and GitLab**: the Windows app asks them for updates itself, so they see its address and version.
 - **Google**: distributes the Android app, under its own policy.
 - No analytics, advertising or data brokers.
 
 ## Tables without personal data
 
-- **Catalogues:** `titles`, `title_adaptations`, `title_authors`, `title_companies`, `title_countries`, `title_genres`, `title_networks`,
+- **Catalogues:** `titles`, `episode_leaks` (its `decided_by` is the admin who opened or refused one, emptied with that account),
+  `title_adaptations`, `title_authors`, `title_companies`, `title_countries`, `title_genres`, `title_networks`,
   `title_people`, `title_redirects`, `title_fact_changes`, `title_episode_counts`, `episodes`, `editions`, `authors`, `companies`, `genres`, `networks`,
   `people` (those who made or act in a title), `streaming_providers`, `external_images`, `tmdb_cache`, `borrowed_episodes`.
 - **Counts of many people together:** `title_trackers`, `episode_rating_aggregates`, `endpoint_totals`, `app_counters`.
 - **The server's own:** `alembic_version`, `app_releases`, `periodic_task_runs`, `site_settings` (its exempt addresses are the
-  operator's), `new_lengths`, `unsettled_titles`.
+  operator's), `new_lengths`, `unsettled_titles`. `unsettled_accounts` names, for some seconds, the accounts that turned `shows_leaks` on or off.

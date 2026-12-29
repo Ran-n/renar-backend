@@ -1,0 +1,69 @@
+{% extends "document.html" %}
+{% block css %}{% include "css/settings.css" %}{% endblock %}
+{% macro act(leak, action, label, kind, question) %}<form method="post" action="{{ self.frame.root }}/leaks/{{ leak.title_id }}/{{ leak.season }}/{{ leak.number }}/{{ action }}" onsubmit="{{ crate::html::confirm(question, crate::leaks::named(leak).as_str()) }}" style="display:contents"><button class="btn-sm {{ kind }}" type="submit">{{ label }}</button></form>{% endmacro %}
+{% macro what(leak) %}<td class="td-label">{{ crate::leaks::named(leak) }}</td>
+          <td class="td-ts">{% if let Some(day) = leak.air_date %}{{ day.format("%-d %b %Y") }}{% else %}&mdash;{% endif %}</td>
+          <td class="td-ts">{{ crate::html::stamp(leak.first_seen_at) }}</td>{% endmacro %}
+{% block body %}
+    {% if let Some(why) = silent %}<p class="empty">The server looks for none by itself: {{ why }}.</p>{% endif %}
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Waiting for a decision</h2>
+        <span class="pill">{{ waiting.len() }}</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>Episode</th><th>Airs</th><th>First seen</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for leak in waiting %}
+        <tr>
+          {% call what(leak) %}{% endcall %}
+          <td><div class="td-actions">
+            {% call act(leak, "open", "Open", "", "Open the leak of []?") %}{% endcall %}
+            {% call act(leak, "refuse", "Refuse", "btn-purge", "Refuse the leak of []?") %}{% endcall %}
+          </div></td>
+        </tr>{% else %}<tr><td colspan="4" class="empty">Nothing waits</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Open</h2>
+        <span class="pill">{{ open.len() }}</span>
+      </div>
+      <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr><th>Episode</th><th>Airs</th><th>First seen</th><th>Opened</th><th>By</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for leak in open %}
+        <tr>
+          {% call what(leak) %}{% endcall %}
+          <td class="td-ts">{{ crate::html::some_stamp(leak.opened_at.as_ref()) }}</td>
+          <td>{{ leak.decided_by.as_deref().unwrap_or("server") }}</td>
+          <td><div class="td-actions">
+            {% call act(leak, "refuse", "Close", "btn-purge", "Close the leak of []? What was watched stays, and the badges it gave go.") %}{% endcall %}
+          </div></td>
+        </tr>{% else %}<tr><td colspan="6" class="empty">None is open</td></tr>{% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header"><h2 class="card-title">Add by hand</h2></div>
+      <form method="post" action="{{ frame.root }}/leaks/add" id="leak-form" style="padding:1rem 1.25rem;display:grid;gap:.9rem">
+        <div class="settings-field"><label for="leak-series">Series (its name here, or its number)</label>
+          <input id="leak-series" name="series" type="text" required></div>
+        <div class="settings-field"><label for="leak-season">Season</label>
+          <input id="leak-season" name="season" type="number" min="1" required></div>
+        <div class="settings-field"><label for="leak-episode">Episode</label>
+          <input id="leak-episode" name="episode" type="number" min="1" required></div>
+        <button class="btn-sm" type="submit" style="justify-self:start">Open it</button>
+      </form>
+    </div>{% endblock %}

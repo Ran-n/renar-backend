@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:03:34.183862
-+ Revised: 	2026/12/27 18:12:53.949666
++ Revised: 	2026/12/29 19:45:26.825468
 */
 
 //! Entries of other people's libraries: one account's, and those of everyone someone follows.
@@ -11,7 +11,7 @@ use renar_model_titles::Kind;
 use sqlx::FromRow;
 
 use super::Slice;
-use crate::library::{Entry, select_entries};
+use crate::library::{Entry, Eyes, newest_for_others, select_entries};
 use crate::{Result, Work};
 
 /// What the feed tells of an entry of someone followed.
@@ -34,11 +34,11 @@ pub struct FeedRow {
     pub has_poster: bool,
     /// The hash of the picture its owner put in the poster's place.
     pub own_poster: Option<String>,
-    /// Where they are with it, by its name.
+    /// Where they are with it by the official dates, by its name.
     pub status: String,
     /// Their grade.
     pub rating: Option<i32>,
-    /// How many episodes they saw.
+    /// How many episodes they saw, of those that aired.
     pub episodes_watched: i32,
     /// The episodes of the series.
     pub total_episodes: Option<i32>,
@@ -58,18 +58,26 @@ const FEED: &str = concat!(
         coalesce(titles.poster_url, '') <> '' AS has_poster, images.hash AS own_poster,
         media_items.status::text AS status, rating, episodes_watched, titles.total_episodes,
         pages_read, coalesce(edition_pages, nullif(editions.page_count, 0), titles.page_count)
-            AS pages_total, media_items.updated_at
-    FROM (SELECT newest.id FROM follows
-            CROSS JOIN LATERAL (SELECT id, updated_at FROM media_items WHERE user_id = followed_id
-                ORDER BY updated_at DESC, id DESC LIMIT $4) AS newest
-            WHERE follower_id = $1 AND ",
+            AS pages_total, page.changed_at AS updated_at
+    FROM (SELECT newest.id, newest.changed_at FROM follows CROSS JOIN LATERAL ",
+    newest_for_others!("followed_id", "$4"),
+    " AS newest WHERE follower_id = $1 AND ",
     shown_to_reader!("follows.followed_id"),
-    " ORDER BY newest.updated_at DESC, newest.id DESC LIMIT $2 OFFSET $3) AS page
+    " ORDER BY newest.changed_at DESC, newest.id DESC LIMIT $2 OFFSET $3) AS page
         JOIN media_items ON media_items.id = page.id
         JOIN titles ON titles.id = media_items.title_id
         LEFT JOIN editions ON editions.id = media_items.edition_id
         LEFT JOIN images ON images.id = custom_poster_image_id
-    ORDER BY media_items.updated_at DESC, media_items.id DESC"
+    ORDER BY page.changed_at DESC, media_items.id DESC"
+);
+
+/// The same page for others.
+const LIBRARY_FOR_OTHERS: &str = concat!(
+    "WITH page AS MATERIALIZED (SELECT id, changed_at FROM ",
+    newest_for_others!("$1", "($2::bigint + $3::bigint)"),
+    " AS newest ORDER BY changed_at DESC, id DESC LIMIT $2 OFFSET $3) ",
+    select_entries!(),
+    "JOIN page ON page.id = media_items.id ORDER BY page.changed_at DESC, page.id DESC"
 );
 
 impl Work {
@@ -79,12 +87,20 @@ impl Work {
     /// # Errors
     ///
     /// When the database fails; so do all of this file.
-    pub async fn library_of(&mut self, user: i32, slice: Slice) -> Result<Vec<Entry>> {
-        let list = concat!(
+    pub async fn library_of(
+        &mut self,
+        (user, eyes): (i32, Eyes),
+        slice: Slice,
+    ) -> Result<Vec<Entry>> {
+        let own = concat!(
             select_entries!(),
             "WHERE media_items.user_id = $1
             ORDER BY media_items.updated_at DESC, media_items.id DESC LIMIT $2 OFFSET $3"
         );
+        let list = match eyes {
+            Eyes::Owner => own,
+            Eyes::Others => LIBRARY_FOR_OTHERS,
+        };
         let list = sqlx::query_as(list).bind(user);
         let list = list.bind(slice.limit).bind(slice.offset);
         Ok(list.fetch_all(&mut *self.0).await?)
@@ -101,6 +117,14 @@ impl Work {
             .bind(slice.limit)
             .bind(slice.offset)
             .bind(slice.limit.saturating_add(slice.offset));
-        Ok(list.fetch_all(&mut *self.0).await?)
+        let mut rows: Vec<FeedRow> = list.fetch_all(&mut *self.0).await?;
+        let ids: Vec<i32> = rows.iter().map(|row| row.id).collect();
+        for shown in self.shown_to_others(&ids).await? {
+            if let Some(row) = rows.iter_mut().find(|row| row.id == shown.id) {
+                shown.status().name().clone_into(&mut row.status);
+                row.episodes_watched = shown.watched();
+            }
+        }
+        Ok(rows)
     }
 }

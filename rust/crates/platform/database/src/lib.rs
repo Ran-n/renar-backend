@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.510601
-+ Revised: 	2026/12/28 06:30:08.158314
++ Revised: 	2026/12/29 17:07:26.262169
 */
 
 //! The Postgres database: connections, the schema, and every statement the server runs.
@@ -18,6 +18,7 @@ mod confirmation;
 mod connect;
 mod failure;
 mod invites;
+pub mod leaks;
 pub mod library;
 mod notices;
 pub mod panel;

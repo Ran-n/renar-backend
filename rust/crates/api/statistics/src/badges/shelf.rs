@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.770419
-+ Revised: 	2026/12/29 15:33:26.715498
++ Revised: 	2026/12/29 18:33:55.100009
 */
 
 //! Reading a shelf in the order it is shown, the streak, how close the next tiers are, and the
@@ -18,6 +18,7 @@ use serde::Serialize;
 use super::award::read_tallies;
 use super::catalog::{Badge, CATALOG, Known, LAST_KNOWN, Level, SECRET, YEAR, by_code, secrets};
 use super::complete::{Standing, standings};
+use super::early;
 use super::live::Tally;
 use super::year::MONTHS;
 use crate::streak::Run;
@@ -149,7 +150,8 @@ pub enum Order {
     Showcased,
 }
 
-/// Every tier an account earned, as `reader` may see it.
+/// Every tier an account earned, as `reader` may see it. Others don't hear of an early watch by the name of a
+/// show on a badge.
 pub async fn shelf(
     work: &mut Work,
     (user, order): (i32, Order),
@@ -157,6 +159,9 @@ pub async fn shelf(
 ) -> Result<Vec<Mine>, ApiError> {
     let codes: Vec<&str> = CATALOG.iter().map(|badge| badge.code).collect();
     let mut stored = work.shelf(user, &codes).await?;
+    if reader != user {
+        early::hide(work, (user, &mut stored), Utc::now()).await?;
+    }
     if order == Order::Showcased {
         let last = i32::try_from(SHOWCASE_MAX + 1).unwrap_or(i32::MAX);
         // A stable sort: the rest stays newest first.
@@ -176,19 +181,30 @@ pub async fn shelf(
     if hides_top {
         hide_top(&mut shelf);
     }
-    picture_years(work, user, &mut shelf).await?;
+    picture_years(work, (user, reader), &mut shelf).await?;
     Ok(shelf)
 }
 
-/// Puts the titles most watched in it on the badge of each year.
-async fn picture_years(work: &mut Work, user: i32, shelf: &mut [Mine]) -> Result<(), Failure> {
+/// Puts the titles most watched in it on the badge of each year. Others don't see a series there that its
+/// viewer has only seen early.
+async fn picture_years(
+    work: &mut Work,
+    (user, reader): (i32, i32),
+    shelf: &mut [Mine],
+) -> Result<(), Failure> {
     let years = shelf.iter_mut().filter(|mine| mine.badge.code == YEAR.code);
     let mut years: Vec<&mut Mine> = years.collect();
     if years.is_empty() {
         return Ok(());
     }
     let asked: Vec<i32> = years.iter().map(|mine| mine.badge.tier).collect();
-    for (year, title) in work.year_titles(user, &asked).await? {
+    let mut titles = work.year_titles(user, &asked).await?;
+    if reader != user {
+        let pictured: Vec<i32> = titles.iter().map(|(_, title)| *title).collect();
+        let early = work.only_seen_early(user, &pictured).await?;
+        titles.retain(|(_, title)| !early.contains(title));
+    }
+    for (year, title) in titles {
         let of_year = years.iter_mut().find(|mine| mine.badge.tier == year);
         if let Some(mine) = of_year {
             mine.badge.most_watched.push(title);

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:20.793157
-+ Revised: 	2026/12/29 09:20:36.779530
++ Revised: 	2026/12/29 17:07:22.398139
 */
 
 //! What the body of a profile change may ask for.
@@ -110,7 +110,11 @@ fn is_shown_elsewhere(chosen: &Preferences) -> bool {
         &chosen.home_progress_style,
         &chosen.episode_label_style,
     ];
-    let flags = [chosen.show_original_titles, chosen.home_hero_enabled];
+    let flags = [
+        chosen.show_original_titles,
+        chosen.home_hero_enabled,
+        chosen.shows_leaks,
+    ];
     texts.iter().any(|text| text.is_some()) || flags.iter().any(Option::is_some)
 }
 
@@ -138,6 +142,7 @@ impl Wishes {
             home_progress_style: fields.optional("home_progress_style", &progress_style()),
             episode_label_style: fields.optional("episode_label_style", &episode_label()),
             has_seen_welcome: fields.optional("has_seen_welcome", &Flag),
+            shows_leaks: fields.optional("shows_leaks", &Flag),
         };
         let proof = Proof::read(&mut fields);
         let is_only_email = fields.present() == ["email"];

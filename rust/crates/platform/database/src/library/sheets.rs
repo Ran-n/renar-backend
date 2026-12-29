@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.041492
-+ Revised: 	2026/12/28 08:29:13.220825
++ Revised: 	2026/12/29 18:33:56.543820
 */
 
 //! What an answer about entries needs beside them, asked for all of them at once.
@@ -11,7 +11,8 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use renar_model_library::{Episode, EpisodeCounts};
 
-use super::{Entry, Position};
+use super::out::is_out;
+use super::{Entry, Eyes, Moment, Position};
 use crate::titles::StoredEdition;
 use crate::{Result, Work};
 
@@ -86,20 +87,28 @@ impl Work {
         Ok(by_title(rows.into_iter().map(episode)))
     }
 
-    /// The same entries, each with what an answer says of it, in the same order.
+    /// The same entries, each with what an answer says of it, in the same order. For others they are as if
+    /// nobody had heard of what leaked. `today` is the day it is for whoever asks.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn sheets(&mut self, entries: Vec<Entry>) -> Result<Vec<EntrySheet>> {
+    pub async fn sheets(
+        &mut self,
+        mut entries: Vec<Entry>,
+        (eyes, today): (Eyes, NaiveDate),
+    ) -> Result<Vec<EntrySheet>> {
+        if eyes == Eyes::Others {
+            self.hide_early(&mut entries).await?;
+        }
         let titles: Vec<i32> = entries.iter().map(|entry| entry.title.id).collect();
         let editions: Vec<i32> = entries.iter().filter_map(|one| one.edition_id).collect();
         let genres = self.genres_of(&titles).await?;
         let authors = self.authors_of(&titles).await?;
-        let mut positions = self.positions(&entries).await?;
+        let mut positions = self.positions((&entries, eyes), today).await?;
         let editions = self.editions(&editions).await?;
         let ids: Vec<i32> = entries.iter().map(|entry| entry.id).collect();
-        let counts = self.episode_counts(&ids).await?;
+        let counts = self.episode_counts((&ids, eyes)).await?;
         // Several of these entries may be of one title, when they are of several people.
         let sheet = |entry: Entry| {
             let title = entry.title.id;
@@ -118,15 +127,20 @@ impl Work {
         Ok(entries.into_iter().map(sheet).collect())
     }
 
-    /// The episodes of a series that were shown by a day, the specials too: season and number.
+    /// The episodes of an entry's series that were out for its owner at a moment, the specials too: season
+    /// and number.
     ///
     /// # Errors
     ///
     /// When the database fails.
-    pub async fn shown_list(&mut self, title: i32, today: NaiveDate) -> Result<Vec<(i32, i32)>> {
-        let list = "SELECT season, episode_number FROM episodes
-            WHERE title_id = $1 AND air_date <= $2 ORDER BY season, episode_number";
-        let list = sqlx::query_as(list).bind(title).bind(today);
+    pub async fn shown_list(&mut self, entry: &Entry, moment: &Moment) -> Result<Vec<(i32, i32)>> {
+        let list = concat!(
+            "SELECT season, episode_number FROM episodes WHERE title_id = $1 AND ",
+            is_out!("episodes", "$2", "$3", "$4"),
+            " ORDER BY season, episode_number"
+        );
+        let list = sqlx::query_as(list).bind(entry.title.id);
+        let list = list.bind(moment.day()).bind(entry.user_id).bind(moment.at);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 }

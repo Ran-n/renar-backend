@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:00.574179
-+ Revised: 	2026/12/27 18:12:53.280765
++ Revised: 	2026/12/29 17:07:24.252978
 */
 
 //! An entry of someone's library, as every answer has it.
@@ -74,6 +74,8 @@ struct Place {
     next_episode: Option<i32>,
     next_episode_name: Option<String>,
     next_season_total_episodes: Option<i64>,
+    next_air_date: Option<NaiveDate>,
+    next_leaked: bool,
     episodes_watched: i32,
     episodes_aired: Option<i32>,
     episodes_left: Option<i32>,
@@ -127,6 +129,8 @@ fn place(entry: &Entry, position: Position, counts: EpisodeCounts) -> Place {
         next_episode: position.next_episode,
         next_episode_name: position.next_name,
         next_season_total_episodes: position.next_total,
+        next_air_date: position.next_air_date,
+        next_leaked: position.next_leaked,
         episodes_watched: entry.episodes_watched,
         episodes_aired: counts.aired,
         episodes_left: counts.left,

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:08.420400
-+ Revised: 	2026/12/28 08:29:14.854057
++ Revised: 	2026/12/29 18:33:57.186273
 */
 
 //! Entries, and what their owners watched.
@@ -15,6 +15,7 @@ mod positions;
 use chrono::{NaiveDate, Utc};
 use renar_model_library::{Cause, Status};
 use renar_model_titles::Kind;
+use renar_platform_database::library::Eyes;
 use renar_platform_database::{
     Entry, Moment, NewEntry, NewEpisode, Notice, Origin, Scope, TitleSpec, Work,
 };
@@ -75,7 +76,12 @@ async fn a_title_is_added_once_and_the_entry_counts_who_had_it() {
     let second = add(&mut work, &new(2, title)).await;
     let found = work.entry_of(2, title).await.expect("a look");
     assert_eq!(found, Some(second.id));
-    let sheets = work.sheets(vec![second.clone(), first.clone()]).await;
+    let sheets = work
+        .sheets(
+            vec![second.clone(), first.clone()],
+            (Eyes::Owner, Utc::now().date_naive()),
+        )
+        .await;
     let sheets = sheets.expect("sheets");
     assert_eq!(sheets[0].entry.id, second.id);
     for sheet in &sheets {
@@ -96,15 +102,12 @@ async fn an_entry_follows_the_episodes_that_are_marked() {
     let mut work = database.begin().await.expect("a transaction");
     let title = a_series(&mut work).await;
     let entry = add(&mut work, &new(1, title)).await;
-    let shown = work
-        .shown_list(title, Utc::now().date_naive())
-        .await
-        .expect("a list");
-    assert_eq!(shown, [(1, 1), (1, 2)]);
     let moment = Moment {
         origin: Origin::Bulk,
         ..Moment::now(Some(60))
     };
+    let shown = work.shown_list(&entry, &moment).await.expect("a list");
+    assert_eq!(shown, [(1, 1), (1, 2)]);
     for episodes in [&shown[..1], &shown[..], &shown[..]] {
         let marked = work.mark_episodes(entry.id, (episodes, &moment)).await;
         marked.expect("they are marked");

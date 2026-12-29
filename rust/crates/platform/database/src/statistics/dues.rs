@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:45:59.522225
-+ Revised: 	2026/12/29 15:33:58.295220
++ Revised: 	2026/12/29 17:07:27.636471
 */
 
 //! Whose badges have to be looked at, and what was looked at last.
@@ -51,14 +51,21 @@ const FACTS: &str = "SELECT EXISTS (SELECT FROM title_fact_changes AS changed
     WHERE changed_at >= $2 - interval '15 minutes'
     AND (SELECT true FROM media_items
         WHERE user_id = $1 AND title_id = changed.title_id LIMIT 1))";
-/// Who brought a watch of one of these titles that may count as seen on air, as in `awards.rs`.
-const BROUGHT: &str = "SELECT DISTINCT user_id FROM media_items
+/// Who brought a watch of one of these titles that may count as seen on air, as in `awards.rs`, and who
+/// tapped an episode while it was open as leaked, if that leak was closed since: its badges go.
+const TO_LOOK_AT: &str = "SELECT user_id FROM media_items
         JOIN episode_watches ON media_item_id = media_items.id
         JOIN episodes ON episodes.title_id = media_items.title_id
             AND episodes.season = episode_watches.season AND episode_number = episode
     WHERE media_items.title_id = ANY($1) AND _is_brought(date_origin, from_export)
         AND air_date BETWEEN (watched_at AT TIME ZONE 'UTC')::date - 3
             AND (watched_at AT TIME ZONE 'UTC')::date + 2
+    UNION SELECT user_id FROM episode_leaks
+        JOIN media_items ON media_items.title_id = episode_leaks.title_id
+        JOIN watch_events ON media_item_id = media_items.id
+            AND watch_events.season = episode_leaks.season AND episode = episode_number
+    WHERE episode_leaks.title_id = ANY($1) AND date_origin = 'marked'
+        AND watched_at BETWEEN opened_at AND refused_at
     ORDER BY user_id";
 const LOOKED_AT: &str = "WITH held AS MATERIALIZED (
         SELECT title_id FROM title_fact_changes WHERE title_id = ANY($1) ORDER BY title_id FOR UPDATE
@@ -152,8 +159,8 @@ impl Database {
     }
 
     /// Makes due, as no news, whoever brought watches of a title that changed since they were looked
-    /// at: at most so many titles, the longest changed first. Gives how many titles those were, and the
-    /// accounts.
+    /// at, or tapped an episode of it whose leak was closed: at most so many titles, the longest changed
+    /// first. Gives how many titles those were, and the accounts.
     ///
     /// The accounts are kept before the titles are done with, in a transaction of its own: nobody holds
     /// both, and one that stops in between is repeated.
@@ -171,7 +178,7 @@ impl Database {
             return Ok((0, Vec::new()));
         }
         let (titles, moments): (Vec<i32>, Vec<DateTime<Utc>>) = changed.into_iter().unzip();
-        let owners = sqlx::query_scalar(BROUGHT).bind(&titles);
+        let owners = sqlx::query_scalar(TO_LOOK_AT).bind(&titles);
         let owners: Vec<i32> = owners.fetch_all(&mut *work.0).await?;
         if !owners.is_empty() {
             // The accounts before their lines, in order, as in `0006_badge_dues.sql`.

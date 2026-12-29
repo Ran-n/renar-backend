@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 04:21:26.080033
-+ Revised: 	2026/12/28 08:29:11.082876
++ Revised: 	2026/12/29 18:33:55.434735
 */
 
 //! When an episode is out for whoever watches it.
@@ -28,6 +28,9 @@ async fn an_episode_is_out_on_its_day_where_its_viewer_is() {
         let call = format!("PUT {path}");
         let answer = server.ask_there(&call, (&token(1), offset), body).await;
         assert_eq!(answer.status, status, "{days} days on, {offset}");
+        // One that is marked can be marked again, whatever its day is by then.
+        let undo = server.ask(&call, &token(1), r#"{"watched": false}"#).await;
+        assert_eq!(undo.status, 200);
     }
     server.stop().await.remove().await;
 }

@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:10:01.809974
-+ Revised: 	2026/12/29 15:33:23.273173
++ Revised: 	2026/12/29 23:41:39.771072
 -->
 
 # Design decisions
@@ -6022,3 +6022,66 @@ whether the address is free, so a stolen token can't ask who has an account eith
 written, and an authenticator turned on or off since the proof asks for another.
 
 `0019_one_code_to_move` calls off the changes that waited: they were begun without the password.
+
+### Episodes that got out before their air date (decided 2026-12-29)
+
+A leak is a second, earlier air time, and only for the accounts that ask for it (`users.shows_leaks`, off at first). Everybody
+else goes by the official dates, and no answer tells them that anything leaked: a refusal to mark such an episode reads as for
+any other that hasn't aired. A leak is a row of `episode_leaks`, by series, season and number and not by the episode's row,
+which a catalogue may take away and give again.
+
+- **One condition says what is out** (`platform/database/src/library/out.rs`), and every statement that asks whether an episode
+  aired takes it from there: what is next, the counts, the positions, marking, finishing a series.
+- **What was watched early stays**, also when the setting is turned off or the leak was false. It counts in what its owner
+  watched, but can't stand for one of the episodes that are out, so a status or a number of episodes left isn't wrong.
+- **What others see depends on the air date alone.** A watch, a grade or a place of an episode that hasn't aired is told to nobody but
+  its owner before that day, whether its leak is open, closed or waiting, or nothing is known of one. The entry is in
+  their feed and in a library that they open as it was before that watch, in the same place: a row that goes tells as much as one that changes. A
+  comment doesn't say that its writer saw the episode, and the grade isn't among the community's. A level of On air or Binge names the show,
+  so others don't see one that only early watches are enough for, nor in the picture of a year a series seen only early. The minutes
+  of a profile and the badges that name no show aren't corrected: they don't say which episode it was.
+- **An episode without a day, or that its catalogue doesn't list any more, hasn't aired if a leak of it is known.** Of any other
+  nobody can say that it hasn't, so nothing is hidden.
+- **What others saw before an early watch is kept** (`early_statuses`): the status and the date of change, because the new ones don't tell
+  what they were. Somebody who was watching a series without a mark, or had paused it, stays so for others. The kept date is for as long
+  as nothing else dates the entry: a grade or an ordinary watch afterwards moves it as ever. What was kept counts while one of the marks
+  it was kept for is hidden, not up to a day: a catalogue puts days off, and a later early watch is another matter.
+- **That somebody watches or finished a series isn't told while it has an early watch**, even if they say so themselves. The app's "next
+  episode" marks one and then says by itself that a paused series is being watched, and that would tell. That they pause it, drop it or
+  want to watch it is told at once.
+- **Without an early watch others see what is stored**, field by field. Nothing is worked out again but for two things that tell of an
+  episode that hasn't aired: progress typed in up to one, and a finished series that a leak opened again.
+- **Progress that is typed in is taken as it is** and may count episodes that haven't aired; others see as many as have, and the last of
+  them as the place. A number is only cut when every older season is known, as it says nothing otherwise. Its date of change isn't
+  corrected.
+- **An import keeps early watches**, with the setting off too and without any leak: it brings back what somebody already had, and nothing of it is
+  lost. They earn no badge, as nothing in a file does, and others hear of them on the air date. An entry that came with nothing else isn't
+  begun for them.
+- **A leak alone changes nothing for others.** Whoever finished an ended series has one episode more when it leaks, and is watching it
+  again; others see the status by the official dates, worked out when they ask. Such a change, by a leak or by turning the setting on
+  or off, doesn't date the entry (`unsettled_titles.by_leak`), or it would come first in feeds. Whoever turns the setting on or off has
+  only their own entries looked at (`unsettled_accounts`), not those of everybody who follows the same series.
+- **When two titles turn out to be one**, the last decision about a leak stays, and any before none.
+- **A leak is told as one until the air date begins where its reader is** (`leaked_at`, `next_leaked`), though the counts have the
+  episode as aired from its day in UTC.
+- **No notification for a leak**, and on the air date none to whoever saw the episode already.
+- **`/upcoming` keeps the official dates**, as it is a calendar of them.
+- **Two have to agree before the server opens one by itself**: two uploaders of subtitles, among whom all without a name are one,
+  or one upload and a listed release. Only what is dated more than 24 hours before the air date begins in UTC counts, because ordinary
+  releases come up to 18 hours before it, and not more than 60 days, since some subtitles are of another episode and years older. Anything less waits for an admin, and what
+  an admin refused the server never opens again.
+- **The badges count from when Renar opened it**, not from the first sign: nobody could mark it before. When a leak is closed,
+  the levels that only it was enough for are deleted when the badges are next worked out from the whole history, which a closed leak
+  brings about for whoever tapped the episode while it was open. One that is opened again counts from then on.
+- **It is asked only through a SOCKS5 proxy that resolves the names** (`LEAKS_PROXY_URL`), by a client that ignores the
+  environment's proxies and doesn't follow redirects. Without the proxy there is no client, so nothing can go directly by mistake.
+- **Of an answer three things are read**: the moment, the episode, and a number that tells uploaders apart. No name of a release or of
+  a person leaves the crate (`outside/leaks`), not to the log either, and only the moment of the first sign is stored.
+- **The dates of OpenSubtitles are the time of Madrid**, though they end in `Z` (checked against releases whose moment is known), and are
+  read so (`outside/leaks/src/madrid.rs`). Its uploader 3282 ("os-auto") stands for all that came from its old site without an account, so
+  it counts among those without a name.
+- **Asked for are the shows of whoever shows leaks**, each season in one request where the answer has room: every hour for what
+  airs within 14 days, once a day up to 60 days ahead. A service that answers 429 is left alone for as long as it says.
+
+**Why its own table and not a column of `episodes`:** a season that is fetched again writes those rows, and the leak has to outlive
+them, with who decided and what was refused.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:55.828003
-+ Revised: 	2026/12/26 19:24:45.503694
++ Revised: 	2026/12/29 19:45:26.688310
 */
 
 //! The sums of everyone's grades, which triggers keep, and the keys of a library.
@@ -10,6 +10,7 @@ use renar_model_library::Status;
 use renar_model_titles::Kind;
 use sqlx::FromRow;
 
+use super::out::is_unaired;
 use crate::{Result, Work};
 
 /// The grades of one title or episode.
@@ -71,15 +72,19 @@ impl Work {
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 
-    /// The sums of a series' episodes that anyone ever graded, by season and number.
+    /// The sums of a series' episodes that anyone ever graded, by season and number. Those of one
+    /// that hasn't aired are told once it has: until then they would say that somebody saw it.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn episode_grades(&mut self, title: i32) -> Result<Vec<EpisodeGrades>> {
-        let list = "SELECT season, episode, title_id, rating_sum::bigint AS sum,
-                rating_count AS count
-            FROM episode_rating_aggregates WHERE title_id = $1 ORDER BY season, episode";
+        let list = concat!(
+            "SELECT season, episode, title_id, rating_sum::bigint AS sum, rating_count AS count
+            FROM episode_rating_aggregates AS graded WHERE title_id = $1 AND NOT ",
+            is_unaired!("graded.title_id", "graded.season", "graded.episode"),
+            " ORDER BY season, episode"
+        );
         let list = sqlx::query_as(list).bind(title);
         Ok(list.fetch_all(&mut *self.0).await?)
     }

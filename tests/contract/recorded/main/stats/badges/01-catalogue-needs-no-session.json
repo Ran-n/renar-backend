@@ -93,6 +93,40 @@
         ]
       },
       {
+        "code": "time_traveller",
+        "days": [],
+        "subject": "none",
+        "thresholds": [
+          1,
+          2,
+          3,
+          5,
+          8,
+          13,
+          21,
+          34,
+          55,
+          89
+        ]
+      },
+      {
+        "code": "fresh_from_the_future",
+        "days": [],
+        "subject": "none",
+        "thresholds": [
+          1,
+          2,
+          3,
+          5,
+          8,
+          13,
+          21,
+          34,
+          55,
+          89
+        ]
+      },
+      {
         "code": "daily_streak",
         "days": [],
         "subject": "none",

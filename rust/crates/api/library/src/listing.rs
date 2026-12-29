@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.444117
-+ Revised: 	2026/12/28 04:21:21.286824
++ Revised: 	2026/12/29 18:33:54.146289
 */
 
 //! Looking through a library.
@@ -14,7 +14,7 @@ use renar_api_shared::{
 use renar_api_titles::{EntryOut, language, translated};
 use renar_model_library::{EpisodeCounts, Status};
 use renar_model_titles::Kind;
-use renar_platform_database::library::{LibraryKey, Listed};
+use renar_platform_database::library::{Eyes, LibraryKey, Listed};
 use renar_platform_database::{Account, Entry, Work};
 use serde::Serialize;
 
@@ -84,7 +84,8 @@ pub async fn list(call: Call) -> Answer {
     query.finish()?;
     let sheets = {
         let entries = wishes.entries(&mut work).await?;
-        work.sheets(entries).await?
+        let today = call.asked.own_day(Utc::now());
+        work.sheets(entries, (Eyes::Owner, today)).await?
     };
     let titles: Vec<i32> = sheets.iter().map(|sheet| sheet.entry.title.id).collect();
     let language = wishes.language.as_deref();
@@ -145,7 +146,7 @@ pub async fn keys(call: Call) -> Answer {
     let titles: Vec<i32> = keys.iter().map(|key| key.title_id).collect();
     let names = translated(&call.app, &mut work, (&titles, language.as_deref())).await?;
     let ids: Vec<i32> = keys.iter().map(|key| key.entry_id).collect();
-    let counts = work.episode_counts(&ids).await?;
+    let counts = work.episode_counts((&ids, Eyes::Owner)).await?;
     let out: Vec<Key> = keys
         .into_iter()
         .map(|key| {
@@ -170,7 +171,7 @@ pub async fn by_title(call: Call) -> Answer {
         .await?
         .ok_or(NOT_FOUND)?;
     let entry = work.entry(entry.into()).await?.ok_or(NOT_FOUND)?;
-    told(&mut work, &account, (entry, StatusCode::OK)).await
+    told((&mut work, &call.asked), &account, (entry, StatusCode::OK)).await
 }
 
 /// One status an entry has had.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.175016
-+ Revised: 	2026/12/28 04:21:25.102431
++ Revised: 	2026/12/29 18:33:56.218465
 */
 
 //! The episodes someone marked as watched.
@@ -9,6 +9,8 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::FromRow;
 
+use super::Entry;
+use super::out::is_out;
 use crate::{Result, Work};
 
 /// An episode that was watched.
@@ -92,26 +94,35 @@ impl Work {
         Ok(!gone.is_empty())
     }
 
-    /// The first of these episodes of a season that is still to air after `today`, with its day. One
-    /// nobody knows, or without a day, may have aired.
+    /// The first of these episodes of a season of an entry's series that is still to air after `today`,
+    /// with its day, unless it leaked and its owner is to know, or is marked already. One nobody knows, or
+    /// without a day, may have aired.
     ///
     /// # Errors
     ///
     /// When the database fails.
     pub async fn first_unaired(
         &mut self,
-        title: i32,
+        entry: &Entry,
         (season, episodes): (i32, &[i32]),
         today: NaiveDate,
     ) -> Result<Option<(i32, NaiveDate)>> {
-        let find = "SELECT episode_number, air_date FROM episodes
+        let find = concat!(
+            "SELECT episode_number, air_date FROM episodes
             WHERE title_id = $1 AND season = $2 AND episode_number = ANY($3) AND air_date > $4
-            ORDER BY episode_number LIMIT 1";
+                AND NOT ",
+            is_out!("episodes", "$4", "$5"),
+            " AND NOT EXISTS (SELECT FROM episode_watches AS mark WHERE media_item_id = $6
+                    AND mark.season = $2 AND mark.episode = episode_number)
+            ORDER BY episode_number LIMIT 1"
+        );
         let find = sqlx::query_as(find)
-            .bind(title)
+            .bind(entry.title.id)
             .bind(season)
             .bind(episodes)
-            .bind(today);
+            .bind(today)
+            .bind(entry.user_id)
+            .bind(entry.id);
         Ok(find.fetch_optional(&mut *self.0).await?)
     }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:06.198750
-+ Revised: 	2026/12/28 08:29:13.445070
++ Revised: 	2026/12/29 19:45:26.756985
 */
 
 //! What someone watched, and when.
@@ -205,7 +205,8 @@ impl Work {
         (entry, marked): (&Entry, Marked),
         (cause, today): (Cause, NaiveDate),
     ) -> Result<Status> {
-        let shown = self.shown_episodes(entry.title.id, today).await?;
+        let owner = Some(entry.user_id);
+        let shown = self.shown_episodes((entry.title.id, owner), today).await?;
         let standing = Standing {
             status: entry.status,
             watched: marked.watched,
@@ -238,7 +239,7 @@ impl Work {
         entry: &Entry,
         (cause, today): (Cause, NaiveDate),
     ) -> Result<()> {
-        let marked = self.marked(entry.id).await?;
+        let marked = self.marked(entry.id, today).await?;
         let status = self
             .followed_status((entry, marked), (cause, today))
             .await?;
@@ -262,6 +263,6 @@ impl Work {
             .bind(status.name())
             .bind(Utc::now());
         write.execute(&mut *self.0).await?;
-        Ok(())
+        self.keep_shown_status(entry).await
     }
 }

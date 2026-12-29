@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.433029
-+ Revised: 	2026/12/29 10:29:52.069371
++ Revised: 	2026/12/29 17:07:25.169390
 */
 
 //! What an import of Renar's own makes of lists, reviews, comments, people and the profile.
@@ -205,6 +205,7 @@ async fn a_profile_gives_its_settings_and_no_rank() {
         "premium_until": "2999-01-01T00:00:00Z", "verified": true, "total_watch_minutes": 9999,
         "language": "gl", "theme": "no theme", "show_original_titles": true,
         "home_hero_enabled": "false", "ring_color": "#112233", "home_on_launch": false,
+        "shows_leaks": true,
     }, "badges": {"badges": [{"badge": "films", "tier": 3, "earned_at": "2020-01-01T00:00:00Z"}],
         "daily_streak": {"last_day": "2020-01-01", "run_days": 99, "longest": 99}}}));
     import(&server, PLAIN, &file).await;
@@ -220,8 +221,11 @@ async fn a_profile_gives_its_settings_and_no_rank() {
     );
     let schema = server.stop().await;
     let settings = "SELECT concat_ws('|', language, show_original_titles, home_hero_enabled,
-        coalesce(ring_color, '-')) FROM users WHERE id < 3 ORDER BY id";
-    assert_eq!(schema.lines(settings).await, ["gl|t|f|-", "gl|t|f|#112233"]);
+        coalesce(ring_color, '-'), shows_leaks) FROM users WHERE id < 3 ORDER BY id";
+    assert_eq!(
+        schema.lines(settings).await,
+        ["gl|t|f|-|t", "gl|t|f|#112233|t"]
+    );
     let earned = "SELECT (SELECT count(*) FROM user_badges WHERE user_id = 1) || ' '
         || (SELECT count(*) FROM user_streaks WHERE user_id = 1)";
     assert_eq!(schema.lines(earned).await, ["0 0"]);

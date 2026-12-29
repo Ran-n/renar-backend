@@ -50,6 +50,7 @@
       "premium_until": null,
       "ring_color": null,
       "show_original_titles": true,
+      "shows_leaks": false,
       "status_colors": null,
       "theme": "gruvbox",
       "username": "amberfox",

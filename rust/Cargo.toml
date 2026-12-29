@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:48.771487
-#+ Revised: 	2026/12/28 03:19:20.254614
+#+ Revised: 	2026/12/29 17:07:22.148271
 # ------------------------------------------------------------------------------
 
 # Renar's server (docs/rust-server.md). The Python one it was ported from is in ../src until it is removed.
@@ -25,6 +25,7 @@ renar-model-titles = { path = "crates/model/titles" }
 renar-outside-access = { path = "crates/outside/access" }
 renar-outside-forges = { path = "crates/outside/forges" }
 renar-outside-http = { path = "crates/outside/http" }
+renar-outside-leaks = { path = "crates/outside/leaks" }
 renar-outside-mail = { path = "crates/outside/mail" }
 renar-outside-open-library = { path = "crates/outside/open-library" }
 renar-outside-tmdb = { path = "crates/outside/tmdb" }

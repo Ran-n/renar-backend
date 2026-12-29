@@ -44,6 +44,7 @@
       "premium_until": "<NOW+30d Z,6>",
       "ring_color": null,
       "show_original_titles": false,
+      "shows_leaks": false,
       "status_colors": null,
       "theme": "gruvbox",
       "username": "copperjay",

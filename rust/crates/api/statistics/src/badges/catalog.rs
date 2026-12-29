@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.542932
-+ Revised: 	2026/12/29 15:33:24.601959
++ Revised: 	2026/12/29 17:07:23.540956
 */
 
 //! Every badge there is: its code, what it is about, and the count each of its levels needs.
@@ -95,6 +95,18 @@ pub const PREMIERE_NIGHT: Badge = badge(
     &[2, 3, 5, 11, 17, 29, 41, 59, 73, 101, 127],
 );
 pub const FINALE: Badge = badge("finale", "none", &[2, 3, 5, 7, 11, 13, 19, 29, 37, 43, 53]);
+/// Episodes that leaked, watched before they were to air.
+pub const TIME_TRAVELLER: Badge = badge(
+    "time_traveller",
+    "none",
+    &[1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144],
+);
+/// Those of them watched right after they leaked.
+pub const FRESH_FROM_THE_FUTURE: Badge = badge(
+    "fresh_from_the_future",
+    "none",
+    &[1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144],
+);
 pub const DAILY_STREAK: Badge = badge(
     "daily_streak",
     "none",
@@ -103,7 +115,16 @@ pub const DAILY_STREAK: Badge = badge(
 pub const YEAR: Badge = badge("year", "none", &[12]);
 
 /// All of them, in the order they are told.
-pub const CATALOG: [Badge; 6] = [ON_AIR, BINGE, PREMIERE_NIGHT, FINALE, DAILY_STREAK, YEAR];
+pub const CATALOG: [Badge; 8] = [
+    ON_AIR,
+    BINGE,
+    PREMIERE_NIGHT,
+    FINALE,
+    TIME_TRAVELLER,
+    FRESH_FROM_THE_FUTURE,
+    DAILY_STREAK,
+    YEAR,
+];
 
 /// The badge of a code.
 pub fn by_code(code: &str) -> Option<&'static Badge> {
@@ -291,7 +312,7 @@ mod tests {
             );
         }
         assert_eq!(ON_AIR.levels_for(Known::Every).count(), 11);
-        assert_eq!(secrets().len(), 5);
+        assert_eq!(secrets().len(), 7);
         assert!(secrets().contains(&("daily_streak", 1825)));
         assert!(secrets().contains(&("binge", SECRET)));
     }

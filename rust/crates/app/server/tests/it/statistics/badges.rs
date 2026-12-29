@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:07:45.821517
-+ Revised: 	2026/12/29 15:33:56.082150
++ Revised: 	2026/12/29 17:07:24.990638
 */
 
 //! Badges: what the recorded contract can't show, since it has no watches that earn one.
@@ -156,6 +156,8 @@ async fn the_shelf_its_cards_and_how_far_the_next_tiers_are() {
         {"code": "binge", "count": 11, "next_threshold": null, "next_days": null, "title": saltmarsh},
         {"code": "premiere_night", "count": 1, "next_threshold": 2, "next_days": null, "title": null},
         {"code": "finale", "count": 2, "next_threshold": 3, "next_days": null, "title": null},
+        {"code": "time_traveller", "count": 0, "next_threshold": 1, "next_days": null, "title": null},
+        {"code": "fresh_from_the_future", "count": 0, "next_threshold": 1, "next_days": null, "title": null},
         {"code": "daily_streak", "count": 1, "next_threshold": 14, "next_days": null, "title": null},
         {"code": "year", "count": 1, "next_threshold": 12, "next_days": null, "title": null}
     ]);

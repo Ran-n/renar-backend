@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.256358
-+ Revised: 	2026/12/29 15:33:24.324582
++ Revised: 	2026/12/29 18:33:54.700557
 */
 
 //! Badges: the catalogue, the caller's shelf and cards, another's shelf, and the two premium
@@ -11,6 +11,7 @@ mod award;
 mod catalog;
 mod complete;
 mod days;
+mod early;
 mod live;
 mod news;
 mod shelf;
@@ -80,7 +81,7 @@ fn day_there(offset: Option<i32>) -> NaiveDate {
 
 /// Today on the caller's clock; UTC when their app sends none.
 fn today(asked: &Asked) -> NaiveDate {
-    day_there(asked.utc_offset())
+    asked.own_day(Utc::now())
 }
 
 /// Every badge that can be earned, with the levels everybody may know of. Public.

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:05:47.291070
-+ Revised: 	2026/12/26 00:42:28.954383
++ Revised: 	2026/12/29 17:07:24.835141
 */
 
 //! What each role may open: every route of the panel is in the table below, kept apart from the
@@ -68,6 +68,10 @@ const ROUTES: &[(&str, Open)] = &[
     ("POST /admin/invites/999/restore-expiry", Open::Admins),
     ("POST /admin/invites/999/reset-uses", Open::Admins),
     ("POST /admin/invites/999/delete", Open::Admins),
+    ("GET /admin/leaks", Open::Admins),
+    ("POST /admin/leaks/add", Open::Admins),
+    ("POST /admin/leaks/999/1/1/open", Open::Admins),
+    ("POST /admin/leaks/999/1/1/refuse", Open::Admins),
     ("GET /admin/periodic-tasks", Open::Admins),
     ("POST /admin/periodic-tasks/toggle", Open::Admins),
     ("POST /admin/periodic-tasks/interval", Open::Admins),

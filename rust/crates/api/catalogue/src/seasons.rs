@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.569120
-+ Revised: 	2026/12/25 16:38:30.558163
++ Revised: 	2026/12/29 18:33:53.869148
 */
 
 //! The episodes of a season.
 
 use axum::http::StatusCode;
-use renar_api_shared::{Answer, Call, Fields, json};
+use chrono::{DateTime, Utc};
+use renar_api_shared::{Answer, Call, Fields, json, some_moment};
 use renar_api_titles::{Fetch, Wanted, answer};
 use renar_model_titles::{Kind, still_url};
 use serde::Serialize;
@@ -25,6 +26,9 @@ struct EpisodeOut {
     episode: i64,
     name: String,
     air_date: Option<String>,
+    /// When it got out, while it is still to air. Only for accounts that show leaks.
+    #[serde(serialize_with = "some_moment")]
+    leaked_at: Option<DateTime<Utc>>,
     runtime: Option<i64>,
     overview: String,
     still_url: Option<String>,
@@ -47,7 +51,21 @@ fn grade(entry: &Entry) -> Read<Option<i64>> {
         .ok_or_else(|| Malformed::at("vote_average"))
 }
 
-fn episode(entry: &Entry, (title, season): (i32, i32), people: &People) -> Read<EpisodeOut> {
+/// What isn't told by the catalogue: the people, and the episodes that got out early.
+struct Ours {
+    people: People,
+    leaked: Vec<(i32, DateTime<Utc>)>,
+}
+
+impl Ours {
+    fn leaked_at(&self, number: i64) -> Option<DateTime<Utc>> {
+        let mut leaked = self.leaked.iter();
+        let found = leaked.find(|(leaked, _)| i64::from(*leaked) == number);
+        found.map(|(_, at)| *at)
+    }
+}
+
+fn episode(entry: &Entry, (title, season): (i32, i32), ours: &Ours) -> Read<EpisodeOut> {
     let number = read::whole(entry, "episode_number")?;
     let number = number.ok_or_else(|| Malformed::at("episode_number"))?;
     let name = read::text(entry, "name")?;
@@ -57,6 +75,7 @@ fn episode(entry: &Entry, (title, season): (i32, i32), people: &People) -> Read<
         episode: number,
         name: name.map_or_else(|| format!("Episode {number}"), str::to_owned),
         air_date: read::verbatim(entry, "air_date")?,
+        leaked_at: ours.leaked_at(number),
         runtime: read::whole(entry, "runtime")?,
         overview: read::text(entry, "overview")?
             .unwrap_or_default()
@@ -64,13 +83,13 @@ fn episode(entry: &Entry, (title, season): (i32, i32), people: &People) -> Read<
         still_url: still.map(|_| still_url(title, (season, number))),
         vote_average: grade(entry)?,
         vote_count: read::whole(entry, "vote_count")?.unwrap_or(0),
-        guest_stars: people.cast(&guests(entry)?)?,
+        guest_stars: ours.people.cast(&guests(entry)?)?,
     })
 }
 
 /// `GET /catalog/{title_id}/seasons/{season}`
 pub async fn season(call: Call) -> Answer {
-    asker(&call).await?;
+    let account = asker(&call).await?;
     let (mut path, mut query) = (call.path(), call.query());
     let id = number(&mut path, "title_id", 1);
     let season = number(&mut path, "season", 0);
@@ -90,7 +109,11 @@ pub async fn season(call: Call) -> Answer {
     let guests: Read<Vec<Vec<&Entry>>> = entries.iter().map(|entry| guests(entry)).collect();
     let mut work = app.database.begin().await?;
     let people = People::see(&mut work, guests?.into_iter().flatten()).await?;
-    let read = |entry: &&Entry| episode(entry, (title.id, season), &people);
+    let today = call.asked.own_day(Utc::now());
+    let leaked = work.leaks_of_season((title.id, season), (account.id, today));
+    let leaked = leaked.await?;
+    let ours = Ours { people, leaked };
+    let read = |entry: &&Entry| episode(entry, (title.id, season), &ours);
     let episodes: Read<Vec<EpisodeOut>> = entries.iter().map(read).collect();
     let episodes = episodes?;
     work.commit().await?;

@@ -1,15 +1,15 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:46:59.910084
-+ Revised: 	2026/12/29 15:33:26.544665
++ Revised: 	2026/12/29 18:33:54.964330
 */
 
 //! What a new watch earns, without reading the whole history.
 //!
 //! It gives exactly what the whole history would, or says that it can't. A watch counts for the
 //! badges about its own title, which that title's watches alone decide, and for the streak, which the
-//! stored one is enough for. It rarely is a premiere or a finale; then, and whenever anything but a
-//! newer watch changed, an import among it, the whole history is read.
+//! stored one is enough for. It rarely is a premiere, a finale or an episode that leaked; then, and
+//! whenever anything but a newer watch changed, an import among it, the whole history is read.
 
 use std::collections::HashSet;
 
@@ -31,31 +31,31 @@ pub enum Look {
     TooLittle,
 }
 
-/// The streak with one more watch, and whether that is the first of its day. None for a day before
-/// the last one, which could join two runs.
-fn go_on(streak: Streak, day: NaiveDate) -> Option<(Streak, bool)> {
+/// The streak with one more watch. None for a day before the last one, which could join two runs.
+fn go_on(streak: Streak, day: NaiveDate) -> Option<Streak> {
     let run_days = match (day - streak.last_day).num_days() {
         ..0 => return None,
-        0 => return Some((streak, false)),
+        0 => return Some(streak),
         1 => streak.run_days + 1,
         _ => 1,
     };
-    let streak = Streak {
+    Some(Streak {
         last_day: day,
         run_days,
         longest: streak.longest.max(run_days),
-    };
-    Some((streak, true))
+    })
 }
 
-/// The streak after these watches, oldest first, with the milestones they reached.
+/// The streak after these watches, oldest first, with the milestones they reached. Another watch of a day that
+/// reached one is given with it too, as a watch dated ahead can have been looked at before it: the first of a
+/// day dates the milestone, and one that is held keeps its day unless this is earlier.
 fn streak_after(mut streak: Streak, watches: &[Viewing]) -> Option<(Streak, Vec<Award>)> {
-    let mut awards = Vec::new();
+    let mut awards: Vec<Award> = Vec::new();
     for watch in watches {
-        let (next, is_new_day) = go_on(streak, live::local_day(watch))?;
-        streak = next;
+        streak = go_on(streak, live::local_day(watch))?;
+        let is_first = awards.iter().all(|award| award.tier != streak.run_days);
         let mut reachable = streak_milestones().take_while(|days| *days <= streak.run_days);
-        if is_new_day && reachable.any(|days| days == streak.run_days) {
+        if is_first && reachable.any(|days| days == streak.run_days) {
             awards.push(Award {
                 badge: &DAILY_STREAK,
                 title_id: None,
@@ -77,14 +77,15 @@ fn are_of_now(watches: &[Viewing], now: DateTime<Utc>) -> bool {
     })
 }
 
-/// Whether one of them is a premiere or a finale that counts.
+/// Whether one of them is a premiere, a finale or a leaked episode that counts.
 async fn is_for_many_shows(work: &mut Work, watches: &[Viewing]) -> Result<bool, Failure> {
     let candidates = live::seen_on_air(watches);
-    if candidates.is_empty() {
-        return Ok(false);
-    }
-    let finales = work.last_episodes(&candidates, &ENDED).await?;
-    Ok(live::has_premiere_or_finale(watches, &finales))
+    let finales = if candidates.is_empty() {
+        Vec::new()
+    } else {
+        work.last_episodes(&candidates, &ENDED).await?
+    };
+    Ok(live::counts_for_many_shows(watches, &finales))
 }
 
 /// What these new watches earn.
@@ -113,6 +114,7 @@ async fn earned(
         streak: Some(streak),
         viewings: theirs,
         titles: Some(titles),
+        gone: Vec::new(),
     }))
 }
 

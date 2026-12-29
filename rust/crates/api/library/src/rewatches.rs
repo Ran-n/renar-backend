@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.685878
-+ Revised: 	2026/12/28 00:56:47.721673
++ Revised: 	2026/12/29 23:41:39.889863
 */
 
 //! Watching something again: noting it, listing the times, grading one and taking one away.
@@ -83,7 +83,7 @@ pub async fn add(mut call: Call) -> Answer {
     }
     held.work.add_rewatch(at, &moment).await?;
     held.work.refresh_last_watched(held.entry.id).await?;
-    let id = held.commit_watched(&call).await?;
+    let id = held.commit_watched(&call, scope).await?;
     summed(&call, id).await
 }
 
@@ -115,7 +115,7 @@ pub async fn undo(mut call: Call) -> Answer {
     held.work
         .reset_last_watched(entry.as_ref().unwrap_or(&held.entry))
         .await?;
-    let id = held.commit_watched(&call).await?;
+    let id = held.commit_watched(&call, scope).await?;
     let mut work = call.app.database.begin().await?;
     let out = Undone {
         summary: Summary::of(&mut work, id).await?,
@@ -191,7 +191,7 @@ pub async fn remove(call: Call) -> Answer {
     held.work
         .reset_last_watched(entry.as_ref().unwrap_or(&held.entry))
         .await?;
-    let id = held.commit_watched(&call).await?;
+    let id = held.commit_watched(&call, at.1).await?;
     summed(&call, id).await
 }
 

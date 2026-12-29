@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:01:23.233175
-+ Revised: 	2026/12/28 10:24:16.914571
++ Revised: 	2026/12/29 23:41:40.106328
 */
 
 //! The home page's "watch next": which entries it shows and in what order. First what was watched
@@ -13,24 +13,53 @@
 //! episode airs. That is read from the episodes, not from the status, which only changes when
 //! something is written. Gaps behind the position don't count: whoever follows a series from a
 //! late season has no earlier episode "next".
+//!
+//! For an account that shows leaks, one that got out early is new from the moment it was opened, not
+//! from the day it is to air.
 
 use chrono::{DateTime, Utc};
 
 use super::listing::{Listed, bind_listed, listed_entries};
+use super::out::{is_open, is_out, shows_leaks};
 use crate::{Result, Work};
 
-/// The episodes of the outer entry's series that aired after its position and aren't marked. The
-/// specials don't count. `$6` is today.
+/// The episodes `e` of the outer entry's series, from these tables and with this condition, that come
+/// after its position and aren't marked. The specials don't count.
 macro_rules! unwatched {
-    () => {
-        "FROM episodes AS e WHERE e.title_id = media_items.title_id AND e.season > 0
-            AND e.air_date <= $6
+    ($tables:literal, $($which:expr),+) => {
+        concat!(
+            "FROM ", $tables, " WHERE e.title_id = media_items.title_id AND e.season > 0
+            AND ", $($which,)+ "
             AND (media_items.current_season IS NULL OR media_items.current_episode IS NULL
                 OR (e.season, e.episode_number)
                     > (media_items.current_season, media_items.current_episode))
             AND NOT EXISTS (SELECT FROM episode_watches AS w
                 WHERE w.media_item_id = media_items.id AND w.season = e.season
                     AND w.episode = e.episode_number)"
+        )
+    };
+}
+
+/// The day of the newest one that came after the outer entry was last watched. `$1` is its owner and
+/// `$6` today.
+macro_rules! newest {
+    () => {
+        concat!(
+            "greatest((SELECT max(e.air_date) ",
+            unwatched!(
+                "episodes AS e",
+                "e.air_date <= $6 AND e.air_date > media_items.last_watched_at::date"
+            ),
+            "), (SELECT max(leak.opened_at)::date ",
+            unwatched!(
+                "episode_leaks AS leak JOIN episodes AS e USING (title_id, season, episode_number)",
+                is_open!(),
+                " AND (e.air_date <= $6) IS NOT TRUE
+                    AND leak.opened_at > media_items.last_watched_at AND ",
+                shows_leaks!("$1")
+            ),
+            "))"
+        )
     };
 }
 
@@ -65,20 +94,20 @@ impl Work {
         (limit, offset): (i64, i64),
     ) -> Result<Vec<i32>> {
         let page = concat!(
-            "SELECT id FROM (SELECT media_items.id AS id,
-                (SELECT max(e.air_date) ",
-            unwatched!(),
-            "   AND media_items.last_watched_at IS NOT NULL
-                    AND e.air_date > media_items.last_watched_at::date) AS newest,
+            "SELECT id FROM (SELECT media_items.id AS id, ",
+            newest!(),
+            " AS newest,
                 row_number() OVER (ORDER BY media_items.last_watched_at DESC NULLS LAST,
                     media_items.id DESC) AS position
             FROM media_items JOIN titles ON titles.id = media_items.title_id WHERE ",
             listed_entries!(),
             " AND (titles.media_type <> 'tv_show'
                 OR NOT EXISTS (SELECT FROM episodes AS e WHERE e.title_id = media_items.title_id
-                    AND e.season > 0 AND e.air_date <= $6)
+                    AND e.season > 0 AND ",
+            is_out!("e", "$6", "$1"),
+            ")
                 OR EXISTS (SELECT ",
-            unwatched!(),
+            unwatched!("episodes AS e", is_out!("e", "$6", "$1")),
             "))) AS ranked
             ORDER BY position <> 1, newest IS NULL, newest DESC NULLS LAST, position
             LIMIT $7 OFFSET $8"
@@ -110,7 +139,11 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn raise_watched(&mut self, user: i32, since: DateTime<Utc>) -> Result<()> {
-        let raise = "UPDATE media_items SET updated_at = $3
+        // A change that others aren't to know of goes on being one (`early_statuses`).
+        let raise = "WITH hidden AS (UPDATE early_statuses AS kept SET updated_at = $3 FROM media_items AS mine
+                WHERE mine.id = media_item_id AND user_id = $1 AND mine.updated_at >= $2
+                    AND last_watched_at IS NOT NULL AND kept.updated_at = mine.updated_at)
+            UPDATE media_items SET updated_at = $3
             WHERE user_id = $1 AND updated_at >= $2 AND last_watched_at IS NOT NULL";
         let raise = sqlx::query(raise).bind(user).bind(since).bind(Utc::now());
         raise.execute(&mut *self.0).await?;

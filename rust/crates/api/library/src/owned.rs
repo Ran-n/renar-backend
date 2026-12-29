@@ -1,14 +1,16 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:58.336073
-+ Revised: 	2026/12/25 17:23:03.999921
++ Revised: 	2026/12/29 18:33:54.213246
 */
 
 //! An entry of whoever is signed in.
 
 use axum::http::StatusCode;
-use renar_api_shared::{Answer, ApiError, Call, Whole, json};
+use chrono::Utc;
+use renar_api_shared::{Answer, ApiError, Asked, Call, Whole, json};
 use renar_api_titles::EntryOut;
+use renar_platform_database::library::Eyes;
 use renar_platform_database::{Account, Entry, Work};
 
 /// The answer when there is no such entry, or it is someone else's: who asks isn't told which.
@@ -37,11 +39,12 @@ pub async fn owned(work: &mut Work, account: &Account, id: i64) -> Result<Entry,
 
 /// The answer with one entry.
 pub async fn told(
-    work: &mut Work,
+    (work, asked): (&mut Work, &Asked),
     account: &Account,
     (entry, status): (Entry, StatusCode),
 ) -> Answer {
-    let sheets = work.sheets(vec![entry]).await?;
+    let today = asked.own_day(Utc::now());
+    let sheets = work.sheets(vec![entry], (Eyes::Owner, today)).await?;
     let out = sheets
         .into_iter()
         .map(|sheet| EntryOut::of(sheet, account.premium_until));
@@ -56,5 +59,5 @@ pub async fn show(call: Call) -> Answer {
     let id = path.required("item_id", &Whole::any());
     path.finish()?;
     let entry = owned(&mut work, &account, id).await?;
-    told(&mut work, &account, (entry, StatusCode::OK)).await
+    told((&mut work, &call.asked), &account, (entry, StatusCode::OK)).await
 }

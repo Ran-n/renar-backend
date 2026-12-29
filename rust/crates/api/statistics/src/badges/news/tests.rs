@@ -1,14 +1,17 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 16:56:43.277797
-+ Revised: 	2026/12/29 15:33:26.662408
++ Revised: 	2026/12/29 18:33:55.033223
 */
 
 //! Looking only at what is new gives what the whole history gives.
 //!
 //! Two accounts live the same made-up lives, step by step: taps, dates typed later, watches taken
-//! away, a catalogue that changes its mind, years that end. One is always looked at for its news and
+//! away, a catalogue that changes its mind, episodes that leak, years that end. One is always looked at for its news and
 //! the other from its whole history. After each look both must have the same badges and streak.
+
+mod leaks;
+mod streak;
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -30,7 +33,7 @@ const LIMITS: DatabaseLimits = DatabaseLimits {
     connections: 15,
     connect_s: 30,
 };
-const LIVES: u64 = 8;
+const LIVES: u64 = 16;
 const STEPS: usize = 120;
 
 /// Shows 1 and 2 are in both libraries, with the film 3 and the long show 5, which aired years ago and
@@ -342,7 +345,7 @@ impl Life {
         let far = self.chance.between(1, 24 * 40);
         let near = self.chance.between(1, 72);
         let now = self.now;
-        match self.chance.below(27) {
+        match self.chance.below(30) {
             0..12 => self.watch(("marked", now)),
             12..15 => self.sitting(),
             15 => self.watch(("marked", now - TimeDelta::hours(far))),
@@ -352,6 +355,7 @@ impl Life {
             20 => self.entry(),
             24 | 25 => self.import(),
             26 => self.regret_import(),
+            27.. => self.leak(),
             21 => format!(
                 "INSERT INTO user_badges (user_id, badge_code, tier, earned_at)
                 VALUES ({{u}}, 'year', extract(year FROM timestamptz '{now}'), '{now}')

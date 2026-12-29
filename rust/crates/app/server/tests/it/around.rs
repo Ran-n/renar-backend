@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.420774
-+ Revised: 	2026/12/25 18:17:06.913433
++ Revised: 	2026/12/29 17:07:24.595518
 */
 
 //! What a test's server reaches outside itself: nobody, unless the test names someone.
@@ -11,6 +11,7 @@ use std::sync::Arc;
 use renar_api_shared::{Catalogues, Outside};
 use renar_model_auth::HashCost;
 use renar_outside_access::Access;
+use renar_outside_leaks::NotSetUp;
 use renar_outside_mail::{Letter, MailStatus, Mailer, Sending};
 use renar_outside_open_library::OpenLibrary;
 use renar_outside_tmdb::Tmdb;
@@ -39,6 +40,7 @@ pub fn catalogues((films, books): (&str, &str)) -> Outside {
         turnstile: Turnstile::at(NOBODY),
         access: Access::at(NOBODY, ""),
         hash_cost: HashCost::LEAST,
+        leaks: Err(NotSetUp::NoProxy),
         catalogues: Catalogues {
             tmdb: Tmdb::at((films, films), Secret::new("made-up".to_owned())),
             tvdb: Tvdb::at((NOBODY, NOBODY), Secret::default()),

@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 16:28:01.631146
-#+ Revised: 	2026/12/28 04:41:26.665899
+#+ Revised: 	2026/12/29 17:07:25.573449
 # ------------------------------------------------------------------------------
 
 [package]
@@ -24,6 +24,7 @@ renar-api-transfers.workspace = true
 renar-model-auth.workspace = true
 renar-model-library.workspace = true
 renar-model-titles.workspace = true
+renar-outside-leaks.workspace = true
 renar-outside-tmdb.workspace = true
 renar-platform-database.workspace = true
 serde_json.workspace = true

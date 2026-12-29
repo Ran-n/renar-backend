@@ -119,6 +119,22 @@
           "method": "post"
         },
         {
+          "action": "/admin/periodic-tasks/interval",
+          "fields": [
+            "minutes",
+            "task_key"
+          ],
+          "method": "post"
+        },
+        {
+          "action": "/admin/periodic-tasks/toggle",
+          "fields": [
+            "task_key",
+            "value"
+          ],
+          "method": "post"
+        },
+        {
           "action": "/admin/periodic-tasks/toggle",
           "fields": [
             "task_key",

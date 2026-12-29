@@ -1,12 +1,13 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 18:13:07.553379
-+ Revised: 	2026/12/28 04:21:25.753412
++ Revised: 	2026/12/29 18:33:57.253178
 */
 
 //! Where an entry is in its series.
 
-use renar_platform_database::library::Position;
+use chrono::Utc;
+use renar_platform_database::library::{Eyes, Position};
 
 use super::PEOPLE;
 use crate::{done, made};
@@ -49,7 +50,8 @@ async fn positions(episodes: &[Shown], places: &[(Option<i32>, Option<i32>)]) ->
     let mut work = database.begin().await.expect("a transaction");
     let ids: Vec<i32> = (1..).take(places.len()).collect();
     let entries = work.entries(1, &ids).await.expect("entries");
-    let sheets = work.sheets(entries).await.expect("sheets");
+    let sheets = work.sheets(entries, (Eyes::Owner, Utc::now().date_naive()));
+    let sheets = sheets.await.expect("sheets");
     drop(work);
     done((schema, database)).await;
     sheets.into_iter().map(|sheet| sheet.position).collect()

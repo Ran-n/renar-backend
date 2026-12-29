@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:22.624826
-+ Revised: 	2026/12/26 00:23:35.528699
++ Revised: 	2026/12/29 17:07:26.088471
 */
 
 //! Asking other servers: one client a service, whose failures can be logged. An address is never
 //! part of a failure's text, because some carry a key.
 //!
-//! The environment's proxy settings (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) are kept to.
+//! The environment's proxy settings (`HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`) are kept to, but by a client
+//! that has a proxy of its own ([`Client::through`]).
 
 mod cache;
 mod patience;
@@ -62,6 +63,17 @@ impl From<reqwest::Error> for Unanswered {
             Self::CutOff(text)
         }
     }
+}
+
+/// Why a proxy can't be used. It doesn't say which: its address may hold a password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum BadProxy {
+    /// It is of another kind.
+    #[error("it must begin with socks5h://, so that the proxy resolves the names too")]
+    Kind,
+    /// It is no address.
+    #[error("it isn't the address of a proxy")]
+    Address,
 }
 
 /// Whether an answer that points elsewhere is followed there.
@@ -153,6 +165,28 @@ impl Client {
         let builder = reqwest::Client::builder().timeout(wait).no_proxy();
         let builder = builder.redirect(Policy::none());
         Self::built(builder.tls_danger_accept_invalid_certs(true))
+    }
+
+    /// A client that asks everything through a SOCKS5 proxy, which also resolves the names. Whatever the
+    /// environment says, it never connects directly: with no proxy there is no answer. Redirects are given
+    /// as they are.
+    ///
+    /// # Errors
+    ///
+    /// When it isn't such a proxy.
+    ///
+    /// # Panics
+    ///
+    /// As [`Client::new`].
+    pub fn through(proxy: &str, wait: Duration) -> Result<Self, BadProxy> {
+        if !proxy.starts_with("socks5h://") {
+            return Err(BadProxy::Kind);
+        }
+        let proxy = reqwest::Proxy::all(proxy).map_err(|_| BadProxy::Address)?;
+        CRYPTOGRAPHY.call_once(choose_cryptography);
+        let builder = reqwest::Client::builder().timeout(wait).no_proxy();
+        let builder = builder.proxy(proxy).redirect(Policy::none());
+        Ok(Self::built(builder))
     }
 
     fn built(builder: reqwest::ClientBuilder) -> Self {

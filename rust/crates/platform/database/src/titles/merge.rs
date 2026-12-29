@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:07.618213
-+ Revised: 	2026/12/28 08:29:14.355986
++ Revised: 	2026/12/29 19:45:26.860519
 */
 
 //! Joining two titles that turn out to be one.
@@ -47,6 +47,19 @@ const FILLED: [&str; 13] = [
 /// How many entries move in one transaction. Their owners wait for it, half a second or so: one of a
 /// thousand took several, because each entry and grade adds to the same totals.
 const AT_ONCE: i64 = 250;
+
+/// Of two leaks of one episode the last decision stays, and any before none. The first sign is the older one.
+const LEAKS: &str = "INSERT INTO episode_leaks AS kept
+        (title_id, season, episode_number, first_seen_at, opened_at, refused_at, decided_by)
+    SELECT $2, season, episode_number, first_seen_at, opened_at, refused_at, decided_by
+    FROM episode_leaks WHERE title_id = $1
+    ON CONFLICT (title_id, season, episode_number) DO UPDATE
+    SET first_seen_at = least(kept.first_seen_at, excluded.first_seen_at),
+        (opened_at, refused_at, decided_by) = (SELECT opened, refused, who
+            FROM (VALUES (kept.opened_at, kept.refused_at, kept.decided_by),
+                    (excluded.opened_at, excluded.refused_at, excluded.decided_by))
+                AS decided (opened, refused, who)
+            ORDER BY greatest(opened, refused) DESC NULLS LAST LIMIT 1)";
 
 impl Work {
     /// Runs a statement about the two: `$1` is the title that goes, `$2` the one that stays. Its
@@ -179,10 +192,11 @@ impl Work {
         }
         // No two titles have one number, so whatever was told of this one isn't about the other.
         self.forget_answers(pair.0).await?;
-        let unsettled = "INSERT INTO unsettled_titles (title_id, after_entry)
-            SELECT $2, 0 FROM unsettled_titles WHERE title_id = $1
-            ON CONFLICT (title_id) DO UPDATE SET after_entry = 0";
+        let unsettled = "INSERT INTO unsettled_titles AS kept (title_id, after_entry, by_leak)
+            SELECT $2, 0, by_leak FROM unsettled_titles WHERE title_id = $1
+            ON CONFLICT (title_id) DO UPDATE SET after_entry = 0, by_leak = kept.by_leak AND excluded.by_leak";
         self.between(pair, unsettled.to_owned()).await?;
+        self.between(pair, LEAKS.to_owned()).await?;
         let comments = "UPDATE comments SET title_id = $2 WHERE title_id = $1";
         self.between(pair, comments.to_owned()).await?;
         // Triggers moved each rating with its watch: these are down to zero.

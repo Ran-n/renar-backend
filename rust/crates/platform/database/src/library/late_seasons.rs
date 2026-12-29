@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.717155
-+ Revised: 	2026/12/28 08:29:12.791918
++ Revised: 	2026/12/29 17:07:26.614258
 */
 
 //! The finished series of which some seasons weren't known when their owner finished them, so their
@@ -10,7 +10,9 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use sqlx::FromRow;
 
+use super::Entry;
 use super::moment::{Moment, Origin, WatchPlace};
+use super::out::is_out;
 use crate::{Database, Result, Work};
 
 /// The episodes that an entry waits for.
@@ -96,18 +98,23 @@ impl Work {
     /// When the database fails.
     pub async fn late_episodes(
         &mut self,
-        (entry, title): (i32, i32),
+        entry: &Entry,
         late: &LateSeasons,
     ) -> Result<Vec<(i32, i32)>> {
-        let list = "SELECT season, episode_number FROM episodes
-            WHERE title_id = $2 AND air_date <= $3 AND NOT EXISTS (SELECT FROM episode_watches
+        let list = concat!(
+            "SELECT season, episode_number FROM episodes WHERE title_id = $2 AND ",
+            is_out!("episodes", "$3", "$4", "$5"),
+            " AND NOT EXISTS (SELECT FROM episode_watches
                 WHERE media_item_id = $1 AND episode_watches.season = episodes.season
                     AND episode = episode_number)
-            ORDER BY season, episode_number";
+            ORDER BY season, episode_number"
+        );
         let list = sqlx::query_as(list)
-            .bind(entry)
-            .bind(title)
-            .bind(late.day());
+            .bind(entry.id)
+            .bind(entry.title.id)
+            .bind(late.day())
+            .bind(entry.user_id)
+            .bind(late.watched_at);
         Ok(list.fetch_all(&mut *self.0).await?)
     }
 }

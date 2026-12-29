@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:52.275749
-+ Revised: 	2026/12/28 15:01:05.931631
++ Revised: 	2026/12/29 17:45:10.010134
 -->
 
 # Environment variables
@@ -36,13 +36,16 @@ always be set.
 |---|---|---|
 | `TMDB_API_KEY` | empty | Key/token for [TheMovieDB](https://www.themoviedb.org/settings/api) — powers search, trending, posters and episode data for films/TV. Free to obtain; v3 key or v4 read token both work. Without it, `/catalog/*` answers nothing for films and series (books need no key). |
 | `TVDB_API_KEY` | empty | Optional. Used as a fallback lookup when matching shows during a TV Time import. |
+| `LEAKS_PROXY_URL` | empty | **Rust server only.** The SOCKS5 proxy through which it looks for episodes that got out before their air date, e.g. `socks5h://127.0.0.1:9050`. It must begin with `socks5h://`, so that the proxy resolves the names too; anything else stops the server. Without it nobody is asked: these requests never go directly, and don't use the proxy of `HTTPS_PROXY`. |
+| `OPENSUBTITLES_API_KEY` | empty | **Rust server only.** Key of [OpenSubtitles](https://www.opensubtitles.com/en/consumers), whose upload dates show that an episode is out. Without it that service isn't asked. |
+| `XREL_ENABLED` | `false` | **Rust server only.** Whether [xREL](https://www.xrel.to) is asked too. It needs no key. Turn it on only once they agree to be asked: OpenSubtitles alone is enough. |
 
 [Open Library](https://openlibrary.org/developers/api), the source of books (`/catalog/*` for books), needs no key and has no
 variable: the server identifies itself with `User-Agent: Renar/<version> (+https://renar.breren.com)`, as Open
 Library asks API clients to.
 
 Background-task poll intervals (episode check, episode history sync, film
-release check, TMDB metadata resync, strike cleanup) are no longer env vars —
+release check, leak check, TMDB metadata resync, strike cleanup) are no longer env vars —
 each is independently enabled and scheduled from the admin panel's Periodic
 Tasks page (`<ADMIN_PATH>/periodic-tasks`), stored in the database.
 

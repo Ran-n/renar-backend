@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.774258
-+ Revised: 	2026/12/29 15:33:21.911740
++ Revised: 	2026/12/29 18:33:53.364344
 -->
 
 # API reference
@@ -72,7 +72,8 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   `show_original_titles`, home screen preferences (`home_hero_enabled`,
   `home_on_launch`, `home_progress_style`), and — with active premium —
   profile background image and UI theme (gruvbox is free; all other themes
-  require a subscription); also sets `has_seen_welcome`. Another `email` needs `current_password`, and `code` when the
+  require a subscription); also sets `has_seen_welcome` and, in the Rust server, `shows_leaks`, whether episodes that got
+  out before their air date count as out for this account (off at first; [why](design-decisions.md#episodes-that-got-out-before-their-air-date-decided-2026-12-29)). Another `email` needs `current_password`, and `code` when the
   account has an authenticator: 400 "Changing the email needs your password: update the app", "Current password is
   incorrect", "code_required" or "Wrong authenticator code". It waits in `pending_email` until the code mailed there is
   confirmed; then the address before gets a letter. The present address sent alone calls the change off, without a
@@ -91,7 +92,11 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   completed entry. The last two are null for films and books, and while the show's episodes aren't known. An episode can be
   marked up to 14 hours before they count it, where that day has begun already (`X-UTC-Offset`)
   `current_season_total_episodes` and `next_season_total_episodes` count the season's aired episodes, and never
-  fewer than there are up to the episode watched last or next
+  fewer than there are up to the episode watched last or next.
+  `next_air_date` is the official day of the next episode, null when there is none or it has no day, and `next_leaked` says that
+  it got out before that day, which hasn't come where the caller is (`X-UTC-Offset`). For an account with `shows_leaks` an episode that leaked is out: all these
+  counts have it, and it can be marked. For the others `next_leaked` is always false, and so it is in what one account sees
+  of another's library
 - `POST /media` — save a film, series or book (`media_type` `film`, `tv_show` or `book`): a catalog title by its
   `title_id`, or `media_type` and `title` for one the catalog doesn't know. A show saved as `completed` gets its
   aired episodes marked watched, as a later `PATCH` to `completed` does. Private `notes` hold at most 10,000
@@ -140,7 +145,9 @@ Interactive API docs: only the Python server has them, at http://127.0.0.1:8000/
   (`poster_url` is a premium user's own poster when they set one, as in search; the shared one otherwise)
 - `GET /catalog/{id}/credits` — a film's or series' cast, crew and directors (or creators), each with `id` (the Renar
   person id) and `profile_url`
-- `GET /catalog/{id}/seasons/{season}?language=...` — a series' episodes of one season, with guest stars and `still_url`
+- `GET /catalog/{id}/seasons/{season}?language=...` — a series' episodes of one season, with guest stars and `still_url`.
+  `leaked_at` is when an episode that is still to air where the caller is (`X-UTC-Offset`) got out, for an account with `shows_leaks`; null for every other
+  episode and account
 - `GET /catalog/{id}/artwork?kind=poster|backdrop` — a film's or series' alternate posters or backdrops, the list a
   custom picture is picked from: `[{artwork_id, preview_url, url}]`
 - `GET /catalog/{id}/seasons/{season}/episodes/{episode}/stills` — the alternate stills of one episode, same shape

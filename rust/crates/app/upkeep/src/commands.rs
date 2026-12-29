@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:26.994872
-+ Revised: 	2026/12/28 09:32:43.275094
++ Revised: 	2026/12/29 17:07:25.676103
 */
 
 //! What an operator does on the server's own machine: `renar-server site-task title_gc off`. Each
@@ -18,6 +18,7 @@ mod badges;
 mod bans;
 mod console;
 mod invites;
+mod leaks;
 mod measures;
 mod releases;
 mod reports;
@@ -125,6 +126,7 @@ const AREAS: &[&[Command]] = &[
     measures::COMMANDS,
     reports::COMMANDS,
     invites::COMMANDS,
+    leaks::COMMANDS,
     site::COMMANDS,
     switches::COMMANDS,
     badges::COMMANDS,

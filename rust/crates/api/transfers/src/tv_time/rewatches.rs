@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.928912
-+ Revised: 	2026/12/28 10:02:09.889491
++ Revised: 	2026/12/29 19:45:26.509920
 */
 
 //! How often episodes were watched again. An export has a number for each, so an entry gets as
@@ -15,7 +15,7 @@ use renar_platform_database::transfers::RestoredWatch;
 use super::export::Rewatched;
 use super::{Import, watch};
 use crate::limits::MOST_REWATCHES;
-use crate::progress;
+use crate::progress::{self, Found};
 use crate::refusal::Refusal;
 
 /// What the rows of one entry add to it.
@@ -90,7 +90,7 @@ impl Import<'_> {
         work.restore_episodes(entry, &added.episodes).await?;
         work.restore_events(entry, &added.events).await?;
         if !added.episodes.is_empty() {
-            progress::settle(&mut work, &held, Kept::of(&held)).await?;
+            progress::settle(&mut work, &held, (Kept::of(&held), Found::There)).await?;
         } else if !added.events.is_empty() {
             work.restamp_entry(entry).await?;
         }

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.399728
-+ Revised: 	2026/12/28 08:29:09.056051
++ Revised: 	2026/12/29 17:07:22.555936
 */
 
 //! Marking episodes as watched, or not.
@@ -41,10 +41,9 @@ async fn mark(
     offset: Option<i32>,
 ) -> Result<(), ApiError> {
     let (entry, season) = (change.entry.id, change.season);
-    let title = change.entry.title.id;
     if let Some((number, day)) = change
         .work
-        .first_unaired(title, (season, &[episode]), change.today)
+        .first_unaired(&change.entry, (season, &[episode]), change.today)
         .await?
     {
         return Err(unaired(season, number, day));
@@ -125,10 +124,9 @@ fn read_bulk(fields: &mut Fields) -> Bulk {
 
 async fn mark_all(change: &mut Change, sent: &Bulk, offset: Option<i32>) -> Result<(), ApiError> {
     let (entry, season) = (change.entry.id, change.season);
-    let title = change.entry.title.id;
     let unaired_one = change
         .work
-        .first_unaired(title, (season, &sent.episodes), change.today)
+        .first_unaired(&change.entry, (season, &sent.episodes), change.today)
         .await?;
     if let Some((episode, day)) = unaired_one {
         return Err(unaired(season, episode, day));

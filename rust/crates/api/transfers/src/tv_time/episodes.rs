@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.585634
-+ Revised: 	2026/12/28 10:02:09.813232
++ Revised: 	2026/12/29 19:45:26.475665
 */
 
 //! The episodes someone watched.
@@ -13,7 +13,7 @@ use renar_platform_database::library::Kept;
 use super::entries::Outcome;
 use super::export::Seen;
 use super::{Import, watch};
-use crate::progress;
+use crate::progress::{self, Found};
 use crate::refusal::Refusal;
 use crate::tally::Tally;
 
@@ -38,7 +38,11 @@ fn by_entry<'a>(import: &Import<'_>, episodes: &'a [Seen]) -> ByEntry<'a> {
 
 impl Import<'_> {
     /// Adds the episodes an entry lacks and brings it up to date. Gives how many those were.
-    async fn add_episodes(&self, entry: i32, episodes: &[&Seen]) -> Result<usize, Refusal> {
+    async fn add_episodes(
+        &self,
+        (entry, found): (i32, Found),
+        episodes: &[&Seen],
+    ) -> Result<usize, Refusal> {
         let mut work = self.begin().await?;
         let Some(held) = work.lock_entry(entry).await? else {
             return Ok(0);
@@ -51,7 +55,7 @@ impl Import<'_> {
         });
         let lacking: Vec<_> = lacking.collect();
         work.restore_episodes(entry, &lacking).await?;
-        progress::settle(&mut work, &held, Kept::of(&held)).await?;
+        progress::settle(&mut work, &held, (Kept::of(&held), found)).await?;
         work.commit().await?;
         Ok(lacking.len())
     }
@@ -73,11 +77,16 @@ impl Import<'_> {
 /// Adds the episodes of every entry, and notes which got any.
 async fn add_all(
     import: &mut Import<'_>,
-    (episodes, touched): (&[Seen], &mut HashSet<i32>),
+    (episodes, outcomes): (&[Seen], &[Outcome]),
+    touched: &mut HashSet<i32>,
 ) -> Result<(), Refusal> {
     let mut done = 0;
+    let new = outcomes.iter().filter(|outcome| outcome.is_new);
+    let new: HashSet<i32> = new.map(|outcome| outcome.entry).collect();
     for (entry, episodes) in by_entry(import, episodes) {
-        let added = import.add_episodes(entry, &episodes).await?;
+        let added = import
+            .add_episodes((entry, Found::from(new.contains(&entry))), &episodes)
+            .await?;
         import.summary.episodes += added;
         if added > 0 {
             touched.insert(entry);
@@ -96,7 +105,7 @@ pub async fn import(
     let total = episodes.len();
     import.reporter.stage("Importing episode history", total);
     let mut touched = HashSet::new();
-    let ended = add_all(import, (episodes, &mut touched)).await;
+    let ended = add_all(import, (episodes, outcomes), &mut touched).await;
     for outcome in outcomes {
         import.count(*outcome, &touched);
     }

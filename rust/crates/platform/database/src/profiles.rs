@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.333075
-+ Revised: 	2026/12/28 04:21:25.355751
++ Revised: 	2026/12/29 18:33:56.714166
 */
 
 //! What an owner changes in their account.
@@ -33,6 +33,8 @@ pub struct Preferences {
     pub episode_label_style: Option<String>,
     /// Whether the welcome was shown.
     pub has_seen_welcome: Option<bool>,
+    /// Whether episodes that got out before their air date count as out.
+    pub shows_leaks: Option<bool>,
 }
 
 /// One of an account's two pictures.
@@ -164,6 +166,7 @@ impl Work {
     ///
     /// When the database fails.
     pub async fn save_preferences(&mut self, id: i32, chosen: &Preferences) -> Result<bool> {
+        self.settle_choice(id, chosen).await?;
         let save =
             "UPDATE users SET language = coalesce($2, language), theme = coalesce($3, theme),
                 show_original_titles = coalesce($4, show_original_titles),
@@ -171,13 +174,15 @@ impl Work {
                 home_on_launch = coalesce($6, home_on_launch),
                 home_progress_style = coalesce($7, home_progress_style),
                 episode_label_style = coalesce($8, episode_label_style),
-                has_seen_welcome = coalesce($9, has_seen_welcome)
+                has_seen_welcome = coalesce($9, has_seen_welcome),
+                shows_leaks = coalesce($10, shows_leaks)
             WHERE id = $1 AND (language, theme, show_original_titles, home_hero_enabled, home_on_launch,
-                    home_progress_style, episode_label_style, has_seen_welcome)
+                    home_progress_style, episode_label_style, has_seen_welcome, shows_leaks)
                 IS DISTINCT FROM (coalesce($2, language), coalesce($3, theme),
                     coalesce($4, show_original_titles), coalesce($5, home_hero_enabled),
                     coalesce($6, home_on_launch), coalesce($7, home_progress_style),
-                    coalesce($8, episode_label_style), coalesce($9, has_seen_welcome))";
+                    coalesce($8, episode_label_style), coalesce($9, has_seen_welcome),
+                    coalesce($10, shows_leaks))";
         let save = sqlx::query(save)
             .bind(id)
             .bind(&chosen.language)
@@ -188,7 +193,8 @@ impl Work {
             .bind(chosen.home_on_launch)
             .bind(&chosen.home_progress_style)
             .bind(&chosen.episode_label_style)
-            .bind(chosen.has_seen_welcome);
+            .bind(chosen.has_seen_welcome)
+            .bind(chosen.shows_leaks);
         Ok(save.execute(&mut *self.0).await?.rows_affected() > 0)
     }
 

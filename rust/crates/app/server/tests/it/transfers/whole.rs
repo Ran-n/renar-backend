@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:01.633940
-+ Revised: 	2026/12/28 08:29:11.749135
++ Revised: 	2026/12/29 17:07:25.271394
 */
 
 //! Moving house: what one account made is exported, imported into another, and is the same there.
@@ -64,6 +64,7 @@ const MADE: &str = "INSERT INTO titles (id, media_type, tmdb_id, title, original
     VALUES (2, 'made_up', 1, 1, '2020-08-01');
     INSERT INTO login_events (user_id, created_at) VALUES (2, '2020-09-01');
     UPDATE users SET premium_until = '2999-01-01' WHERE id = 3;
+    UPDATE users SET shows_leaks = true WHERE id = 2;
     INSERT INTO review_whitelist (user_id, created_at) VALUES (3, now());";
 
 /// Asks for an export and gives the archive once it is ready.
@@ -177,6 +178,7 @@ fn check_people(parts: &Value) {
     let logins = json!(["2020-09-01T00:00:00+00:00"]);
     assert_eq!(parts["activity"]["logins"], logins);
     assert_eq!(parts["profile"]["is_premium"], true);
+    assert_eq!(parts["profile"]["shows_leaks"], true);
 }
 
 #[tokio::test]

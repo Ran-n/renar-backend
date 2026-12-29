@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.815951
-+ Revised: 	2026/12/28 04:43:51.486004
++ Revised: 	2026/12/29 17:07:23.115496
 */
 
 //! The server's parts, shared by every request.
@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use renar_model_auth::{Hasher, Spent};
 use renar_model_guard::{Budgets, Door};
 use renar_outside_access::Access;
+use renar_outside_leaks::{Leaks, NotSetUp};
 use renar_outside_mail::Mailer;
 use renar_outside_turnstile::Turnstile;
 use renar_platform_database::Database;
@@ -88,6 +89,8 @@ pub struct Parts {
     pub turnstile: Turnstile,
     /// Who knows what films, series and books there are.
     pub catalogues: Catalogues,
+    /// Who shows that an episode leaked, or why nobody is asked.
+    pub leaks: Result<Leaks, NotSetUp>,
     /// The folder of pictures.
     pub pictures: Pictures,
     /// Tells open sessions of changes.
@@ -132,6 +135,7 @@ impl App {
             mailer: options.outside.mailer,
             turnstile: options.outside.turnstile,
             catalogues: options.outside.catalogues,
+            leaks: options.outside.leaks,
             pictures: Pictures::new(&options.settings.media_dir),
             events: Events::default(),
             memories: Mutex::default(),

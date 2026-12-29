@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 10:02:07.586208
-+ Revised: 	2026/12/28 11:06:13.808269
++ Revised: 	2026/12/29 19:45:26.442063
 */
 
 //! What the watches of a row make of its entry: how many episodes were seen, where its owner is, when
@@ -15,7 +15,7 @@ use renar_platform_database::library::Kept;
 use renar_platform_database::{Entry, Work};
 
 use super::{Change, Item};
-use crate::progress;
+use crate::progress::{self, Found};
 use crate::refusal::Refusal;
 
 /// What is still to be put right of an entry.
@@ -94,5 +94,5 @@ pub(super) async fn settle(
         status: begun(work, &entry).await?,
         ..Kept::of(&entry)
     };
-    progress::settle(work, &entry, kept).await
+    progress::settle(work, &entry, (kept, Found::from(change.is_new))).await
 }

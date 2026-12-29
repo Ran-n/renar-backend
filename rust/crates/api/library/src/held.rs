@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:42:53.191914
-+ Revised: 	2026/12/27 18:04:51.119968
++ Revised: 	2026/12/29 23:41:39.861172
 */
 
 //! An entry held while its watches change, and the answer that follows.
@@ -58,7 +58,12 @@ impl Held {
     }
 
     /// The same for a change that others, such as badges, are worked out from.
-    pub async fn commit_watched(self, call: &Call) -> Result<i32, ApiError> {
+    /// `scope` is what was watched: others aren't to see that anything changed for an episode that hasn't aired.
+    pub async fn commit_watched(mut self, call: &Call, scope: Scope) -> Result<i32, ApiError> {
+        if let Scope::Episode(season, episode) = scope {
+            let hide = self.work.hide_change(&self.entry, (season, episode));
+            hide.await?;
+        }
         let account = self.account.id;
         let id = self.commit(call).await?;
         call.app.watched(account);

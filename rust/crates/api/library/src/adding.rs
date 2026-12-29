@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:57.802891
-+ Revised: 	2026/12/28 09:24:50.703401
++ Revised: 	2026/12/29 18:52:18.847251
 */
 
 //! Adding a title to a library.
@@ -146,5 +146,6 @@ pub async fn add(mut call: Call) -> Answer {
     app.watched(account.id);
     let mut work = app.database.begin().await?;
     let entry = work.entry(id.into()).await?.ok_or(NOT_FOUND)?;
-    told(&mut work, &account, (entry, StatusCode::CREATED)).await
+    let entry = (entry, StatusCode::CREATED);
+    told((&mut work, &call.asked), &account, entry).await
 }

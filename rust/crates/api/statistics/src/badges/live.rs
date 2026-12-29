@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.642492
-+ Revised: 	2026/12/29 15:33:24.868078
++ Revised: 	2026/12/29 17:07:23.699637
 */
 
 //! The rules of the live badges. Each turns someone's watches into tallies: for a badge and its
@@ -10,6 +10,8 @@
 //!
 //! What was brought from another service counts for what is seen on air (On air, Premiere night,
 //! Finale). Only taps count for a binge and a streak: an import often has whole shows entered at once.
+//! An episode that leaked is also seen on air right after it did; the badges for that alone are in
+//! [`early`].
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::Hash;
@@ -20,6 +22,7 @@ use renar_platform_database::statistics::Viewing;
 use super::catalog::{
     BINGE, Badge, Basis, DAILY_STREAK, FINALE, Level, ON_AIR, PREMIERE_NIGHT, Source,
 };
+use super::early;
 use crate::streak::run_lengths;
 
 /// A show that airs in the evening in America is seen in Europe the next day.
@@ -71,7 +74,7 @@ const fn basis(source: Source) -> Basis {
 }
 
 /// The tally of a badge for everything that was watched, and for the taps alone.
-fn tally(
+pub(super) fn tally(
     (badge, title_id): (&'static Badge, Option<i32>),
     count: impl Fn(Source) -> Vec<Step>,
 ) -> Tally {
@@ -94,15 +97,17 @@ pub fn streak_day(at: DateTime<Utc>, offset: Option<i16>) -> NaiveDate {
     (at + TimeDelta::minutes(offset.unwrap_or_default().into())).date_naive()
 }
 
+/// Whether it was watched as the episode aired, or as it leaked.
 fn is_near_airing(watch: &Viewing) -> bool {
     let after = |aired: NaiveDate| (local_day(watch) - aired).num_days();
-    watch
+    let is_on_air = watch
         .air_date
-        .is_some_and(|aired| (0..=DAYS_ON_AIR).contains(&after(aired)))
+        .is_some_and(|aired| (0..=DAYS_ON_AIR).contains(&after(aired)));
+    is_on_air || early::is_right_after_leaking(watch)
 }
 
 /// When each distinct key was first seen. The watches come oldest first.
-fn first_steps<'a, K: Eq + Hash>(
+pub(super) fn first_steps<'a, K: Eq + Hash>(
     watches: impl IntoIterator<Item = &'a Viewing>,
     key: impl Fn(&Viewing) -> K,
 ) -> Vec<Step> {
@@ -119,7 +124,10 @@ const fn step(watch: &Viewing) -> Step {
 }
 
 /// All of them, or the taps alone.
-fn of_source<'a>(watches: &[&'a Viewing], source: Source) -> impl Iterator<Item = &'a Viewing> {
+pub(super) fn of_source<'a>(
+    watches: &[&'a Viewing],
+    source: Source,
+) -> impl Iterator<Item = &'a Viewing> {
     let counts = move |watch: &&Viewing| watch.is_tapped || source == Source::Any;
     watches.iter().copied().filter(counts)
 }
@@ -148,7 +156,7 @@ fn by_show<'a>(watches: impl IntoIterator<Item = &'a Viewing>) -> Vec<Show<'a>> 
 /// Its season and number.
 pub type Place = (Option<i32>, Option<i32>);
 
-const fn episode(watch: &Viewing) -> Place {
+pub(super) const fn episode(watch: &Viewing) -> Place {
     (watch.season, watch.episode)
 }
 
@@ -307,13 +315,12 @@ pub fn of_titles(watches: &[Viewing]) -> Vec<Tally> {
     tallies
 }
 
-/// Whether any of these watches counts for a badge about many shows, a premiere or a finale.
-/// `last` is as in [`tallies`].
-pub fn has_premiere_or_finale(watches: &[Viewing], last: &[(i32, i32, i32)]) -> bool {
+/// Whether any of these watches counts for a badge about many shows: a premiere, a finale, or an
+/// episode that leaked. `last` is as in [`tallies`].
+pub fn counts_for_many_shows(watches: &[Viewing], last: &[(i32, i32, i32)]) -> bool {
     let tallies = [premiere_night(watches), finale(watches, last)];
-    tallies
-        .iter()
-        .any(|tally| !tally.steps(basis(Source::Any)).is_empty())
+    let mut tallies = tallies.into_iter().chain(early::tallies(watches));
+    tallies.any(|tally| !tally.steps(basis(Source::Any)).is_empty())
 }
 
 /// Every live badge's tallies for one account's watches, oldest first. `last` is the last episode
@@ -322,6 +329,7 @@ pub fn tallies(watches: &[Viewing], last: &[(i32, i32, i32)]) -> Vec<Tally> {
     let mut tallies = of_titles(watches);
     tallies.push(premiere_night(watches));
     tallies.push(finale(watches, last));
+    tallies.extend(early::tallies(watches));
     tallies.push(daily_streak(watches));
     tallies
 }

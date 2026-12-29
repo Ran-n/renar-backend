@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:21:12.528193
-+ Revised: 	2026/12/29 15:33:26.218459
++ Revised: 	2026/12/29 17:07:23.793449
 */
 
 //! The live rules at their edges, on watches built in memory.
@@ -32,6 +32,8 @@ fn seen(episode: i32, hours: i64) -> Viewing {
         offset: None,
         is_tapped: true,
         air_date: aired(),
+        leaked_at: None,
+        is_false_leak: false,
     }
 }
 

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:34:00.999467
-+ Revised: 	2026/12/28 10:02:09.966240
++ Revised: 	2026/12/29 19:45:26.543693
 */
 
 //! Specials. TV Time has them as titles of their own, so no catalogue finds them by name; many
@@ -22,7 +22,7 @@ use super::catalogue::Special;
 use super::export::Export;
 use super::names::{episode_likeness, series_and_episode};
 use super::{Import, watch};
-use crate::progress;
+use crate::progress::{self, Found};
 use crate::refusal::{Refusal, raced};
 use crate::values::title_cell;
 
@@ -126,7 +126,7 @@ impl Import<'_> {
         let at = export.films.named(name).and_then(|film| film.at);
         work.restore_episodes(entry, &[watch(placed.episode, at)])
             .await?;
-        progress::settle(&mut work, &held, Kept::of(&held)).await?;
+        progress::settle(&mut work, &held, (Kept::of(&held), Found::There)).await?;
         work.commit().await?;
         Ok(true)
     }

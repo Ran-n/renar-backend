@@ -644,7 +644,7 @@
     "headers": [
      [
       "content-length",
-      "821"
+      "841"
      ],
      [
       "content-security-policy",
@@ -675,7 +675,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -690,7 +690,7 @@
     "headers": [
      [
       "content-length",
-      "968"
+      "988"
      ],
      [
       "content-security-policy",
@@ -721,7 +721,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -763,7 +763,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":5,\"username\":\"seed_fresh\",\"email\":\"seed_fresh@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"<recent>\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":false,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":5,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":5,\"username\":\"seed_fresh\",\"email\":\"seed_fresh@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"<recent>\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":false,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":5,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -974,7 +974,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":\"<recent>\",\"deletion_grace_days_remaining\":27,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":\"<recent>\",\"deletion_grace_days_remaining\":27,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -1137,7 +1137,7 @@
     "headers": [
      [
       "content-length",
-      "968"
+      "988"
      ],
      [
       "content-security-policy",
@@ -1168,7 +1168,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":2,\"username\":\"seed_full\",\"email\":\"seed_full@example.com\",\"language\":\"gl\",\"avatar\":\"/images/seeded-picture-1\",\"created_at\":\"2026-02-03T04:05:06.500000Z\",\"premium_until\":\"2999-01-01T00:00:00.123456Z\",\"is_premium\":true,\"email_confirmed\":false,\"pending_email\":\"seed_next@example.com\",\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":true,\"verification_requested\":false,\"can_review\":true,\"is_reviewer\":true,\"is_tester\":true,\"badge\":\"verified\",\"ring_color\":\"#E5484D\",\"name_color\":null,\"background\":\"/images/seeded-picture-2\",\"theme\":\"nord\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":\"#000000\",\"home_series_color\":null,\"countdown_colors\":{},\"status_colors\":{\"a\":\"é\",\"dropped\":\"#445566\",\"watching\":\"#112233\"},\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {

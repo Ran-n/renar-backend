@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 17:53:32.557730
-+ Revised: 	2026/12/29 15:33:24.228729
++ Revised: 	2026/12/29 18:33:53.687185
 -->
 
 # User guide
@@ -516,6 +516,9 @@ For a dump from the PC, `scp` it to the VPS first; restore the images with
     didn't); kept until 6 months after the measure ends. See
     [anti-abuse.md](anti-abuse.md#moderation-by-people).
   - **Banned IPs** (`/bans`) — review and lift honeypot bans.
+  - **Leaks** (`/leaks`): the episodes that got out before their air date. One that a single source shows waits here to be
+    opened or refused; one that two agree on is open already and can be closed. Once an episode airs it goes from the list. An episode can also be added by hand, with its
+    series (name or number), season and number. Only accounts that turned the setting on see any of it.
   - **Site Settings** (`/settings`) — toggle registration open/invite-only and tune
     all anti-abuse limits (rate limits, flood threshold, login backoff, probe
     detection, ban duration/escalation) without a restart.
@@ -600,6 +603,8 @@ unban needs a restart (`sudo systemctl restart renar-server`).
 | `invite-delete` | Remove a code for good | `sudo renar invite-delete <code>` |
 | `site-setting` | List the site settings, show one, or change one with the Settings page's bounds | `sudo renar site-setting ban_minutes 30` |
 | `site-task` / `site-task-interval` | List the background tasks, switch one on or off, set its interval in minutes | `sudo renar site-task episode_check off` |
+| `leak-list` | List the episodes that got out before their air date: those that wait for a decision and those that are open | `sudo renar leak-list` |
+| `leak-open` / `leak-refuse` | Count an episode as out for whoever shows leaks, found or not; refuse one that waits, or close an open one (watches stay, the badges it gave go). Only on the Rust server | `sudo renar leak-open "The Amber Tide" 1 4` |
 | `badge-backfill` | Award the badges already earned by the watches in the database, silently; safe to repeat. After an update that changes the badges the server works everybody's out again by itself, up to a thousand accounts a minute; this does it at once | `sudo renar badge-backfill` or `sudo renar badge-backfill --user 42` |
 | `site-premium` | List the premium perks, or switch one on or off for everyone | `sudo renar site-premium ranking off` |
 | `legal-notices-send` | Tell every account not told yet that the legal texts changed | `sudo renar legal-notices-send --owner-approved` |

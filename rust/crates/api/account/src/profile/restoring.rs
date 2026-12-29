@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:57.298426
-+ Revised: 	2026/12/25 19:45:11.574501
++ Revised: 	2026/12/29 17:07:22.308095
 */
 
 //! The settings of a profile that an import brings back, held to the rules `PATCH /auth/profile`
@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use super::wishes::Wishes;
 
-const RESTORED: [&str; 7] = [
+const RESTORED: [&str; 8] = [
     "language",
     "show_original_titles",
     "theme",
@@ -21,6 +21,7 @@ const RESTORED: [&str; 7] = [
     "home_on_launch",
     "home_progress_style",
     "episode_label_style",
+    "shows_leaks",
 ];
 
 /// Whether the account may choose this by itself.

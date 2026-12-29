@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:54.133759
-+ Revised: 	2026/12/28 04:43:54.182612
++ Revised: 	2026/12/29 17:07:26.182257
 */
 
 //! Accounts, as signing in and the current account need them.
@@ -83,6 +83,8 @@ pub struct Account {
     pub episode_label_style: String,
     /// Whether the welcome was shown.
     pub has_seen_welcome: bool,
+    /// Whether episodes that got out before their air date count as out.
+    pub shows_leaks: bool,
     /// The row of its picture.
     pub avatar_id: Option<i32>,
     /// The row of its banner.

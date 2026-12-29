@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.760386
-+ Revised: 	2026/12/28 08:29:08.786862
++ Revised: 	2026/12/29 23:41:39.802220
 */
 
 //! Writing a change on an entry, and on its watches what the change says about them.
@@ -175,6 +175,11 @@ pub async fn apply(
     moment: &Moment,
 ) -> Result<bool, ApiError> {
     let status = status_of(&before, changes);
+    let chosen_status = status.filter(|_| before.title.kind == Kind::Series);
+    let seen = match chosen_status {
+        Some(_) => Some(work.seen_by_others(&before).await?),
+        None => None,
+    };
     let moves_on = moves_on(&before, changes, status);
     if let Some(edition) = edition {
         work.choose_edition(before.id, (before.title.id, edition))
@@ -197,6 +202,10 @@ pub async fn apply(
     if moves_on {
         work.stamp_now(before.id, Utc::now()).await?;
     }
+    if let Some((seen, chosen)) = seen.zip(chosen_status) {
+        work.show_chosen_status(before.id, (seen, chosen)).await?;
+    }
+    // After that, as a grade dates the entry for others too.
     match changes.rating {
         Given::Value(rating) => work.grade((before.id, Scope::Whole), Some(rating)).await?,
         Given::Null => work.grade((before.id, Scope::Whole), None).await?,

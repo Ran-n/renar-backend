@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:49.377016
-+ Revised: 	2026/12/25 14:35:49.377016
++ Revised: 	2026/12/29 17:07:22.226832
 */
 
 //! How an account looks and how it set the app up. Colours of a lapsed premium are still there:
@@ -33,6 +33,7 @@ pub struct Look<'a> {
     status_colors: Option<&'a Value>,
     episode_label_style: &'a str,
     has_seen_welcome: bool,
+    shows_leaks: bool,
     authenticator_enabled: bool,
 }
 
@@ -54,6 +55,7 @@ impl<'a> Look<'a> {
             status_colors: account.status_colors.as_ref(),
             episode_label_style: &account.episode_label_style,
             has_seen_welcome: account.has_seen_welcome,
+            shows_leaks: account.shows_leaks,
             authenticator_enabled: account.authenticator_enabled,
         }
     }

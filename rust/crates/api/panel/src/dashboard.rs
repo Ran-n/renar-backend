@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:57:55.131447
-+ Revised: 	2026/12/26 00:38:30.631329
++ Revised: 	2026/12/29 17:07:22.870029
 */
 
 //! The first page of the panel: a tile for each part of it, and the phones to be confirmed.
@@ -29,7 +29,7 @@ struct Tile {
     icon: &'static str,
 }
 
-const TILES: [Tile; 16] = [
+const TILES: [Tile; 17] = [
     Tile {
         page: "/users",
         name: "User Manager",
@@ -83,6 +83,12 @@ const TILES: [Tile; 16] = [
         name: "Invite Codes",
         about: "Generate and manage registration invites",
         icon: include_str!("../templates/icons/invites.svg"),
+    },
+    Tile {
+        page: "/leaks",
+        name: "Leaks",
+        about: "Episodes that got out before their air date",
+        icon: include_str!("../templates/icons/leaks.svg"),
     },
     Tile {
         page: "/periodic-tasks",

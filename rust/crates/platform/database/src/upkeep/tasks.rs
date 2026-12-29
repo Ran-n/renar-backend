@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:30:31.807279
-+ Revised: 	2026/12/28 06:30:08.470751
++ Revised: 	2026/12/29 17:07:27.790871
 */
 
 //! Which periodic tasks there are, and what an operator chose for them. How a run went is written
@@ -42,7 +42,7 @@ const fn task(
 }
 
 /// Every one, in the order the panel lists them.
-pub const TASKS: [TaskSpec; 12] = [
+pub const TASKS: [TaskSpec; 13] = [
     task(
         ("episode_check", "Episode check"),
         ("TV Shows", 360),
@@ -52,6 +52,13 @@ pub const TASKS: [TaskSpec; 12] = [
         ("episode_history_sync", "Episode history sync"),
         ("TV Shows", 360),
         "Backfill the episodes table for tracked, non-dropped shows.",
+    ),
+    task(
+        ("leak_check", "Leak check"),
+        ("TV Shows", 60),
+        "Look for signs that an episode got out before its air date, for the shows followed by \
+         accounts that turned that on: open it when two sources agree, else leave it on the Leaks \
+         page. Does nothing without a proxy (LEAKS_PROXY_URL).",
     ),
     task(
         ("film_check", "Film release check"),

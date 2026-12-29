@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/29 15:40:39.022759
++ Revised: 	2026/12/30 00:44:54.552312
 -->
 
 # Changelog
@@ -11,6 +11,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+All of this but the first fix is about the Rust server.
+
+### Added
+- Added episodes that got out before their air date, for the accounts that turn on `shows_leaks` (`GET /auth/me`, `PATCH /auth/profile`), which is off for everybody at first. To them such an episode counts as out: it is next, it is counted, and it can be marked. Every other account goes by the official dates, and no answer tells it of a leak
+- Added `leaked_at` to the episodes of `GET /catalog/{id}/seasons/{season}`, and `next_air_date` and `next_leaked` to every library entry
+- Added two badges for watches tapped before the air date: Time Traveller (`time_traveller`), and Fresh from the Future (`fresh_from_the_future`) for those within 24 hours of the leak
+- Added the periodic task `leak_check`, which looks for such episodes at OpenSubtitles and xREL, of the shows followed by accounts with the setting on. It only asks through a SOCKS5 proxy (`LEAKS_PROXY_URL`, `OPENSUBTITLES_API_KEY`, `XREL_ENABLED`), and does nothing without one
+- Added the panel's page Leaks (`/leaks`), and the commands `leak-list`, `leak-open` and `leak-refuse`, to open, refuse, close and add them
+- Added `shows_leaks` to the export of an account, and to what an import of one restores
+
+### Changed
+- Counted a tap within 24 hours of a leak for On air, Premiere night and Finale, as on the air day
+- Kept an episode watched before its air date from others until it airs, however it was marked: in the feed, the library, the comments and the community's episode grades. Progress typed in beyond the episodes aired is shown to them as far as those go. An entry keeps the status and the date it had for them before that watch, also when its owner says that they watch it again or finished it. A level of On air or Binge that only such watches are enough for isn't on the shelf that others see until then
+
+### Fixed
+- Fixed the Python server refusing to start when `.env` held a setting that only the Rust server reads, such as `OPENSUBTITLES_API_KEY` or `SERVER_PORT`
+- Fixed the date of a streak's level when a watch dated ahead was looked at before an earlier one of the same day: it said the later time
+- Fixed the 422 when an episode that is marked already is marked or graded again before its air date
 
 ## [0.37.0] - 2026-12-29
 

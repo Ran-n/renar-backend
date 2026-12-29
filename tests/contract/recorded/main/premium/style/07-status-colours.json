@@ -53,6 +53,7 @@
       "premium_until": "<NOW+30d Z,6>",
       "ring_color": "#d79921",
       "show_original_titles": false,
+      "shows_leaks": false,
       "status_colors": {
         "dropped": "#cc241d",
         "watching": "#98971a"

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:23.932113
-+ Revised: 	2026/12/25 18:17:08.039267
++ Revised: 	2026/12/29 17:07:28.451736
 */
 
 //! The server under test, which can be put back to how a new one is.
@@ -15,6 +15,7 @@ use axum::response::Response;
 use renar_api_shared::{App, Outside, Server};
 use renar_model_auth::HashCost;
 use renar_outside_access::Access;
+use renar_outside_leaks::NotSetUp;
 use renar_outside_turnstile::Turnstile;
 use renar_platform_settings::Settings;
 use renar_server::{StartError, prepare_with, routes};
@@ -60,6 +61,7 @@ fn outside(settings: &Settings, (mailbox, stand_ins): Around<'_>) -> Outside {
         turnstile: Turnstile::at(NOWHERE),
         access: Access::at(NOWHERE, ""),
         hash_cost: HashCost::LEAST,
+        leaks: Err(NotSetUp::NoProxy),
         catalogues: stand_ins.catalogues(settings),
     }
 }

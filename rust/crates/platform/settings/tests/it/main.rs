@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:56.166544
-+ Revised: 	2026/12/28 04:43:55.143488
++ Revised: 	2026/12/29 17:07:28.277092
 */
 
 //! The settings against what the Python server makes of the same environments (`contract/vectors/settings.json`).
@@ -94,11 +94,12 @@ fn an_address_must_be_given() {
     assert_eq!(read(&[]).expect_err("no address"), ["DATABASE_URL"]);
 }
 
-const SECRET_NAMES: [&str; 12] = [
+const SECRET_NAMES: [&str; 13] = [
     "SECRET_KEY",
     "DATABASE_URL",
     "TMDB_API_KEY",
     "TVDB_API_KEY",
+    "OPENSUBTITLES_API_KEY",
     "PROD_TURNSTILE_SECRET_KEY",
     "DEV_TURNSTILE_SECRET_KEY",
     "BREVO_API_KEY",
@@ -170,6 +171,33 @@ fn the_server_listens_where_it_is_told() {
     assert_eq!(listen(&set).expect("both are fine"), "[::1]:81");
     for wrong in [("SERVER_HOST", "localhost"), ("SERVER_PORT", "0")] {
         assert_eq!(listen(&[wrong]).expect_err("it can't be"), [wrong.0]);
+    }
+}
+
+#[test]
+fn leaks_are_looked_for_through_a_proxy_that_resolves_names() {
+    let leaks = |given: &[(&str, &str)]| {
+        let given = [&[("DATABASE_URL", "x")], given].concat();
+        read(&given).map(|settings| settings.leaks)
+    };
+    let none = leaks(&[]).expect("defaults");
+    assert!(none.proxy_url.is_empty() && none.opensubtitles_api_key.is_empty());
+    assert!(!none.xrel_enabled);
+    let hidden = "socks5h://SENTINEL.example:1080";
+    let set = leaks(&[("LEAKS_PROXY_URL", hidden), ("XREL_ENABLED", "true")]).expect("it is fine");
+    assert_eq!(set.proxy_url.expose(), hidden);
+    assert!(set.xrel_enabled && !format!("{set:?}").contains("SENTINEL"));
+    for other in [
+        "socks5://proxy.example:1080",
+        "http://proxy.example",
+        "proxy.example:1080",
+    ] {
+        let refused = leaks(&[("LEAKS_PROXY_URL", other)]);
+        assert_eq!(
+            refused.expect_err("it can't be"),
+            ["LEAKS_PROXY_URL"],
+            "{other}"
+        );
     }
 }
 

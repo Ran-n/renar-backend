@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:55.931609
-+ Revised: 	2026/12/28 11:39:54.343591
++ Revised: 	2026/12/29 17:07:28.188866
 */
 
 //! The server's settings, read once from the environment: the names, defaults and refusals of the Python server.
@@ -63,6 +63,17 @@ pub struct TurnstileKeys {
     pub secret_key: Secret,
 }
 
+/// Looking for episodes that got out before their air date. Without a proxy nothing is asked.
+#[derive(Debug, Clone)]
+pub struct LeakSettings {
+    /// The proxy for it, as `socks5h://host:port`.
+    pub proxy_url: Secret,
+    /// The key of `OpenSubtitles`; none when it isn't to be asked.
+    pub opensubtitles_api_key: Secret,
+    /// Whether xREL is asked.
+    pub xrel_enabled: bool,
+}
+
 /// Everything the environment decides.
 #[derive(Debug, Clone)]
 pub struct Settings {
@@ -86,6 +97,8 @@ pub struct Settings {
     pub turnstile: TurnstileKeys,
     /// Its keys for requests to a development host name.
     pub dev_turnstile: TurnstileKeys,
+    /// Where leaked episodes are looked for.
+    pub leaks: LeakSettings,
     /// The key of the e-mail service.
     pub brevo_api_key: Secret,
     /// Where pictures are kept.
@@ -139,6 +152,7 @@ impl Settings {
             tvdb_api_key: env.secret("TVDB_API_KEY", ""),
             turnstile: turnstile(&mut env, "PROD"),
             dev_turnstile: turnstile(&mut env, "DEV"),
+            leaks: leaks(&mut env),
             brevo_api_key: env.secret("BREVO_API_KEY", ""),
             media_dir: root.join(env.text("MEDIA_DIR", "./media")),
             admin: Admin::read(&mut env, root),
@@ -202,6 +216,21 @@ fn turnstile(env: &mut Env, which: &str) -> TurnstileKeys {
     TurnstileKeys {
         site_key: env.text(&format!("{which}_TURNSTILE_SITE_KEY"), ""),
         secret_key: env.secret(&format!("{which}_TURNSTILE_SECRET_KEY"), ""),
+    }
+}
+
+fn leaks(env: &mut Env) -> LeakSettings {
+    let proxy_url = env.secret("LEAKS_PROXY_URL", "");
+    if !proxy_url.is_empty() && !proxy_url.expose().starts_with("socks5h://") {
+        env.refuse(
+            "LEAKS_PROXY_URL",
+            "must begin with socks5h://, so that the proxy resolves the names too",
+        );
+    }
+    LeakSettings {
+        proxy_url,
+        opensubtitles_api_key: env.secret("OPENSUBTITLES_API_KEY", ""),
+        xrel_enabled: env.off_by_default("XREL_ENABLED"),
     }
 }
 

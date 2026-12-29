@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.447545
-+ Revised: 	2026/12/29 15:33:24.455527
++ Revised: 	2026/12/29 17:07:23.456328
 */
 
 //! Working the badges out: after a watch is saved, from what is new (`news.rs`), and for everything
@@ -18,6 +18,7 @@ use renar_platform_database::{Database, Failure, Work};
 
 use super::catalog::{Badge, YEAR, by_code, ranked};
 use super::complete::{self, Completed};
+use super::early;
 use super::live::{self, Tally};
 use super::news::{self, Look};
 use super::telling::{self, Findings, Owner};
@@ -38,7 +39,7 @@ const LOOK_EVERY: Duration = Duration::from_mins(1);
 const CHANGED_AT_ONCE: i64 = 500;
 
 /// A level: the badge's code, its title and the tier.
-type Key = (&'static str, Option<i32>, i32);
+pub(super) type Key = (&'static str, Option<i32>, i32);
 /// The levels an account has.
 type Held = HashMap<Key, HeldBadge>;
 
@@ -78,7 +79,7 @@ impl Award {
         }
     }
 
-    const fn key(&self) -> Key {
+    pub(super) const fn key(&self) -> Key {
         (self.badge.code, self.title_id, self.tier)
     }
 }
@@ -123,6 +124,8 @@ pub(super) struct Found {
     pub(super) viewings: Vec<Viewing>,
     /// Those shows; none when it was all of them.
     pub(super) titles: Option<Vec<i32>>,
+    /// The levels that only a leak which was none is enough for.
+    pub(super) gone: Vec<Key>,
 }
 
 /// The first and the last moment of a tap that counts.
@@ -141,12 +144,14 @@ async fn whole_history(work: &mut Work, user: i32, now: DateTime<Utc>) -> Result
         longest: run.longest,
     });
     let years = year::earned(&watches, now);
-    let awards = tallies.iter().flat_map(reached).chain(years).collect();
+    let awards: Vec<Award> = tallies.iter().flat_map(reached).chain(years).collect();
+    let gone = early::given_for_nothing(work, &watches, &awards).await?;
     Ok(Found {
         awards,
         streak,
         viewings: watches,
         titles: None,
+        gone,
     })
 }
 
@@ -283,7 +288,7 @@ pub(super) async fn evaluate_at(
         }
         _ => Look::TooLittle,
     };
-    let held = held(&mut work, user).await?;
+    let mut held = held(&mut work, user).await?;
     let (found, whole_from) = match news {
         Look::Nothing => return Ok(Vec::new()),
         Look::Enough(found, last) => (found, last.whole_from),
@@ -293,6 +298,9 @@ pub(super) async fn evaluate_at(
             (whole_history(&mut work, user, now).await?, whole_from)
         }
     };
+    let gone = found.gone.iter().copied();
+    let gone: Vec<Key> = gone.filter(|key| held.remove(key).is_some()).collect();
+    work.take_badges_back(user, &gone).await?;
     work.save_streak(user, found.streak).await?;
     work.save_evaluation(user, whole_from).await?;
     if waiting.is_some() {

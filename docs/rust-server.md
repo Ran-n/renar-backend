@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 14:35:48.621557
-+ Revised: 	2026/12/29 15:33:23.392892
++ Revised: 	2026/12/29 19:45:26.296968
 -->
 
 # The Rust server
@@ -57,6 +57,7 @@ rust/
     │   ├── open-library/    books
     │   ├── wikidata/        which film a book became
     │   ├── tvdb/            episodes TMDB doesn't have
+    │   ├── leaks/           which episodes got out before their air date, asked through a proxy only
     │   ├── access/          Cloudflare Access: whether a request to the panel came through it
     │   ├── mail/            e-mail, through Brevo
     │   ├── forges/          the newest release of this server, its program and whether it is signed
@@ -79,7 +80,7 @@ rust/
     │   └── upkeep/          the periodic tasks, and what the commands do
     └── tools/
         ├── contract-server/ the same server for `tests/contract/check.py`, with its test-only routes
-        ├── fake-service/    a stand-in for an outside service, for a test
+        ├── fake-service/    a stand-in for an outside service, and for a proxy, for a test
         ├── test-database/   a throwaway schema for a test
         └── test-release/    a release signed with a key that is no secret, for a test
 ```
@@ -147,6 +148,7 @@ can run beside it:
 renar-server site-task                      # every task: whether it is on, and how often
 renar-server site-task title_gc off
 renar-server site-task-interval title_gc 720
+renar-server leak-open "The Amber Tide" 1 4  # an episode that got out before its air date
 renar-server admin-unban 203.0.113.9        # then restart the server, which remembers its bans
 renar-server badge-backfill [--user 7]
 renar-server app-release-list
@@ -210,7 +212,10 @@ that. For the logos of `GET /streaming/providers`: the three files of `catalogue
 `tests/contract/recorded/main` `admin/sign-in/15`, `server/basics/09`, `12` and `13`. For long inputs, quoted in part:
 `rust/contract/code_step.json`, and there `comments/reviews/09`, `comments/comments/10`, `library/save-and-list/14`,
 `library/custom-pictures/03` and `social/reporting-a-profile/05`. For the command that a panel without an admin names:
-`admin/sign-in/01` and `server/app-releases/09` there.
+`admin/sign-in/01` and `server/app-releases/09` there. For episodes that got out before their air date, which only this
+server knows: the fields `shows_leaks`, `next_air_date`, `next_leaked` and `leaked_at`, and the badges `time_traveller` and
+`fresh_from_the_future`, wherever an answer there or in `rust/contract/session.json` and `counts.json` has an account, an
+entry, a season or the badges, and the forms of one task more in `admin/pages`.
 
 `tests/contract/check.py` asks about a thousand requests more, of every area,
 against any server ([its README](../tests/contract/README.md)). It needs routes
@@ -460,6 +465,8 @@ On purpose, and only where no client can depend on it:
 - **`GET /t/{title_id}`**, a title's page for everyone, is only here. The Python server answers 404.
 - **`GET /badges/streak/days`**, the days behind the daily streak, is only here too. The Python server answers 404, and the
   app then shows no calendar.
+- **Episodes that got out before their air date** ([why](design-decisions.md#episodes-that-got-out-before-their-air-date-decided-2026-12-29)),
+  with their setting, fields, badges, panel page, commands and periodic task, are only here.
 
 ## Changing it
 
@@ -705,7 +712,7 @@ What others call or need to know:
 - **What is kept for a time:** `email_confirmation_cleanup` forgets mailed codes a day after they expired, `account_purge` sign-ins
   and daily request counts after 400 days, the check for new episodes what it told 30 days ago. Notifications are kept.
 - **Lists of what waits** are kept by triggers, so a task never looks for its work in every entry: `unguessed_books` (books whose
-  edition nobody looked for; `put_off_book` puts one that failed behind the others), `unsettled_titles`, `owed_watch_minutes`, `new_lengths`, `accounts_to_recount`.
+  edition nobody looked for; `put_off_book` puts one that failed behind the others), `unsettled_titles`, `unsettled_accounts` (whoever turned `shows_leaks` on or off), `owed_watch_minutes`, `new_lengths`, `accounts_to_recount`.
 - **A new task** needs an entry in `TASKS` and one in `app/upkeep/src/run.rs`; a test fails when one is missing.
 - **A new command** needs an entry in the `COMMANDS` of a file in `app/upkeep/src/commands/`; a new file of them, one in
   `AREAS` (`commands.rs`). A test compares the names with those of `pyproject.toml`. What changes something calls

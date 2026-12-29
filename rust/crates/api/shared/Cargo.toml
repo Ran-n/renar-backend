@@ -1,7 +1,7 @@
 # ------------------------------------------------------------------------------
 #+ Authors: 	Ran# <ran.hash@proton.me>
 #+ Created: 	2026/12/25 14:35:49.590921
-#+ Revised: 	2026/12/25 19:45:11.006877
+#+ Revised: 	2026/12/29 17:07:23.037008
 # ------------------------------------------------------------------------------
 
 [package]
@@ -26,6 +26,7 @@ renar-model-auth.workspace = true
 renar-model-guard.workspace = true
 renar-model-library.workspace = true
 renar-outside-access.workspace = true
+renar-outside-leaks.workspace = true
 renar-outside-mail.workspace = true
 renar-outside-open-library.workspace = true
 renar-outside-tmdb.workspace = true

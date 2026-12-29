@@ -106,7 +106,7 @@
     "headers": [
      [
       "content-length",
-      "821"
+      "841"
      ],
      [
       "content-security-policy",
@@ -137,7 +137,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -152,7 +152,7 @@
     "headers": [
      [
       "content-length",
-      "821"
+      "841"
      ],
      [
       "content-security-policy",
@@ -183,7 +183,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {
@@ -198,7 +198,7 @@
     "headers": [
      [
       "content-length",
-      "821"
+      "841"
      ],
      [
       "content-security-policy",
@@ -229,7 +229,7 @@
       "DENY"
      ]
     ],
-    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"authenticator_enabled\":false}"
+    "body": "{\"id\":1,\"username\":\"seed_plain\",\"email\":\"seed_plain@example.com\",\"language\":\"en\",\"avatar\":null,\"created_at\":\"2026-01-02T03:04:05Z\",\"premium_until\":null,\"is_premium\":false,\"email_confirmed\":true,\"pending_email\":null,\"email_confirmation_bypassed\":false,\"grace_days_remaining\":null,\"deletion_requested_at\":null,\"deletion_grace_days_remaining\":null,\"verified\":false,\"verification_requested\":false,\"can_review\":false,\"is_reviewer\":false,\"is_tester\":false,\"badge\":null,\"ring_color\":null,\"name_color\":null,\"background\":null,\"theme\":\"gruvbox\",\"show_original_titles\":false,\"home_hero_enabled\":true,\"home_on_launch\":true,\"home_progress_style\":\"rings\",\"home_season_color\":null,\"home_series_color\":null,\"countdown_colors\":null,\"status_colors\":null,\"episode_label_style\":\"cross\",\"has_seen_welcome\":false,\"shows_leaks\":false,\"authenticator_enabled\":false}"
    }
   },
   {

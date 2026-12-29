@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:05:53.911364
-+ Revised: 	2026/12/28 04:21:21.749799
++ Revised: 	2026/12/29 18:33:54.632963
 */
 
 //! What others have in their libraries: one account's, and the feed of those one follows.
@@ -9,11 +9,12 @@
 use std::collections::HashMap;
 
 use axum::http::StatusCode;
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use renar_api_shared::{Answer, ApiError, App, Call, Fields, Page, json, moment};
 use renar_api_titles::{EntryOut, language, translated};
 use renar_model_library::EpisodeCounts;
 use renar_model_titles::title_url;
+use renar_platform_database::library::Eyes;
 use renar_platform_database::social::{Author, FeedRow};
 use renar_platform_database::{Entry, Work};
 use serde::Serialize;
@@ -50,14 +51,14 @@ struct FeedEntry {
 /// Entries as answers have them, each with its owner, their notes and links with them.
 async fn entries(
     (app, work): (&App, &mut Work),
-    entries: Vec<Entry>,
+    (entries, eyes): (Vec<Entry>, (Eyes, NaiveDate)),
     language: Option<&str>,
 ) -> Result<Vec<(EntryOut, Author)>, ApiError> {
     let owners: Vec<i32> = entries.iter().map(|entry| entry.user_id).collect();
     let owners: HashMap<i32, Author> = work.writers(&owners).await?;
     let titles: Vec<i32> = entries.iter().map(|entry| entry.title.id).collect();
     let names = translated(app, work, (&titles, language)).await?;
-    let sheets = work.sheets(entries).await?;
+    let sheets = work.sheets(entries, eyes).await?;
     let out = sheets.into_iter().filter_map(|sheet| {
         let owner = owners.get(&sheet.entry.user_id)?.clone();
         let name = names.get(&sheet.entry.title.id).cloned();
@@ -75,9 +76,11 @@ pub async fn library(call: Call) -> Answer {
     let language = language(&mut query);
     Fields::finish_all([path, query])?;
     visible(&mut work, account.id, user).await?;
-    let found = work.library_of(user, slice(page)).await?;
     let is_own = user == account.id;
-    let out = entries((&call.app, &mut work), found, language.as_deref()).await?;
+    let eyes = if is_own { Eyes::Owner } else { Eyes::Others };
+    let found = work.library_of((user, eyes), slice(page)).await?;
+    let eyes = (eyes, call.asked.own_day(Utc::now()));
+    let out = entries((&call.app, &mut work), (found, eyes), language.as_deref()).await?;
     let out: Vec<EntryOut> = out
         .into_iter()
         .map(|(entry, _)| if is_own { entry } else { entry.for_others() })
@@ -127,7 +130,7 @@ pub async fn feed(call: Call) -> Answer {
     let owners: Vec<i32> = found.iter().map(|row| row.user_id).collect();
     let owners = work.writers(&owners).await?;
     let ids: Vec<i32> = found.iter().map(|row| row.id).collect();
-    let counts = work.episode_counts(&ids).await?;
+    let counts = work.episode_counts((&ids, Eyes::Others)).await?;
     let titles: Vec<i32> = found.iter().map(|row| row.title_id).collect();
     let names = translated(&call.app, &mut work, (&titles, language.as_deref())).await?;
     for row in &mut found {

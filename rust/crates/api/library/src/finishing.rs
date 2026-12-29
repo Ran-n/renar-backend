@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 21:29:42.197255
-+ Revised: 	2026/12/28 08:29:09.148697
++ Revised: 	2026/12/29 17:07:22.633790
 */
 
 //! Finishing a series marks every episode that was shown, so all of them have to be known. The
@@ -62,7 +62,7 @@ pub async fn mark_finished(
         }
     }
     let today = moment.day();
-    let shown = work.shown_list(entry.title.id, today).await?;
+    let shown = work.shown_list(entry, moment).await?;
     if shown.is_empty() {
         return Ok(());
     }
@@ -100,7 +100,7 @@ async fn mark_late(app: &App, id: i32, synced: Synced) -> Result<bool, ApiError>
     if is_over {
         work.await_no_seasons(id).await?;
     }
-    let episodes = work.late_episodes((id, title), &late).await?;
+    let episodes = work.late_episodes(&entry, &late).await?;
     if !episodes.is_empty() {
         let moment = late.moment(work.last_place(id).await?);
         work.mark_episodes(id, (&episodes, &moment)).await?;

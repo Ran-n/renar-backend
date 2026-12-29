@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/07/07 13:25:14.143586
-Revised: 2026/12/25 19:50:20.339403
+Revised: 2026/12/29 18:55:51.327138
 """
 
 from pathlib import Path
@@ -16,6 +16,19 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # working no matter which directory the server was launched from; a
 # non-editable install should set both explicitly (absolute) anyway.
 _ROOT = Path(__file__).resolve().parents[2]
+
+# Settings that only the Rust server reads (docs/environment-variables.md). Both servers
+# share one `.env`, and an unknown name there refuses to start.
+_RUST_ONLY = (
+    "db_max_connections",
+    "leaks_proxy_url",
+    "opensubtitles_api_key",
+    "server_host",
+    "server_max_connections",
+    "server_port",
+    "update_dir",
+    "xrel_enabled",
+)
 
 
 class Settings(BaseSettings):
@@ -172,6 +185,11 @@ class Settings(BaseSettings):
     strike_ban_threshold: int = 5  # persisted offenses (see Strike) before an IP is permabanned
     # honeypot hits (/.env, /wp-login.php, ...) are PERMANENT bans stored in
     # the banned_ips table; lift them from the admin panel
+
+    @model_validator(mode="before")
+    @classmethod
+    def _leave_out_rust_only(cls, given: dict) -> dict:
+        return {name: value for name, value in given.items() if name not in _RUST_ONLY}
 
     @field_validator("update_feeds")
     @classmethod

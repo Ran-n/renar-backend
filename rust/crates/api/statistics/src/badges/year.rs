@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/27 14:52:27.710177
-+ Revised: 	2026/12/29 15:33:53.804344
++ Revised: 	2026/12/29 17:07:24.155971
 */
 
 //! The badge of a whole year: given once the year is over to whoever tapped a watch in every one of
@@ -113,6 +113,8 @@ mod tests {
             offset: None,
             is_tapped: true,
             air_date: None,
+            leaked_at: None,
+            is_false_leak: false,
         };
         (1..=months).map(tapped).collect()
     }

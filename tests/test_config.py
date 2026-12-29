@@ -2,7 +2,7 @@
 """
 Authors: Ran# <ran.hash@proton.me>
 Created: 2026/11/09 23:21:24.134855
-Revised: 2026/12/01 10:28:32.871572
+Revised: 2026/12/29 18:55:51.347548
 
 Settings validation that must fail at boot rather than at first use.
 
@@ -12,10 +12,13 @@ and the owner can grant an account first, but the server refuses to start
 while any of it is in ``.env``, saying what to do, never the value.
 """
 
+import re
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from renar_backend.config import Settings, settings
+from renar_backend.config import _RUST_ONLY, Settings, settings
 from renar_backend.database import SessionLocal
 from renar_backend.main import refuse_a_leftover_admin_login
 from renar_backend.models import AdminRole
@@ -71,6 +74,18 @@ def test_log_level_accepts_any_case_and_rejects_an_unknown_one():
     for bad in ("loud", 10):
         with pytest.raises(ValidationError, match="log_level"):
             Settings(log_level=bad)
+
+
+def test_the_rust_servers_own_settings_in_a_shared_env_file_are_passed_over(tmp_path):
+    docs = Path(__file__).parents[1] / "docs" / "environment-variables.md"
+    documented = re.findall(r"^\| `(\w+)` \|[^|]*\| \*\*Rust server only", docs.read_text(encoding="utf-8"), re.M)
+    assert sorted(name.lower() for name in documented) == sorted(_RUST_ONLY)
+    env_file = tmp_path / ".env"
+    env_file.write_text("".join(f"{name}=x\n" for name in documented), encoding="utf-8")
+    Settings(_env_file=env_file)
+    env_file.write_text("NOBODY_KNOWS_THIS=x\n", encoding="utf-8")
+    with pytest.raises(ValidationError, match="nobody_knows_this"):
+        Settings(_env_file=env_file)
 
 
 def test_settings_repr_prints_no_secret():

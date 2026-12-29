@@ -2162,6 +2162,7 @@ dependencies = [
  "renar-model-guard",
  "renar-model-library",
  "renar-outside-access",
+ "renar-outside-leaks",
  "renar-outside-mail",
  "renar-outside-open-library",
  "renar-outside-tmdb",
@@ -2288,6 +2289,7 @@ dependencies = [
  "renar-fake-service",
  "renar-model-auth",
  "renar-outside-access",
+ "renar-outside-leaks",
  "renar-outside-mail",
  "renar-outside-open-library",
  "renar-outside-tmdb",
@@ -2411,6 +2413,22 @@ dependencies = [
  "reqwest",
  "rustls",
  "serde",
+ "serde_json",
+ "thiserror",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "renar-outside-leaks"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "renar-fake-service",
+ "renar-model-library",
+ "renar-model-titles",
+ "renar-outside-http",
+ "renar-platform-settings",
  "serde_json",
  "thiserror",
  "tokio",
@@ -2594,6 +2612,7 @@ dependencies = [
  "renar-model-guard",
  "renar-outside-access",
  "renar-outside-forges",
+ "renar-outside-leaks",
  "renar-outside-mail",
  "renar-outside-open-library",
  "renar-outside-tmdb",
@@ -2677,6 +2696,7 @@ dependencies = [
  "renar-model-auth",
  "renar-model-library",
  "renar-model-titles",
+ "renar-outside-leaks",
  "renar-outside-tmdb",
  "renar-platform-database",
  "serde_json",

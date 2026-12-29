@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:27:59.370089
-+ Revised: 	2026/12/27 23:59:16.878028
++ Revised: 	2026/12/29 17:07:22.947137
 */
 
 //! The admin panel and moderation: pages for people, made on the server, under a path that the
@@ -19,6 +19,7 @@ mod dashboard;
 mod enrol;
 mod html;
 mod invites;
+mod leaks;
 mod legal;
 mod moderation;
 mod next;
@@ -71,6 +72,7 @@ pub fn routes() -> Vec<Route> {
     routes.extend(moderation::routes());
     routes.extend(settings::routes());
     routes.extend(invites::routes());
+    routes.extend(leaks::routes());
     routes.extend(tasks::routes());
     routes.extend(premium::routes());
     routes.extend(releases::routes());

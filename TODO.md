@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/11/09 11:43:55.623794
-+ Revised: 	2026/12/29 15:33:21.090420
++ Revised: 	2026/12/30 00:44:54.511415
 -->
 
 # TODO
@@ -598,6 +598,8 @@ beforehand.
   | `0013_what_was_done` | `borrowed_episodes` | Keep it: it is about titles only, and `CASCADE` doesn't reach it. It marks the lists of episodes lent by another catalogue; without the mark they would pass for TMDB's |
   | `0020_badge_ladder` | `badge_completions` | Nothing: `CASCADE` reaches it |
   | `0020_badge_ladder` | `title_episode_counts` | Keep it, with `episodes`: it is about titles only |
+  | `0021_leaked_episodes` | `early_statuses`, `unsettled_accounts` | Nothing: `CASCADE` reaches them |
+  | `0021_leaked_episodes` | `episode_leaks` | Keep it: it is about titles. But `decided_by` points at `users`, so `CASCADE` reaches it: copy it aside before and put it back without `decided_by` |
   | `0013_what_was_done` | `endpoint_totals` | Name it, together with `endpoint_stats`, whose sums it holds |
 
   `0007`, `0008`, `0010`, `0011`, `0014`, `0015`, `0016` and `0017` make no table.

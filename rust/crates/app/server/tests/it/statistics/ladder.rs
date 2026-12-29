@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/29 12:33:04.509819
-+ Revised: 	2026/12/29 15:34:01.548543
++ Revised: 	2026/12/29 17:07:25.071764
 */
 
 //! The levels as answers tell them, and the last one, which nobody hears of before somebody earns it.
@@ -54,12 +54,14 @@ async fn everybody_may_know_of_ten_levels() {
         ),
         (2, json!([2, 3, 5, 11, 17, 29, 41, 59, 73, 101]), json!([])),
         (3, json!([2, 3, 5, 7, 11, 13, 19, 29, 37, 43]), json!([])),
+        (4, json!([1, 2, 3, 5, 8, 13, 21, 34, 55, 89]), json!([])),
+        (5, json!([1, 2, 3, 5, 8, 13, 21, 34, 55, 89]), json!([])),
         (
-            4,
+            6,
             json!([3, 7, 14, 30, 60, 100, 200, 365, 730, 1095]),
             json!([]),
         ),
-        (5, json!([12]), json!([])),
+        (7, json!([12]), json!([])),
     ] {
         let kind = &catalogue[place];
         assert_eq!(
@@ -144,9 +146,9 @@ async fn progress_ends_at_the_tenth_level_and_goes_on_for_who_has_the_last() {
     assert_eq!(next(&server, 1).await, json!([100, 144, 21]));
     server.schema.run(more).await;
     assert_eq!(next(&server, 1).await, json!([150, null, null]));
-    assert_eq!(next(&server, 4).await, json!([0, null, null]));
+    assert_eq!(next(&server, 6).await, json!([0, null, null]));
     server.schema.run(EARNED).await;
     assert_eq!(next(&server, 1).await, json!([150, 233, 30]));
-    assert_eq!(next(&server, 4).await, json!([0, 1825, null]));
+    assert_eq!(next(&server, 6).await, json!([0, 1825, null]));
     server.stop().await.remove().await;
 }

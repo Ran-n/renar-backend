@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 18:37:27.898625
-+ Revised: 	2026/12/28 06:30:08.003491
++ Revised: 	2026/12/29 17:07:25.890207
 */
 
 //! Doing each task again and again, and writing down how it went.
@@ -20,7 +20,7 @@ use renar_platform_database::upkeep::TaskSpec;
 use renar_platform_database::{Failure, Outcome, TaskState};
 use tokio::time::Instant;
 
-use crate::{accounts, books, exports, films, links, series, unmatched};
+use crate::{accounts, books, exports, films, leaks, links, series, unmatched};
 
 /// Lets the server finish starting first.
 const AFTER_START: Duration = Duration::from_secs(15);
@@ -79,8 +79,11 @@ async fn drop_leftovers(app: App) -> Done {
     ))
 }
 
+/// The task that may have nobody to ask.
+const LEAKS: &str = "leak_check";
+
 /// Every task, in the order they start: its name, how the panel words a failure, and its work.
-const ALL: [(&str, &str, Start); 11] = [
+const ALL: [(&str, &str, Start); 12] = [
     ("adaptations_refresh", failed!("run"), |app| {
         Box::pin(links::refresh_oldest(app))
     }),
@@ -93,6 +96,7 @@ const ALL: [(&str, &str, Start); 11] = [
     ("episode_history_sync", failed!("sync"), |app| {
         Box::pin(series::sync_history(app))
     }),
+    (LEAKS, failed!("check"), |app| Box::pin(leaks::check(app))),
     ("film_check", failed!("check"), |app| {
         Box::pin(films::check_upcoming(app))
     }),
@@ -144,6 +148,7 @@ impl Task {
             match self.left(chosen.now(), since) {
                 Some(Duration::ZERO) => {
                     self.turn(&app).await;
+                    self.go_on(&app).await;
                     ended = Some(Instant::now());
                 }
                 Some(left) => {
@@ -152,6 +157,13 @@ impl Task {
                 }
                 None => chosen.change().await,
             }
+        }
+    }
+
+    /// Never comes back when it has nobody to ask: it said why, and only a restart brings other settings.
+    async fn go_on(&self, app: &App) {
+        if self.key() == LEAKS && app.leaks.is_err() {
+            std::future::pending::<()>().await;
         }
     }
 

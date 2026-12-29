@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:06:17.895405
-+ Revised: 	2026/12/29 15:33:26.763745
++ Revised: 	2026/12/29 17:45:09.944548
 */
 
 //! The notification of an earned badge, in every language of the app. English is the fallback.
@@ -21,7 +21,7 @@ struct Language {
     levels: [&'static str; 11],
     /// For a level whose owner has all that a show allows: of a masculine one, and of a feminine one.
     complete: [&'static str; 2],
-    names: [&'static str; 6],
+    names: [&'static str; 8],
 }
 
 const ENGLISH: Language = Language {
@@ -38,6 +38,8 @@ const ENGLISH: Language = Language {
         "Binge",
         "Premiere night",
         "Finale",
+        "Time Traveller",
+        "Fresh from the Future",
         "Daily streak",
         "All year round",
     ],
@@ -67,6 +69,8 @@ const OTHERS: [Language; 4] = [
             "Maratón",
             "Noite de estrea",
             "Gran final",
+            "Viaxeiro no tempo",
+            "Recén chegado do futuro",
             "Racha diaria",
             "Todo o ano",
         ],
@@ -94,6 +98,8 @@ const OTHERS: [Language; 4] = [
             "Maratona",
             "Noite de estreia",
             "Grande final",
+            "Viajante no tempo",
+            "Acabado de chegar do futuro",
             "Sequência diária",
             "O ano inteiro",
         ],
@@ -121,6 +127,8 @@ const OTHERS: [Language; 4] = [
             "Maratón",
             "Noche de estreno",
             "Gran final",
+            "Viajero en el tiempo",
+            "Recién llegado del futuro",
             "Racha diaria",
             "Todo el año",
         ],
@@ -139,6 +147,8 @@ const OTHERS: [Language; 4] = [
             "Maratono",
             "Premiera nokto",
             "Granda finalo",
+            "Tempovojaĝanto",
+            "Ĵus el la estonteco",
             "Ĉiutaga sinsekvo",
             "La tutan jaron",
         ],
@@ -211,7 +221,9 @@ pub fn message(language: &str, reached: Reached<'_>, about: Option<&str>) -> (St
 #[cfg(test)]
 mod tests {
     use super::{ENGLISH, Extent, OTHERS, Reached, message};
-    use crate::badges::catalog::{BINGE, Badge, DAILY_STREAK, ON_AIR, YEAR};
+    use crate::badges::catalog::{
+        BINGE, Badge, DAILY_STREAK, FRESH_FROM_THE_FUTURE, ON_AIR, TIME_TRAVELLER, YEAR,
+    };
 
     fn said(language: &str, (badge, tier): (&Badge, i32), extent: Extent) -> (String, String) {
         let reached = Reached {
@@ -271,6 +283,19 @@ mod tests {
             let said = [words.earned, words.days].into_iter().chain(words.names);
             let mut said = said.chain(words.levels).chain(words.complete);
             assert!(said.all(|word| !word.is_empty()), "{}", words.code);
+        }
+    }
+
+    /// The names say it with time travel; the other words are for the panel.
+    #[test]
+    fn no_text_speaks_of_leaks() {
+        let words = ["leak", "filtr", "filtraci", "vazad", "vazou", "pira", "lik"];
+        for language in ["en", "gl", "es", "pt", "eo"] {
+            for badge in [&TIME_TRAVELLER, &FRESH_FROM_THE_FUTURE] {
+                let (title, body) = said(language, (badge, 1), Extent::Reached);
+                let text = format!("{title} {body}").to_lowercase();
+                assert!(!words.iter().any(|word| text.contains(word)), "{text}");
+            }
         }
     }
 }

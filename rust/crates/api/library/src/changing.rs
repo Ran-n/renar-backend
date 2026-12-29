@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:56.346850
-+ Revised: 	2026/12/28 13:19:16.098296
++ Revised: 	2026/12/29 18:33:54.002014
 */
 
 //! Changing an entry, and taking it out of the library.
@@ -97,7 +97,7 @@ async fn finish(call: &Call, account: &Account, (id, status_changed): (i64, bool
     }
     let mut work = call.app.database.begin().await?;
     let entry = owned(&mut work, account, id).await?;
-    told(&mut work, account, (entry, StatusCode::OK)).await
+    told((&mut work, &call.asked), account, (entry, StatusCode::OK)).await
 }
 
 /// `DELETE /media/{item_id}`

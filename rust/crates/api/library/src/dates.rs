@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.170029
-+ Revised: 	2026/12/25 17:42:53.368259
++ Revised: 	2026/12/29 23:41:39.831497
 */
 
 //! Giving a watch another date.
@@ -12,7 +12,7 @@ use renar_model_library::Status;
 use renar_model_titles::Kind;
 use renar_platform_database::library::{Dating, Moment, Origin, Scope};
 
-use crate::held::{Held, summed};
+use crate::held::{Held, scope_of, summed};
 use crate::owned::{NOT_FOUND, held, owned};
 use crate::requests::{Aware, LARGEST, Named, check, offset_field, unprocessable};
 
@@ -92,7 +92,7 @@ pub async fn first(mut call: Call) -> Answer {
             done(held.work.set_first_watch(of, &moment).await?)?;
         }
     }
-    let id = held.commit_watched(&call).await?;
+    let id = held.commit_watched(&call, scope).await?;
     summed(&call, id).await
 }
 
@@ -113,6 +113,6 @@ pub async fn of_event(mut call: Call) -> Answer {
     let moment = moment_of(at, offset);
     let dating = held.work.set_event_date((held.entry.id, &event), &moment);
     done(dating.await?)?;
-    let id = held.commit_watched(&call).await?;
+    let id = held.commit_watched(&call, scope_of(&event)).await?;
     summed(&call, id).await
 }

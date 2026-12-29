@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:09:57.527883
-+ Revised: 	2026/12/28 06:30:04.706586
++ Revised: 	2026/12/29 18:33:54.279519
 */
 
 //! Premium: someone's own poster and backdrop for a title of their library, and pictures for
@@ -132,7 +132,7 @@ async fn hang_still(
 async fn answer_entry(call: &Call, account: &Account, id: i32) -> Answer {
     let mut work = call.app.database.begin().await?;
     let entry = owned(&mut work, account, id.into()).await?;
-    told(&mut work, account, (entry, StatusCode::OK)).await
+    told((&mut work, &call.asked), account, (entry, StatusCode::OK)).await
 }
 
 /// Which of the two, at which size of the catalogue and how large it is kept.

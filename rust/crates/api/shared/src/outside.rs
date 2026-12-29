@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:21.188745
-+ Revised: 	2026/12/25 18:17:06.595229
++ Revised: 	2026/12/29 17:07:23.207538
 */
 
 //! What the server reaches outside itself, and how much work a password hash is.
@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use renar_model_auth::HashCost;
 use renar_outside_access::Access;
+use renar_outside_leaks::{Leaks, NotSetUp};
 use renar_outside_mail::{Brevo, Mailer};
 use renar_outside_open_library::OpenLibrary;
 use renar_outside_tmdb::Tmdb;
@@ -45,6 +46,8 @@ pub struct Outside {
     pub hash_cost: HashCost,
     /// The catalogues.
     pub catalogues: Catalogues,
+    /// Who shows that an episode leaked, or why nobody is asked.
+    pub leaks: Result<Leaks, NotSetUp>,
 }
 
 impl Outside {
@@ -58,6 +61,7 @@ impl Outside {
             turnstile: Turnstile::default(),
             access: Access::of_team(&settings.admin.access_team_domain),
             hash_cost: HashCost::REAL,
+            leaks: Leaks::new(&settings.leaks, agent.clone()),
             catalogues: Catalogues {
                 tmdb: Tmdb::new(settings.tmdb_api_key.clone()),
                 tvdb: Tvdb::new(settings.tvdb_api_key.clone()),

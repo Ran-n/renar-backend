@@ -1,12 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 15:36:24.657456
-+ Revised: 	2026/12/27 21:29:42.033727
++ Revised: 	2026/12/29 17:07:28.640637
 */
 
 //! A stand-in for a service on the internet, on a port of this PC: it gives the answers a test
 //! wrote and remembers what it was asked. The clients under test speak to it over real
 //! connections, so nothing but their address differs from the real thing.
+
+mod proxy;
 
 use std::collections::HashMap;
 use std::io;
@@ -23,6 +25,8 @@ use http_body_util::BodyExt;
 use serde_json::Value;
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
+
+pub use proxy::FakeProxy;
 
 /// A request it got.
 #[derive(Debug, Clone)]

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 19:33:58.247344
-+ Revised: 	2026/12/28 08:29:10.142914
++ Revised: 	2026/12/29 17:07:24.343514
 */
 
 //! What an export says of an account beside its library.
@@ -72,6 +72,7 @@ pub struct ProfileOut {
     countdown_colors: Option<Value>,
     status_colors: Option<Value>,
     episode_label_style: String,
+    shows_leaks: bool,
     ring_color: Option<String>,
     name_color: Option<String>,
     avatar: Option<String>,
@@ -134,6 +135,7 @@ pub async fn profile(
         countdown_colors: account.countdown_colors,
         status_colors: account.status_colors,
         episode_label_style: account.episode_label_style,
+        shows_leaks: account.shows_leaks,
         ring_color: account.ring_color,
         name_color: account.name_color,
         is_premium,

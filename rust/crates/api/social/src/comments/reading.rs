@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 17:05:53.672673
-+ Revised: 	2026/12/25 17:08:54.253350
++ Revised: 	2026/12/29 18:33:54.566383
 */
 
 //! `GET /comments`.
@@ -116,7 +116,7 @@ async fn threads(
     let rows = rows(work, reader, roots).await?;
     let writers: Vec<i32> = rows.values().filter_map(|row| row.user_id).collect();
     let hidden = work.hidden_among(reader, &writers).await?;
-    let facts = work.thread_facts(key, &writers).await?;
+    let facts = work.thread_facts((reader, key), &writers).await?;
     let thread = Thread {
         reader,
         replies: replies(&rows, &hidden),

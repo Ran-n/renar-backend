@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/25 16:28:01.690857
-+ Revised: 	2026/12/28 04:41:26.889968
++ Revised: 	2026/12/29 17:07:25.780072
 */
 
 //! What the server does without being asked: the periodic tasks, each of which an operator can
@@ -17,6 +17,7 @@ pub mod commands;
 mod exports;
 mod films;
 mod lasting;
+mod leaks;
 mod links;
 mod refresh;
 mod run;

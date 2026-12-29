@@ -1,13 +1,14 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/28 04:21:26.391267
-+ Revised: 	2026/12/28 08:29:15.304143
++ Revised: 	2026/12/29 17:07:28.118458
 */
 
 //! The episodes that a catalogue lists no longer, and those that stood in for another catalogue's.
 
 use chrono::{NaiveDate, Utc};
 use renar_model_library::Cause;
+use renar_platform_database::library::Eyes;
 use renar_platform_database::{Database, Fill, History, Identity, NewEpisode};
 
 use crate::shared_out::{WATCHING, assert_right, hand_out_all};
@@ -73,7 +74,10 @@ async fn an_episode_that_isnt_listed_doesnt_stand_for_one_that_is_left() {
         .run("UPDATE episodes SET air_date = '2020-01-01'; DELETE FROM episodes WHERE episode_number = 2;")
         .await;
     let mut work = database.begin().await.expect("a transaction");
-    let counts = work.episode_counts(&[1, 2, 3]).await.expect("counts");
+    let counts = work
+        .episode_counts((&[1, 2, 3], Eyes::Owner))
+        .await
+        .expect("counts");
     let left = [1, 2, 3].map(|entry| counts[&entry].left);
     assert_eq!(left, [Some(1), Some(1), Some(0)]);
     let entry = work.lock_entry(2).await.expect("a look").expect("it");

@@ -1,7 +1,7 @@
 /*
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/29 12:33:04.190039
-+ Revised: 	2026/12/29 15:34:00.047285
++ Revised: 	2026/12/29 17:07:23.620368
 */
 
 //! When a show is complete, on watches and episodes built in memory.
@@ -40,6 +40,8 @@ fn tapped(number: i32, at: DateTime<Utc>) -> Viewing {
         offset: None,
         is_tapped: true,
         air_date: Some(day(number)),
+        leaked_at: None,
+        is_false_leak: false,
     }
 }
 

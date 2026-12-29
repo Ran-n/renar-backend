@@ -1,12 +1,12 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/12/23 12:18:33.636383
-+ Revised: 	2026/12/29 15:33:22.807907
++ Revised: 	2026/12/29 19:45:26.192662
 -->
 
 # Badges and Wrapped (proposal)
 
-Status: the live badges are built (On air, Binge, Premiere night, Finale, daily streak), with the ladder of eleven levels, and the badge of a year (All year round); the rest is planned in `TODO.md`.
+Status: the live badges are built (On air, Binge, Premiere night, Finale, Time Traveller, Fresh from the Future, daily streak), with the ladder of eleven levels, and the badge of a year (All year round); the rest is planned in `TODO.md`.
 
 Two features the owner loved in TV Time: a yearly **Wrapped** (the year in numbers, shown as cards) and
 **badges** earned by watching. The rule that shapes both: a badge rewards how someone watches, never a
@@ -43,6 +43,8 @@ have levels, on one ladder for all of them ([below](#the-ladder)).
 | **Binge** (per show) | episodes of one show within a day, and from Gold up within some days | `marked` only; bulk "mark season" doesn't count |
 | **Premiere night** | the pilot or a season premiere on its air day or the next local day, of different shows | live only |
 | **Finale** | a series finale on its air day or the next local day, of different shows | live only |
+| **Time Traveller** (`time_traveller`) | episodes watched before their air date, once they had leaked | `marked` only, between the moment Renar opened the leak and the air date by the watcher's clock; each episode counts once |
+| **Fresh from the Future** (`fresh_from_the_future`) | the same, within 24 hours of that moment | same |
 | **Long haul** (per show) | finished a long show | real episodes, any date origin |
 | **Faithful** (per show) | watched every season of a show live, premiere to finale | live only |
 | **Daily streak** | a `marked` watch on consecutive local days; one missed day resets it | `marked` only |
@@ -73,6 +75,9 @@ API's answers says that it exists until somebody earns it. The badges that are b
 | 9 Ruby | 55 | 73 | 37 | 89 in 14 days | 730 |
 | 10 Diamond | 89 | 101 | 43 | 144 in 21 days | 1095 |
 | 11 Eclipse | 144 | 127 | 53 | 233 in 30 days | 1825 |
+
+Time Traveller and Fresh from the Future go by the Fibonacci numbers, over all shows: 1, 2, 3, 5, 8, 13, 21, 34, 55, 89 and 144
+episodes, from Unranked to Eclipse.
 
 And those still to be built:
 
@@ -121,6 +126,21 @@ TMDB gives the air date without an hour. The rule that works everywhere: the wat
 (`watched_at` + `utc_offset_minutes`) is the air date or the day after. A show that airs in the US at
 21:00 is seen in Spain the next morning, so "the day after" has to count. Streaming drops at midnight
 Pacific land the next day in Europe, same rule.
+
+A tap within 24 hours of a leak counts as well, for On air, Premiere night, Finale and "complete": whoever sees an episode when it
+gets out sees it as early as anybody can. Only accounts that show leaks can tap one then.
+
+### Leaks
+
+An episode [that got out before its air date](design-decisions.md#episodes-that-got-out-before-their-air-date-decided-2026-12-29)
+gives Time Traveller and Fresh from the Future. The clock starts when Renar opens the leak, not when somebody first published
+something, because nobody can mark the episode before. When a leak turns out to be false and is closed, the
+watches stay, and every level that only that leak was enough for goes; the place of one that was showcased passes to the
+best level left. Turning the setting off takes nothing away. An import never counts for these two.
+
+Others see both on a shelf at once. On air and Binge name the show: a level that only watches from before the air date are enough for is shown to its
+owner alone until the episodes air, and one that later watches are enough for too has their date for others. Neither do they see
+in the picture of a whole year a series that was only seen early.
 
 ### Visionary needs a snapshot from now on
 
