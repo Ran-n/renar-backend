@@ -1,7 +1,7 @@
 <!--
 + Authors: 	Ran# <ran.hash@proton.me>
 + Created: 	2026/07/09 08:05:51.980396
-+ Revised: 	2026/12/29 10:16:50.972782
++ Revised: 	2026/12/29 10:32:05.559423
 -->
 
 # Changelog
@@ -12,11 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-29
+
 ### Changed
 - Changing an account's address needs its password every time, and a code when it has an authenticator: in `PATCH /auth/profile` and `POST /auth/change-unconfirmed-email-session` (`current_password` and `code`). Without them the answer is a 400, so app 0.32.0 and older can't change it
 - One code is mailed for a change of address, to the new one. The first used to go to the present address, so whoever couldn't read that one could never leave it
 - Changes of address that were waiting are called off by the update (`0019_one_code_to_move`), since they were begun without the password
-
 - Another address for an account that never confirmed one replaces it at once from the profile too, and the code confirms it
 - Updated the privacy policy, dated 29 December 2026: the notice that an account's address was changed is among the e-mails that Brevo sends
 
